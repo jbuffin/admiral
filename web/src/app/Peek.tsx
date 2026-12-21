@@ -11,7 +11,7 @@ import type { Entry } from './inbox';
 import { rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
 import { REMOVED_FOLD, discardFold, lockedBy, submitFold } from './itemActions';
 import { Actions, Button, ReasonContext } from './Button';
-import { MarkdownView } from './MarkdownView';
+import { ContextView } from './ContextView';
 import { AllowRulesBody } from './PeekAllowRules';
 import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
@@ -165,7 +165,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
     <div class="peek-form">
       {question ? (
         <>
-          {entry.item?.context ? <MarkdownView src={entry.item.context} variant="restricted" class="inbox-question-context" /> : null}
+          {entry.item?.context ? <ContextView src={entry.item.context} class="inbox-question-context" /> : null}
           <PeekQuestions pending={['item', shipKey(entry), entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== ''} />
           {notice ? (
             <p class="line" role="alert">

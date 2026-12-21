@@ -25,6 +25,7 @@ import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
 import { campaignPath, go, loc, chatMessageOf, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
 import { safeHref } from './makeCampaign';
+import { ContextView } from './ContextView';
 import { MarkdownView } from './MarkdownView';
 import { NeedCardView } from './NeedCards';
 import { PeekQuestions } from './PeekQuestions';
@@ -47,7 +48,7 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
     return (
       <div class="convo-card chat-card">
         <p class="chat-card-eyebrow">{questionEyebrow(card.id)}</p>
-        {card.context ? <MarkdownView src={card.context} variant="restricted" class="line" /> : null}
+        {card.context ? <ContextView src={card.context} class="line" /> : null}
         <PeekQuestions questions={card.question?.questions ?? []} draft={draft} edit={(fn) => chat.editDraft(card.id, fn)} onSend={(b) => void chat.answer(card.id, b)} />
       </div>
     );

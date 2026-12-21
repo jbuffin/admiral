@@ -251,7 +251,7 @@ test('a Report sent to AdmiralBot row between two AdmiralBot messages leaves the
 });
 
 test('an answer turn Admiral typed sits behind Answer sent to AdmiralBot, not as an engineer message', async () => {
-  const text = '[Answer: ask-1]\nSend the ship?\nSend it? Yes';
+  const text = '[Answer: ask-1]\nturn: answer-ask-1\nSend the ship?\nSend it? Yes';
   chatWith([entry('t1', '2026-01-02T03:05:00Z', { role: 'user', text, thread: 'answer-ask-1' })]);
   await shown(() => screen.queryByRole('button', { name: 'Answer sent to AdmiralBot' }));
   expect(document.querySelector('.msg.user')).toBeNull();

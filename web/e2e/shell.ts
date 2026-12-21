@@ -258,11 +258,11 @@ export const chatReceived = (a: Admiral, fleet: ChatFleet) => {
 };
 
 /** A question AdmiralBot asked, as `admiral chat ask` leaves it. */
-export function chatAsks(a: Admiral, fleet: ChatFleet, id: string, title: string, options: string[]) {
+export function chatAsks(a: Admiral, fleet: ChatFleet, id: string, title: string, options: string[], context?: string) {
   const dir = join(a.home, 'chat', fleet, 'questions');
   mkdirSync(dir, { recursive: true });
   const question = { questions: [{ id: '1', text: title, multi: false, options: options.map((label) => ({ label })) }] };
-  writeFileSync(join(dir, `${id}.json`), JSON.stringify({ version: 1, id, kind: 'question', created: new Date().toISOString(), title, question }));
+  writeFileSync(join(dir, `${id}.json`), JSON.stringify({ version: 1, id, kind: 'question', created: new Date().toISOString(), title, ...(context === undefined ? {} : { context }), question }));
 }
 
 /** The answer file the chat's question was answered with, if any. */
