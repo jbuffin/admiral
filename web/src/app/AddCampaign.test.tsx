@@ -1433,12 +1433,11 @@ test("a refused launch's reason goes away when the pick changes", async () => {
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
 });
 
-test("the drafting step takes only this station's fleet, so a bare key or another station's cannot launch a drafting ship", () => {
+test("the drafting step takes a fleet address, and a bare key is no fleet", () => {
   const rest = { text: "", onText: vi.fn(), onBack: vi.fn(), onConfirm: vi.fn(), onBusy: vi.fn() };
-  const local = <TextStep fleet={{ key: "zulu" }} {...rest} />;
+  const here = <TextStep fleet={{ key: "zulu" }} {...rest} />;
   // @ts-expect-error a bare string is no fleet
   const bare = <TextStep fleet="zulu" {...rest} />;
-  // @ts-expect-error another station's address
   const far = <TextStep fleet={{ station: "a".repeat(32), key: "zulu" }} {...rest} />;
-  expect([local, bare, far]).toHaveLength(3);
+  expect([here, bare, far]).toHaveLength(3);
 });
