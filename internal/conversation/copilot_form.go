@@ -225,7 +225,8 @@ func formValue(f Field, raw json.RawMessage, oneLine func(string) string) (any, 
 		return b, nil
 	case FieldNumber:
 		var n json.Number
-		if json.Unmarshal(raw, &n) != nil {
+		// json.Number reads a quoted number too, which the schema doesn't take.
+		if bytes.HasPrefix(bytes.TrimSpace(raw), []byte(`"`)) || json.Unmarshal(raw, &n) != nil {
 			return nil, fmt.Errorf("takes a number")
 		}
 		if !f.Integer {

@@ -341,7 +341,7 @@ type callAnswer struct {
 }
 
 // maxOtherRunes caps an Other text; Claude's input line is one line, so it stays short.
-const maxOtherRunes = 500
+const maxOtherRunes = conversation.MaxOtherRunes
 
 // cleanOther is the Other text as one line of printable characters: control bytes (an Esc or a newline would drive the menu) become spaces.
 func cleanOther(s string) string {
@@ -386,6 +386,10 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "the answer needs a card, its reason, and a choice or an item and option")
 		return
 	}
+	if len(req.Fields) > 0 && req.Option != 0 {
+		writeError(w, http.StatusBadRequest, "answer by fields or by option, not both")
+		return
+	}
 	if viaOf(r) != "" && req.StopID == "" {
 		writeError(w, http.StatusBadRequest, "AdmiralBot's answer needs the stop_id of the stop it answers")
 		return
@@ -393,6 +397,10 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
 	t, ok := s.resolve(w, session, r.PathValue("name"))
 	if !ok {
+		return
+	}
+	if len(req.Fields) > 0 && t.harness != "copilot" {
+		writeError(w, http.StatusBadRequest, "only a Copilot form is answered by fields")
 		return
 	}
 	// One answer at a time per pane, from the gate to the state change: a second tap must see what the first did.
@@ -406,7 +414,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	refuseCode := func(status int, code, why string) {
 		undo()
 		log.Printf("admiral: answer to %s refused: %d %s (card %s, reason %.64q)", t.what, status, why, req.Card, req.Reason)
-		writeJSON(w, status, map[string]string{"error": why, "code": code})
+		body := map[string]string{"error": why}
+		if code != "" {
+			body["code"] = code
+		}
+		writeJSON(w, status, body)
 	}
 	refuse := func(status int, why string) {
 		undo()
@@ -428,7 +440,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	send, no := s.serverRoute(ctx, t, session, req)
+	send, no := s.serverRoute(ctx, t, session, &req)
 	if no != nil {
 		refuseCode(no.status, no.code, no.why)
 		return
@@ -439,8 +451,12 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		switch out := s.ServerAnswer(ctx, session, send.requestID, send.answer); {
 		case out.Status == conversation.Answered:
 			served = true
-		case out.Status == conversation.LostRace:
+		case out.Status == conversation.LostRace || out.Closed:
 			refuseCode(http.StatusConflict, "answered_in_terminal", "the question was answered in the terminal first")
+			return
+		case out.Unsure:
+			// The send may have landed, so keys could answer twice.
+			refuseCode(http.StatusConflict, "answer_in_terminal", cleanOther("the ship's server may have taken the answer: "+out.Reason+": check the terminal"))
 			return
 		case !send.keyed:
 			refuseCode(http.StatusConflict, "answer_in_terminal", cleanOther("the ship's server could not take the answer: "+out.Reason+": answer in the terminal"))
@@ -612,6 +628,9 @@ func (s *Service) answerKeys(ctx context.Context, t target, session string, req 
 	if t.harness == "codex" {
 		asking = reason == "bell"
 	}
+	if t.harness == "copilot" && reason == "notification:elicitation_dialog" {
+		return "", nil, "that is a dialog Copilot raised itself, with no keys recorded: answer in the terminal"
+	}
 	if !asking {
 		return "", nil, t.what + " is no longer asking that"
 	}
@@ -720,8 +739,9 @@ type refusal struct {
 }
 
 // serverRoute decides how a pending Copilot form is answered: through the ship's --ui-server when it holds the call's
-// handle, or a refusal. Both nil means the keys answer it, as they do any other question.
-func (s *Service) serverRoute(ctx context.Context, t target, session string, req answerRequest) (*serverAnswer, *refusal) {
+// handle, or a refusal. Both nil means the keys answer it, as they do any other question; a listed value of a one-field
+// choice sent by name is turned into its option number in req for them.
+func (s *Service) serverRoute(ctx context.Context, t target, session string, req *answerRequest) (*serverAnswer, *refusal) {
 	if req.Card != "question" || t.harness != "copilot" || s.Questions == nil || len(req.Answers) > 0 {
 		return nil, nil
 	}
@@ -735,25 +755,35 @@ func (s *Service) serverRoute(ctx context.Context, t target, session string, req
 		return nil, nil
 	}
 	single := len(q.Fields) == 1 && q.Fields[0].Kind == conversation.FieldChoice
+	if single && len(req.Fields) > 0 {
+		opt, why := listedOption(q.Fields[0], req.Fields)
+		if why != "" {
+			return nil, &refusal{http.StatusBadRequest, "", why}
+		}
+		req.Option = opt // 0 is Other text
+	}
 	var h conversation.AnswerHandle
 	open := false
 	if t.crew == "" && s.OpenHandle != nil && s.ServerAnswer != nil {
 		h, open = s.OpenHandle(session, q.ToolCallID)
 		open = open && h.Kind == conversation.HandleElicitation
 	}
-	if !open && single && len(req.Fields) == 0 {
+	keyed := single && req.Option >= 1 && req.Option <= 9
+	if !open && keyed {
 		return nil, nil
 	}
 	if t.exited {
 		return nil, &refusal{http.StatusConflict, "", t.what + " has exited"}
 	}
-	reason, why := s.paneReason(ctx, t, req)
+	reason, why := s.paneReason(ctx, t, *req)
 	if why == "" && reason != "question" && reason != "notification:elicitation_dialog" {
 		why = t.what + " is no longer asking that"
 	}
 	switch {
 	case why != "":
 		return nil, &refusal{http.StatusConflict, "", why}
+	case !open && single:
+		return nil, &refusal{http.StatusConflict, "answer_in_terminal", "keys can't type this answer without the ship's server: answer in the terminal"}
 	case !open:
 		return nil, &refusal{http.StatusConflict, "answer_in_terminal", "this form has no answer channel from Admiral: answer in the terminal"}
 	}
@@ -773,5 +803,30 @@ func (s *Service) serverRoute(ctx context.Context, t target, session string, req
 	if err != nil {
 		return nil, &refusal{http.StatusBadRequest, "", err.Error()}
 	}
-	return &serverAnswer{requestID: h.RequestID, answer: conversation.AcceptElicitation(content), keyed: single}, nil
+	return &serverAnswer{requestID: h.RequestID, answer: conversation.AcceptElicitation(content), keyed: keyed}, nil
+}
+
+// listedOption is the option number of the one-field choice's value in fields, or 0 for Other text.
+func listedOption(f conversation.Field, fields map[string]json.RawMessage) (int, string) {
+	raw, ok := fields[f.Name]
+	if len(fields) != 1 || !ok {
+		return 0, "the question takes one field, " + strconv.Quote(cutRunes(f.Name, 60))
+	}
+	var v string
+	if json.Unmarshal(raw, &v) != nil {
+		return 0, "the field takes a string"
+	}
+	for i, c := range f.Choices {
+		if c.Value == v {
+			return i + 1, ""
+		}
+	}
+	return 0, ""
+}
+
+func cutRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "…"
+	}
+	return s
 }

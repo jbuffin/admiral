@@ -354,3 +354,254 @@ func TestFormAnswerIsTakenOnTheElicitationDialogReason(t *testing.T) {
 	}
 	p.wantNoKeys()
 }
+
+const colorSchema = `{"type":"object","properties":{"color":{"type":"string","enum":["red","green","blue"]}},"required":["color"]}`
+
+func (f *fakeServer) content(t *testing.T) string {
+	t.Helper()
+	_, sent := f.calls()
+	if len(sent) != 1 {
+		t.Fatalf("answers sent = %d, want 1", len(sent))
+	}
+	b, _ := json.Marshal(sent[0].Value()["content"])
+	return string(b)
+}
+
+func TestSingleChoiceListedValueInFieldsAnswersByKeysWhenTheServerCannotTakeIt(t *testing.T) {
+	t.Parallel()
+	for name, hasHandle := range map[string]bool{"no handle": false, "a handle the server cannot use": true} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+			schema := colorSchema
+			if !hasHandle {
+				schema = ""
+			}
+			withServer(p, schema, conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "Method not found"})
+			p.needsYou("question")
+			if code, body := p.post(formBody("q", `{"color":"green"}`)); code != http.StatusOK {
+				t.Fatalf("the listed value green = %d %s, want 200 by keys", code, body)
+			}
+			if got := p.sent(downEnter); got != downEnter {
+				t.Errorf("keys sent %q, want Down then Enter (option 2)", got)
+			}
+		})
+	}
+}
+
+func TestSingleChoiceOtherTextIsAnsweredInTheTerminalWhenTheServerCannotTakeIt(t *testing.T) {
+	t.Parallel()
+	for name, schema := range map[string]string{"no handle": "", "a handle the server cannot use": colorSchema} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+			withServer(p, schema, conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "Method not found"})
+			p.needsYou("question")
+			code, body := p.post(formBody("q", `{"color":"purple"}`))
+			if c, msg := errorBody(t, body); code != http.StatusConflict || c != "answer_in_terminal" || msg == "" || strings.Contains(msg, "\n") {
+				t.Errorf("Other text = %d %s, want 409 answer_in_terminal with a plain reason", code, body)
+			}
+			p.wantNoKeys()
+		})
+	}
+}
+
+func TestFieldsForAClaudeOrCodexQuestionAreRefused(t *testing.T) {
+	t.Parallel()
+	for _, harness := range []string{"claude", "codex"} {
+		t.Run(harness, func(t *testing.T) {
+			p := newAnswerPane(t, harness, []conversation.Item{choiceItem("q")})
+			p.needsYou("question")
+			if code, body := p.post(formBody("q", `{"color":"green"}`)); code != http.StatusBadRequest {
+				t.Errorf("fields for %s = %d %s, want 400", harness, code, body)
+			}
+			p.wantNoKeys()
+		})
+	}
+}
+
+func TestAnswerWithBothFieldsAndOptionIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+	srv := withServer(p, colorSchema, conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	if code, body := p.post(`{"card":"question","reason":"question","item":"q","option":1,"fields":{"color":"blue"}}`); code != http.StatusBadRequest {
+		t.Errorf("fields and option = %d %s, want 400", code, body)
+	}
+	if reqs, _ := srv.calls(); len(reqs) != 0 {
+		t.Errorf("the server was asked %v", reqs)
+	}
+	p.wantNoKeys()
+}
+
+func TestSingleChoiceOfTenOptionsWithNoHandleIsAnsweredInTheTerminal(t *testing.T) {
+	t.Parallel()
+	it := choiceItem("q")
+	var choices []conversation.Choice
+	for i := 1; i <= 10; i++ {
+		v := strings.Repeat("o", i)
+		choices = append(choices, conversation.Choice{Value: v, Label: v})
+	}
+	it.Question.Fields[0].Choices = choices
+	p := newAnswerPane(t, "copilot", []conversation.Item{it})
+	withServer(p, "", conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	code, body := p.post(`{"card":"question","reason":"question","item":"q","option":10}`)
+	if c, _ := errorBody(t, body); code != http.StatusConflict || c != "answer_in_terminal" {
+		t.Errorf("option 10 with no handle = %d %s, want 409 answer_in_terminal", code, body)
+	}
+	p.wantNoKeys()
+}
+
+func TestChoiceValueListedByTheFieldIsSentUntouched(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("v", 600)
+	const odd = "a  b\nc"
+	schema, _ := json.Marshal(map[string]any{"type": "object", "required": []string{"color"},
+		"properties": map[string]any{"color": map[string]any{"type": "string", "enum": []string{odd, long, "plain"}}}})
+	item := choiceItem("q")
+	item.Question.Fields[0].Choices = []conversation.Choice{{Value: odd, Label: "odd"}, {Value: long, Label: "long"}, {Value: "plain", Label: "plain"}}
+	for name, body := range map[string]string{
+		"by fields, odd":  formBody("q", `{"color":`+quoteJSON(odd)+`}`),
+		"by fields, long": formBody("q", `{"color":`+quoteJSON(long)+`}`),
+		"by option, odd":  `{"card":"question","reason":"question","item":"q","option":1}`,
+		"by option, long": `{"card":"question","reason":"question","item":"q","option":2}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "copilot", []conversation.Item{item})
+			srv := withServer(p, string(schema), conversation.AnswerOutcome{Status: conversation.Answered})
+			p.needsYou("question")
+			if code, msg := p.post(body); code != http.StatusOK {
+				t.Fatalf("%s = %d %.100s, want 200", name, code, msg)
+			}
+			_, sent := srv.calls()
+			content, _ := sent[0].Value()["content"].(map[string]any)
+			want := odd
+			if strings.Contains(name, "long") {
+				want = long
+			}
+			if content["color"] != want {
+				t.Errorf("color sent = %q, want the listed value exactly", content["color"])
+			}
+		})
+	}
+}
+
+func quoteJSON(s string) string { b, _ := json.Marshal(s); return string(b) }
+
+func TestChoiceOtherTextOverTheCapIsRefusedNotCut(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+	srv := withServer(p, colorSchema, conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	if code, body := p.post(formBody("q", `{"color":"`+strings.Repeat("x", 501)+`"}`)); code != http.StatusBadRequest {
+		t.Errorf("501 characters of Other text = %d %s, want 400", code, body)
+	}
+	if reqs, _ := srv.calls(); len(reqs) != 0 {
+		t.Errorf("the server was asked %v", reqs)
+	}
+}
+
+func TestFormIntegerBeyondExactRangeIsSentExactOrRefused(t *testing.T) {
+	t.Parallel()
+	body := func(n string) string {
+		return formBody("q", `{"mode":"fast","checks":[],"strict":false,"workers":`+n+`}`)
+	}
+	p := newAnswerPane(t, "copilot", []conversation.Item{formItem("q")})
+	srv := withServer(p, formSchema, conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	if code, msg := p.post(body("1e300")); code != http.StatusBadRequest {
+		t.Errorf("1e300 = %d %s, want 400", code, msg)
+	}
+	if code, msg := p.post(body("9007199254740993")); code != http.StatusOK {
+		t.Fatalf("9007199254740993 = %d %s, want 200", code, msg)
+	}
+	if got := srv.content(t); !strings.Contains(got, `"workers":9007199254740993`) {
+		t.Errorf("content = %s, want the integer exactly", got)
+	}
+}
+
+func TestFormBlankRequiredChoiceIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{formItem("q")})
+	srv := withServer(p, formSchema, conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	if code, body := p.post(formBody("q", `{"mode":"  ","checks":[],"strict":false,"workers":1}`)); code != http.StatusBadRequest {
+		t.Errorf("a blank required choice = %d %s, want 400", code, body)
+	}
+	if reqs, _ := srv.calls(); len(reqs) != 0 {
+		t.Errorf("the server was asked %v", reqs)
+	}
+}
+
+func TestFormAnswerThatMayHaveReachedTheServerNeverFallsBackToKeys(t *testing.T) {
+	t.Parallel()
+	for name, out := range map[string]conversation.AnswerOutcome{
+		"a dropped connection":       {Status: conversation.CannotAnswer, Reason: "the connection dropped", Unsure: true},
+		"a handle closed in between": {Status: conversation.CannotAnswer, Reason: "no open prompt for this request", Closed: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+			withServer(p, colorSchema, out)
+			p.needsYou("question")
+			code, body := p.post(`{"card":"question","reason":"question","item":"q","option":2}`)
+			c, _ := errorBody(t, body)
+			want := "answer_in_terminal"
+			if out.Closed {
+				want = "answered_in_terminal"
+			}
+			if code != http.StatusConflict || c != want {
+				t.Errorf("%s = %d %s, want 409 %s", name, code, body, want)
+			}
+			p.wantNoKeys()
+		})
+	}
+}
+
+func TestElicitationDialogRefusalDoesNotSayThePaneStoppedAsking(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{choiceItem("q")})
+	withServer(p, "", conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("notification:elicitation_dialog")
+	code, body := p.post(`{"card":"question","reason":"notification:elicitation_dialog","item":"q","option":2}`)
+	_, msg := errorBody(t, body)
+	if code != http.StatusConflict || strings.Contains(msg, "no longer asking") || !strings.Contains(msg, "terminal") {
+		t.Errorf("option 2 on the elicitation dialog = %d %s, want 409 saying it is answered in the terminal, not that the pane stopped asking", code, body)
+	}
+	p.wantNoKeys()
+}
+
+func TestRefusalWithoutACodeCarriesNoCodeKey(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{formItem("q")})
+	withServer(p, formSchema, conversation.AnswerOutcome{Status: conversation.Answered})
+	p.needsYou("question")
+	code, body := p.post(formBody("q", `{"mode":"fast"}`))
+	if code != http.StatusBadRequest || strings.Contains(body, `"code"`) {
+		t.Errorf("a 400 = %d %s, want an error with no code key", code, body)
+	}
+}
+
+func TestFormAnswerClearsNeedsYouAndALostRaceUndoesTheStopMark(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", []conversation.Item{formItem("q")})
+	srv := withServer(p, formSchema, conversation.AnswerOutcome{Status: conversation.LostRace})
+	p.needsYou("question")
+	id := p.stopID()
+	if code, body := p.post(`{"card":"question","reason":"question","item":"q","stop_id":"` + id + `","fields":` + goodFields + `}`); code != http.StatusConflict {
+		t.Fatalf("a lost race = %d %s, want 409", code, body)
+	}
+	if got := p.option(sessionhost.OptStopAnswered); got != "" {
+		t.Errorf("@admiral-stop-answered = %q after a lost race, want it undone", got)
+	}
+	if got := p.reason(); got != "question" {
+		t.Errorf("reason after a lost race = %q, want the pane still asking", got)
+	}
+	srv.mu.Lock()
+	srv.outcome = conversation.AnswerOutcome{Status: conversation.Answered}
+	srv.mu.Unlock()
+	if code, body := p.post(`{"card":"question","reason":"question","item":"q","stop_id":"` + id + `","fields":` + goodFields + `}`); code != http.StatusOK {
+		t.Fatalf("the retry = %d %s, want 200", code, body)
+	}
+	if got := p.option("reason"); got == "question" {
+		t.Errorf("reason after the server took the answer = %q, want needs-you cleared", got)
+	}
+}

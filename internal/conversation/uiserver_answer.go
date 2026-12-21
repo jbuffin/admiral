@@ -87,9 +87,17 @@ const (
 type AnswerOutcome struct {
 	Status AnswerStatus
 	Reason string // why it cannot
+	// Closed: the prompt had already ended, so someone else answered it.
+	Closed bool
+	// Unsure: the answer may have reached the server, so sending it again by another way could answer twice.
+	Unsure bool
 }
 
-func cannot(reason string) AnswerOutcome { return AnswerOutcome{CannotAnswer, reason} }
+func cannot(reason string) AnswerOutcome { return AnswerOutcome{Status: CannotAnswer, Reason: reason} }
+
+func unsure(reason string) AnswerOutcome {
+	return AnswerOutcome{Status: CannotAnswer, Reason: reason, Unsure: true}
+}
 
 var answerCalls = map[HandleKind]struct{ method, field string }{
 	HandleElicitation: {"session.ui.handlePendingElicitation", "result"},
@@ -103,12 +111,15 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 	r.mu.Lock()
 	c := r.conn
 	h, open := r.handles[requestID]
+	_, ended := r.ends[requestID]
 	r.mu.Unlock()
 	switch {
 	case c == nil:
 		return cannot("no checked connection to the ship's server")
 	case !open:
-		return cannot("no open prompt for this request")
+		out := cannot("no open prompt for this request")
+		out.Closed = ended
+		return out
 	case a.kind != h.Kind:
 		return cannot("the answer does not fit the prompt")
 	}
@@ -117,7 +128,7 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 	defer c.forget(id)
 	params := map[string]any{"sessionId": c.session, "requestId": requestID, call.field: a.value}
 	if err := c.send(id, call.method, params, handshakeWait); err != nil {
-		return cannot(err.Error())
+		return unsure(err.Error())
 	}
 	select {
 	case m := <-reply:
@@ -128,10 +139,10 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 		case m := <-reply:
 			return outcomeOf(m)
 		default:
-			return cannot("the connection to the ship's server dropped")
+			return unsure("the connection to the ship's server dropped")
 		}
 	case <-ctx.Done():
-		return cannot("no reply from the ship's server: " + ctx.Err().Error())
+		return unsure("no reply from the ship's server: " + ctx.Err().Error())
 	}
 }
 
@@ -150,7 +161,7 @@ func outcomeOf(m rpcReply) AnswerOutcome {
 	}
 	switch {
 	case json.Unmarshal(m.Result, &res) != nil || res.Success == nil:
-		return cannot("the server's reply does not say whether it took the answer")
+		return unsure("the server's reply does not say whether it took the answer")
 	case *res.Success:
 		return AnswerOutcome{Status: Answered}
 	}
