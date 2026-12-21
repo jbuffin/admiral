@@ -145,7 +145,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
               <Group caption="Open parent issues in this fleet" hits={list} busy={busy} onPick={pick} />
             )}
             {typed && hits && list.length === 0 && !error ? <p class="note">No issue in this fleet matches.</p> : null}
-            <Button class="ac-row ac-new" disabled={busy} reason={away} onClick={startNew}>
+            <Button label="Start a new campaign" class="ac-row ac-new" disabled={busy} reason={away} onClick={startNew}>
               <Icon name="plus" size={16} />
               <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
             </Button>
