@@ -1,12 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AnswerCard } from './answerCard';
-import { SLOW_TIMEOUT_MS, type Item } from './api';
+import { SLOW_TIMEOUT_MS, type Item, type Ship } from './api';
+import { ships } from './shipsLink';
 import { silentStation } from './testRelay';
 import { AnswerCardView } from './ConversationView';
 
 afterEach(() => {
   vi.useRealTimers();
+  ships.value = [];
   vi.unstubAllGlobals();
 });
 
@@ -197,7 +199,7 @@ const serverCall = (over: { id?: string; answerable?: boolean; done?: boolean; a
   tool: { name: 'Bash', done: over.done ?? false, approving: over.approving ?? true, answerable: over.answerable ?? true, ...over.extra },
 });
 const copilotAsking = (call?: Call): AnswerCard => ({ kind: 'permission', tool: 'Bash', reason: 'notification:permission_prompt', call });
-const feedbackBox = () => screen.queryByRole('textbox') as HTMLTextAreaElement | null;
+const feedbackBox = () => screen.queryByRole('textbox', { name: /^Reason for denying/ }) as HTMLTextAreaElement | null;
 const typeFeedback = (text: string) => {
   expect(feedbackBox(), 'the feedback box').not.toBeNull();
   fireEvent.input(feedbackBox()!, { target: { value: text } });
@@ -377,11 +379,14 @@ test('after a failed answer the typed feedback is kept while the box is still sh
 
 test('a later prompt that names no call is offered again after the answered one is gone', async () => {
   answers(terminalAnswered);
+  ships.value = listed('card-later', 'needs_you');
   const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_t1' })), 'card-later'));
 
   fireEvent.click(allowOnce());
   await screen.findByText('Answered in the terminal');
+  ships.value = listed('card-later', 'underway');
   rerender(view({ kind: 'none' }, 'card-later'));
+  ships.value = listed('card-later', 'needs_you');
   rerender(view(copilotAsking(), 'card-later'));
 
   expect(screen.queryByText('Answered in the terminal')).toBeNull();
@@ -464,4 +469,164 @@ test('typed feedback that the keys dropped, with no reason given, is said not to
   fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
 
   expect((await screen.findByText("Sent as keys; your feedback wasn't sent.")).className).toContain('muted');
+});
+
+/** Holds every POST open until the test settles it. */
+function pendingPosts() {
+  const settles: ((status: number, reply?: object) => Promise<void>)[] = [];
+  const fetchSpy = vi.fn(
+    () =>
+      new Promise<Response>((resolve) => {
+        settles.push((status, reply = {}) =>
+          act(async () => {
+            // A bare object reads in microtasks only, all drained by the next timer turn.
+            resolve({ ok: status < 300, status, text: async () => JSON.stringify(reply) } as Response);
+            await new Promise((r) => setTimeout(r));
+          }),
+        );
+      }),
+  );
+  vi.stubGlobal('fetch', fetchSpy);
+  return { fetchSpy, settles };
+}
+
+test('a card mounted again while its answer is in flight stays busy and sends no second one', async () => {
+  const { fetchSpy, settles } = pendingPosts();
+  const card = copilotAsking(serverCall({ id: 'toolu_r1' }));
+  const first = render(view(card, 'card-remount-flight'));
+  fireEvent.click(allowOnce());
+  first.unmount();
+
+  render(view(card, 'card-remount-flight'));
+  fireEvent.click(allowOnce());
+
+  expect(allowOnce().getAttribute('aria-busy')).toBe('true');
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+  await settles[0](200, { answered: false, outcome: 'unconfirmed' });
+  expect(screen.getByText(/didn't confirm it/)).toBeTruthy();
+});
+
+test.each([
+  ['with its call', copilotAsking(serverCall({ id: 'toolu_r2' }))],
+  ['before the conversation names the call again', copilotAsking()],
+])('a card mounted again after its outcome, %s, still says it and offers nothing', async (name, again) => {
+  answers({ answered: false, outcome: 'unconfirmed' });
+  const session = `card-remount-${name}`;
+  const first = render(view(copilotAsking(serverCall({ id: 'toolu_r2' })), session));
+  fireEvent.click(allowOnce());
+  await screen.findByText(/didn't confirm it/);
+  first.unmount();
+
+  render(view(again, session));
+
+  expect(screen.getByText(/didn't confirm it/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+});
+
+const listed = (session: string, status: Ship['status']) => [{ session, status, reason: 'notification:permission_prompt', crew: [] } as unknown as Ship];
+
+test('an outcome is forgotten once the ship stops needing you, seen or not by the card', async () => {
+  answers(terminalAnswered);
+  ships.value = listed('card-forgotten', 'needs_you');
+  const first = render(view(copilotAsking(serverCall({ id: 'toolu_r3' })), 'card-forgotten'));
+  fireEvent.click(allowOnce());
+  await screen.findByText('Answered in the terminal');
+  first.unmount();
+
+  ships.value = listed('card-forgotten', 'underway');
+  ships.value = listed('card-forgotten', 'needs_you');
+  render(view(copilotAsking(), 'card-forgotten'));
+
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+});
+
+test('feedback typed before the handle closed is said not to have been sent', async () => {
+  answers({ answered: true, sent: 'keys' });
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_closed' })), 'card-closed'));
+
+  typeFeedback('Use rg');
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_closed', answerable: false })), 'card-closed'));
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+
+  expect(await screen.findByText("Sent as keys; your feedback wasn't sent.")).toBeTruthy();
+});
+
+test.each([
+  ['the next call', 'card-late-call', 'card-late-call'],
+  ['another ship', 'card-late-from', 'card-late-to'],
+])('a late failure does not land on %s', async (_name, from, to) => {
+  const { settles } = pendingPosts();
+  const { rerender } = render(view(copilotAsking(serverCall({ id: `toolu_${from}_a` })), from));
+  fireEvent.click(allowOnce());
+  rerender(view(copilotAsking(serverCall({ id: `toolu_${from}_b` })), to));
+
+  await settles[0](502, { error: 'Outpost is offline' });
+
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+});
+
+test('a refusal that arrives after the card lost its call clears the card', async () => {
+  const { settles } = pendingPosts();
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_409' })), 'card-409-lost'));
+  fireEvent.click(allowOnce());
+  rerender(view(copilotAsking(), 'card-409-lost'));
+
+  await settles[0](409, { error: 'refused' });
+
+  expect(screen.queryByText('Bash needs your permission')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+});
+
+test("one ship's outcome is not shown on another ship's card that names no call", async () => {
+  answers(terminalAnswered);
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_s1' })), 'card-ship-1'));
+  fireEvent.click(allowOnce());
+  await screen.findByText('Answered in the terminal');
+
+  rerender(view(copilotAsking(), 'card-ship-2'));
+
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+});
+
+test("a boat's outcome lasts while the boat needs you, whatever its ship does", async () => {
+  answers(terminalAnswered);
+  const crewed = (ship: Ship['status'], boat: string) => [{ session: 'card-boat', status: ship, crew: [{ name: 'mate', status: boat }] } as unknown as Ship];
+  const card = <AnswerCardView card={copilotAsking(serverCall({ id: 'toolu_boat' }))} ship={{ session: 'card-boat' }} crew="mate" />;
+  ships.value = crewed('needs_you', 'needs_you');
+  const first = render(card);
+  fireEvent.click(allowOnce());
+  await screen.findByText('Answered in the terminal');
+  first.unmount();
+
+  ships.value = crewed('underway', 'needs_you');
+  const second = render(card);
+  expect(screen.getByText('Answered in the terminal')).toBeTruthy();
+  second.unmount();
+
+  ships.value = crewed('needs_you', 'underway');
+  render(card);
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+});
+
+test('a failed answer is still checked, and offered again, after the card is mounted again', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const posts = failing(502, 'Outpost is offline', [[bash(false, true)]]);
+  const ship = { station, session: 'card-remount-held' };
+  const first = render(<AnswerCardView card={asking(bash(false, true))} ship={ship} />);
+  fireEvent.click(allowOnce());
+  await screen.findByRole('alert');
+  first.unmount();
+
+  render(<AnswerCardView card={asking(bash(false, true))} ship={ship} />);
+  // Past the spinner's minimum and short of the first read.
+  await tick(2000);
+  expect(allowOnce().disabled).toBe(true);
+  await tick(10_000);
+  fireEvent.click(allowOnce());
+  await tick(0);
+
+  expect(posts).toHaveLength(2);
 });
