@@ -225,15 +225,22 @@ func TestCopilotElicitationDialogIsAnsweredInTheTerminal(t *testing.T) {
 	}
 }
 
+// No key plan exists for a form: with no handle to answer through, it goes to the terminal, and says so.
 func TestCopilotQuestionFormWithNoOptionsGetsNoKeys(t *testing.T) {
 	t.Parallel()
-	p := newAnswerPane(t, "copilot", []conversation.Item{askItem("q", true)})
-	p.needsYou("question")
-	if code, msg := p.post(`{"card":"question","reason":"question","item":"q","option":1}`); code != http.StatusConflict {
-		t.Errorf("an answer to a form with no options = %d %s, want 409", code, msg)
-	}
-	if got := p.sent(""); got != "" {
-		t.Errorf("sent %q, want nothing", got)
+	for name, body := range map[string]string{
+		"an option": `{"card":"question","reason":"question","item":"q","option":1}`,
+		"fields":    formBody("q", goodFields),
+	} {
+		p := newAnswerPane(t, "copilot", []conversation.Item{formItem("q")})
+		p.needsYou("question")
+		code, msg := p.post(body)
+		if c, _ := errorBody(t, msg); code != http.StatusConflict || c != "answer_in_terminal" {
+			t.Errorf("%s for a form with no handle = %d %s, want 409 answer_in_terminal", name, code, msg)
+		}
+		if got := p.sent(""); got != "" {
+			t.Errorf("%s sent %q, want nothing", name, got)
+		}
 	}
 }
 

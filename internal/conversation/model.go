@@ -77,6 +77,40 @@ type Question struct {
 	MultiSelect bool   `json:"multiSelect,omitempty"`
 	Answer      string `json:"answer,omitempty"`
 	Pending     bool   `json:"pending"`
+	// Fields are a Copilot form's fields in schema order; a question of Options alone has none.
+	Fields []Field `json:"fields,omitempty"`
+	// Unanswerable is one line saying why only the terminal can answer this question; empty when the card can.
+	Unanswerable string `json:"unanswerable,omitempty"`
+	// ToolCallID is the Copilot call that asked, for finding its answer handle.
+	ToolCallID string `json:"-"`
+}
+
+// FieldKind is how a form field is filled in.
+type FieldKind string
+
+const (
+	FieldChoice  FieldKind = "choice"  // one of Choices
+	FieldChoices FieldKind = "choices" // several of Choices
+	FieldBoolean FieldKind = "boolean"
+	FieldText    FieldKind = "text"
+	FieldNumber  FieldKind = "number" // Integer when only whole numbers fit
+	FieldUnknown FieldKind = "unknown"
+)
+
+// Field is one property of a Copilot form's requestedSchema.
+type Field struct {
+	Name     string    `json:"name"`
+	Title    string    `json:"title,omitempty"`
+	Kind     FieldKind `json:"kind"`
+	Required bool      `json:"required"`
+	Integer  bool      `json:"integer,omitempty"`
+	Choices  []Choice  `json:"choices,omitempty"`
+}
+
+// Choice is one value a choice field takes: Value is what the answer sends, Label what the card shows.
+type Choice struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
 }
 
 type Option struct {

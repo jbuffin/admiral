@@ -50,6 +50,9 @@ type Answer struct {
 	value map[string]any
 }
 
+// Value is what the answer sends as its result.
+func (a Answer) Value() map[string]any { return a.value }
+
 func AcceptElicitation(content map[string]any) Answer {
 	return Answer{HandleElicitation, map[string]any{"action": "accept", "content": content}}
 }
