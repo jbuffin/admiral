@@ -152,7 +152,7 @@ func (s *Service) dueCheck(ctx context.Context, sess sessionhost.Session, st *op
 }
 
 // autoMoor moors each live ship whose own turn has ended on a done report that has open PRs, or whose launch order has an
-// open one; a ship whose own PRs conflict is told to resolve them first.
+// open one; a ship whose own PRs conflict, or whose own checks fail or still run, is told to see to them first.
 func (s *Service) autoMoor(ctx context.Context) {
 	for _, sess := range s.sessions() {
 		if !sess.IsShip() || sess.PaneDead || sess.Options["scout"] != "" || sess.Options[sessionhost.OptReturning] != "" || s.beingHanded(sess) ||
@@ -189,12 +189,18 @@ func (s *Service) autoMoor(ctx context.Context) {
 	}
 }
 
-// moorOrResolve moors a done ship, or types the resolve prompt into it when a fresh read finds a conflict on its own PRs.
-// GitHub is read with no lock held, so Stop never waits for it.
+// moorOrResolve moors a done ship, or types a prompt into it when a fresh read finds a conflict on its own PRs, or else
+// own checks that are failing or still running. GitHub is read with no lock held, so Stop never waits for it.
 func (s *Service) moorOrResolve(ctx context.Context, sess sessionhost.Session, st *openState, prs []string) {
-	own, conflicts := s.ownConflicts(ctx, sess, prs)
+	own, answers := s.readOwn(ctx, sess, prs)
 	if ctx.Err() != nil {
 		return
+	}
+	prompt, holds := "", 0
+	if conflicts := moor.Conflicts(own, answers); len(conflicts) > 0 {
+		prompt, holds = moor.ResolvePrompt(own, conflicts), len(conflicts)
+	} else if checks := moor.HeldByChecks(own, answers); len(checks) > 0 {
+		prompt, holds = moor.ChecksPrompt(own, checks), len(checks)
 	}
 	s.mooredMu.Lock()
 	prompted := s.runState(sess).resolvePrompts
@@ -206,12 +212,12 @@ func (s *Service) moorOrResolve(ctx context.Context, sess sessionhost.Session, s
 		}
 	}
 	// With no stop id a later stop cannot be told from this one, so such a ship is never prompted.
-	if sess.Options[sessionhost.OptStopID] == "" || !moor.ResolveFirst(prompted, conflicts) {
+	if sess.Options[sessionhost.OptStopID] == "" || !moor.PromptFirst(prompted, holds) {
 		moorNow()
 		return
 	}
-	// A ship the prompt did not reach moors, so the moored poll covers its conflict.
-	if !s.promptResolve(ctx, sess, st, moor.ResolvePrompt(own, conflicts)) {
+	// A ship the prompt did not reach moors, so the moored poll covers its conflict or failing check.
+	if !s.promptResolve(ctx, sess, st, prompt) {
 		moorNow()
 	}
 }
@@ -235,7 +241,7 @@ func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, s
 	undo := s.markStopAnswered(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true}, "", "")
 	_, typed, err := s.TypeResume(sess.Name, prompt)
 	if err != nil {
-		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to resolve its conflicts: %v\n", sess.Name, err)
+		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to fix its PRs before it moors: %v\n", sess.Name, err)
 	}
 	if !typed || err != nil {
 		undo()
@@ -265,8 +271,8 @@ func (s *Service) rearm(sess sessionhost.Session, st *openState) {
 	st.tried = false
 }
 
-// ownConflicts reads the PRs the ship would moor on that it does not review, fresh, and returns them with their conflicts.
-func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, prs []string) (own []string, conflicts []moor.PRProblems) {
+// readOwn reads the PRs the ship would moor on that it does not review, fresh, and returns those still open with the answers.
+func (s *Service) readOwn(ctx context.Context, sess sessionhost.Session, prs []string) (own []string, answers map[string]moor.Status) {
 	s.mooredMu.Lock()
 	reviewing := s.reviewingOf(sess)
 	s.mooredMu.Unlock()
@@ -279,11 +285,11 @@ func (s *Service) ownConflicts(ctx context.Context, sess sessionhost.Session, pr
 	if gh == nil {
 		return own, nil
 	}
-	answers := moor.ReadMergeability(ctx, gh, own, s.MoorRetry)
-	// A PR that merged or closed since the report is no longer the ship's to resolve.
+	answers = moor.ReadMergeability(ctx, gh, own, s.MoorRetry)
+	// A PR that merged or closed since the report is no longer the ship's to fix.
 	own = slices.DeleteFunc(own, func(u string) bool { st, ok := answers[u]; return ok && st.State != "OPEN" })
 	s.checkStackBase(ctx, fleet, gh, moor.Record{Session: sess.Name, PRs: own}, answers)
-	return own, moor.Conflicts(own, answers)
+	return own, answers
 }
 
 // finishLocal ends each live local-only quick ship whose own turn has ended on a done report with no PRs: there is no PR

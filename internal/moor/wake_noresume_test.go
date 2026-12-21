@@ -1,4 +1,4 @@
-// A moored ship with no resume text wakes on its own for a merge conflict and for nothing else.
+// A moored ship with no resume text wakes on its own for a merge conflict or an own failing check, and for nothing else.
 package moor
 
 import (
@@ -47,31 +47,53 @@ func TestAShipWithNoResumeTextWakesForAStackThatConflictsWithItsBase(t *testing.
 	}
 }
 
-func TestTheRoundOfAShipWithNoResumeTextIsForItsLowestConflictingPR(t *testing.T) {
-	in := fixInput(failing("CI / test"), conflicting())
-	in.NoResume = true
+func TestAShipWithNoResumeTextWakesForAnOwnFailingCheckOnceAfterTheDebounce(t *testing.T) {
+	in := noResume(failing("CI / test"))
 
-	round, ok := DecideFixRound(in)
 	d := settled(t, in)
 
-	if !ok || round.PR != wpr2 {
-		t.Errorf("Fix round = %v on %q, want one on %s", ok, round.PR, wpr2)
+	if !d.Wake || d.PR != wpr1 || !reflect.DeepEqual(kinds(d), []EventKind{EventCheckFailed}) {
+		t.Fatalf("Wake = %v on %q with %v, want a wake on %s for the failing check", d.Wake, d.PR, kinds(d), wpr1)
 	}
-	if !d.Wake || d.PR != wpr2 {
-		t.Errorf("Wake = %v on %q, want a wake on %s", d.Wake, d.PR, wpr2)
+	in.State, in.Now = d.Next, wNow.Add(2*wDebounce)
+	in.Record.MooredAt = wNow.Add(wDebounce)
+	if first, again := polled(in); first.Wake || again.Wake {
+		t.Errorf("the same failing check woke the ship again: %+v", again)
 	}
 }
 
-func TestAShipWithNoResumeTextHasNoFixRoundWithoutAConflict(t *testing.T) {
-	in := fixInput(failing("CI / test"), behindStrict())
+func TestTheRoundOfAShipWithNoResumeTextIsForItsLowestPRWithAConflictOrFailingCheck(t *testing.T) {
+	for name, layers := range map[string][]Status{
+		"a failing check above a branch behind": {behindStrict(), failing("CI / test")},
+		"a conflict above a branch behind":      {behindStrict(), conflicting()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			in := fixInput(layers...)
+			in.NoResume = true
+
+			round, ok := DecideFixRound(in)
+			d := settled(t, in)
+
+			if !ok || round.PR != wpr2 {
+				t.Errorf("Fix round = %v on %q, want one on %s", ok, round.PR, wpr2)
+			}
+			if !d.Wake || d.PR != wpr2 {
+				t.Errorf("Wake = %v on %q, want a wake on %s", d.Wake, d.PR, wpr2)
+			}
+		})
+	}
+}
+
+func TestAShipWithNoResumeTextHasNoFixRoundForABranchBehindAlone(t *testing.T) {
+	in := fixInput(behindStrict())
 	in.NoResume = true
 
 	if round, ok := DecideFixRound(in); ok {
-		t.Errorf("Fix round on %q, want none with no conflict", round.PR)
+		t.Errorf("Fix round on %q, want none with no conflict or failing check", round.PR)
 	}
 }
 
-func TestAShipWithNoResumeTextDoesNotWakeWithoutAConflict(t *testing.T) {
+func TestAShipWithNoResumeTextDoesNotWakeWithoutAConflictOrFailingCheck(t *testing.T) {
 	review := wOpen()
 	review.Reviews = []Review{wRev("R1", wUser("jbuffin"), "CHANGES_REQUESTED", "rename it", wEv)}
 	for _, c := range []struct {
@@ -79,12 +101,11 @@ func TestAShipWithNoResumeTextDoesNotWakeWithoutAConflict(t *testing.T) {
 		st   Status
 	}{
 		{"a review that wakes a ship", review},
-		{"a failing check", failing("CI / test")},
 		{"behind a strict base", behindStrict()},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if first, second := polled(noResume(c.st)); first.Wake || second.Wake {
-				t.Errorf("woke: %+v then %+v, want no wake with no conflict", first, second)
+				t.Errorf("woke: %+v then %+v, want no wake with no conflict or failing check", first, second)
 			}
 		})
 	}
@@ -104,7 +125,7 @@ func TestAFreshReviewDoesNotDelayTheConflictWakeOfAShipWithNoResumeText(t *testi
 }
 
 func TestEventsThatDoNotWakeAShipWithNoResumeTextKeepTheirBookkeeping(t *testing.T) {
-	st := failing("CI / test")
+	st := behindStrict()
 	st.Reviews = []Review{wRev("R1", wUser("jbuffin"), "CHANGES_REQUESTED", "rename it", wEv)}
 	in := noResume(st)
 	cursor := Cursor{At: wT0}
@@ -117,8 +138,8 @@ func TestEventsThatDoNotWakeAShipWithNoResumeTextKeepTheirBookkeeping(t *testing
 		if d.Wake || !reflect.DeepEqual(got.Cursor, cursor) || !got.RoundStart.IsZero() {
 			t.Errorf("poll %d: Wake = %v, state = %+v, want no round and the cursor left at %+v", i+1, d.Wake, got, cursor)
 		}
-		if seen := got.Seen["check:abc:CI / test"]; !seen.Equal(wNow) {
-			t.Errorf("poll %d: the check was first seen at %v, want %v kept", i+1, seen, wNow)
+		if seen := got.Seen["behind"]; !seen.Equal(wNow) {
+			t.Errorf("poll %d: the branch was first seen behind at %v, want %v kept", i+1, seen, wNow)
 		}
 	}
 }

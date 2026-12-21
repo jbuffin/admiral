@@ -245,20 +245,71 @@ func (r *liveRig) reviews(t *testing.T, url string) {
 	})
 }
 
-func TestADoneShipIsNotHeldBackByWhatIsNoConflictOfItsOwn(t *testing.T) {
+func ownUnit(state string) moor.Status {
+	st := readyStatus()
+	st.Contexts = []moor.CheckContext{
+		{Kind: "CheckRun", Name: "lint", State: "SUCCESS", AppSlug: "github-actions", HasWorkflowRun: true},
+		{Kind: "CheckRun", Name: "unit", State: state, AppSlug: "github-actions", HasWorkflowRun: true},
+	}
+	return st
+}
+
+func TestADoneShipWhoseOwnChecksFailOrStillRunIsPromptedAndNotMoored(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		state, says string
+	}{
+		"still running": {"", "still running"},
+		"failing":       {"FAILURE", "failing"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newLiveRig(t, false)
+			r.gh.pollGitHub.set(livePR7, ownUnit(c.state))
+			r.done(t, livePR7)
+
+			r.stop(t)
+
+			r.prompted(t, livePR7, 0)
+			r.staysLive(t, "the ship moored on the stop it was just prompted at")
+			if got := r.typed(); !strings.Contains(got, c.says) || !strings.Contains(got, "--watch") {
+				t.Errorf("pane = %q, want the prompt to say the checks are %s and to wait for them", got, c.says)
+			}
+		})
+	}
+}
+
+func TestAShipPromptedAboutItsChecksMoorsOnceTheyPassAndItStopsAgain(t *testing.T) {
+	t.Parallel()
+	r := newLiveRig(t, false)
+	r.gh.pollGitHub.set(livePR7, ownUnit(""))
+	r.done(t, livePR7)
+	r.stop(t)
+	r.prompted(t, livePR7, 0)
+
+	r.gh.pollGitHub.set(livePR7, ownUnit("SUCCESS"))
+	r.anotherTurn(t)
+
+	r.waitMoored(t)
+	r.wantMooredLog(t)
+}
+
+func TestADoneShipIsNotHeldBackByWhatIsNoProblemOfItsOwn(t *testing.T) {
 	t.Parallel()
 	behind := readyStatus()
 	behind.MergeState, behind.StrictBase = "BEHIND", true
-	failing := readyStatus()
-	failing.Checks = "FAILURE"
-	failing.Contexts = []moor.CheckContext{{Kind: "CheckRun", Name: "unit", State: "FAILURE", Required: true}}
 	for name, c := range map[string]struct {
 		own      moor.Status
 		reviewed bool // the ship also carries a conflicting PR it reviews
 	}{
 		"behind a strict base":  {own: behind},
-		"a failing check":       {own: failing},
+		"its checks passed":     {own: ownUnit("SUCCESS")},
 		"a PR the ship reviews": {own: readyStatus(), reviewed: true},
+		"another app's check runs": {own: func() moor.Status {
+			st := readyStatus()
+			st.Contexts = []moor.CheckContext{{Kind: "CheckRun", Name: "bot", AppSlug: "some-app"}}
+			return st
+		}()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

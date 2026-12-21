@@ -13,7 +13,7 @@ const (
 	resolveUpper = "https://github.com/acme/widgets/pull/8"
 )
 
-func TestOnlyConflictsHoldAShipBackFromMooring(t *testing.T) {
+func TestOnlyAConflictIsAConflict(t *testing.T) {
 	failing := []CheckContext{{Kind: "CheckRun", Name: "unit", State: "FAILURE", Required: true}}
 	for name, c := range map[string]struct {
 		st   Status
@@ -163,6 +163,7 @@ func TestTheResolvePromptsListOnlyPlainPRURLs(t *testing.T) {
 	for name, got := range map[string]string{
 		"live ship":   ResolvePrompt(prs, nil),
 		"moored ship": MooredResolvePrompt(prs, nil, 1),
+		"checks":      ChecksPrompt(prs, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			if !strings.Contains(got, resolveLower) || !strings.Contains(got, ghes) {
@@ -176,14 +177,78 @@ func TestTheResolvePromptsListOnlyPlainPRURLs(t *testing.T) {
 }
 
 func TestAShipIsPromptedTwiceThenMoored(t *testing.T) {
-	conflicts := []PRProblems{{PR: resolveLower, Conflicts: true}}
 	for _, c := range []struct {
-		prompted  int
-		conflicts []PRProblems
-		want      bool
-	}{{0, conflicts, true}, {1, conflicts, true}, {2, conflicts, false}, {3, conflicts, false}, {0, nil, false}} {
-		if got := ResolveFirst(c.prompted, c.conflicts); got != c.want {
-			t.Errorf("ResolveFirst(%d, %d conflicts) = %v, want %v", c.prompted, len(c.conflicts), got, c.want)
+		prompted, holds int
+		want            bool
+	}{{0, 1, true}, {1, 1, true}, {2, 1, false}, {3, 1, false}, {0, 0, false}} {
+		if got := PromptFirst(c.prompted, c.holds); got != c.want {
+			t.Errorf("PromptFirst(%d, %d) = %v, want %v", c.prompted, c.holds, got, c.want)
+		}
+	}
+}
+
+func TestOwnChecksThatFailOrStillRunHoldAShipBackFromMooring(t *testing.T) {
+	ci := func(state string) CheckContext {
+		return CheckContext{Kind: "CheckRun", Name: "unit", State: state, AppSlug: "github-actions", HasWorkflowRun: true}
+	}
+	outside := CheckContext{Kind: "CheckRun", Name: "lint-bot", AppSlug: "some-app"}
+	required := func(state string) CheckContext {
+		return CheckContext{Kind: "StatusContext", Name: "ci/build", State: state, Required: true}
+	}
+	for name, c := range map[string]struct {
+		st   Status
+		want []ChecksHold
+	}{
+		"an own check still running":       {Status{State: "OPEN", Contexts: []CheckContext{ci("SUCCESS"), ci("")}}, []ChecksHold{{PR: resolveLower, Running: true}}},
+		"an own check failing":             {Status{State: "OPEN", Contexts: []CheckContext{ci("FAILURE")}}, []ChecksHold{{PR: resolveLower, Failing: true}}},
+		"one failing and one running":      {Status{State: "OPEN", Contexts: []CheckContext{ci("FAILURE"), ci("")}}, []ChecksHold{{PR: resolveLower, Failing: true, Running: true}}},
+		"a required status still pending":  {Status{State: "OPEN", Contexts: []CheckContext{required("PENDING")}}, []ChecksHold{{PR: resolveLower, Running: true}}},
+		"a required status failing":        {Status{State: "OPEN", Contexts: []CheckContext{required("ERROR")}}, []ChecksHold{{PR: resolveLower, Failing: true}}},
+		"every own check passed":           {Status{State: "OPEN", Contexts: []CheckContext{ci("SUCCESS"), ci("SKIPPED")}}, nil},
+		"only another app's check running": {Status{State: "OPEN", Contexts: []CheckContext{outside}}, nil},
+		"no checks":                        {Status{State: "OPEN"}, nil},
+		"merged while one still runs":      {Status{State: "MERGED", Contexts: []CheckContext{ci("")}}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := HeldByChecks([]string{resolveLower}, map[string]Status{resolveLower: c.st}); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("held = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTheChecksPromptMarksEachHeldPRSaysToWaitInTheForegroundAndHoldsNoCheckName(t *testing.T) {
+	got := ChecksPrompt([]string{resolveLower, resolveUpper}, []ChecksHold{{PR: resolveUpper, Failing: true, Running: true}})
+
+	low := strings.ToLower(got)
+	for _, w := range []string{"gh pr checks <url> --watch", "foreground", "background", "fix the cause", "push", "done report", "end your turn"} {
+		if !strings.Contains(low, w) {
+			t.Errorf("prompt lacks %q: %q", w, got)
+		}
+	}
+	if l := linesNaming(got, resolveUpper); len(l) != 1 || !strings.Contains(l[0], "failing") || !strings.Contains(l[0], "running") {
+		t.Errorf("%s's line = %q, want it to say its checks are failing and running", resolveUpper, l)
+	}
+	if l := linesNaming(got, resolveLower); len(l) != 1 || strings.Contains(l[0], "check") {
+		t.Errorf("%s's line = %q, want it listed with no check problem", resolveLower, l)
+	}
+	if strings.Contains(got, "unit") {
+		t.Errorf("prompt holds a check name: %q", got)
+	}
+}
+
+func TestTheMooredPromptForAFailingCheckSaysToReadItsLogAndWaitForTheChecks(t *testing.T) {
+	got := MooredResolvePrompt([]string{resolveLower}, []PRProblems{{PR: resolveLower, FailingChecks: []string{"sentinel-check-name"}}}, 2)
+
+	low := strings.ToLower(got)
+	for _, w := range []string{"failing checks", "--log-failed", "fix the cause", "feedback-2.md", "gh pr checks <url> --watch", "done report"} {
+		if !strings.Contains(low, w) {
+			t.Errorf("prompt lacks %q: %q", w, got)
+		}
+	}
+	for _, w := range []string{"sentinel-check-name", "rebase that branch"} {
+		if strings.Contains(low, w) {
+			t.Errorf("prompt holds %q with no conflict: %q", w, got)
 		}
 	}
 }

@@ -1,4 +1,4 @@
-// A ship with no resume text is woken for a conflict with Admiral's own prompt, on its own or by Fix.
+// A ship with no resume text is woken for a conflict or an own failing check with Admiral's own prompt, on its own or by Fix.
 package ships
 
 import (
@@ -198,20 +198,49 @@ func TestTheFixPromptForAStackNamesOnlyAValidBaseBranch(t *testing.T) {
 	}
 }
 
-func TestFixOnAShipWithNoResumeTextAndNoConflictAnswers409(t *testing.T) {
+func TestFixOnAShipWithNoResumeTextWhoseBranchIsOnlyBehindAnswers409(t *testing.T) {
 	t.Parallel()
 	a := newAnswerRig(t, 3)
-	st := moor.Status{State: "OPEN", Head: "h1", Mergeable: "MERGEABLE", MergeState: "BEHIND", StrictBase: true,
-		Contexts: []moor.CheckContext{{Kind: "CheckRun", Name: "ci", State: "FAILURE", AppSlug: "github-actions", HasWorkflowRun: true}}}
-	a.gh.set(wakePR, st)
+	a.gh.set(wakePR, moor.Status{State: "OPEN", Head: "h1", Mergeable: "MERGEABLE", MergeState: "BEHIND", StrictBase: true})
 	a.mooredResume(t, 0, "", 30*time.Minute)
 	a.s.PollMoored(context.Background())
 
 	if fix, has := a.listedFix(t); has {
-		t.Errorf("fix = %v, want none without a conflict", fix)
+		t.Errorf("fix = %v, want none without a conflict or failing check", fix)
 	}
 	if rec := a.fixRoute("saltpaw"); rec.Code != http.StatusConflict {
 		t.Errorf("fix = %d %s, want 409", rec.Code, rec.Body)
 	}
 	a.nothingStarted(t)
+}
+
+func TestAFailingCheckWakesAShipWithNoResumeTextWithAdmiralsOwnPrompt(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 3)
+	r.s.WakeDebounce = time.Nanosecond
+	g := r.polling()
+	st := moor.Status{State: "OPEN", Head: "h1", Mergeable: "MERGEABLE", MergeState: "BLOCKED",
+		Contexts: []moor.CheckContext{{Kind: "CheckRun", Name: checkMarker, State: "FAILURE", AppSlug: "github-actions", HasWorkflowRun: true}}}
+	g.set(wakePR, st)
+	r.mooredResume(t, 0, "", 30*time.Minute)
+
+	r.s.PollMoored(context.Background()) // sees the failing check
+	r.s.PollMoored(context.Background())
+
+	if r.stillMoored(t) {
+		t.Fatal("the ship is still moored after its failing check waited out the debounce")
+	}
+	argv, _ := r.started(t, 1)
+	got := prompt(argv)
+	for _, want := range []string{wakePR + " has failing checks", "--log-failed", "gh pr checks <url> --watch", "done report"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt = %q, want it to contain %q", got, want)
+		}
+	}
+	if strings.Contains(got, checkMarker) {
+		t.Errorf("prompt = %q, want the check's name only in the feedback file", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.checkout, ".admiral", "untrusted", "feedback-1.md")); !strings.Contains(string(b), checkMarker) {
+		t.Errorf("feedback-1.md = %q, want it to name the failing check", b)
+	}
 }
