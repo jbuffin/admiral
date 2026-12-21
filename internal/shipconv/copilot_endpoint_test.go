@@ -501,7 +501,7 @@ func TestACardTapRepeatingARuleAnsweredItemTypesNothing(t *testing.T) {
 		"event": json.RawMessage(toolStartLine("ev-1", callOf("req-1")))}})
 	peer.asks("req-1", nil, "go test")
 	peer.decided("req-1", "approve-once", true)
-	<-r.ruled
+	received(t, r.ruled, "the rule's answer")
 	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
 	done := fmt.Sprintf(`{"type":"tool.execution_complete","id":"ev-1-done","parentId":null,"timestamp":"2026-01-02T03:04:09.000Z","data":{"toolCallId":%q,"success":true,"result":{"content":"ok"}}}`, callOf("req-1"))
 	appendTo(t, r.path, done+"\n")
@@ -517,6 +517,30 @@ func TestACardTapRepeatingARuleAnsweredItemTypesNothing(t *testing.T) {
 	peer.asks("req-2", nil, "rm")
 
 	got := <-e.postFor("allow", "ev-1", "")
+	if got.body["answered"] != false || got.body["outcome"] != "answered_in_terminal" {
+		t.Errorf("the tap replied %d %v, want it already answered", got.code, got.body)
+	}
+	if keys := e.keysRead(); keys != "" {
+		t.Errorf("the tap typed %q into the pane", keys)
+	}
+}
+
+func TestACardTapInALaterRoundRepeatingAnUnwatchedRuleAnswerTypesNothing(t *testing.T) {
+	r := newRuledShip(t, "shell(go test)")
+	e := endpointPane(t, r.f)
+	r.f.svc.RuleSettled = e.svc.RuleSettled
+	r.f.svc.liveRound = func(ships.Ship) int { return 1 }
+	r.start(t)
+	peer := r.dialed(t)
+
+	peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid,
+		"event": json.RawMessage(toolStartLine("ev-1", callOf("req-1")))}})
+	peer.asks("req-1", nil, "go test")
+	peer.decided("req-1", "approve-once", true)
+	received(t, r.ruled, "the rule's answer")
+	peer.asks("req-2", nil, "rm")
+
+	got := <-e.postFor("allow", "r1:ev-1", "")
 	if got.body["answered"] != false || got.body["outcome"] != "answered_in_terminal" {
 		t.Errorf("the tap replied %d %v, want it already answered", got.code, got.body)
 	}
