@@ -72,6 +72,16 @@ func (s *Service) openPRsOf(session string) []string {
 	return nil
 }
 
+// reportResult is the result of the ship's latest report as last read, or "".
+func (s *Service) reportResult(session string) string {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	if st := s.open[session]; st != nil {
+		return st.result
+	}
+	return ""
+}
+
 // openHeadsOf is the head branches of a live ship's report PRs; the map is replaced, never changed.
 func (s *Service) openHeadsOf(session string) map[string]string {
 	s.openMu.Lock()

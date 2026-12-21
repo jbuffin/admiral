@@ -59,7 +59,7 @@ func (s *Service) addPRNotice(name, text string) (state.AdmiralBotMessage, bool)
 	if !ok || sess.Options["scout"] != "" || sess.Options["fleet"] == "" {
 		return state.AdmiralBotMessage{}, false
 	}
-	if st := s.ship(sess).Status; st != StatusUnderway && st != StatusNeedsYou {
+	if !IsLive(s.ship(sess).Status) {
 		return state.AdmiralBotMessage{}, false
 	}
 	msg, code, why := s.storeMessage(name, state.AdmiralBotMessage{Fleet: sess.Options["fleet"], Text: text, Notice: true})

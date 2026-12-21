@@ -132,7 +132,7 @@ func (s *Service) serveDirs(w http.ResponseWriter, r *http.Request) {
 	for i, e := range entries {
 		out[i] = dirEntry{Entry: e}
 		for _, sh := range live {
-			if sh.Dir == e.Path && (sh.Status == ships.StatusUnderway || sh.Status == ships.StatusNeedsYou) {
+			if sh.Dir == e.Path && ships.IsLive(sh.Status) {
 				out[i].ShipsHere++
 			}
 		}

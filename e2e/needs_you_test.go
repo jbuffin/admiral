@@ -194,7 +194,7 @@ func TestHooksSetNeedsYouAndUnderway(t *testing.T) {
 	for _, h := range []string{"claude", "codex", "copilot"} {
 		s := w.launchIn("f", h, "s1"+h)
 		w.waitFile(s.Session, "recorded")
-		waitStatus(t, ws, s.Session, "needs_you")
+		waitStatus(t, ws, s.Session, "standing_by")
 		waitStatus(t, ws, s.Session, "underway")
 		if got := statusOf(w.in.ships(t), s.Session); got != "underway" {
 			t.Errorf("%s ship after its working hook: GET status = %q, want underway", h, got)
@@ -346,7 +346,7 @@ func TestInputSeenClearsNeedsYou(t *testing.T) {
 	w.start()
 	s := w.launchIn("f", "claude", "s4")
 	w.waitFile(s.Session, "cues-done")
-	w.in.waitStatusList(t, s.Session, "needs_you")
+	w.in.waitStatusList(t, s.Session, "standing_by")
 	w.mustTmux("set-option", "-p", "-t", s.Session, "@admiral-reason", "stop")
 
 	if code := w.inputSeen(s.Session); code/100 != 2 {
@@ -370,7 +370,7 @@ func TestInputSeenClearsNeedsYou(t *testing.T) {
 
 	ws := dialWS(t, w.in.instance)
 	w.setPaneState(s.Session, "needs_you")
-	waitStatus(t, ws, s.Session, "needs_you")
+	waitStatus(t, ws, s.Session, "standing_by")
 }
 
 func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
@@ -380,7 +380,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	w.start()
 	s := w.launchIn("f", "claude", "s4seen")
 	w.waitFile(s.Session, "cues-done")
-	w.in.waitStatusList(t, s.Session, "needs_you")
+	w.in.waitStatusList(t, s.Session, "standing_by")
 	w.mustTmux("set-option", "-p", "-t", s.Session, "@admiral-reason", "stop")
 	ws := dialWS(t, w.in.instance)
 	first := waitShipsMsg(t, ws, "the stop's start", func(l []shipJSON) bool {
@@ -404,7 +404,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	}
 	waitShipsMsg(t, ws, "the stop seen", func(l []shipJSON) bool {
 		sh, ok := shipIn(l, s.Session)
-		return ok && sh.Seen && sh.Status == "needs_you"
+		return ok && sh.Seen && sh.Status == "standing_by"
 	})
 	if got := w.paneState(s.Session); got != "needs_you" {
 		t.Errorf("after seen @admiral-state = %q, want needs_you", got)
@@ -417,7 +417,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	waitStatus(t, ws, s.Session, "underway")
 	w.setPaneState(s.Session, "needs_you")
 	next := waitShipsMsg(t, ws, "the next stop", func(l []shipJSON) bool {
-		return statusOf(l, s.Session) == "needs_you"
+		return statusOf(l, s.Session) == "standing_by"
 	})
 	if sh, _ := shipIn(next, s.Session); sh.Seen {
 		t.Errorf("a new stop came back seen")
@@ -502,7 +502,7 @@ func TestExitSailsOffOrAnchors(t *testing.T) {
 	// A ship that was waiting when it exited is anchored, not needs_you.
 	n3 := w.launchIn("waited", "claude", "s5wait")
 	w.waitPaneState(n3.Session, "needs_you") // a loaded runner starts the fake late
-	waitStatus(t, ws, n3.Session, "needs_you")
+	waitStatus(t, ws, n3.Session, "standing_by")
 	w.waitFile(n3.Session, "recorded")
 	w.touch(n3.Session, "go")
 	waitStatus(t, ws, n3.Session, "anchored")
@@ -562,7 +562,7 @@ func TestRestartKeepsAnchoredAndNeedsYou(t *testing.T) {
 	h := w.launchIn("hook", "claude", "s7h")
 	b := w.launchIn("bell", "codex", "s7b")
 	u := w.launchIn("busy", "claude", "s7u")
-	want := map[string]string{a.Session: "anchored", h.Session: "needs_you", b.Session: "needs_you", u.Session: "underway"}
+	want := map[string]string{a.Session: "anchored", h.Session: "standing_by", b.Session: "needs_you", u.Session: "underway"}
 	// One poll for all four: a WebSocket wait per ship would hang on a slow
 	// machine when an earlier wait had already read the message for a later ship.
 	w.in.waitShipsList(t, "all four ships in their statuses", func(l []shipJSON) bool {

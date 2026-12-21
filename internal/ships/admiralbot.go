@@ -97,7 +97,7 @@ func (s *Service) addMessage(r *http.Request, session, text string) (msg state.A
 		return refuse(http.StatusNotFound, "no ship "+session)
 	}
 	sh := s.ship(sess)
-	if sh.Status != StatusUnderway && sh.Status != StatusNeedsYou {
+	if !IsLive(sh.Status) {
 		return refuse(http.StatusConflict, "ship "+session+" is "+sh.Status+", so it isn't running: use wake_ship with the message instead")
 	}
 	if to, only := actor.AnswerableOf(r.Context()); only && (to.Session != session || to.FirstLaunched == "" || to.FirstLaunched != sh.FirstLaunched) {

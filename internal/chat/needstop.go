@@ -100,7 +100,7 @@ func (s *Service) settleStop(id string, byName map[string]ships.Ship) {
 	}
 	sh, listed := byName[r.Session]
 	switch {
-	case listed && sh.Status == ships.StatusNeedsYou && needcard.StopIdentity(sh) == r.Item && sh.Reason == r.Reason:
+	case listed && (sh.Status == ships.StatusNeedsYou || sh.Status == ships.StatusStandingBy) && needcard.StopIdentity(sh) == r.Item && sh.Reason == r.Reason:
 		// The stop still stands: a mark with no end to the stop (an Escape at an idle prompt) answers nothing.
 	case listed && sh.StopAnswered != nil && sh.StopAnswered.StopID == r.Item:
 		if sh.StopAnswered.Via == "admiralbot" {
@@ -108,7 +108,7 @@ func (s *Service) settleStop(id string, byName map[string]ships.Ship) {
 		} else {
 			n.settle(id, NeedAnswered, AnsweredInbox)
 		}
-	case !listed || sh.Status != ships.StatusNeedsYou && sh.Status != ships.StatusUnderway:
+	case !listed || !ships.IsLive(sh.Status):
 		n.settle(id, NeedMovedOn, "")
 	default:
 		n.settle(id, NeedSettledTerminal, "")

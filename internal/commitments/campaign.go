@@ -155,7 +155,9 @@ func (r *Runner) running(commitment, url string) bool {
 	return ok && isRunning(ship.Status)
 }
 
-func isRunning(status string) bool { return status == "underway" || status == "needs_you" }
+func isRunning(status string) bool {
+	return status == "underway" || status == "needs_you" || status == "standing_by"
+}
 
 // fleetHeld reports whether a With-you child is being worked or asked about in the fleet, across all its campaign commitments.
 func (r *Runner) fleetHeld(fleet string) bool {

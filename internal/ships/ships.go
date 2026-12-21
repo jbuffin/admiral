@@ -443,6 +443,9 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if _, reason, since, ok := wireStatus(sh.Status, sh.Crew); ok {
 		sh.Status, sh.Reason, sh.StopSince = StatusNeedsYou, reason, since
 	}
+	if StandsBy(sh.Status, sh.Reason, s.reportResult(sess.Name), sh.Crew) {
+		sh.Status = StatusStandingBy
+	}
 	if p, ok := s.State.Position(sess.Name); ok {
 		sh.Position = &p
 	}
@@ -1025,7 +1028,7 @@ func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Er
 		// towards refusing).
 		n := 0
 		for _, sh := range append(s.List(), s.Pending()...) {
-			if sh.Status == StatusUnderway || sh.Status == StatusNeedsYou {
+			if IsLive(sh.Status) {
 				n++
 			}
 		}

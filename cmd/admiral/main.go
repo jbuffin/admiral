@@ -493,7 +493,7 @@ func serve(args []string) error {
 	}
 	inboxService.Afloat = func(session string) bool {
 		sh, ok := shipService.Get(session)
-		return ok && (sh.Status == ships.StatusUnderway || sh.Status == ships.StatusNeedsYou)
+		return ok && ships.IsLive(sh.Status)
 	}
 	inboxService.TypeResume = shipService.TypeResume
 	inboxService.AwaitHost = func(ctx context.Context) (int, string) {

@@ -70,7 +70,7 @@ func TestShipPaneCannotKillAdmiralsTmuxServer(t *testing.T) {
 		w.touch(ship.Session, "go")
 		w.waitFile(ship.Session, "cues-done")
 		w.in.waitShipsList(t, "the ship to need you after a hook ran, as Admiral reports it", func(l []shipJSON) bool {
-			return byName(l)[ship.Name].Status == "needs_you"
+			return byName(l)[ship.Name].Status == "standing_by"
 		})
 	})
 
@@ -92,7 +92,7 @@ func TestShipPaneCannotKillAdmiralsTmuxServer(t *testing.T) {
 		w.touch(ship.Session, "go")
 		w.waitFile(ship.Session, "cues-done")
 		w.in.waitShipsList(t, "the ship to need you after a hook ran, as Admiral reports it", func(l []shipJSON) bool {
-			return byName(l)[ship.Name].Status == "needs_you"
+			return byName(l)[ship.Name].Status == "standing_by"
 		})
 	})
 }

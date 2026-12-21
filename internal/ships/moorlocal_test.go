@@ -69,6 +69,8 @@ func TestAShipThatIsNotDoneOrNotLocalOnlyIsNotFinishedByItsTurnEnding(t *testing
 				r.writeReport(t, c.report)
 			}
 			r.turn(t, "needs_you", "stop")
+			// The report is read on the pass after the stop, so the status settles before it holds.
+			waitUntil(t, "the ship to show "+c.want, func() bool { s, _, ok := r.wire(t); return ok && s.Status == c.want })
 			holdsFor(t, settleHold(), "the ship was ended or finished", func() bool {
 				s, _, ok := r.wire(t)
 				return ok && s.Status == c.want && !contains(r.eventNames(t), "finished")
