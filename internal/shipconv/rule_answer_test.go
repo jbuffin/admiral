@@ -310,6 +310,27 @@ func TestOnlyAShipKnownToBeUnrestrictedMayBeAnsweredByRule(t *testing.T) {
 	}
 }
 
+// A failed git call makes the repo key the checkout's path, which matches no rule of a repo with an origin.
+func TestARepoKeyReadThatFellBackToThePathIsReadAgain(t *testing.T) {
+	r := newRuledShip(t)
+	if err := r.store.Add("work", allowrules.Rule{Harness: "copilot", Repo: "octo/app", Rule: "shell(go test)"}); err != nil {
+		t.Fatal(err)
+	}
+	var reads atomic.Int32
+	r.f.svc.repoKey = func(dir string) string {
+		if reads.Add(1) == 1 {
+			return dir
+		}
+		return "octo/app"
+	}
+	r.f.svc.liveReadEvery = 20 * time.Millisecond
+	r.start(t)
+
+	peer := r.dialed(t)
+	peer.asks("req-1", nil, "go test")
+	peer.decided("req-1", "approve-once", true)
+}
+
 func TestARuleAddedWhileTheShipRunsAnswersItsNextPrompt(t *testing.T) {
 	r := newRuledShip(t)
 	r.start(t)

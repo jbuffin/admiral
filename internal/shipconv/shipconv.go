@@ -90,6 +90,7 @@ type Service struct {
 	// liveReadEvery is how often a running Codex ship's or boat's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+	repoKey       func(dir string) string // tests replace launcher.RepoKey
 
 	threads  codexThreads                     // where each Codex ship's thread is recorded
 	rollouts func(ships.Ship) (string, error) // tests replace the pane's rollouts list, which needs a live tmux

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"path/filepath"
 	"slices"
 	"time"
 
@@ -22,7 +23,14 @@ const ruleAnswerWait = 10 * time.Second
 type ruleRead struct {
 	launched, repo string
 	loc            where
-	at             time.Time
+	at, keyed      time.Time // when the ship was last located, and its repo key read
+}
+
+func (s *Service) repoKeyOf(sh ships.Ship) string {
+	if s.repoKey != nil {
+		return s.repoKey(ships.CheckoutOf(sh))
+	}
+	return launcher.RepoKey(ships.CheckoutOf(sh))
 }
 
 func (s *Service) allowStore() (*allowrules.Store, string, bool) {
@@ -70,9 +78,14 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 			continue
 		}
 		if !seen || r.launched != sh.Launched {
-			r = ruleRead{launched: sh.Launched, repo: launcher.RepoKey(ships.CheckoutOf(sh))}
+			r = ruleRead{launched: sh.Launched, repo: s.repoKeyOf(sh), keyed: time.Now()}
 		}
-		if slices.ContainsFunc(rules, func(rule allowrules.Rule) bool { return rule.Repo == r.repo }) {
+		ruled := func(rule allowrules.Rule) bool { return rule.Repo == r.repo }
+		// A failed git call leaves the checkout's path as the key, so a path that no rule names is read again.
+		if filepath.IsAbs(r.repo) && !slices.ContainsFunc(rules, ruled) && time.Since(r.keyed) >= s.readEvery() {
+			r.repo, r.keyed = s.repoKeyOf(sh), time.Now()
+		}
+		if slices.ContainsFunc(rules, ruled) {
 			every := s.readEvery()
 			if r.loc.port == 0 {
 				every = min(every, time.Second) // a ship just launched records its session a moment later
@@ -119,7 +132,7 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 	if !ok || launchedOf(where{ship: sh}) != l.of.launched {
 		return
 	}
-	rules, err := store.For(sh.Fleet, "copilot", launcher.RepoKey(ships.CheckoutOf(sh)))
+	rules, err := store.For(sh.Fleet, "copilot", s.repoKeyOf(sh))
 	if err != nil {
 		log.Printf("admiral: allow rules of fleet %s: %v", sh.Fleet, err)
 		return
