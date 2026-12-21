@@ -6,6 +6,7 @@ port, d, parent = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 log = threading.Lock()
 resumed = {}  # connection -> (its write lock, its session id), for the connections that did session.resume
 pending = {}  # requestId -> the elicitation.requested or permission.requested event still unanswered
+settled = set()  # permission requestIds already answered
 holding = threading.Lock()  # an answer checks and takes a pending request in one step
 
 
@@ -78,6 +79,23 @@ def complete(sid, asked, answer):
     push(done)
 
 
+def answer_permission(conn, params):
+    """The reply to a permission answer, and the prompt it settled, if any."""
+    request, kind = params["requestId"], params["result"].get("kind")
+    if conn not in resumed or resumed[conn][1] != params["sessionId"]:
+        return {"error": {"code": -32602, "message": "Session not resumed"}}, None
+    if kind not in ("approve-once", "reject"):
+        return {"error": {"code": -32602, "message": "Unsupported result kind"}}, None
+    with holding:
+        if request in settled:
+            return {"result": {"success": False}}, None
+        asked = take("permission.requested", request)
+        if not asked:
+            return {"error": {"code": -32603, "message": "Request not found"}}, None
+        settled.add(request)
+    return {"result": {"success": True}}, asked
+
+
 def serve(conn):
     lock = threading.Lock()
     attached = False  # outlives session.detach, so the close is still recorded
@@ -108,13 +126,9 @@ def serve(conn):
                 reply["result"] = {"items": [{"requestId": e["data"]["requestId"], "request": e["data"]["promptRequest"]}
                                              for e in held("permission.requested")]}
             elif method == "session.permissions.handlePendingPermissionRequest":
-                with holding:
-                    asked = take("permission.requested", params["requestId"])
-                if asked:
-                    reply["result"] = {"success": True}
-                    line = json.dumps({"method": method, "requestId": params["requestId"], "result": params["result"]})
-                else:
-                    reply = {"error": {"code": -32603, "message": "Request not found"}}
+                # Logged whatever the reply, so a test sees a second or a refused answer.
+                line = json.dumps({"method": method, "requestId": params["requestId"], "result": params["result"]})
+                reply, asked = answer_permission(conn, params)
             record("ui-server-calls", line)
             send(conn, lock, {"id": msg["id"], **reply})
             if method == "session.resume":
