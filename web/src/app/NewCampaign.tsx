@@ -1,13 +1,13 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, createCampaign, draftCampaign, fetchFleetRepos, fetchSettings, fetchSources, LAUNCH_TIMEOUT_MS, type Result } from './api';
+import { createCampaign, draftCampaign, fetchFleetRepos, fetchSettings, fetchSources, launchInFleet, LAUNCH_TIMEOUT_MS, type Result } from './api';
 import { Button } from './Button';
 import type { Campaign } from './campaign';
 import { openCampaign } from './campaignsLink';
 import { capabilitiesLoadedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import type { DraftingPick } from './draftingPick';
 import { draftingOff, MAX_PROSE_RUNES } from './filing';
-import { type FleetAddress, type LocalFleet } from './fleetAddress';
+import type { FleetAddress } from './fleetAddress';
 import { otherStation } from './shipAddress';
 import { CheckoutSelect, cap, DockPicker } from './LaunchPickers';
 import { accountForHost, type CreateBody, initialProject, projectChoices, safeHref, sourceHost, textCampaignNote, type Project } from './makeCampaign';
@@ -38,7 +38,7 @@ export interface Confirmed {
 }
 
 interface TextProps {
-  fleet: LocalFleet;
+  fleet: FleetAddress;
   text: string;
   onText: (t: string) => void;
   onBack: () => void;
@@ -165,7 +165,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
     setBusy(true);
     onBusy(true);
     setLaunchError('');
-    const r = await call<{ ship: { session: string } }>('POST', '/ships', { drafting: true, fleet: fleet.key, harness: pick.harness, dir: pick.dir, text, skill: { kind: 'skill', name: pick.name } }, undefined, { timeoutMs: LAUNCH_TIMEOUT_MS });
+    const r = await launchInFleet<{ ship: { session: string } }>(fleet, { drafting: true, fleet: fleet.key, harness: pick.harness, dir: pick.dir, text, skill: { kind: 'skill', name: pick.name } }, { timeoutMs: LAUNCH_TIMEOUT_MS });
     if (!live.current) return;
     setBusy(false);
     onBusy(false);
@@ -309,13 +309,13 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     onBusy(true);
     setError('');
     const create: CreateBody = { repo: project.repo, host: project.host, fleet: fleet.key, title, body, issues: [] };
-    const r = onCreate ? await onCreate({ repo: project.repo, title, body }) : await createCampaign<Campaign>(create);
+    const r = onCreate ? await onCreate({ repo: project.repo, title, body }) : await createCampaign<Campaign>(create, otherStation(fleet));
     if (!alive.current) return;
     onBusy(false);
     if (r.ok) {
       if (!onCreate) {
         remember(project.id);
-        openCampaign(r.data as Campaign);
+        openCampaign(r.data as Campaign, fleet.station);
         onCreated?.();
       }
       return onClose();

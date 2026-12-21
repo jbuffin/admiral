@@ -102,6 +102,8 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPut, name: "campaigns/{id}/work-repo", maxAnswer: maxTree},
 	{method: http.MethodGet, name: "fleets/{key}/campaigns/search", slow: true},
 	{method: http.MethodPost, name: "fleets/{key}/campaigns/draft", slow: true},
+	{method: http.MethodGet, name: "fleets/{key}/drafting"},
+	{method: http.MethodPut, name: "fleets/{key}/drafting"},
 
 	{method: http.MethodGet, name: "sources"},
 	{method: http.MethodGet, name: "sources/{key}/page", maxAnswer: maxPage},

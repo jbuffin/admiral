@@ -108,6 +108,10 @@ describe("another station's fleet", () => {
   test("Next reads that station's repos, sources and settings and creates the campaign there", async () => {
     const { sentTo, bodies } = await start();
     await toTextStep('pool work');
+    // A saved drafting skill makes the step launch a ship; Next and Draft are the no-skill path.
+    const skill = await screen.findByRole('combobox', { name: 'Drafting skill' });
+    await waitFor(() => expect((skill as HTMLSelectElement).value).toBe('wayfinder'));
+    fireEvent.change(skill, { target: { value: '' } });
     fireEvent.click(await screen.findByRole('button', { name: /^(Draft|Next)$/ }));
     const title = (await screen.findByRole('textbox', { name: 'Title' })) as HTMLInputElement;
     await waitFor(() => expect(title.disabled).toBe(false));

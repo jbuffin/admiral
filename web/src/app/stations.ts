@@ -79,6 +79,9 @@ export const lacks = (missing: string[], feature: StationFeature): boolean => mi
 /** The line that says a station is offline, wherever its ships or items are shown. */
 export const offlineReason = (station: string): string => `${stationName(station)} is offline`;
 
+/** The station is paired and the stations list says it is not answering. */
+export const listedOffline = (id: string): boolean => known.value.others.some((s) => s.id === id && !s.online);
+
 /** Why a relayed action on this station's ship or Inbox item is off: the station is offline, or online and lacks what relaying needs. */
 export const relayReason = (station: string | undefined): string | undefined =>
   station && offlineStation(station) ? offlineReason(station) : station && needsUpdate(station, 'relayedAction') ? needsUpdateReason(stationName(station)) : undefined;

@@ -5,7 +5,8 @@ import { Icon } from './Icon';
 import { isReference } from './makeCampaign';
 import { useDraftingPick, saveDraftingSkill } from './draftingPick';
 import { fleetSearch } from './fleets';
-import { localFleet, type FleetAddress } from './fleetAddress';
+import type { FleetAddress } from './fleetAddress';
+import { listedOffline, offlineReason, relayReason } from './stations';
 import { go } from './router';
 import { ConfirmStep, TextStep, type Confirmed, type Filed } from './NewCampaign';
 import { shipPath } from './shipAddress';
@@ -59,8 +60,7 @@ function Group({ caption, hits, busy, onPick }: { caption: string; hits: Hit[]; 
 export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: () => void }) {
   // A config reload hands in a new object for the same fleet, which must not restart the search.
   const address = useMemo(() => ({ station: fleet.station, key: fleet.key }), [fleet.station, fleet.key]);
-  // A drafting ship starts only on this station.
-  const local = localFleet(address);
+  const away = address.station && listedOffline(address.station) ? offlineReason(address.station) : relayReason(address.station);
   const [q, setQ] = useState('');
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [error, setError] = useState('');
@@ -70,7 +70,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
   const [text, setText] = useState('');
   const [confirmed, setConfirmed] = useState<Confirmed | null>(null);
   const [filed, setFiled] = useState<Filed | null>(null);
-  const drafting = useDraftingPick(local ?? { key: '' }, step !== 'search');
+  const drafting = useDraftingPick(address, step !== 'search');
   const input = useRef<HTMLInputElement>(null);
   const dialog = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -144,16 +144,14 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
               <Group caption="Open parent issues in this fleet" hits={list} busy={busy} onPick={pick} />
             )}
             {typed && hits && list.length === 0 && !error ? <p class="note">No issue in this fleet matches.</p> : null}
-            {local ? (
-              <button type="button" class="ac-row ac-new" disabled={busy} onClick={startNew}>
-                <Icon name="plus" size={16} />
-                <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
-              </button>
-            ) : null}
+            <button type="button" class="ac-row ac-new" disabled={busy || !!away} title={away} onClick={startNew}>
+              <Icon name="plus" size={16} />
+              <span>{typed ? `Start a new campaign: '${q.trim()}'` : 'Start a new campaign'}</span>
+            </button>
           </div>
-        ) : step === 'text' && local ? (
+        ) : step === 'text' ? (
           <TextStep
-            fleet={local}
+            fleet={address}
             text={text}
             onText={setText}
             onBack={() => setStep('search')}
@@ -164,13 +162,13 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
             onBusy={setBusy}
             pick={drafting}
             onLaunched={(session, skill) => {
-              void saveDraftingSkill(local, skill);
-              go(shipPath({ session }), fleetSearch.value);
+              void saveDraftingSkill(address, skill);
+              go(shipPath({ station: address.station, session }), fleetSearch.value);
               onClose();
             }}
           />
-        ) : confirmed && local ? (
-          <ConfirmStep fleet={local} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(local, '') : undefined} />
+        ) : confirmed ? (
+          <ConfirmStep fleet={address} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(address, '') : undefined} />
         ) : null}
       </div>
     </div>
