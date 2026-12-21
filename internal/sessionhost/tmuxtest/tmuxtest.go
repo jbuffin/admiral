@@ -50,6 +50,7 @@ if [ -e "$sock.hang" ]; then
 fi
 for a in "$@"; do
 	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
+	if [ -f "$sock.once-$a" ]; then cat "$sock.once-$a" >&2; rm -f "$sock.once-$a"; exit 1; fi
 	if [ -e "$sock.hang-$a" ]; then
 		: >"$sock.blocked"
 		echo x >>"$sock.attempts-$a"
@@ -118,6 +119,12 @@ func (f *Fake) Mute(sock string) { f.t.Helper(); f.arm(sock, ".mute", "") }
 func (f *Fake) FailCommand(sock, command, stderr string) {
 	f.t.Helper()
 	f.arm(sock, ".fail-"+command, stderr+"\n")
+}
+
+// FailCommandOnce is FailCommand for only the next call on sock that has command among its arguments.
+func (f *Fake) FailCommandOnce(sock, command, stderr string) {
+	f.t.Helper()
+	f.arm(sock, ".once-"+command, stderr+"\n")
 }
 
 // HangCommand is Hang for the calls on sock that run command.

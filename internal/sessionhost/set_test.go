@@ -241,6 +241,25 @@ func TestEnsureStartsAGoneMemberAgain(t *testing.T) {
 	}
 }
 
+func TestEnsureStartsAFleetServerAgainWhenItsFirstTryGotNoPty(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a := r.fleetSock("a")
+	fake := tmuxtest.New(t, r.home)
+	fake.FailCommandOnce(a, "-C", "create window failed: "+noPty)
+	r.set = NewSet(fake.Path, r.home, r.station)
+	r.set.pollEvery, r.set.retryEvery = testPoll, testPoll
+	r.start()
+
+	if err := r.set.Ensure(r.ctx, a); err != nil {
+		t.Fatalf("Ensure after one start that got no pty: %v", err)
+	}
+	if !r.answers(a) || r.set.State(a) != MemberUp {
+		t.Errorf("after Ensure: answers = %v, State = %v; want a server, up", r.answers(a), r.set.State(a))
+	}
+}
+
 func TestEnsureStartsAFleetServerThatIsNotThere(t *testing.T) {
 	t.Parallel()
 	r := newFleetRig(t)
