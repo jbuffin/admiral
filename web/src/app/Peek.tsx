@@ -174,7 +174,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           ) : null}
           {chat && !notice && !questionLocked ? (
             <Actions class="peek-actions">
-              <Button label="Dismiss" busyLabel="Dismissing" disabled={draft.sending} onClick={() => void dismiss()} />
+              <Button label="Dismiss" busyLabel="Dismissing" busy={draft.sending} onClick={() => void dismiss()} />
             </Actions>
           ) : null}
         </>
