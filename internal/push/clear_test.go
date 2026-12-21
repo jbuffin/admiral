@@ -117,7 +117,7 @@ func TestOneInboxItemAnsweredClearsOnlyItsOwnTag(t *testing.T) {
 func TestANeedsYouStopThatPushedClearsOnceWhenAnsweredOrMovedOn(t *testing.T) {
 	for name, next := range map[string]ships.Ship{
 		"answered":      working("Dory"),
-		"finished turn": needsYou("Dory", "stop"),
+		"finished turn": standingBy("Dory"),
 		"anchored":      ship("Dory", ships.StatusAnchored, ""),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -322,7 +322,7 @@ func TestAKeyDroppedForNotifyOffOrNotPushingNeverClears(t *testing.T) {
 
 func TestAFinishedTurnThatNeverPushedNeverClears(t *testing.T) {
 	r := newRig(t).started([]ships.Ship{working("Dory")}, nil)
-	r.w.Ships([]ships.Ship{needsYou("Dory", "stop")})
+	r.w.Ships([]ships.Ship{standingBy("Dory")})
 	r.w.Ships([]ships.Ship{working("Dory")})
 	if got := r.rec.Events(); len(got) != 0 {
 		t.Errorf("a finished turn made %+v, want nothing", got)

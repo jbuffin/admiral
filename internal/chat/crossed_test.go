@@ -54,8 +54,8 @@ func TestTheRunningFleetsBriefOmitsACrossedShipItsOwnShipsStay(t *testing.T) {
 	r := newBriefRig(t)
 	r.set(func() {
 		r.ships = []ships.Ship{
-			crossed(ships.Ship{Session: "s1", Name: "far-gull", Fleet: "work", Status: ships.StatusNeedsYou, Reason: "stop"}, thereStation, "alpha"),
-			{Session: "s2", Name: "calm-otter", Fleet: "work", Status: ships.StatusNeedsYou, Reason: "stop"},
+			crossed(ships.Ship{Session: "s1", Name: "far-gull", Fleet: "work", Status: "standing_by", Reason: "stop"}, thereStation, "alpha"),
+			{Session: "s2", Name: "calm-otter", Fleet: "work", Status: "standing_by", Reason: "stop"},
 		}
 	})
 	r.post(t, "/api/chat/notes", `{"text":"anchor"}`, "work")

@@ -13,6 +13,10 @@ func stop(session, reason string) ships.Ship {
 	return ships.Ship{Session: session, Status: "needs_you", Reason: reason}
 }
 
+func standingBy(session string) ships.Ship {
+	return ships.Ship{Session: session, Status: "standing_by", Reason: "stop", StopSince: "2026-12-01T10:00:00Z"}
+}
+
 func TestCount(t *testing.T) {
 	seen := stop("a", "idle")
 	seen.Seen = true
@@ -45,6 +49,8 @@ func TestCount(t *testing.T) {
 		{"a needs-you ship, a question and a notice", []ships.Ship{stop("a", "idle")}, []inbox.Item{question, notice}, 2},
 		{"every non-notice kind counts", nil, []inbox.Item{question, review, notice}, 2},
 		{"a notice never counts", nil, []inbox.Item{notice}, 0},
+		{"a standing-by ship does not count", []ships.Ship{standingBy("a")}, nil, 0},
+		{"a standing-by ship beside a needs-you stop and a question counts only those", []ships.Ship{standingBy("a"), stop("b", "idle")}, []inbox.Item{question}, 2},
 		{"a seen stop still counts", []ships.Ship{seen}, nil, 1},
 		{"a ship needing you for its crew counts only its waiting boats", []ships.Ship{crewHolder}, nil, 2},
 		{"a waiting boat on an underway ship counts", []ships.Ship{underwayWithBoat}, nil, 1},
