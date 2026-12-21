@@ -188,3 +188,189 @@ test('a terminal card with no why shows only its title and button', () => {
   expect(screen.getByText('Answer this in the terminal')).toBeTruthy();
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+// The answer path over the ship's UI server: the feedback box, the answer body and the outcomes.
+type Call = NonNullable<AnswerCard & { kind: 'permission' }['call']>;
+const serverCall = (over: { id?: string; answerable?: boolean; done?: boolean; approving?: boolean; extra?: object } = {}): Call => ({
+  id: over.id ?? 'toolu_1',
+  kind: 'tool_call',
+  tool: { name: 'Bash', done: over.done ?? false, approving: over.approving ?? true, answerable: over.answerable ?? true, ...over.extra },
+});
+const copilotAsking = (call?: Call): AnswerCard => ({ kind: 'permission', tool: 'Bash', reason: 'notification:permission_prompt', call });
+const feedbackBox = () => screen.queryByRole('textbox') as HTMLTextAreaElement | null;
+const typeFeedback = (text: string) => {
+  expect(feedbackBox(), 'the feedback box').not.toBeNull();
+  fireEvent.input(feedbackBox()!, { target: { value: text } });
+};
+const view = (card: AnswerCard, session: string) => <AnswerCardView card={card} ship={{ session }} openTerminal={() => undefined} />;
+
+/** Answers every POST with `reply`, and records the parsed bodies. */
+function answers(reply: object, status = 200) {
+  const bodies: Record<string, unknown>[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_path: string, init: RequestInit = {}) => {
+    if (init.method === 'POST') bodies.push(JSON.parse(String(init.body)));
+    return new Response(JSON.stringify(reply), { status });
+  }));
+  return bodies;
+}
+
+test.each([
+  ['the server holds a handle for the call', copilotAsking(serverCall()), true],
+  ['the call is not answerable', copilotAsking(serverCall({ answerable: false })), false],
+  ['the call is done', copilotAsking(serverCall({ done: true })), false],
+  ['the card names no call', copilotAsking(), false],
+])('the feedback box shows only when the server can take it: %s', (_name, card, shown) => {
+  render(view(card, 'card-box'));
+
+  expect(feedbackBox() !== null).toBe(shown);
+  if (shown) expect(feedbackBox()!.getAttribute('maxlength')).toBe('2000');
+});
+
+test.each([
+  ['with a handle', serverCall()],
+  ['without one', serverCall({ answerable: false })],
+])('the card offers only Allow once and Deny, never an approval for the session, even when the prompt could offer one, %s', (_name, call) => {
+  const offering = serverCall({ answerable: call.tool!.answerable, extra: { canOfferSessionApproval: true } });
+  render(view(copilotAsking(offering), 'card-no-session'));
+
+  expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Allow once', 'Deny']);
+  expect(screen.queryByText(/always|for (the|this) session/i)).toBeNull();
+});
+
+test('an answer for a card with a call names the call by id, with or without the server path', async () => {
+  const bodies = answers({ answered: true, sent: 'keys' });
+  render(view(copilotAsking(serverCall({ id: 'toolu_keys', answerable: false })), 'card-item'));
+
+  fireEvent.click(allowOnce());
+  await waitFor(() => expect(bodies).toHaveLength(1));
+
+  expect(bodies[0]).toEqual({ card: 'permission', reason: 'notification:permission_prompt', choice: 'allow', item: 'toolu_keys' });
+});
+
+test('Deny sends the typed feedback trimmed, and nothing when there is none', async () => {
+  const bodies = answers({ answered: true, sent: 'server' });
+  const { unmount } = render(view(copilotAsking(serverCall({ id: 'toolu_fb' })), 'card-deny-fb'));
+
+  typeFeedback('  Use rg, not grep.  \n');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  expect(bodies[0]).toEqual({ card: 'permission', reason: 'notification:permission_prompt', choice: 'deny', item: 'toolu_fb', feedback: 'Use rg, not grep.' });
+  unmount();
+
+  render(view(copilotAsking(serverCall({ id: 'toolu_fb' })), 'card-deny-blank'));
+  typeFeedback('   \n ');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  expect(bodies[1]).toEqual({ card: 'permission', reason: 'notification:permission_prompt', choice: 'deny', item: 'toolu_fb' });
+});
+
+test('Allow once never sends the feedback, even with text typed', async () => {
+  const bodies = answers({ answered: true, sent: 'server' });
+  render(view(copilotAsking(serverCall({ id: 'toolu_allow' })), 'card-allow-fb'));
+
+  typeFeedback('this should stay home');
+  fireEvent.click(allowOnce());
+  await waitFor(() => expect(bodies).toHaveLength(1));
+
+  expect(bodies[0]).toEqual({ card: 'permission', reason: 'notification:permission_prompt', choice: 'allow', item: 'toolu_allow' });
+});
+
+const terminalAnswered = { answered: false, outcome: 'answered_in_terminal' };
+
+test('a prompt the terminal answered first says so and offers nothing more, also when the call stops asking', async () => {
+  answers(terminalAnswered);
+  const call = serverCall({ id: 'toolu_t1' });
+  const { rerender } = render(view(copilotAsking(call), 'card-terminal-won'));
+
+  fireEvent.click(allowOnce());
+  expect(await screen.findByText('Answered in the terminal')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+
+  // The terminal's answer closes the call; the ship is still needs_you, and the card loses its call and its key.
+  rerender(view(copilotAsking(), 'card-terminal-won'));
+  expect(screen.getByText('Answered in the terminal')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_t1', done: true, approving: false, answerable: false })), 'card-terminal-won'));
+  expect(screen.getByText('Answered in the terminal')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+});
+
+test('a different call that becomes the prompt after the terminal answered is offered fresh', async () => {
+  answers(terminalAnswered);
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_t1' })), 'card-next'));
+
+  fireEvent.click(allowOnce());
+  await screen.findByText('Answered in the terminal');
+  rerender(view(copilotAsking(), 'card-next'));
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_t2' })), 'card-next'));
+
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+  expect(feedbackBox()).not.toBeNull();
+});
+
+test('an answer the keys sent after the server could not says why in one muted line, and that the feedback was not sent', async () => {
+  answers({ answered: true, sent: 'keys', fallback: 'the prompt handle was closed' });
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_f1' })), 'card-fallback'));
+
+  typeFeedback('Use rg');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  const line = await screen.findByText(/the prompt handle was closed/);
+  expect(line.className).toContain('muted');
+  expect(line.textContent).toMatch(/feedback wasn't sent/);
+
+  // The keys answered, so the call stops asking and the card loses it; the line stays.
+  rerender(view(copilotAsking(), 'card-fallback'));
+  expect(screen.getByText(/the prompt handle was closed/)).toBeTruthy();
+});
+
+test('a fallback without feedback typed does not mention feedback', async () => {
+  answers({ answered: true, sent: 'keys', fallback: 'the prompt handle was closed' });
+  render(view(copilotAsking(serverCall({ id: 'toolu_f2' })), 'card-fallback-plain'));
+
+  fireEvent.click(allowOnce());
+  const line = await screen.findByText(/the prompt handle was closed/);
+
+  expect(line.textContent).not.toMatch(/feedback/i);
+});
+
+test('an answer with neither outcome nor fallback leaves the card busy until the ship moves on, as before', async () => {
+  const bodies = answers({ answered: true });
+  render(view(copilotAsking(serverCall({ id: 'toolu_old' })), 'card-old-station'));
+
+  fireEvent.click(allowOnce());
+  await waitFor(() => expect(bodies).toHaveLength(1));
+  await waitFor(() => expect(allowOnce().getAttribute('aria-busy')).toBe('true'));
+
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+  expect(screen.queryByText(/Sent as keys/)).toBeNull();
+  expect(screen.getByText('Bash needs your permission')).toBeTruthy();
+});
+
+test('while an answer is in flight the box and its text stay, disabled, though the handle closes', async () => {
+  let settle: (r: Response) => void = () => undefined;
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (settle = resolve))));
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_fl' })), 'card-flight'));
+
+  typeFeedback('Use rg');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_fl', answerable: false })), 'card-flight'));
+
+  expect(feedbackBox()).not.toBeNull();
+  expect(feedbackBox()!.value).toBe('Use rg');
+  expect(feedbackBox()!.disabled).toBe(true);
+  await act(async () => settle(new Response('{}', { status: 200 })));
+});
+
+test('after a failed answer the typed feedback is kept while the box is still shown', async () => {
+  answers({ error: 'Outpost is offline' }, 502);
+  render(view(copilotAsking(serverCall({ id: 'toolu_kept' })), 'card-kept'));
+
+  typeFeedback('Use rg');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  await screen.findByRole('alert');
+
+  expect(feedbackBox()!.value).toBe('Use rg');
+});
