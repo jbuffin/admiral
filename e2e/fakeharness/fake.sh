@@ -1419,8 +1419,8 @@ EOF5
 			  line("tool.execution_start"; {toolCallId: "fake-perm-call", toolName: "bash", arguments: {command: $c}}),
 			  line("permission.requested"; {requestId: "fake-perm-request",
 			    permissionRequest: {kind: "shell", toolCallId: "fake-perm-call", fullCommandText: $c,
-			      commands: [{identifier: $id, readOnly: false}], commandSegments: [{identifier: $id, fullCommandText: $c, workingDirectory: env.PWD}],
-			      possiblePaths: [], possibleUrls: []},
+			      commands: [{identifier: $id, readOnly: false}], commandSegments: [{identifier: $id, fullCommandText: $c, workingDirectory: env.PWD, hasUnboundExecutableContent: false}],
+			      possiblePaths: [], possibleUrls: [], hasParseErrors: false, hasWriteFileRedirection: false},
 			    promptRequest: {kind: "commands", toolCallId: "fake-perm-call", fullCommandText: $c, commandIdentifiers: [$id], canOfferSessionApproval: true}})' >"$d/.permission"
 			cat "$d/.permission" >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
 			tail -n 1 "$d/.permission" >"$d/.permission.last" && mv "$d/.permission.last" "$d/permission.json"
