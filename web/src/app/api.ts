@@ -861,10 +861,17 @@ export async function fetchCapabilities(station?: string): Promise<FleetCapabili
 /** The longest a probe run can take on its station, which a browser wait must outlast. */
 const CHECK_TIMEOUT_MS = 35 * 60_000;
 
+/** A probe run that did not answer; `status` is the relay's 504 when another station's run outlasted its wait. */
+export class CheckError extends Error {
+  constructor(message: string, readonly status?: number) {
+    super(message);
+  }
+}
+
 /** Runs the probes and waits for them, which can take minutes. */
 export async function checkHarness(fleet: FleetAddress, harness: string): Promise<CheckAnswer> {
   const r = await call<CheckAnswer>('POST', onStation(fleet.station, '/harness-capabilities/check'), { fleet: fleet.key, harness }, undefined, relayBudget(fleet, { timeoutMs: CHECK_TIMEOUT_MS }));
-  if (!r.ok) throw new Error(r.status ? r.error : "Couldn't reach Admiral. Try again.");
+  if (!r.ok) throw new CheckError(r.status ? r.error : "Couldn't reach Admiral. Try again.", r.status);
   return r.data;
 }
 

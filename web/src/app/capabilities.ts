@@ -1,8 +1,9 @@
 import { signal } from '@preact/signals';
-import { checkHarness, fetchCapabilities, type CheckAnswer, type FleetCapabilities } from './api';
+import { CheckError, checkHarness, fetchCapabilities, type CheckAnswer, type FleetCapabilities } from './api';
 import type { FleetAddress } from './fleetAddress';
 import { loadFleets, loadRemoteConfig } from './fleets';
 import { otherStation } from './shipAddress';
+import { stationName } from './stations';
 
 // Each is keyed by the station that proved them, with `''` for this one, so a fleet of the same key elsewhere shares nothing.
 export const capabilities = signal<Record<string, FleetCapabilities[]>>({});
@@ -45,6 +46,22 @@ export async function loadCapabilities(station?: string) {
 /** The list is the fleet's own station's, proven on that station's machine. */
 export const capabilitiesOf = (fleet: FleetAddress): FleetCapabilities | undefined => capabilities.value[stationKey(fleet)]?.find((f) => f.key === fleet.key);
 
+// Past a peer's longest probe run (34 minutes) at the relay's 3 minutes an attempt.
+const MAX_CUTS = 12;
+
+/** Runs a harness's probes. Another station's run outlasts the relay's wait, so a 504 sends the call again to join the run in flight. */
+async function runChecks(fleet: FleetAddress, harness: string): Promise<CheckAnswer> {
+  for (let cuts = 1; ; cuts++) {
+    try {
+      return await checkHarness(fleet, harness);
+    } catch (e) {
+      if (!(e instanceof CheckError)) throw e;
+      if (e.status === 504 && fleet.station && cuts < MAX_CUTS) continue;
+      throw !e.status && fleet.station ? new CheckError(`Couldn't reach ${stationName(fleet.station)}. Try again.`) : e;
+    }
+  }
+}
+
 /** Runs the probes for one harness in one fleet and swaps its answer into that station's list. */
 export async function recheck(fleet: FleetAddress, harness: string) {
   const key = checkKey(fleet, harness);
@@ -53,7 +70,7 @@ export async function recheck(fleet: FleetAddress, harness: string) {
   set(checking, key, true);
   set(checkErrors, key, null);
   try {
-    const { judge, ...answer }: CheckAnswer = await checkHarness(fleet, harness);
+    const { judge, ...answer }: CheckAnswer = await runChecks(fleet, harness);
     epochs[at] = (epochs[at] ?? 0) + 1;
     capabilities.value = {
       ...capabilities.value,

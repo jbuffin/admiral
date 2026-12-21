@@ -13,7 +13,7 @@ Status: accepted. Amends [ADR 0074](0074-a-fleet-can-accept-the-risks-of-a-harne
 - **The record lives only on the owning station,** in its `risk-acceptance.json`, for its own platform. The station the engineer used keeps no copy.
 - **The forwarding station applies its merge guard** (its own page's merge token and the origin check) before it forwards. The owning station lets a paired station past its own, as for Merge.
 - **Accepting from there can launch the held launches,** as on the owning station's own page. The replay runs to the end there even when the forwarding call is cut off.
-- **Withdrawing is relayed the same way.** The page lists no other station's records in Settings, so the engineer withdraws on the owning station.
+- **Withdrawing is relayed the same way.** Another station's fleet lists and withdraws that station's records through the relay on its Harness capabilities page, so the engineer withdraws from wherever they are.
 - **AdmiralBot, a ship and an unattended launch still can't record, extend or re-accept one on any station.** They can only leave the Inbox item.
 
 ## Considered options
