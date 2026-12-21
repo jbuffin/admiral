@@ -266,6 +266,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
   const parentMade = filed?.parent ?? '';
   const titleBox = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
+  const at = fleetRef(fleet);
   useEffect(() => () => void (alive.current = false), []);
 
   useEffect(() => {
@@ -298,7 +299,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
     return () => {
       live = false;
     };
-  }, [fleetRef(fleet)]);
+  }, [at]);
 
   const project = loaded?.projects.find((p) => p.id === repoId);
   const account = project && loaded ? accountForHost(loaded.accounts, project.host)?.account : undefined;
