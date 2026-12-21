@@ -436,3 +436,32 @@ test('a late failure for an earlier prompt does not unlock the answer in flight 
 
   expect(fetchSpy).toHaveBeenCalledTimes(2);
 });
+
+test('an answer Copilot did not confirm says to check the terminal and offers nothing more, until another call asks', async () => {
+  answers({ answered: false, outcome: 'unconfirmed' });
+  const line = "Sent, but Copilot didn't confirm it. Check the terminal.";
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_u1' })), 'card-unconfirmed'));
+
+  fireEvent.click(allowOnce());
+  expect((await screen.findByText(line)).className).toContain('muted');
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
+
+  rerender(view(copilotAsking(), 'card-unconfirmed'));
+  expect(screen.getByText(line)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+
+  rerender(view(copilotAsking(serverCall({ id: 'toolu_u2' })), 'card-unconfirmed'));
+  expect(screen.queryByText(line)).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+});
+
+test('typed feedback that the keys dropped, with no reason given, is said not to have been sent', async () => {
+  answers({ answered: true, sent: 'keys' });
+  render(view(copilotAsking(serverCall({ id: 'toolu_dropped' })), 'card-dropped'));
+
+  typeFeedback('Use rg');
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+
+  expect((await screen.findByText("Sent as keys; your feedback wasn't sent.")).className).toContain('muted');
+});

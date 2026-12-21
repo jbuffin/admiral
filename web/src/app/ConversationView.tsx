@@ -125,6 +125,18 @@ function Card({ title, why, children }: { title: string; why?: string; children?
 
 const CHECK_MS = 3000;
 
+const OUTCOMES: Record<string, string> = {
+  answered_in_terminal: 'Answered in the terminal',
+  unconfirmed: "Sent, but Copilot didn't confirm it. Check the terminal.",
+};
+
+/** What a reply says beyond "answered", or nothing when the card just waits for the ship to move on. */
+function answerNote(reply: { sent?: string; outcome?: string; fallback?: string } | null, hadFeedback: boolean) {
+  if (reply?.outcome) return OUTCOMES[reply.outcome];
+  if (reply?.fallback) return `Sent as keys: ${reply.fallback}${hadFeedback ? "; your feedback wasn't sent" : ''}`;
+  if (reply?.sent === 'keys' && hadFeedback) return "Sent as keys; your feedback wasn't sent.";
+}
+
 const cardKey = (c: AnswerCard) => (c.kind === 'permission' ? `p:${c.reason}:${c.call?.id ?? ''}` : c.kind === 'question' ? `q:${c.reason}:${c.item}` : c.kind);
 
 type PermissionCard = Extract<AnswerCard, { kind: 'permission' }>;
@@ -208,11 +220,10 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     setTapped(choice);
     setError('');
     if (card.kind === 'permission' && card.call) setTaken({ who, card });
-    const res = await request<{ outcome?: string; fallback?: string } | null>('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
+    const res = await request<Parameters<typeof answerNote>[0]>('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
     if (attempt.current !== mine) return;
     if (res.ok) {
-      const unsent = 'feedback' in body ? "; your feedback wasn't sent" : '';
-      const note = res.data?.outcome === 'answered_in_terminal' ? 'Answered in the terminal' : res.data?.fallback ? `Sent as keys: ${res.data.fallback}${unsent}` : undefined;
+      const note = answerNote(res.data, 'feedback' in body);
       if (note) setTaken((t) => t && { ...t, note });
       return;
     }
