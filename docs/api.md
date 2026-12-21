@@ -373,7 +373,7 @@ When a running Copilot ship's `--ui-server` asks a permission prompt that a Copi
 - a `shell(<command>)` rule: a command prompt with no file redirection, parse error or url, where every command's identifier has its own `shell(...)` rule and passes the never list;
 - a `write(<path>)` rule: a write prompt for exactly that path, if the never list allows it.
 
-Not answered: a restricted ship, a ship whose launch Admiral cannot read, a crew boat, a pane with no `--ui-server`, and a prompt that was already open when Admiral connected. When an answer is refused or gets no reply, no keys are sent, the permission log records nothing and the prompt stays with the engineer. A rule's answer clears the ship's needs-you permission stop, including one the notification hook writes afterwards, unless another permission prompt is open.
+Not answered: a restricted ship, a ship whose launch Admiral cannot read, a crew boat, a pane with no `--ui-server`, and a prompt that was already open when Admiral connected. When an answer is refused or gets no reply, no keys are sent, the permission log records nothing and the prompt stays with the engineer. A rule's answer clears the ship's needs-you permission stop, including one the notification hook writes afterwards, unless another permission prompt is open. An answer for an item a rule already answered types no keys: it replies as for any prompt already answered.
 
 ## A ship's conversation
 

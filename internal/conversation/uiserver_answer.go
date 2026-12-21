@@ -112,7 +112,6 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 	if r.answering == nil {
 		r.answering, r.ours = map[string]bool{}, map[string]bool{}
 	}
-	other := r.answering[requestID] || r.ours[requestID]
 	r.answering[requestID] = true
 	r.mu.Unlock()
 	out := r.answer(ctx, requestID, a)
@@ -128,10 +127,6 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 			clear(r.ours)
 		}
 		r.ours[requestID] = true
-	}
-	// A prompt another answer of Admiral's closed is not one to fall back to keys for.
-	if _, open := r.handles[requestID]; out.Status == CannotAnswer && other && !open {
-		out = AnswerOutcome{Status: LostRace}
 	}
 	r.signal()
 	return out

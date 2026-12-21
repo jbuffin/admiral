@@ -118,6 +118,26 @@ func (r *ServerReader) HandleOfItem(id string) (AnswerHandle, bool) {
 	return h, open && h.Kind == HandlePermission
 }
 
+// ItemOfCall is the item id of a tool call: the one a client was given, or else the held one, which carries no round yet.
+func (r *ServerReader) ItemOfCall(callID string) (id string, given, ok bool) {
+	if callID == "" {
+		return "", false, false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for id, m := range r.marks {
+		if m.item.Tool.CallID == callID {
+			return id, true, true
+		}
+	}
+	for _, it := range r.h.items {
+		if it.Tool != nil && it.Tool.CallID == callID {
+			return it.ID, false, true
+		}
+	}
+	return "", false, false
+}
+
 // ItemSettled says whether the permission prompt of the call a client holds under item id has ended, as the reader saw it end. An open prompt is not settled.
 func (r *ServerReader) ItemSettled(id string) bool {
 	r.mu.Lock()

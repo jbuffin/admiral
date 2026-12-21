@@ -65,6 +65,8 @@ type Service struct {
 	TerminalAnswered func(session string, denied bool)
 	// RuleAnswered is told when an allow rule answered a permission prompt and no other is open.
 	RuleAnswered func(session string)
+	// RuleSettled records what a rule's answer to an item came to.
+	RuleSettled func(session, itemID, requestID string, outcome conversation.AnswerOutcome)
 
 	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
 	LiveFrame func(key string, frame []byte)

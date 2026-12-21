@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -14,6 +15,11 @@ const permissionPromptReason = "notification:permission_prompt"
 
 // ruledPane names one pane: two tmux servers can hand out the same pane id.
 type ruledPane struct{ session, pane string }
+
+// RuleSettled records a rule's answer to an item, so a card tap that repeats it types nothing.
+func (s *Service) RuleSettled(session, itemID, requestID string, outcome conversation.AnswerOutcome) {
+	s.sentAnswers.put(session, itemID, requestID, outcome)
+}
 
 // RuleAnswered clears the ship's permission stop, or remembers the answer for one that hasn't landed: Copilot's
 // notification hook can be slower than the answer.

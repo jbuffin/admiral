@@ -667,7 +667,7 @@ func serve(args []string) error {
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
-	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered, RuleAnswered: shipService.RuleAnswered}
+	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered, RuleAnswered: shipService.RuleAnswered, RuleSettled: shipService.RuleSettled}
 	shipService.Ended = convService.End
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)

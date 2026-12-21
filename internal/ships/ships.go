@@ -201,7 +201,7 @@ type Service struct {
 	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
-	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; written under the pane's answer lock.
+	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; a card answer is written under the pane's answer lock, a rule's answer without it.
 	sentAnswers sentAnswers
 	// ruled holds the panes a rule answered whose permission stop hasn't been seen yet.
 	ruled sync.Map

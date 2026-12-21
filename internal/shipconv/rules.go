@@ -143,7 +143,15 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 	}
 	ctx, cancel := context.WithTimeout(ctx, ruleAnswerWait)
 	defer cancel()
-	switch out := l.reader.Answer(ctx, h.RequestID, conversation.ApproveOnce()); out.Status {
+	out := l.reader.Answer(ctx, h.RequestID, conversation.ApproveOnce())
+	// Before anything else: a card still showing this prompt must not have its tap typed as keys.
+	if id, given, ok := l.reader.ItemOfCall(h.ToolCallID); ok && s.RuleSettled != nil {
+		if !given {
+			id = idIn(s.liveRoundOf(sh), id)
+		}
+		s.RuleSettled(l.session, id, h.RequestID, out)
+	}
+	switch out.Status {
 	case conversation.Answered:
 		if s.Permissions != nil {
 			s.Permissions(l.session, []permlog.Event{{Ev: "card", ID: h.RequestID, Answer: permlog.Allow, Sent: "server", Rule: rule}})
@@ -153,7 +161,7 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 		}
 	case conversation.LostRace:
 	default:
-		log.Printf("admiral: ship %s: %s left a prompt to you: %s", l.session, rule, out.Reason)
+		log.Printf("admiral: ship %s: %s was not confirmed as answering a prompt: %s", l.session, rule, out.Reason)
 	}
 }
 

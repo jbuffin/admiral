@@ -760,3 +760,21 @@ func TestAnswerOutcomeSaysWhetherTheAnswerMayHaveLandedOrItsPromptHadClosed(t *t
 		}
 	})
 }
+
+func TestAPromptAdmiralHasAnsweredDoesNotHideOneClosedInTheTerminal(t *testing.T) {
+	p, r, _, _ := attached(t)
+	p.recorded(probeAsked)
+	p.recorded(rmAsked)
+	p.settle(r)
+	ch := answering(r, probeReq, conversation.ApproveOnce())
+	p.reply(p.next("session.permissions.handlePendingPermissionRequest"), map[string]any{"success": true})
+	if o := outcome(t, ch); o.Status != conversation.Answered {
+		t.Fatalf("answering the first prompt = %+v", o)
+	}
+	p.recorded(rmDone)
+	p.settle(r)
+
+	if terminal, denied := r.TerminalClosed(); !terminal || !denied {
+		t.Errorf("TerminalClosed() = %v, %v, want the denial typed in the terminal", terminal, denied)
+	}
+}
