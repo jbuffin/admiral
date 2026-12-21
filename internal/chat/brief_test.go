@@ -173,7 +173,7 @@ func TestABriefListsWaitingQuestionsNewestFirst(t *testing.T) {
 	}
 }
 
-func TestANewChatsBriefHoldsNoQuestionTheStartWithdrew(t *testing.T) {
+func TestANewChatsBriefStillListsTheUnansweredQuestionWithItsID(t *testing.T) {
 	t.Parallel()
 	l, home, _ := chatRig(t)
 	svc := serviceFor(t, l, home)
@@ -184,7 +184,10 @@ func TestANewChatsBriefHoldsNoQuestionTheStartWithdrew(t *testing.T) {
 	mux := http.NewServeMux()
 	svc.Routes(mux)
 	req := httptest.NewRequest("POST", "/api/chat/questions", strings.NewReader(`{"title":"Which branch?","questions":[{"id":"q1","text":"Which branch?","multi":false,"options":[{"label":"main"}]}]}`)).WithContext(actor.WithFleet(context.Background(), "work"))
-	if rec := httptest.NewRecorder(); func() int { mux.ServeHTTP(rec, req); return rec.Code }() != http.StatusCreated {
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var asked struct{ ID string }
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &asked) != nil || asked.ID == "" {
 		t.Fatal("could not ask the question")
 	}
 	svc.Tick()
@@ -194,8 +197,8 @@ func TestANewChatsBriefHoldsNoQuestionTheStartWithdrew(t *testing.T) {
 	if err := fc.start(); err != nil {
 		t.Fatal(err.Msg)
 	}
-	if b, _ := os.ReadFile(filepath.Join(home, "chat", "work", "brief.md")); strings.Contains(string(b), "Which branch?") || strings.Contains(string(b), "waiting questions") {
-		t.Errorf("the new chat's brief = %q, want no questions section: the start withdrew them", b)
+	if b, _ := os.ReadFile(filepath.Join(home, "chat", "work", "brief.md")); !strings.Contains(string(b), "Which branch?") || !strings.Contains(string(b), asked.ID) {
+		t.Errorf("the new chat's brief = %q, want the unanswered question with its id, so a later [Answer: <id>] turn can be matched", b)
 	}
 }
 

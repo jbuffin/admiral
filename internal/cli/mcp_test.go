@@ -664,6 +664,54 @@ func TestARefusedLaunchIsReturnedAsTheToolsErrorAndPostedOnce(t *testing.T) {
 	}
 }
 
+func TestAskQuestionWithoutWaitPostsAndReturnsAtOnceWithTheIDAndInboxGuidance(t *testing.T) {
+	a := newStandIn(t, func(r mcpReq) (int, string) { return 201, `{"id":"20260101T000000-ab12cd34"}` })
+	a.env(t, mcpToken)
+	args := `{"title":"Which branch?","context":"On **main** I ship it: [PR](https://github.com/acme/widgets/pull/9)","questions":[{"id":"q1","text":"Which branch?","multi":false,"options":[{"label":"main"}]}]}`
+	replies, _, err := serve(t, call(1, "ask_question", args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := a.requests()
+	if len(got) != 1 || got[0].Method != "POST" || got[0].Path != "/api/chat/questions" {
+		t.Fatalf("requests = %+v, want one POST /api/chat/questions and no GET of the answer", got)
+	}
+	if got[0].Body["context"] != "On **main** I ship it: [PR](https://github.com/acme/widgets/pull/9)" {
+		t.Errorf("the posted body = %v, want the context sent", got[0].Body)
+	}
+	if _, ok := got[0].Body["wait"]; ok {
+		t.Errorf("the posted body carries wait: %v; wait is the tool's own input", got[0].Body)
+	}
+	tr := result(t, replies, "1")
+	for _, want := range []string{"20260101T000000-ab12cd34", "Inbox", "[Answer: 20260101T000000-ab12cd34]"} {
+		if tr.IsError || !strings.Contains(tr.text(), want) {
+			t.Errorf("result = %+v, want it to say %q", tr, want)
+		}
+	}
+}
+
+func TestAskQuestionWithWaitTrueKeepsTheLongPoll(t *testing.T) {
+	a := newStandIn(t, func(r mcpReq) (int, string) {
+		if r.Method == "POST" {
+			return 201, `{"id":"20260101T000000-ab12cd34"}`
+		}
+		return 200, `{"state":"answered","answer":{"answers":{"q1":{"selected":["main"]}}}}`
+	})
+	a.env(t, mcpToken)
+	args := `{"wait":true,"title":"Which branch?","questions":[{"id":"q1","text":"Which branch?","multi":false,"options":[{"label":"main"}]}]}`
+	replies, _, err := serve(t, call(1, "ask_question", args))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := a.requests()
+	if len(got) != 2 || got[1].Method != "GET" || got[1].Path != "/api/chat/questions/20260101T000000-ab12cd34/answer" {
+		t.Fatalf("requests = %+v, want POST then GET of the answer", got)
+	}
+	if tr := result(t, replies, "1"); tr.IsError || !strings.Contains(tr.text(), "main") {
+		t.Errorf("result = %+v, want the answer", tr)
+	}
+}
+
 func TestAskQuestionWritesTheQuestionThenWaitsForTheAnswer(t *testing.T) {
 	a := newStandIn(t, func(r mcpReq) (int, string) {
 		if r.Method == "POST" {
@@ -672,7 +720,7 @@ func TestAskQuestionWritesTheQuestionThenWaitsForTheAnswer(t *testing.T) {
 		return 200, `{"state":"answered","answer":{"answers":{"q1":{"selected":["main"]}}}}`
 	})
 	a.env(t, mcpToken)
-	args := `{"title":"Which branch?","questions":[{"id":"q1","text":"Which branch?","multi":false,"options":[{"label":"main"}]}]}`
+	args := `{"wait":true,"title":"Which branch?","questions":[{"id":"q1","text":"Which branch?","multi":false,"options":[{"label":"main"}]}]}`
 	replies, _, err := serve(t, call(1, "ask_question", args))
 	if err != nil {
 		t.Fatal(err)
@@ -702,7 +750,7 @@ func TestAskQuestionThatIsStillUnansweredReturnsItsIDToResume(t *testing.T) {
 		return 200, `{"state":"waiting"}`
 	})
 	a.env(t, mcpToken)
-	replies, _, err := serve(t, call(1, "ask_question", `{"title":"t","questions":[{"id":"q1","text":"t","multi":false,"options":[{"label":"a"}]}],"wait_seconds":1}`),
+	replies, _, err := serve(t, call(1, "ask_question", `{"wait":true,"title":"t","questions":[{"id":"q1","text":"t","multi":false,"options":[{"label":"a"}]}],"wait_seconds":1}`),
 		call(2, "ask_question", `{"wait_id":"20260101T000000-ab12cd34","wait_seconds":1}`))
 	if err != nil {
 		t.Fatal(err)
@@ -736,8 +784,9 @@ func TestAskQuestionReportsAWithdrawnQuestion(t *testing.T) {
 	if len(got) != 1 || got[0].Method != "GET" {
 		t.Errorf("requests = %+v, want one GET and no POST for a wait_id", got)
 	}
-	if tr := result(t, replies, "1"); !strings.Contains(strings.ToLower(tr.text()), "withdrawn") {
-		t.Errorf("result = %+v, want it to say the question was withdrawn", tr)
+	tr := result(t, replies, "1")
+	if !strings.Contains(strings.ToLower(tr.text()), "withdrawn") || strings.Contains(tr.text(), "new chat") {
+		t.Errorf("result = %+v, want it to say the question was withdrawn (dismissed or expired), not blame a new chat", tr)
 	}
 }
 
