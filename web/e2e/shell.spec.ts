@@ -679,14 +679,19 @@ twoStations('a ship launched from the header on another station is boarded and l
     await expect.poll(() => main.evaluate((el) => Math.max(0, el.scrollWidth - el.clientWidth))).toBe(0);
     await expect.poll(() => page.evaluate((w) => Math.max(0, document.documentElement.scrollWidth - w), width)).toBe(0);
   };
-  const onlyThere = page.getByText(`Only on ${STATION_B} itself`);
   // The header's: the not-started note can offer the terminal too.
-  const openTerminal = main.locator('.chat-head').getByRole('button', { name: 'Open terminal', exact: true });
-  await expect(openTerminal).toHaveAttribute('aria-disabled', 'true');
-  // Forced: Playwright would wait for an aria-disabled button to become enabled.
-  await openTerminal.tap({ force: true });
-  await expect(onlyThere).toBeVisible();
+  const joined = page.waitForEvent('websocket', (ws) => /\/bridge$/.test(new URL(ws.url()).pathname));
+  await main.locator('.chat-head').getByRole('button', { name: 'Open terminal', exact: true }).tap();
+  expect(new URL((await joined).url()).pathname).toBe(`/ws/v1/stations/${stations.id}/chat/zulu/bridge`);
+  await expect(main.locator('.xterm')).toBeVisible();
+  // Keys typed before the join answer are dropped; the touch keys enable once it has come.
+  await expect(main.getByRole('button', { name: 'Send Enter' })).toBeEnabled();
+  await main.locator('.xterm').tap();
+  await page.keyboard.type('far-terminal');
+  await expect.poll(() => chatReceived(stations.b, 'zulu')).toContain('far-terminal');
   await fits(page.viewportSize()!.width);
+  await main.getByRole('button', { name: 'Back to chat', exact: true }).tap();
+  await expect(main.locator('.xterm')).toHaveCount(0);
 
   const there = `fleet=${encodeURIComponent(`${stations.id}:zulu`)}`;
   await page.goto(`${admiral.url}app/routines/standing-orders?${there}`);
@@ -710,10 +715,8 @@ twoStations('a ship launched from the header on another station is boarded and l
 
   await page.goto(`${admiral.url}app/chat?${there}`);
   await main.getByRole('button', { name: 'More actions', exact: true }).tap();
-  const terminalItem = page.getByRole('menuitem', { name: 'Open terminal', exact: true });
-  await expect(terminalItem).toHaveAttribute('aria-disabled', 'true');
-  await terminalItem.tap({ force: true });
-  await expect(onlyThere).toBeVisible();
+  await page.getByRole('menuitem', { name: 'Open terminal', exact: true }).tap();
+  await expect(main.locator('.xterm')).toBeVisible();
   await fits(phone.width);
   expectCleanTraffic(watch);
 });
