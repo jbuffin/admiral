@@ -40,21 +40,24 @@ func (e *expirer) expire() {
 	}
 }
 
-// A tmux server that takes a respawn-pane and never answers fails the spawn, naming the command and the socket,
-// at the launcher's seam and not only at the call.
-func TestASpawnTmuxNeverAnswersFailsNamingRespawnPane(t *testing.T) {
+// A tmux server that takes a command and never answers fails the call, naming the command and the socket, at the
+// caller's seam and not only at the call.
+func TestATmuxThatNeverAnswersFailsNamingTheCommand(t *testing.T) {
 	t.Parallel()
 	shipSpec := func(dir string) SessionSpec {
 		return SessionSpec{Name: "ship", Dir: dir, Argv: []string{"true"}, Anchor: true}
 	}
-	for name, spawn := range map[string]func(t *testing.T, srv Server, dir string) func() error{
-		"a ship": func(t *testing.T, srv Server, dir string) func() error {
+	for name, c := range map[string]struct {
+		command string
+		call    func(t *testing.T, srv Server, dir string) func() error
+	}{
+		"a ship": {"respawn-pane", func(t *testing.T, srv Server, dir string) func() error {
 			return func() error {
 				_, err := serverOps{srv: srv}.StartSession(context.Background(), shipSpec(dir))
 				return err
 			}
-		},
-		"a crew boat": func(t *testing.T, srv Server, dir string) func() error {
+		}},
+		"a crew boat": {"respawn-pane", func(t *testing.T, srv Server, dir string) func() error {
 			if err := srv.withBound(nil).StartSession(shipSpec(dir)); err != nil {
 				t.Fatal(err)
 			}
@@ -63,7 +66,16 @@ func TestASpawnTmuxNeverAnswersFailsNamingRespawnPane(t *testing.T) {
 					Env: map[string]string{"PATH": os.Getenv("PATH")}, Command: []string{"true"}})
 				return err
 			}
-		},
+		}},
+		"a setup terminal": {"respawn-pane", func(t *testing.T, srv Server, dir string) func() error {
+			return func() error { return srv.StartDetached("setup", 80, 24, nil, []string{"true"}) }
+		}},
+		"a session list": {"list-sessions", func(t *testing.T, srv Server, dir string) func() error {
+			if err := srv.withBound(nil).StartSession(shipSpec(dir)); err != nil {
+				t.Fatal(err)
+			}
+			return func() error { _, err := srv.SessionRows(); return err }
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -72,8 +84,8 @@ func TestASpawnTmuxNeverAnswersFailsNamingRespawnPane(t *testing.T) {
 			fake := tmuxtest.New(t, dir)
 			ex := &expirer{}
 			srv := NewServer(fake.Path, sock).withWaitDelay(time.Millisecond).withBound(ex.bound)
-			start := spawn(t, srv, dir)
-			fake.HangCommand(sock, "respawn-pane")
+			start := c.call(t, srv, dir)
+			fake.HangCommand(sock, c.command)
 
 			done := make(chan error, 1)
 			go func() { done <- start() }()
@@ -81,43 +93,43 @@ func TestASpawnTmuxNeverAnswersFailsNamingRespawnPane(t *testing.T) {
 			case <-fake.Reached(sock):
 				ex.expire()
 			case err := <-done:
-				t.Fatalf("the spawn returned before respawn-pane reached tmux: %v", err)
+				t.Fatalf("the call returned before %s reached tmux: %v", c.command, err)
 			}
 			err := <-done
 
 			if !errors.Is(err, ErrNoAnswer) {
-				t.Errorf("the spawn's error = %v, want ErrNoAnswer", err)
+				t.Errorf("the call's error = %v, want ErrNoAnswer", err)
 			}
-			if err != nil && (!strings.Contains(err.Error(), "respawn-pane") || !strings.Contains(err.Error(), sock)) {
-				t.Errorf("the spawn's error = %q, want it to name respawn-pane and %s", err, sock)
+			if err != nil && (!strings.Contains(err.Error(), c.command) || !strings.Contains(err.Error(), sock)) {
+				t.Errorf("the call's error = %q, want it to name %s and %s", err, c.command, sock)
 			}
-			if n := fake.Attempts(sock, "respawn-pane"); n != 1 {
-				t.Errorf("respawn-pane was tried %d times, want once: a tmux that does not answer is not retried", n)
+			if n := fake.Attempts(sock, c.command); n != 1 {
+				t.Errorf("%s was tried %d times, want once: a tmux that does not answer is not retried", c.command, n)
 			}
 			calls := fake.Calls(sock)
 			at := -1
-			for i, c := range calls {
-				if strings.Contains(" "+c+" ", " respawn-pane ") {
+			for i, call := range calls {
+				if strings.Contains(" "+call+" ", " "+c.command+" ") {
 					at = i
 				}
 			}
-			for _, c := range calls[at+1:] {
-				if strings.Contains(" "+c+" ", " list-sessions ") {
-					t.Errorf("tmux was asked %q after it did not answer, want no diagnosis from a server that is stuck", c)
+			for _, call := range calls[at+1:] {
+				if strings.Contains(" "+call+" ", " list-sessions ") {
+					t.Errorf("tmux was asked %q after it did not answer, want no diagnosis from a server that is stuck", call)
 				}
 			}
 		})
 	}
 }
 
-// A caller that sets its own deadline keeps it: the Server's limit is for calls that have none.
+// A caller that sets its own deadline keeps it: the Server's answerWithin is for calls that have none.
 func TestACallersOwnDeadlineIsNotReplacedByTheServersLimit(t *testing.T) {
 	t.Parallel()
 	tmux := needTmux(t)
 	dir, sock := tmuxRig(t, tmux)
 	fake := tmuxtest.New(t, dir)
 	fake.HangCommand(sock, "capture-pane")
-	// The Server's limit is already up.
+	// The Server's answerWithin is already up.
 	srv := NewServer(fake.Path, sock).withWaitDelay(time.Millisecond).withBound(func(parent context.Context) (context.Context, context.CancelFunc) {
 		ctx, cancel := context.WithCancelCause(parent)
 		cancel(context.DeadlineExceeded)
@@ -132,11 +144,28 @@ func TestACallersOwnDeadlineIsNotReplacedByTheServersLimit(t *testing.T) {
 	case <-fake.Reached(sock):
 		stop()
 	case err := <-done:
-		t.Fatalf("the call returned before it reached tmux, so the Server's limit was applied to it: %v", err)
+		t.Fatalf("the call returned before it reached tmux, so the Server's answerWithin was applied to it: %v", err)
 	}
 	err := <-done
 
 	if errors.Is(err, ErrNoAnswer) || !errors.Is(err, context.Canceled) {
 		t.Errorf("the call's error = %v, want the caller's own cancellation and not ErrNoAnswer", err)
+	}
+}
+
+// With no seam and no deadline of its own, a call is bounded by answerWithin: whether that ran out before the client
+// started or while tmux held it, the call fails with ErrNoAnswer.
+func TestACallWithNoDeadlineIsBoundedByAnswerWithin(t *testing.T) {
+	t.Parallel()
+	tmux := needTmux(t)
+	dir, sock := tmuxRig(t, tmux)
+	fake := tmuxtest.New(t, dir)
+	fake.HangCommand(sock, "capture-pane")
+	srv := NewServer(fake.Path, sock).withWaitDelay(time.Millisecond).withAnswerWithin(time.Nanosecond)
+
+	_, err := srv.CapturePane(context.Background(), "%1")
+
+	if !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("the call's error = %v, want ErrNoAnswer", err)
 	}
 }

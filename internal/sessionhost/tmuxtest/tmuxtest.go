@@ -85,7 +85,9 @@ func New(t testing.TB, home string) *Fake {
 		for _, sock := range f.armed {
 			_ = os.WriteFile(sock+".gate", nil, 0o600)
 		}
+		// Removed first, so a call that reaches a hang after this finds no fifo to block on.
 		for _, n := range f.notify {
+			_ = os.Remove(n.Name())
 			_ = n.Close()
 		}
 	})

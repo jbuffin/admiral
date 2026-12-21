@@ -18,14 +18,15 @@ fi
 find "$dir" -type s 2>/dev/null | while read -r sock; do
 	"$tmux" -S "$sock" kill-server 2>/dev/null &
 	client=$!
-	(sleep 10; kill -9 "$client" 2>/dev/null) &
+	# && so a sleep ended by the pkill below never kills a pid that wait already reaped.
+	(sleep 10 && kill -9 "$client" 2>/dev/null) &
 	bound=$!
 	wait "$client"
 	pkill -P "$bound" 2>/dev/null; kill "$bound" 2>/dev/null
 done
-# A server whose socket is gone still names it with -S. SIGTERM, not -9: tmux then hangs up its panes on the way out,
-# where a server killed outright leaves them running.
-pkill -TERM -f -- "-S $dir/" 2>/dev/null
+# A server whose socket is gone still names it with -S. -9: a stuck server never handles TERM, and kill-server above
+# already hung up the panes of every server that answered.
+pkill -KILL -f -- "-S $dir/" 2>/dev/null
 real=$(cd "$dir" 2>/dev/null && pwd -P)
-[ -n "$real" ] && [ "$real" != "$dir" ] && pkill -TERM -f -- "-S $real/" 2>/dev/null
+[ -n "$real" ] && [ "$real" != "$dir" ] && pkill -KILL -f -- "-S $real/" 2>/dev/null
 rm -rf "$dir"

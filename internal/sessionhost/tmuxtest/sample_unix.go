@@ -17,7 +17,7 @@ var sampler = func(pid int) []string {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
-	return []string{"sample", strconv.Itoa(pid), "1"}
+	return []string{"sample", strconv.Itoa(pid), "1", "-file", "/dev/stdout"} // or sample also writes a file in /tmp
 }
 
 // killBound is how long Reap waits for a server to answer kill-server before it falls back to a signal.

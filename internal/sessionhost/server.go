@@ -34,7 +34,9 @@ type Server struct {
 // withWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
 func (s Server) withWaitDelay(d time.Duration) Server { s.waitDelay = d; return s }
 
-func NewServer(tmux, socket string) Server { return Server{tmux: tmux, socket: socket} }
+func NewServer(tmux, socket string) Server {
+	return Server{tmux: tmux, socket: socket, answerWithin: answerWithin}
+}
 
 func (s Server) withoutUTF8() Server { s.noUTF8 = true; return s }
 
@@ -204,7 +206,7 @@ var placeholder = []string{"tail", "-f", "/dev/null"}
 func (s Server) SessionRows() ([][2]string, error) {
 	out, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}" + sep + "#{" + Prefix + "name}"}})
 	if err != nil && !strings.Contains(out, "no server running") && !strings.Contains(out, "error connecting") {
-		return nil, errors.New(strings.TrimSpace(out))
+		return nil, err
 	}
 	var rows [][2]string
 	for _, row := range strings.Split(out, "\n") {
@@ -326,7 +328,7 @@ func (s Server) diagnose(target string) string {
 func (s Server) ShipOption(session, name string) (string, error) {
 	out, err := s.run(call{args: []string{"show-options", "-qv", "-t", "=" + session + ":", Prefix + name}})
 	if err != nil {
-		return "", errors.New(strings.TrimSpace(out))
+		return "", err
 	}
 	return strings.TrimSpace(readBack(s.tmux, out)), nil
 }
@@ -335,7 +337,7 @@ func (s Server) ShipOption(session, name string) (string, error) {
 func (s Server) CrewNames(session string) ([]string, error) {
 	out, err := s.run(call{args: []string{"list-windows", "-t", "=" + session + ":", "-F", CrewNameFormat}})
 	if err != nil {
-		return nil, errors.New(strings.TrimSpace(out))
+		return nil, err
 	}
 	return strings.Split(out, "\n"), nil
 }
