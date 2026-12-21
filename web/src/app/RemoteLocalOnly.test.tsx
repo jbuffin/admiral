@@ -28,7 +28,10 @@ test("copies another station's standing orders to that station's other fleets, a
   render(<StandingOrdersPage fleet={{ ...fleet('zulu', 'Far harbor'), station: STUDIO } as never} title />);
   await vi.waitFor(() => expect(screen.getByText('Ships ask first.')).toBeTruthy());
 
-  await vi.waitFor(() => expect(server.count(`GET /api/v1/stations/${STUDIO}/harness-capabilities`)).toBeGreaterThan(0));
+  // This station's list is loaded too, so reading it by mistake would show the judge as missing.
+  const { capabilitiesLoadedOf, loadCapabilities } = await import('./capabilities');
+  await loadCapabilities();
+  await vi.waitFor(() => expect(capabilitiesLoadedOf(STUDIO)).toBe(true));
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
   expect(button('Copy to another fleet').disabled).toBe(false);
   expect(screen.getByRole('link', { name: 'Ships ask first.' }).getAttribute('href')).toBe(`/app/preferences/${STUDIO}%3Azulu/limits?field=ships&fleet=zulu`);

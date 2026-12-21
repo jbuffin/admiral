@@ -139,7 +139,10 @@ test("Standing orders on another station's fleet say a judge is needed when that
 
 test("Standing orders on another station's fleet draft when that station has a judge, though this station's fleet has none", async () => {
   const server = await orders(zulu(true), zulu(false));
-  await vi.waitFor(() => expect(server.count(`GET ${RELAY}/harness-capabilities`)).toBeGreaterThan(0));
+  // This station's list is loaded too, so reading it by mistake would show the judge as missing.
+  const { capabilitiesLoadedOf, loadCapabilities } = await import('./capabilities');
+  await loadCapabilities();
+  await vi.waitFor(() => expect(capabilitiesLoadedOf(STUDIO)).toBe(true));
   await vi.waitFor(() => expect(screen.getByText('Standing orders apply only to work started by outside events', { exact: false })).toBeTruthy());
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
   expect(screen.queryByText(/Drafting is off/)).toBeNull();
@@ -147,16 +150,21 @@ test("Standing orders on another station's fleet draft when that station has a j
 
 test("Check again on another station's fleet says it is only there, and runs nothing here", async () => {
   const server = stubServer();
+  const page = await boot('/app/routines');
+  await vi.waitFor(() => expect(page.stations.stationName(STUDIO)).toBe('Studio'));
+  const sent = server.sent.length;
   const { MissingCapability } = await import('./MissingCapability');
   render(<MissingCapability fleet={{ key: 'zulu', station: STUDIO }} harness="claude" reason="Codex has not been checked" />);
   expect(screen.queryByRole('button', { name: /Check again/ })).toBeNull();
   expect(screen.getByText(ONLY)).toBeTruthy();
-  expect(server.sent).toEqual([]);
+  expect(server.sent.slice(sent)).toEqual([]);
 });
 
 test("Check again on this station's fleet still runs the probes here", async () => {
   const server = stubServer();
   server.answers['/api/v1/harness-capabilities/check'] = { harness: 'claude', version: '1', detected_at: null, features: [] };
+  const page = await boot('/app/routines');
+  await vi.waitFor(() => expect(page.stations.stationName(STUDIO)).toBe('Studio'));
   const { MissingCapability } = await import('./MissingCapability');
   render(<MissingCapability fleet={{ key: 'zulu' }} harness="claude" reason="Codex has not been checked" />);
   fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
@@ -198,6 +206,8 @@ test("Check again on another station's fleet merges the answer into that station
   const server = stubServer();
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
   setCaps(server, zulu(true), zulu(false));
+  const page = await boot('/app/routines');
+  await vi.waitFor(() => expect(page.stations.stationName(STUDIO)).toBe('Studio'));
   const answer = { harness: 'claude', version: '2', detected_at: null, features: [{ id: 'autopilot', label: 'Autopilot', capabilities: [cap('autopilot.guard_hook', 'passed')] }], judge: { harness: 'claude' } };
   server.answers[`${RELAY}/harness-capabilities/check`] = answer;
   const { loadCapabilities, capabilitiesOf, recheck } = await import('./capabilities');
