@@ -169,7 +169,8 @@ func checkAlternates(clone, objects string) error {
 }
 
 // uncommitted diffs the clone's work tree, untracked files included, against base through a scratch index,
-// so neither the clone's index nor its info/exclude decides what counts.
+// so the clone's index does not decide what counts. Its info/exclude does apply (it keeps .admiral/ out), but the Linux
+// sandbox placeholders are listed in a file only the ship's git reads, so a ship's file at one of those paths is carried.
 func uncommitted(ctx context.Context, g *neutralgit.Git, clone, base string) ([]byte, error) {
 	tmp, err := os.MkdirTemp("", "admiral-promote-")
 	if err != nil {

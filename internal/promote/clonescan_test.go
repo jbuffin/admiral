@@ -187,6 +187,14 @@ func TestReadRefusesACommondirThatIsNotDotAndAllowsAbsentOrDot(t *testing.T) {
 		{"dot and a newline", func(t *testing.T, path string) { write(t, path, ".\n") }, false},
 		{"another path", func(t *testing.T, path string) { write(t, path, "/Users/x/.ssh\n") }, true},
 		{"dot and more", func(t *testing.T, path string) { write(t, path, ".\n../other\n") }, true},
+		{"a link to a plain file holding dot", func(t *testing.T, path string) {
+			target := filepath.Join(t.TempDir(), "dot")
+			write(t, target, ".\n")
+			os.Remove(path)
+			if err := os.Symlink(target, path); err != nil {
+				t.Fatal(err)
+			}
+		}, true},
 		{"a link", func(t *testing.T, path string) {
 			os.Remove(path)
 			if err := os.Symlink(".", path); err != nil {

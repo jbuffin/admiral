@@ -246,7 +246,7 @@ func (l *Launcher) shipCheckout(req Request, session string) (restrictedShip, st
 		if err := checkClonedSubmodules(made.checkout, req.Dir); err != nil {
 			return restrictedShip{}, "", refuse(http.StatusInternalServerError, "%v", err)
 		}
-		if err := resetClonedGit(made.checkout, objectDirs); err != nil {
+		if err := resetClonedGit(made.checkout, objectDirs, l.hostOS()); err != nil {
 			return restrictedShip{}, "", refuse(http.StatusInternalServerError, "%v", err)
 		}
 	} else if made.checkout, err = l.Checkouts.Make(l.Home, session, req.Dir); err != nil {
@@ -456,7 +456,7 @@ func objectDirsOf(dir string) []string {
 }
 
 // resetClonedGit clears what a ship left in its kept clone's .git for unsandboxed git to read, refusing a linked folder in the way.
-func resetClonedGit(checkout string, objectDirs []string) error {
+func resetClonedGit(checkout string, objectDirs []string, goos string) error {
 	root, err := os.OpenRoot(checkout)
 	if err != nil {
 		return err
@@ -488,6 +488,9 @@ func resetClonedGit(checkout string, objectDirs []string) error {
 		return err
 	}
 	if err := root.WriteFile(commondir, []byte(".\n"), 0o644); err != nil {
+		return err
+	}
+	if err := writeSandboxExcludeIn(root, goos); err != nil {
 		return err
 	}
 	if altErr != nil {

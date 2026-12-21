@@ -327,6 +327,8 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
+	goos   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration
 
@@ -791,6 +793,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		// Defense in depth against a planted nested repo's core.fsmonitor only; it does not stop filter drivers, so the reuse check stays the guard.
 		// The scrub dropped any GIT_CONFIG_COUNT and entries, so this is the only one.
 		env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"], env["GIT_CONFIG_COUNT"] = "core.fsmonitor", "false", "1"
+		// Only the ship's git skips the sandbox's placeholders; Admiral's own git never reads this file, so Promote sees every file.
+		if fi, err := os.Lstat(sandboxExcludePath(req.Dir)); err == nil && fi.Mode().IsRegular() {
+			env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"], env["GIT_CONFIG_COUNT"] = "core.excludesFile", sandboxExcludePath(req.Dir), "2"
+		}
 		for k, v := range RestrictedTempEnv(tempLink) {
 			env[k] = v
 		}
