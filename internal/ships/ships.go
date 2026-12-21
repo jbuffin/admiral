@@ -278,6 +278,10 @@ type Service struct {
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
 	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
+	// ServerHandle is the open permission answer handle for a ship's conversation item, as the client received its id.
+	ServerHandle func(session, itemID string) (conversation.AnswerHandle, bool)
+	// ServerAnswer sends the engineer's answer to the ship's open request.
+	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
 	Outcomes  *outcomes.Writer
 	// originSlug reads a checkout's origin as owner/repo; nil reads it with git.
 	originSlug func(dir string) string
@@ -821,6 +825,9 @@ func (s *Service) Asking(session, crew string, asking bool) {
 		mark("working", "")
 	}
 }
+
+// TerminalAnswered clears a ship's permission needs-you stop that the terminal answered.
+func (s *Service) TerminalAnswered(session string) {}
 
 func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()

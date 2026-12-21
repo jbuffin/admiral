@@ -86,6 +86,7 @@ type Record struct {
 	By       By     `json:"by,omitempty"`
 	Via      Via    `json:"via,omitempty"`
 	Answered string `json:"answered,omitempty"`
+	Sent     string `json:"sent,omitempty"` // server or keys, for an answer made through the card
 }
 
 // Event is one line of the file.
@@ -103,6 +104,8 @@ type Event struct {
 	// answer, and a card's choice
 	Answer Answer `json:"answer,omitempty"`
 	By     By     `json:"by,omitempty"`
+	// card: how the card's answer reached the harness, server or keys
+	Sent string `json:"sent,omitempty"`
 }
 
 // Path is the ship's log, or false for a name that would reach outside the folder.

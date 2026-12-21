@@ -61,6 +61,8 @@ type Service struct {
 
 	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
 	Asking func(session, crew string, asking bool)
+	// TerminalAnswered is told when a permission prompt closes that Admiral did not answer.
+	TerminalAnswered func(session string)
 
 	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
 	LiveFrame func(key string, frame []byte)

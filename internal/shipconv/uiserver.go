@@ -62,6 +62,11 @@ func (s *Service) OpenHandle(session, toolCallID string) (conversation.AnswerHan
 	return r.Handle(toolCallID)
 }
 
+// OpenHandleOfItem is the open answer handle for a ship's conversation item, by the id a client received.
+func (s *Service) OpenHandleOfItem(session, itemID string) (conversation.AnswerHandle, bool) {
+	return conversation.AnswerHandle{}, false
+}
+
 // Answer sends the engineer's answer to a ship's open request.
 func (s *Service) Answer(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
 	r := s.serverOf(session)

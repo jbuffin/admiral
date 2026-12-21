@@ -1,0 +1,398 @@
+package ships
+
+// A Copilot permission card answered over the ship's ui-server: what it sends, what it logs and when it falls back to keys.
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/permlog"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+const permReason = "notification:permission_prompt"
+
+type serverCall struct {
+	session, requestID string
+	answer             conversation.Answer
+	stopMark           string // @admiral-stop-answered while the call was in flight
+}
+
+// serverRig is an answer pane whose ui-server hooks are stubs.
+type serverRig struct {
+	*answerPane
+	mu      sync.Mutex
+	handles map[string]conversation.AnswerHandle
+	asked   []string
+	calls   []serverCall
+	outcome conversation.AnswerOutcome
+}
+
+func newServerRig(t *testing.T) *serverRig {
+	t.Helper()
+	r := &serverRig{answerPane: newAnswerPane(t, "copilot", nil), outcome: conversation.AnswerOutcome{Status: conversation.Answered},
+		handles: map[string]conversation.AnswerHandle{"r1:ev-1": {Kind: conversation.HandlePermission, RequestID: "req-1", ToolCallID: "tc-1"}}}
+	r.s.ServerHandle = func(session, item string) (conversation.AnswerHandle, bool) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.asked = append(r.asked, item)
+		h, ok := r.handles[item]
+		return h, ok
+	}
+	r.s.ServerAnswer = func(_ context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
+		mark := r.option(sessionhost.OptStopAnswered)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.calls = append(r.calls, serverCall{session, requestID, a, mark})
+		return r.outcome
+	}
+	return r
+}
+
+func (r *serverRig) sentCalls() []serverCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]serverCall(nil), r.calls...)
+}
+
+func (r *serverRig) askedItems() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.asked...)
+}
+
+// permission posts a permission answer for the conversation item and decodes the reply into a fresh value.
+func (r *serverRig) permission(choice, item, feedback, stopID string) (int, map[string]any) {
+	r.t.Helper()
+	body := map[string]any{"card": "permission", "reason": permReason, "choice": choice}
+	for k, v := range map[string]string{"item": item, "feedback": feedback, "stop_id": stopID} {
+		if v != "" {
+			body[k] = v
+		}
+	}
+	b, err := json.Marshal(body)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	code, raw := r.post(string(b))
+	var got map[string]any
+	_ = json.Unmarshal([]byte(raw), &got)
+	return code, got
+}
+
+// keysAfter is every key the pane has read once a marker typed after the answer has come through: a signal, not a wait.
+func (r *serverRig) keysAfter() string {
+	r.t.Helper()
+	const marker = "~"
+	if err := r.s.Host.SendText(context.Background(), sessionhost.PaneID(r.hostPane()), marker); err != nil {
+		r.t.Fatal(err)
+	}
+	waitUntil(r.t, "the marker to reach the pane", func() bool { return strings.HasSuffix(r.read(), marker) })
+	return strings.TrimSuffix(r.read(), marker)
+}
+
+func (r *serverRig) logFile() string {
+	home, err := filepath.Abs(r.s.Launcher.Home)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	p, _ := permlog.Path(home, "alpha")
+	b, _ := os.ReadFile(p)
+	return string(b)
+}
+
+func (r *serverRig) records() []permlog.Record {
+	r.t.Helper()
+	home, _ := filepath.Abs(r.s.Launcher.Home)
+	recs, err := permlog.Read(home, "alpha")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return recs
+}
+
+// prompted logs the harness's own ask for the request, so the card's event has a record to fold into.
+func (r *serverRig) prompted(id string) {
+	r.t.Helper()
+	home, _ := filepath.Abs(r.s.Launcher.Home)
+	if err := permlog.Append(home, "alpha", permlog.Event{Ev: "launch", Harness: "copilot"},
+		permlog.Event{Ev: "ask", ID: id, Call: &permlog.Call{Tool: "bash", Kind: "shell", Command: "ls"}}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func (r *serverRig) answeredByHarness(id string, ans permlog.Answer, by permlog.By) {
+	r.t.Helper()
+	home, _ := filepath.Abs(r.s.Launcher.Home)
+	if err := permlog.Append(home, "alpha", permlog.Event{Ev: "answer", ID: id, Answer: ans, By: by}); err != nil {
+		r.t.Fatal(err)
+	}
+}
+
+func wantReply(t *testing.T, code int, got map[string]any, want map[string]any) {
+	t.Helper()
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("the reply = %d %v, want 200 %v", code, got, want)
+	}
+}
+
+func TestAnAllowOverTheServerSendsApproveOnceAndNoKeys(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	id := r.stopID()
+	r.prompted("req-1")
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	calls := r.sentCalls()
+	if len(calls) != 1 || calls[0].requestID != "req-1" || !reflect.DeepEqual(calls[0].answer, conversation.ApproveOnce()) {
+		t.Fatalf("the server was sent %+v, want one approve-once for req-1", calls)
+	}
+	if calls[0].stopMark != id {
+		t.Errorf("the stop's answered mark while the answer was in flight = %q, want %q", calls[0].stopMark, id)
+	}
+	if asked := r.askedItems(); !reflect.DeepEqual(asked, []string{"r1:ev-1"}) {
+		t.Errorf("the hook was asked for items %q, want the id as the client sent it", asked)
+	}
+	if keys := r.keysAfter(); keys != "" {
+		t.Errorf("the pane read %q before the marker, want no keys", keys)
+	}
+	if st := r.option("state"); st == "needs_you" {
+		t.Errorf("the pane is still needs_you after an allow")
+	}
+	r.answeredByHarness("req-1", permlog.Allow, permlog.Unknown)
+	recs := r.records()
+	if len(recs) != 1 || recs[0].Via != permlog.Card || recs[0].Sent != "server" {
+		t.Errorf("the log folds to %+v, want one record answered via the card, sent server", recs)
+	}
+	if !strings.Contains(r.logFile(), `"id":"req-1"`) || !strings.Contains(r.logFile(), `"ev":"card"`) {
+		t.Errorf("the log = %s, want a card event with the request id", r.logFile())
+	}
+}
+
+func TestADenyWithFeedbackOverTheServerSendsRejectAndLogsNoText(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	code, got := r.permission("deny", "r1:ev-1", "use rg instead of grep", "")
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	calls := r.sentCalls()
+	if len(calls) != 1 || !reflect.DeepEqual(calls[0].answer, conversation.Reject("use rg instead of grep")) {
+		t.Fatalf("the server was sent %+v, want one reject with the feedback", calls)
+	}
+	if keys := r.keysAfter(); keys != "" {
+		t.Errorf("the pane read %q before the marker, want no keys", keys)
+	}
+	if got := r.reason(); got != "stop" {
+		t.Errorf("the pane's reason after a deny = %q, want stop", got)
+	}
+	if log := r.logFile(); strings.Contains(log, "rg") || !strings.Contains(log, `"sent":"server"`) {
+		t.Errorf("the log = %s, want the sent field and no feedback text", log)
+	}
+}
+
+func TestADenyWithoutFeedbackOverTheServerSendsAPlainReject(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	code, got := r.permission("deny", "r1:ev-1", "", "")
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	if calls := r.sentCalls(); len(calls) != 1 || !reflect.DeepEqual(calls[0].answer, conversation.Reject("")) {
+		t.Errorf("the server was sent %+v, want one reject", calls)
+	}
+}
+
+func TestAnAnswerOverTheServerNeedsNoNeedsYouStopOnThePane(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	code, got := r.permission("allow", "r1:ev-1", "", "")
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	if len(r.sentCalls()) != 1 {
+		t.Errorf("the server saw %d answers, want 1: the open handle is the proof the prompt is open", len(r.sentCalls()))
+	}
+}
+
+func TestAnAnswerThatLostTheRaceIsAnsweredInTheTerminalAndSendsAndLogsNothing(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.outcome = conversation.AnswerOutcome{Status: conversation.LostRace}
+	r.needsYou(permReason)
+	id := r.stopID()
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	wantReply(t, code, got, map[string]any{"answered": false, "outcome": "answered_in_terminal"})
+	if len(r.sentCalls()) != 1 {
+		t.Fatalf("the server saw %d answers, want 1", len(r.sentCalls()))
+	}
+	if keys := r.keysAfter(); keys != "" {
+		t.Errorf("the pane read %q before the marker, want no keys", keys)
+	}
+	if log := r.logFile(); strings.Contains(log, `"ev":"card"`) {
+		t.Errorf("the log = %s, want no card event for an answer the terminal won", log)
+	}
+	if got := r.option(sessionhost.OptStopAnswered); got != id {
+		t.Errorf("the stop's answered mark = %q, want %q: the prompt was answered", got, id)
+	}
+}
+
+func TestAnAnswerTheServerCannotTakeFallsBackToKeysAndSendsNoFeedback(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.outcome = conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "method not found"}
+	r.needsYou(permReason)
+	code, got := r.permission("deny", "r1:ev-1", "not that", "")
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "keys", "fallback": "method not found"})
+	if calls := r.sentCalls(); len(calls) != 1 {
+		t.Errorf("the server saw %d answers, want 1 try", len(calls))
+	}
+	if keys := r.sent("\x1b"); keys != "\x1b" {
+		t.Errorf("the pane read %q, want only Esc: the feedback is not typed", keys)
+	}
+	if log := r.logFile(); strings.Contains(log, "not that") || !strings.Contains(log, `"sent":"keys"`) {
+		t.Errorf("the log = %s, want sent keys and no feedback", log)
+	}
+}
+
+func TestAKeysRefusalAfterAFallbackIsA409AndLeavesTheStopOpen(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.outcome = conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "method not found"}
+	r.needsYou(permReason)
+	id := r.stopID()
+	body := `{"card":"permission","reason":"permission:Edit","choice":"allow","item":"r1:ev-1","stop_id":"` + id + `"}`
+	if code, msg := r.post(body); code != http.StatusConflict {
+		t.Fatalf("a fallback the keys gate refuses = %d %s, want 409", code, msg)
+	}
+	if len(r.sentCalls()) != 1 {
+		t.Fatalf("the server saw %d answers, want 1 try before the fallback", len(r.sentCalls()))
+	}
+	if got := r.option(sessionhost.OptStopAnswered); got != "" {
+		t.Errorf("the stop's answered mark = %q, want it undone: nothing answered the stop", got)
+	}
+}
+
+func TestAnAnswerThatCannotUseTheServerKeepsTheKeysPath(t *testing.T) {
+	t.Parallel()
+	cases := map[string]struct {
+		setup func(r *serverRig)
+		item  string
+	}{
+		"no item":       {func(r *serverRig) {}, ""},
+		"no handle":     {func(r *serverRig) {}, "r1:other"},
+		"no hook":       {func(r *serverRig) { r.s.ServerHandle, r.s.ServerAnswer = nil, nil }, "r1:ev-1"},
+		"another kind":  {func(r *serverRig) { r.handles["r1:ev-1"] = conversation.AnswerHandle{Kind: conversation.HandleUserInput, RequestID: "req-1"} }, "r1:ev-1"},
+		"a closed line": {func(r *serverRig) { delete(r.handles, "r1:ev-1") }, "r1:ev-1"},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newServerRig(t)
+			c.setup(r)
+			r.needsYou(permReason)
+			code, got := r.permission("deny", c.item, "ignored feedback", "")
+			wantReply(t, code, got, map[string]any{"answered": true, "sent": "keys"})
+			if len(r.sentCalls()) != 0 {
+				t.Errorf("the server saw %d answers, want none", len(r.sentCalls()))
+			}
+			if keys := r.sent("\x1b"); keys != "\x1b" {
+				t.Errorf("the pane read %q, want only Esc: feedback given on the keys path is dropped", keys)
+			}
+		})
+	}
+}
+
+func TestAnAdmiralBotAnswerKeepsTheKeysPathEvenWithAnOpenHandle(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	id := r.stopID()
+	body := `{"card":"permission","reason":"` + permReason + `","choice":"allow","item":"r1:ev-1","stop_id":"` + id + `"}`
+	code, msg := r.postAs("work", "/answer", body)
+	if code != http.StatusOK || !strings.Contains(msg, `"sent":"keys"`) {
+		t.Errorf("AdmiralBot's answer = %d %s, want 200 sent keys", code, msg)
+	}
+	if len(r.sentCalls()) != 0 {
+		t.Errorf("the server saw %d answers from AdmiralBot, want none", len(r.sentCalls()))
+	}
+	if keys := r.sent("1"); keys != "1" {
+		t.Errorf("the pane read %q, want 1", keys)
+	}
+}
+
+func TestFeedbackIsOnlyForADenyAndStopsAt2000Runes(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	if code, _ := r.permission("deny", "r1:ev-1", strings.Repeat("é", 2001), ""); code != http.StatusBadRequest {
+		t.Errorf("2001 runes of feedback = %d, want 400", code)
+	}
+	if code, _ := r.permission("allow", "r1:ev-1", "why", ""); code != http.StatusBadRequest {
+		t.Errorf("feedback with an allow = %d, want 400", code)
+	}
+	code, msg := r.post(`{"card":"question","reason":"question","item":"q","option":1,"feedback":"why"}`)
+	if code != http.StatusBadRequest {
+		t.Errorf("feedback on a question card = %d %s, want 400", code, msg)
+	}
+	if n := len(r.sentCalls()); n != 0 {
+		t.Fatalf("the server saw %d answers for refused requests, want none", n)
+	}
+	if code, got := r.permission("deny", "r1:ev-1", strings.Repeat("é", 2000), ""); code != http.StatusOK || got["sent"] != "server" {
+		t.Errorf("2000 runes of feedback = %d %v, want 200 sent server", code, got)
+	}
+	if calls := r.sentCalls(); len(calls) != 1 || !reflect.DeepEqual(calls[0].answer, conversation.Reject(strings.Repeat("é", 2000))) {
+		t.Errorf("the server was sent %+v, want the whole 2000 runes", calls)
+	}
+}
+
+func TestAnExitedShipGetsNoServerCall(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.handles["r1:ev-2"] = conversation.AnswerHandle{Kind: conversation.HandlePermission, RequestID: "req-2", ToolCallID: "tc-2"}
+	r.needsYou(permReason)
+	if code, got := r.permission("allow", "r1:ev-1", "", ""); code != http.StatusOK || got["sent"] != "server" {
+		t.Fatalf("the live ship's answer = %d %v, want 200 sent server", code, got)
+	}
+	for _, args := range [][]string{
+		{"set-option", "-t", "alpha", "remain-on-exit", "on"},
+		{"respawn-pane", "-k", "-t", r.pane, "exit 1"},
+	} {
+		if out, err := exec.Command(r.tmux, append([]string{"-S", r.sock}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("tmux %v: %v: %s", args, err, out)
+		}
+	}
+	waitUntil(t, "the pane to show as exited", func() bool {
+		_ = r.s.Host.Sync(context.Background())
+		sess, ok := r.s.find("alpha")
+		return ok && sess.PaneDead
+	})
+	code, got := r.permission("allow", "r1:ev-2", "", "")
+	if code != http.StatusConflict {
+		t.Errorf("an answer to an exited ship = %d %v, want 409", code, got)
+	}
+	if n := len(r.sentCalls()); n != 1 {
+		t.Errorf("the server saw %d answers, want only the live ship's one", n)
+	}
+}
+
+func TestAPromptAnsweredInTheTerminalClearsOnlyAPermissionPromptStop(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", nil)
+	p.needsYou("question")
+	p.s.TerminalAnswered("alpha")
+	if st, why := p.option("state"), p.reason(); st != "needs_you" || why != "question" {
+		t.Fatalf("a question's stop after a terminal answer to a permission prompt = %s %s, want it left alone", st, why)
+	}
+	p.needsYou(permReason)
+	p.s.TerminalAnswered("alpha")
+	if st := p.option("state"); st != "working" {
+		t.Errorf("the pane's state after the clear = %q, want working", st)
+	}
+}

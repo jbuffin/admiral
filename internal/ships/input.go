@@ -329,6 +329,8 @@ type answerRequest struct {
 	StopID string `json:"stop_id"`
 	Item   string `json:"item"`
 	Option int    `json:"option"`
+	// Feedback is the text a deny sends the agent over the ui-server; it is never logged.
+	Feedback string `json:"feedback"`
 	// Answers answers every question of a call at once, in order: the listed options chosen (1-based) or an Other text.
 	Answers []callAnswer `json:"answers"`
 	// Fields answers a Copilot form by field name: a string, a list of strings, a boolean or a number.

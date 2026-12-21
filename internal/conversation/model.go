@@ -66,6 +66,8 @@ type ToolCall struct {
 	Live bool `json:"live,omitempty"`
 	// Approving marks the one call an approval the server is waiting on names, so a card shows what allowing approves.
 	Approving bool `json:"approving,omitempty"`
+	// Answerable is set while the ship's ui-server holds an open permission handle for the call.
+	Answerable bool `json:"answerable,omitempty"`
 }
 
 type Question struct {
