@@ -214,6 +214,7 @@ const ghClosingSteps = "## Closing steps\n\n" +
 	"When the work was reviewing or changing an existing pull request, open no new one, push any change to that pull request's branch as the Other repositories section describes, not to this ship's branch, and list that pull request in prs. " +
 	"Then write your Admiral report to the file named by $ADMIRAL_REPORT as JSON with version 2, a result of done, partial or failed, " +
 	"and prs listing the pull request you opened or worked on as [{\"url\": ...}], each url the full URL (https://host/owner/repo/pull/N). " +
+	"A run left waiting on the engineer reports partial. " +
 	"If you found something worth reading later, write it in markdown to the file named by $ADMIRAL_FINDINGS."
 
 func TestAQuickShipFromAGitHubOriginGetsTheClosingStepsByteForByte(t *testing.T) {
