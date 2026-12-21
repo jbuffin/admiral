@@ -280,6 +280,8 @@ type Service struct {
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
 	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
+	// PermissionOpen is whether a permission prompt is open on a ship's server.
+	PermissionOpen func(session string) bool
 	// ServerHandle is the open permission answer handle for a ship's conversation item, as the client received its id.
 	ServerHandle func(session, itemID string) (conversation.AnswerHandle, bool)
 	// ServerItemSettled says whether an item's prompt ended, as the ship's server reader saw it.

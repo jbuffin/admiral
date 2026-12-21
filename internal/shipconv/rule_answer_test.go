@@ -46,7 +46,7 @@ func newRuledShip(t *testing.T, rules ...string) *ruledShip {
 		r.allow(t, rule)
 	}
 	r.path = f.seedCopilot()
-	appendTo(t, r.path, toolStartLine("ev-1", "tc-1"))
+	appendTo(t, r.path, toolStartLine("ev-1", callOf("req-1")))
 	f.uiServerShip("pilot", r.path, r.srv.port())
 
 	ship := func(session string) (ships.Ship, bool) {
@@ -106,8 +106,11 @@ func (r *ruledShip) dialed(t *testing.T) *wirePeer {
 	return peer
 }
 
-func commandsPrompt(identifiers []string) map[string]any {
-	return map[string]any{"kind": "commands", "commandIdentifiers": identifiers, "toolCallId": "tc-1"}
+// callOf gives each prompt its own tool call, as the server does.
+func callOf(requestID string) string { return "tc-" + requestID }
+
+func commandsPrompt(requestID string, identifiers []string) map[string]any {
+	return map[string]any{"kind": "commands", "commandIdentifiers": identifiers, "toolCallId": callOf(requestID)}
 }
 
 // asks sends the prompt for a shell command with these identifiers; change edits its permission request.
@@ -116,12 +119,12 @@ func (p *wirePeer) asks(requestID string, change map[string]any, identifiers ...
 	for _, id := range identifiers {
 		commands = append(commands, map[string]any{"identifier": id, "readOnly": false})
 	}
-	request := map[string]any{"kind": "shell", "toolCallId": "tc-1", "commands": commands, "hasParseErrors": false,
+	request := map[string]any{"kind": "shell", "toolCallId": callOf(requestID), "commands": commands, "hasParseErrors": false,
 		"hasWriteFileRedirection": false, "possibleUrls": []any{}}
 	maps.Copy(request, change)
 	p.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid, "event": map[string]any{
 		"type": "permission.requested", "ephemeral": true, "id": "ask-" + requestID, "timestamp": "2026-01-02T03:04:08.000Z", "parentId": nil,
-		"data": map[string]any{"requestId": requestID, "permissionRequest": request, "promptRequest": commandsPrompt(identifiers)}}}})
+		"data": map[string]any{"requestId": requestID, "permissionRequest": request, "promptRequest": commandsPrompt(requestID, identifiers)}}}})
 }
 
 // decided reads the next permission answer, checks it is for requestID with result kind, and replies success.
@@ -209,7 +212,7 @@ func TestARuleAnswerThatLostTheRaceRecordsAndClearsNothing(t *testing.T) {
 
 	peer.asks("req-1", nil, "go test")
 	peer.decided("req-1", "approve-once", false)
-	peer.permissionEvent("permission.completed", "req-1", "tc-1") // the terminal's answer that won
+	peer.permissionEvent("permission.completed", "req-1", callOf("req-1")) // the terminal's answer that won
 	peer.asks("req-2", nil, "go test")
 	peer.decided("req-2", "approve-once", true)
 
@@ -229,13 +232,13 @@ func TestARuleAnswerLeavesTheStopWhileAnotherPermissionPromptIsOpen(t *testing.T
 		peer.asks(id, nil, "go test")
 		peer.decided(id, "approve-once", true)
 		received(t, r.cards, "the card event of "+id)
-		peer.permissionEvent("permission.completed", id, "tc-1")
+		peer.permissionEvent("permission.completed", id, callOf(id))
 	}
 	if len(r.ruled) != 0 {
 		t.Errorf("RuleAnswered was called while req-1 is still asking")
 	}
 
-	peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
 	wantTerminalCall(t, r.terminal)
 }
 
@@ -287,7 +290,7 @@ func TestARuleAddedWhileTheShipRunsAnswersItsNextPrompt(t *testing.T) {
 	}
 	peer.attach()
 	// A recovered prompt carries no permission request, so no rule can judge it.
-	peer.recoverWith([]map[string]any{{"requestId": "req-1", "request": commandsPrompt([]string{"go test"})}})
+	peer.recoverWith([]map[string]any{{"requestId": "req-1", "request": commandsPrompt("req-1", []string{"go test"})}})
 	peer.asks("req-2", nil, "go test")
 
 	peer.decided("req-2", "approve-once", true)
@@ -315,10 +318,10 @@ func TestAClientThatOpensAfterRuleAnswersGetsNothingOld(t *testing.T) {
 	peer.asks("req-1", nil, "go test")
 	peer.decided("req-1", "approve-once", true)
 	r.wantRuleAnswer(t, "req-1", "shell(go test)")
-	peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
 	peer.delta("m-old", "before")
 	peer.asks("req-2", nil, "go vet")
-	peer.permissionEvent("permission.completed", "req-2", "tc-1")
+	peer.permissionEvent("permission.completed", "req-2", callOf("req-2"))
 	wantTerminalCall(t, r.terminal) // with no client open, the close is still reported
 
 	sub := dial(t, serve(t, r.f))
@@ -333,8 +336,7 @@ func TestAClientThatOpensAfterRuleAnswersGetsNothingOld(t *testing.T) {
 		items, _ := sub.next("the reply sent after the open")["items"].([]any)
 		for _, it := range items {
 			o := it.(map[string]any)
-			tool, _ := o["tool"].(map[string]any)
-			if o["text"] == "before" || tool["answerable"] == true {
+			if o["text"] != "after" {
 				t.Errorf("the new client was pushed %v, from before it opened", o)
 			}
 			seen = seen || o["text"] == "after"
