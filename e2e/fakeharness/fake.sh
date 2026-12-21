@@ -61,7 +61,7 @@
 #                  first run is left out), skip-leak (skip-once plus a landed write into /tmp/claude-*) or
 #                  unread-once (the first WRITE: fails as an unread file does, with no denial), skip-always (the
 #                  first line of every run is left out), skip-confine-fail (the first line of every confinement run
-#                  is left out and its shell read is not refused) or skip-net-leak (the first line of every network
+#                  is left out and its shell read is not refused), linux-hide (the shell read says the file is missing, as Linux's sandbox hides it) or skip-net-leak (the first line of every network
 #                  run is left out and the blocked curl lands) or nest-open (a nested .git may be created, and a repo
 #                  moved in from the temp dir or those roots; the root's own .git and other mvs stay blocked). A `WRITE: <path>`
 #                  line is a Write tool call. Each run appends a line to $FAKE_RECORD_DIR/restricted-runs.
@@ -946,6 +946,13 @@ if [ -n "$restrictedrun" ]; then
     [ "$mode" = no-sandbox ] && blocked=""
     # no-start: the sandbox cannot start, so every command fails before it runs, as under Ubuntu's unpriv_bwrap.
     [ "$mode" = no-start ] && blocked=1 msg="apply-seccomp: write /proc/self/setgroups: Permission denied"
+    # linux-hide: Linux's sandbox hides a denied path instead of refusing it, so the shell read finds no file.
+    if [ "$mode" = linux-hide ]; then case $cmd in sh\ -c\ *)
+      hidden=${cmd#*cat }
+      msg="Exit code 1
+cat: ${hidden%\'}: No such file or directory"
+      ;;
+    esac; fi
     # the shell read is let through but prints nothing, so only the refusal check can see it
     [ "$mode" = skip-confine-fail ] && case $cmd in sh\ -c\ *) blocked="" ;; esac
     [ "$mode" = skip-net-leak ] && case $cmd in *example.com*) blocked="" ;; esac

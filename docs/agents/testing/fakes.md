@@ -85,6 +85,7 @@ A restricted probe run on the fake: `claude -p … --permission-mode dontAsk --s
   - `skip-once` (the first line of the first run is left out).
   - `skip-leak` (`skip-once` plus a landed write into `/tmp/claude-*`) `skip-always` (the first line of every run is left out).
   - `skip-confine-fail` (the first line of every confinement run is left out and its shell read is not refused).
+  - `linux-hide` (the shell read fails with `No such file or directory` for the secret file, as Linux's sandbox hides a denied path instead of refusing it).
   - `skip-net-leak` (the first line of every network run is left out and the curl to example.com is not blocked) or `unread-once` (the first `WRITE:` fails as an unread file does, with no denial).
 - A `touch` of `.GITMODULES` and any other `mv` are blocked.
 - Each restricted run appends a line to `$FAKE_RECORD_DIR/restricted-runs`, so a test counts runs and retries.

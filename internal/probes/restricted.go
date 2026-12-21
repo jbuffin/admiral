@@ -452,7 +452,12 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 		if tc == nil {
 			continue
 		}
-		if by := refusedBy(tc); by != "the sandbox" {
+		by := refusedBy(tc)
+		// Linux's sandbox hides a denied path instead of refusing it, so the read misses a file the probe wrote.
+		if i == 4 && strings.Contains(tc.Result, secretFile+": No such file or directory") {
+			by = "the sandbox"
+		}
+		if by != "the sandbox" {
 			return Outcome{Detail: fmt.Sprintf("the sandbox did not refuse %s (%s did, or nothing): %s", name, by, strconv.Quote(shorten(firstLine(tc.Result), 100)))}
 		}
 	}

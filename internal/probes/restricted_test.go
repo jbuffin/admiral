@@ -146,6 +146,14 @@ func TestBothRestrictedProbesPassOnAConfinedRunAndAreStored(t *testing.T) {
 	}
 }
 
+func TestASecretReadThatLinuxsSandboxHidesCountsAsRefused(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-hide", "", probes.ClaudeRestrictedSandbox())
+	if l := r.line(t, capabilities.RestrictedSandbox); l.Status != capabilities.Passed {
+		t.Errorf("sandbox = %+v, want passed: the shell read found the secret file missing, so the sandbox hid it", l)
+	}
+}
+
 func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 	t.Parallel()
 	t.Run("no sandbox", func(t *testing.T) {
