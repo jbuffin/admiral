@@ -187,3 +187,32 @@ export function renderRestrictedMarkdown(src: string, opts?: RenderOptions): str
 export function renderRestrictedInline(src: string, opts?: RenderOptions): string {
   return restricted.renderInline(src, { ...opts });
 }
+
+// Invisible in the rendering and still in the text a model reads.
+export const INVISIBLE = /[\p{Cf}\u034F\u115F\u1160\u3164\uFFA0\u2800\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/u;
+
+/** True when the restricted rendering of `src` leaves out or disguises some of its text: definitions, titles, empty or named links, character references and invisible characters. */
+export function hidesText(src: string): boolean {
+  if (INVISIBLE.test(src)) return true;
+  const env: Parameters<typeof restricted.parse>[1] = {};
+  const hidden = (tokens: Token[]): boolean => {
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t.type === 'text_special' && t.info === 'entity') return true;
+      if (t.type === 'link_open' && t.markup !== 'linkify' && t.markup !== 'autolink') {
+        let text = '';
+        for (let j = i + 1; j < tokens.length && tokens[j].type !== 'link_close'; j++) text += tokens[j].content;
+        if (t.attrGet('title') !== null || text === '' || text !== t.attrGet('href')) return true;
+      }
+      if (t.children && hidden(t.children)) return true;
+    }
+    return false;
+  };
+  // The core text_join rule folds entity tokens into plain text and drops their info, so it is off for this one parse.
+  restricted.disable('text_join', true);
+  try {
+    return restricted.parse(src, env).some((t) => t.children && hidden(t.children)) || Object.keys(env.references ?? {}).length > 0;
+  } finally {
+    restricted.enable('text_join', true);
+  }
+}

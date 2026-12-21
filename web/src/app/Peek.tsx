@@ -9,8 +9,9 @@ import { fleetSearch } from './fleets';
 import { refIn } from './fleetAddress';
 import type { Entry } from './inbox';
 import { rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
-import { discardFold, lockedBy, submitFold } from './itemActions';
-import { Button, ReasonContext } from './Button';
+import { REMOVED_FOLD, discardFold, lockedBy, submitFold } from './itemActions';
+import { Actions, Button, ReasonContext } from './Button';
+import { ContextView } from './ContextView';
 import { AllowRulesBody } from './PeekAllowRules';
 import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
@@ -34,7 +35,7 @@ import { shipPath, itemApi, shipKey, shipAt, canTellLocal } from './shipAddress'
 import { offlineReason, relayReason } from './stations';
 
 export const isChatSession = (session: string) => session.startsWith('_chat');
-const WITHDRAWN = 'AdmiralBot withdrew this question.';
+const GONE = 'This question expired or was dismissed.';
 const ANSWERED = 'This question was already answered.';
 const inboxSurface = SURFACES.find((s) => s.id === 'inbox')!;
 /** The open Peek's answer to a key the Inbox heard; the Inbox owns the listener. */
@@ -101,26 +102,38 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const admiral = entry.session === '_admiral';
   const chat = isChatSession(entry.session);
   // A chat question's refusal is told plainly: the server's text names its ids and its internal session.
-  const [chatEnd, setChatEnd] = useState<'withdrawn' | 'answered' | null>(null);
+  const [chatEnd, setChatEnd] = useState<'gone' | 'answered' | null>(null);
   const answeredHere = entry.fleet?.key ? chats.value[refIn({ station: entry.station, fleet: entry.fleet.key })]?.questions?.some((q) => q.id === entry.id && q.answer) : false;
-  const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'withdrawn' || gone ? WITHDRAWN : '';
+  const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'gone' || gone ? GONE : '';
   const send = async (body: AnswerBody) => {
     setDraft((d) => ({ ...d, sending: true, error: '' }));
     const r = await call('POST', itemApi(entry, entry.id!, '/answer'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) return fold(foldText(body));
     if (chat && (r.status === 404 || lockedBy(r.status, r.error))) {
-      setChatEnd(r.status === 404 ? 'withdrawn' : 'answered');
+      setChatEnd(r.status === 404 ? 'gone' : 'answered');
       return setDraft((d) => ({ ...d, sending: false }));
     }
     if (lockedBy(r.status, r.error)) setQuestionLocked(true);
     setDraft((d) => ({ ...d, sending: false, error: r.error }));
   };
+  const dismiss = async () => {
+    setDraft((d) => ({ ...d, sending: true, error: '' }));
+    const r = await call('POST', itemApi(entry, entry.id!, '/remove'));
+    if (r.ok) return fold(REMOVED_FOLD);
+    if (r.status === 404 || lockedBy(r.status, r.error)) {
+      setChatEnd(r.status === 404 ? 'gone' : 'answered');
+      return setDraft((d) => ({ ...d, sending: false }));
+    }
+    setDraft((d) => ({ ...d, sending: false, error: r.error }));
+  };
   const kind = entry.item?.kind;
   const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
-  // Withdrawing one chat question is not specified, so only a ship's item can leave unanswered.
+  // A chat question is dismissed by its own button, not the remove row a ship's item has.
   const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat;
   const mine = (a: KeyAct) => {
-    if (a.kind === 'remove' && removable && !acting.busy && !relayReason(entry.station)) {
+    if (a.kind === 'remove' && chat && question) {
+      if (!notice && !questionLocked && !draft.sending && !relayReason(entry.station)) void dismiss();
+    } else if (a.kind === 'remove' && removable && !acting.busy && !relayReason(entry.station)) {
       acting.clear();
       setRemoving(true);
     } else if (a.kind === 'pick' && question) {
@@ -152,11 +165,17 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
     <div class="peek-form">
       {question ? (
         <>
+          {entry.item?.context ? <ContextView src={entry.item.context} class="inbox-question-context" /> : null}
           <PeekQuestions pending={['item', shipKey(entry), entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== ''} />
           {notice ? (
             <p class="line" role="alert">
               {notice}
             </p>
+          ) : null}
+          {chat && !notice && !questionLocked ? (
+            <Actions class="peek-actions">
+              <Button label="Dismiss" busyLabel="Dismissing" busy={draft.sending} onClick={() => void dismiss()} />
+            </Actions>
           ) : null}
         </>
       ) : kind === 'review' ? (

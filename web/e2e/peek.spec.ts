@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 import { seedProvenScout } from './crew';
-import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatSays, launchMooredShip, mooringEnv, prAnswer, readyOnTheServer, seedMergeMethod, shipAnswerFile } from './shell';
+import { INBOX_HOLD_MS, probeableClaude, addGitHubSource, appendLines, launchShip, line, received, rowLink, seedFleets, seedInboxItem, seedReviewTarget, setReason, setState, withFakeGh, seedReviewRequest, gitCheckout, chatAnswerFile, chatAsks, chatReceived, chatSays, launchMooredShip, mooringEnv, prAnswer, readyOnTheServer, seedMergeMethod, shipAnswerFile } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
 
@@ -197,7 +197,7 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await expect
     .poll(async () => ((await (await page.request.get(admiral.url + 'api/v1/chat/harbor/session')).json()) as { running?: boolean }).running)
     .toBe(true);
-  chatAsks(admiral, 'harbor', 'q1', 'Which panel?', ['Freeform', 'Work queue']);
+  chatAsks(admiral, 'harbor', 'q1', 'Which panel?', ['Freeform', 'Work queue'], 'Freeform opens [the panel](https://github.com/acme/api/pull/7); Work queue waits.');
   chatAsks(admiral, 'lagoon', 'q2', 'Which branch?', ['main', 'next']);
   await page.goto(admiral.url + 'app/inbox?fleet=harbor');
 
@@ -212,14 +212,19 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await row.getByRole('link').tap();
   const peek = peekOf(page);
   await expect(peek).toContainText('Which panel?');
-  // A chat question is dismissed from the Inbox list, not from Peek, so Peek offers no Remove.
+  // A chat question has its own Dismiss, not the ship item's Remove from inbox.
   await expect(peek.getByRole('button', { name: 'Remove from inbox' })).toHaveCount(0);
+  await expect(peek.getByRole('link', { name: 'the panel' })).toHaveAttribute('href', 'https://github.com/acme/api/pull/7');
+  await expect(peek.getByRole('button', { name: 'Dismiss' })).toBeVisible();
   await peek.getByRole('radio', { name: 'Freeform' }).tap();
   await peek.getByRole('button', { name: 'Send answers' }).tap();
 
   // The answer reaches the harbor chat's question file, and not lagoon's.
   await expect.poll(() => chatAnswerFile(admiral, 'harbor', 'q1')?.answers['1']?.choice).toBe('Freeform');
   expect(chatAnswerFile(admiral, 'lagoon', 'q2')).toBeUndefined();
+  // The idle chat gets the answer as its own turn, with the context it asked with.
+  await expect.poll(() => chatReceived(admiral, 'harbor'), { intervals: [100] }).toContain('[Answer: q1]');
+  expect(chatReceived(admiral, 'harbor')).toContain('Freeform opens');
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
   await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which panel?' })).toHaveCount(0);
@@ -228,7 +233,7 @@ test("AdmiralBot's waiting question shows in the Inbox as AdmiralBot's, is answe
   await expect(page.getByRole('main')).toContainText('You answered: Freeform');
 });
 
-test("a chat question dismissed while its Peek is open stays open on a plain notice, with Send answers off and Back working", async ({ page, admiral }) => {
+test("a chat question that expires while its Peek is open stays open on a plain notice, with Send answers off and Back working, and Dismiss removes one", async ({ page, admiral }) => {
   seedFleets(admiral, { live: true, chat: true });
   chatSays(admiral, 'harbor', [line.user('Hello harbor')]);
   await admiral.start({ env: withFakeGh(admiral) });
@@ -248,7 +253,8 @@ test("a chat question dismissed while its Peek is open stays open on a plain not
   // Dismissing the question removes it; the Inbox push tells the open Peek.
   expect((await page.request.post(admiral.url + 'api/v1/inbox/_chat-harbor/q1/remove')).ok()).toBe(true);
   const send = peek.getByRole('button', { name: 'Send answers' });
-  await expect(peek.getByRole('alert')).toHaveText('AdmiralBot withdrew this question.');
+  await expect(peek.getByRole('alert')).toHaveText('This question expired or was dismissed.');
+  await expect(peek.getByRole('button', { name: 'Dismiss' })).toHaveCount(0);
   await expect(send).toBeDisabled();
   await expect(peek).not.toContainText('_chat');
   expect(chatAnswerFile(admiral, 'harbor', 'q1')).toBeUndefined();
@@ -256,6 +262,15 @@ test("a chat question dismissed while its Peek is open stays open on a plain not
   await peek.getByRole('link', { name: 'Back' }).tap();
   await expect(peekOf(page)).toHaveCount(0);
   await expect(page).toHaveURL(/\/app\/inbox(\?|$)/);
+
+  // Dismiss from the Peek removes the question and sends the chat no turn.
+  chatAsks(admiral, 'harbor', 'q3', 'Which branch?', ['main', 'next']);
+  const second = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which branch?' });
+  await second.getByRole('link').tap();
+  await peekOf(page).getByRole('button', { name: 'Dismiss' }).tap();
+  await expect(peekOf(page)).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Which branch?' })).toHaveCount(0);
+  await expect.poll(() => existsSync(join(admiral.home, 'chat', 'harbor', 'questions', 'q3.json'))).toBe(false);
 });
 
 test("a chat question answered elsewhere while its Peek is open stays open on a plain notice and sends nothing", async ({ page, admiral }) => {

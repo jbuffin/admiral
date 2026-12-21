@@ -25,6 +25,7 @@ import { MuteRule } from './MuteRule';
 import { ReviewerNoteView } from './ReviewerNoteView';
 import { campaignPath, go, loc, chatMessageOf, chatSettingsPath, chatTerminalOf, chatTerminalPath } from './router';
 import { safeHref } from './makeCampaign';
+import { ContextView } from './ContextView';
 import { MarkdownView } from './MarkdownView';
 import { NeedCardView } from './NeedCards';
 import { PeekQuestions } from './PeekQuestions';
@@ -47,6 +48,7 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
     return (
       <div class="convo-card chat-card">
         <p class="chat-card-eyebrow">{questionEyebrow(card.id)}</p>
+        {card.context ? <ContextView src={card.context} class="line" /> : null}
         <PeekQuestions questions={card.question?.questions ?? []} draft={draft} edit={(fn) => chat.editDraft(card.id, fn)} onSend={(b) => void chat.answer(card.id, b)} />
       </div>
     );
@@ -54,7 +56,7 @@ function QuestionCard({ item, chat }: { item: Extract<ThreadItem, { kind: 'quest
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{card.title}</p>
-      <p class="line">{item.answer ? youAnswered(item.answer) : item.kept !== undefined ? `You answered: ${item.kept}` : 'Withdrawn'}</p>
+      <p class="line">{item.answer ? youAnswered(item.answer) : item.kept !== undefined ? `You answered: ${item.kept}` : 'This question expired or was dismissed.'}</p>
     </div>
   );
 }
@@ -344,12 +346,12 @@ function LaunchCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'la
   );
 }
 
-/** The text of a report or ship message turn Admiral typed, closed until the engineer asks for it; plain text, never markdown. */
+/** The text of a report, ship message or answer turn Admiral typed, closed until the engineer asks for it; plain text, never markdown. */
 function ReportSent({ item, flash }: { item: ThreadMessage; flash: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <div class={flash ? 'report-sent flash' : 'report-sent'} data-message-id={item.id}>
-      <Button label={item.text.startsWith('[Ship message: ') ? 'Ship message sent to AdmiralBot' : 'Report sent to AdmiralBot'} expanded={open} onClick={() => setOpen(!open)} />
+      <Button label={item.text.startsWith('[Ship message: ') ? 'Ship message sent to AdmiralBot' : item.text.startsWith('[Answer: ') ? 'Answer sent to AdmiralBot' : 'Report sent to AdmiralBot'} expanded={open} onClick={() => setOpen(!open)} />
       {open ? <p class="report-text">{item.text}</p> : null}
     </div>
   );
