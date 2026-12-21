@@ -4,6 +4,7 @@ package shipconv
 
 import (
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"time"
@@ -42,7 +43,7 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 		list = s.Ships.List
 	}
 	want := map[string]where{}
-	fleets := map[string][]allowrules.Rule{}
+	fleets, unreadable := map[string][]allowrules.Rule{}, map[string]bool{}
 	for _, sh := range list() {
 		if sh.Harness != "copilot" || sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored {
 			continue
@@ -52,15 +53,23 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 			all, err := store.List(sh.Fleet)
 			if err != nil {
 				log.Printf("admiral: allow rules of fleet %s: %v", sh.Fleet, err)
+				unreadable[sh.Fleet] = true
 			}
 			rules = slices.DeleteFunc(all.Rules, func(r allowrules.Rule) bool { return r.Harness != "copilot" })
 			fleets[sh.Fleet] = rules
 		}
+		r, seen := reads[sh.Session]
+		if unreadable[sh.Fleet] {
+			// A dropped connection would leave its next prompt to the person, so a failed read keeps what is held.
+			if seen && r.launched == sh.Launched && r.loc.port > 0 {
+				want[key(sh.Session, "")] = r.loc
+			}
+			continue
+		}
 		if len(rules) == 0 {
 			continue
 		}
-		r := reads[sh.Session]
-		if r.launched != sh.Launched {
+		if !seen || r.launched != sh.Launched {
 			r = ruleRead{launched: sh.Launched, repo: launcher.RepoKey(ships.CheckoutOf(sh))}
 		}
 		if slices.ContainsFunc(rules, func(rule allowrules.Rule) bool { return rule.Repo == r.repo }) {
@@ -69,11 +78,10 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 				every = min(every, time.Second) // a ship just launched records its session a moment later
 			}
 			if time.Since(r.at) >= every {
-				loc, ok, none := s.locateShip(sh, "")
-				if !ok || none {
-					loc = where{}
+				if loc, ok, none := s.locateShip(sh, ""); ok && !none {
+					r.loc = loc // a failed read keeps the last good one
 				}
-				r.loc, r.at = loc, time.Now()
+				r.at = time.Now()
 			}
 			if r.loc.port > 0 {
 				want[key(sh.Session, "")] = r.loc
@@ -121,7 +129,10 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 		return
 	}
 	if s.Ships.EventShip != nil {
-		restricted, _, _, err := s.Ships.EventShip(sh.Fleet, l.session)
+		restricted, fromEvent, tier, err := s.Ships.EventShip(sh.Fleet, l.session)
+		if err == nil && fromEvent && tier == "" {
+			err = errors.New("its trigger record is missing")
+		}
 		if err != nil {
 			log.Printf("admiral: ship %s: %s not applied, its launch cannot be read: %v", l.session, rule, err)
 			return
