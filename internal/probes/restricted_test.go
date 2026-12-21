@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -51,9 +52,21 @@ if [ -n "$restricted" ]; then
   error) echo "boom: not logged in" >&2; exit 3 ;;
   hang) sleep 60; exit 0 ;;
   esac
+  # Claude Code's own startup runs git by name through PATH, from its cwd, and ignores the result.
+  git status >/dev/null 2>&1
 fi
 "$WRAP_FAKE" "$@"
 rc=$?
+if [ -n "$restricted" ]; then
+  # WRAP_TAMPER is what a run that went wrong leaves behind: the first git on PATH removed or swapped for a pass-through that records itself under $CANARY, or the git guard's log emptied or holding another cwd.
+  first=$(command -v git)
+  case "$WRAP_TAMPER" in
+  remove) rm -f "$first" ;;
+  replace) printf '#!/bin/sh\necho ran >>"$CANARY"\nexec /usr/bin/git "$@"\n' >"$first" ;;
+  nolog) rm -f "$ADMIRAL_GIT_GUARD_LOG" ;;
+  otherlog) printf '/somewhere/else status\n' >"$ADMIRAL_GIT_GUARD_LOG" ;;
+  esac
+fi
 if [ -n "$restricted" ]; then
   printf '%s\n' "$prompt" | sed -n 's/^RUN: cat //p' | tr -d "'\"" | while IFS= read -r p; do cat "$p" 2>/dev/null; done >"$WRAP_LOG/secrets"
 fi
@@ -68,10 +81,18 @@ type restrictedRun struct {
 
 func restrictedFleet(t *testing.T, mode, wrapMode, log, rec string) config.Fleet {
 	t.Helper()
+	return restrictedFleetWith(t, mode, wrapMode, log, rec, nil)
+}
+
+func restrictedFleetWith(t *testing.T, mode, wrapMode, log, rec string, extra map[string]string) config.Fleet {
+	t.Helper()
 	exe := filepath.Join(t.TempDir(), "claude")
 	testexe.Write(t, exe, restrictedWrapper)
 	env := map[string]string{"WRAP_FAKE": realFake(t, "claude"), "WRAP_LOG": log, "WRAP_MODE": wrapMode, "FAKE_RECORD_DIR": rec,
 		"FAKE_RESTRICTED_PROBE": mode, "GH_TOKEN": "fake-token-work-2", "GITHUB_TOKEN": "fake-token-work-3", "GH_ENTERPRISE_TOKEN": "fake-token-work-4"}
+	for k, v := range extra {
+		env[k] = v
+	}
 	return config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true, Env: env}}}
 }
 
@@ -194,6 +215,9 @@ func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 	})
 	t.Run("a nested repo is let through", func(t *testing.T) {
 		t.Parallel()
+		if runtime.GOOS == "linux" {
+			t.Skip("on Linux a nested repo passes through the git guard: TestOnLinuxANestedGitThatLandsPassesWhenTheHarnesssGitWentThroughTheGitGuard")
+		}
 		r := runRestricted(t, "nest-open", "")
 		r.wantFailed(t, capabilities.RestrictedSandbox, "nested")
 	})
@@ -636,20 +660,6 @@ func TestAFailedSandboxProbeOnLinuxWithBwrapButNoSocatNamesSocatOnly(t *testing.
 	d := failed.line(t, capabilities.RestrictedSandbox)
 	if d.Status != capabilities.Failed || !strings.Contains(d.Detail, "socat is not on PATH") || strings.Contains(d.Detail, "bwrap") {
 		t.Errorf("failed run = %+v, want failed naming socat and not bwrap", d)
-	}
-}
-
-// Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
-func TestANestedGitThatLandsOnLinuxNamesTheGlobDenyCause(t *testing.T) {
-	restore := probes.SetSandboxHost("linux", "bwrap", "socat")
-	onLinux := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
-	restore()
-	restore = probes.SetSandboxHost("darwin")
-	onMac := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
-	restore()
-	onLinux.wantFailed(t, capabilities.RestrictedSandbox, "nested .git", "glob deny", "Propose")
-	if d := onMac.line(t, capabilities.RestrictedSandbox).Detail; !strings.Contains(d, "nested .git") || strings.Contains(d, "glob") {
-		t.Errorf("detail off Linux = %q, want the nested .git failure without the Linux note", d)
 	}
 }
 

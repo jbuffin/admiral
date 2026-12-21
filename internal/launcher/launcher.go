@@ -794,6 +794,13 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		for k, v := range RestrictedTempEnv(tempLink) {
 			env[k] = v
 		}
+		if l.hostOS() == "linux" {
+			dir, err := InstallGitGuard(l.Home)
+			if err != nil {
+				return nil, refuse(http.StatusInternalServerError, "could not install the git guard: %v", err)
+			}
+			env["PATH"] = dir + string(os.PathListSeparator) + env["PATH"]
+		}
 	}
 
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env

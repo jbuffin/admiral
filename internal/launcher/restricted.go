@@ -49,7 +49,7 @@ func ScrubRestrictedEnv(env map[string]string) []string {
 	for _, k := range githubTokenVars {
 		drop(k)
 	}
-	for _, k := range []string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK"} {
+	for _, k := range []string{"GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT", "GIT_ASKPASS", "SSH_ASKPASS", "SSH_AUTH_SOCK", GitGuardLogEnv} {
 		drop(k)
 	}
 	for k := range env {
@@ -61,6 +61,54 @@ func ScrubRestrictedEnv(env map[string]string) []string {
 		env[k] = v
 	}
 	return removed
+}
+
+// GitGuardLogEnv names a file the git guard appends each call to; only the probe sets it.
+const GitGuardLogEnv = "ADMIRAL_GIT_GUARD_LOG"
+
+// GitGuardMessage is what the git guard says, as one stderr line, to every call.
+const GitGuardMessage = "fatal: admiral: git is not available outside the sandbox in a restricted ship"
+
+// GitGuardScript is the git guard's one fixed content: a /bin/sh script, so it needs no path to the admiral binary.
+const GitGuardScript = "#!/bin/sh\n" +
+	"[ -n \"$" + GitGuardLogEnv + "\" ] && printf '%s\\t%s\\n' \"$(pwd -P)\" \"$*\" >>\"$" + GitGuardLogEnv + "\" 2>/dev/null\n" +
+	"echo '" + GitGuardMessage + "' >&2\n" +
+	"exit 128\n"
+
+// GitGuardDir is where InstallGitGuard puts the git guard: a name no session's files under restricted/ can take.
+func GitGuardDir(home string) string { return filepath.Join(home, "restricted", "git-guard") }
+
+// InstallGitGuard writes the git guard, a `git` that refuses every call, under home and returns its directory.
+// On Linux a restricted ship has it first on PATH, because the sandbox does not stop a nested .git there and git outside the sandbox must never run in the clone.
+func InstallGitGuard(home string) (string, error) {
+	// Absolute, or a relative home would resolve against the clone, which the ship can write.
+	home, err := filepath.Abs(home)
+	if err != nil {
+		return "", err
+	}
+	dir := GitGuardDir(home)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(dir, ".git.*")
+	if err != nil {
+		return "", err
+	}
+	defer os.Remove(tmp.Name())
+	_, err = tmp.WriteString(GitGuardScript)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Chmod(tmp.Name(), 0o755)
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), filepath.Join(dir, "git"))
+	}
+	if err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 // A restricted ship's args may not undo the profile's permissions, tools or settings.

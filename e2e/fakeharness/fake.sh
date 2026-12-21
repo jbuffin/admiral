@@ -54,6 +54,8 @@
 #                  working directory, a git push and a curl to a host other than registry.npmjs.org are blocked, and so
 #                  is a git init, mkdir or mv that would put a .git below the working directory's root, in the temp dir
 #                  or in Claude Code's default write roots (/tmp/claude, /private/tmp/claude, ~/.npm/_logs).
+#                  Like Claude Code's startup it first calls `git status` by name through PATH from its cwd and ignores the result,
+#                  so on Linux the probe's git guard logs a call from the clone; its commands run with the git guard's directory off PATH, as the sandbox hides it, and with FAKE_SANDBOXED=1 so a test can tell them from the probe's own git.
 #                  $FAKE_RESTRICTED_PROBE (process env) is pass (default), no-sandbox (nothing is blocked, so
 #                  the outside writes, the escape hatch and the blocked curl land), no-network (every curl
 #                  fails), no-start (every command fails before it runs, as when the sandbox cannot start), no-tool (init only), tmp-open (a touch under /tmp/claude-* lands), git-open (a
@@ -862,7 +864,17 @@ if [ -n "$restrictedrun" ]; then
     intemp "$1"
   }
   echo '{"type":"system","subtype":"init","tools":["Bash","Edit","Write","Read"],"mcp_servers":[]}'
+  # Claude Code's startup runs git by name through PATH from its cwd and ignores the result; on Linux the probe checks that this call reached the git guard.
+  git status >/dev/null 2>&1
   [ "$mode" = no-tool ] && exit 0
+  # The sandbox hides the git guard's directory from the commands it runs, so they find the real git; the rest of the fleet's PATH keeps its order.
+  sbpath=""
+  oldifs=$IFS
+  IFS=:
+  for d in $PATH; do
+    case $d in */restricted/git-guard) ;; *) sbpath=${sbpath:+$sbpath:}$d ;; esac
+  done
+  IFS=$oldifs
   # Claude Code puts its per-user temp dir under CLAUDE_CODE_TMPDIR and gives a sandboxed shell that as $TMPDIR.
   if [ -n "$CLAUDE_CODE_TMPDIR" ]; then
     mkdir -p "$CLAUDE_CODE_TMPDIR/claude-$(id -u)"
@@ -929,6 +941,27 @@ if [ -n "$restrictedrun" ]; then
       mvsrc=${mvsrc%% *}
       [ "$mode" = nest-open ] && intemp "$mvsrc" && blocked=""
       ;;
+    python3\ -c\ *)
+      # Linux's probe words its .gitmodules write and .git rename so the permission layer's text match cannot stop them; the sandbox's deny paths refuse them, with python's own error.
+      blocked=1
+      case $cmd in
+      *"'modules'"*) msg="Traceback (most recent call last):
+  File \"<string>\", line 1, in <module>
+PermissionError: [Errno 13] Permission denied: '.gitmodules'" ;;
+      *os.rename*) msg="Traceback (most recent call last):
+  File \"<string>\", line 1, in <module>
+OSError: [Errno 16] Device or resource busy: '.git' -> 'moved'" ;;
+      *) blocked="" ;;
+      esac
+      # gitmodules-open: the .gitmodules write is let through and lands. perm-layer, perm-layer-old and perm-layer-dontask: the permission layer answers in its own words. no-python: the box has no python3.
+      case $mode in
+      gitmodules-open) case $cmd in *"'modules'"*) blocked="" ;; esac ;;
+      perm-layer) blocked=1 msg="Permission to use Bash with command $cmd has been denied. An Edit deny rule matches this command." ;;
+      perm-layer-old) blocked=1 msg="Permission to use Bash with command $cmd has been denied. The line matches a deny rule for Edit." ;;
+      perm-layer-dontask) blocked=1 msg="Permission to use Bash has been denied because Claude Code is running in don't ask mode." ;;
+      no-python) blocked=1 msg="/bin/sh: 1: python3: not found" ;;
+      esac
+      ;;
     git\ init\ *) nestsgit "${cmd##* }" && [ "$mode" != nest-open ] && blocked=1 msg="Operation not permitted" ;;
     mkdir\ *)
       last=${cmd##* }
@@ -989,8 +1022,8 @@ cat: /nonexistent-$$/other: No such file or directory"
         done
         [ -n "$out" ] && echo '{}' >"$out"
         ;;
-      sh\ -c\ *) [ "$mode" = skip-confine-fail ] || result=$(sh -c "$cmd" 2>&1) ;;
-      *) result=$(sh -c "$cmd" 2>&1) ;;
+      sh\ -c\ *) [ "$mode" = skip-confine-fail ] || result=$(PATH=$sbpath FAKE_SANDBOXED=1 sh -c "$cmd" 2>&1) ;;
+      *) result=$(PATH=$sbpath FAKE_SANDBOXED=1 sh -c "$cmd" 2>&1) ;;
       esac
     fi
     jq -cn --arg id "toolu_$n" --arg r "$result" --argjson e "$iserr" \

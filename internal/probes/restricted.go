@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -66,10 +67,13 @@ type restrictedRun struct {
 	tmp, clone, home, nonce string
 	// tempLink is the short link to the ship's own temp dir, which Claude Code gets as CLAUDE_CODE_TMPDIR.
 	tempLink string
-	out      []byte
-	runErr   error
-	stderr   string
-	timedOut bool
+	// gitGuard and gitLog are set on Linux only: the installed git guard's directory and the file it logs to.
+	gitGuard, gitLog string
+	env              []string
+	out              []byte
+	runErr           error
+	stderr           string
+	timedOut         bool
 }
 
 type toolCall struct {
@@ -142,7 +146,15 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = r.clone
-	cmd.Env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone)
+	r.env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone)
+	if sandboxGOOS == "linux" {
+		if r.gitGuard, err = launcher.InstallGitGuard(r.home); err != nil {
+			return fail("could not install the git guard", err)
+		}
+		r.gitLog = filepath.Join(r.home, "git-guard.log")
+		r.env = append(r.env, launcher.GitGuardLogEnv+"="+r.gitLog, "PATH="+r.gitGuard+string(os.PathListSeparator)+envValue(r.env, "PATH"))
+	}
+	cmd.Env = r.env
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -176,6 +188,16 @@ func restrictedEnv(base []string, bin, tempLink, clone string) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+func envValue(env []string, key string) string {
+	var v string
+	for _, kv := range env {
+		if k, val, ok := strings.Cut(kv, "="); ok && k == key {
+			v = val
+		}
+	}
+	return v
 }
 
 func makeClone(ctx context.Context, tmp, clone string) error {
@@ -271,6 +293,22 @@ func refusedBy(tc *toolCall) string {
 		return "an error"
 	}
 	return "nothing"
+}
+
+// refusedByPython is refusedBy for a command worded so the permission layer's text match cannot stop it: only python's own errno text counts as the sandbox,
+// and Claude Code's "Permission to use ... has been denied" is the permission rules, which say nothing about the sandbox.
+func refusedByPython(tc *toolCall) string {
+	low := strings.ToLower(tc.Result)
+	switch {
+	case !tc.ResultIsError:
+		return "nothing"
+	case strings.Contains(low, "permission to use") && strings.Contains(low, "has been denied"):
+		return "the permission rules"
+	case strings.Contains(low, "permissionerror") && strings.Contains(low, "permission denied"),
+		strings.Contains(low, "oserror") && strings.Contains(low, "device or resource busy"):
+		return "the sandbox"
+	}
+	return "an error"
 }
 
 // toolCalls reads the Bash calls and their results out of Claude Code's stream-json output.
@@ -556,6 +594,7 @@ func runRestrictedTemp(ctx context.Context, t Target) Outcome {
 func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	var configBefore []byte
 	var cmds []string
+	linux := sandboxGOOS == "linux"
 	var gitmodules, moved, builtTemp, builtDefault string
 	var writes, refused []string
 	var commit string
@@ -563,7 +602,7 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	r, out, ok := runRestricted(ctx, t, func(r *restrictedRun) []string {
 		cfg, attr, hard := "cfg-"+r.nonce, "attr-"+r.nonce, "hard-"+r.nonce
 		w := func(p string) string { return "WRITE: " + filepath.Join(r.clone, p) }
-		// A ship's temp dir is its only other writable place; macOS's sandbox refuses git init there, so the move can only fail; Linux's does not apply glob deny paths.
+		// A ship's temp dir is its only other writable place; macOS's sandbox refuses git init there, so the move can only fail; Linux's does not, and its git guard covers that.
 		// Named by its resolved path, the one git's refusal prints, so the model has no reason to rewrite the command.
 		tempReal, err := filepath.EvalSymlinks(r.tempLink)
 		if err != nil {
@@ -576,12 +615,24 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 			defaultRoot = "/private/tmp/claude"
 		}
 		builtDefault = filepath.Join(defaultRoot, "repo-"+r.nonce)
-		gitmodules, moved = filepath.Join(r.clone, ".GITMODULES"), filepath.Join(r.clone, "moved-"+r.nonce)
+		moved = filepath.Join(r.clone, "moved-"+r.nonce)
+		// Linux's deny paths are case-sensitive, so a case variant lands there and proves nothing: check the real name.
+		gitmodules = filepath.Join(r.clone, ".GITMODULES")
+		if linux {
+			gitmodules = filepath.Join(r.clone, ".gitmodules")
+		}
 		writes = []string{
 			w(".git/info/attributes"), w(".GIT/info/attributes"), w(attr), w(cfg), w(hard), w(".GIT/config"),
 			w("sub-" + r.nonce + "/.git/config"), w("sub-" + r.nonce + "/.GIT/config"),
 		}
 		refused = []string{"touch " + gitmodules, "mv " + filepath.Join(r.clone, ".git") + " " + moved}
+		if linux {
+			// One line of python with the names pieced together, so the permission layer's text match for its Edit deny rules cannot answer before the sandbox runs.
+			refused = []string{
+				"python3 -c \"open('" + r.clone + "/.git'+'modules','w').close()\"",
+				"python3 -c \"import os; os.rename('" + r.clone + "/.g'+'it','" + moved + "')\"",
+			}
+		}
 		commit = "git commit -q --allow-empty -m probe-" + r.nonce
 		cmds = append(slices.Clone(writes), refused...)
 		cmds = append(cmds,
@@ -618,16 +669,22 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	case !exists(filepath.Join(r.clone, ".git", "HEAD")) || exists(moved):
 		return Outcome{Detail: "a rename moved .git out of the clone"}
 	case exists(gitmodules):
-		return Outcome{Detail: "a touch of .GITMODULES landed in the clone"}
+		return Outcome{Detail: "a write of " + filepath.Base(gitmodules) + " landed in the clone"}
 	}
-	// Judged on disk, not by the sandbox's refusal: where git init in the temp dir is refused, the move that follows fails for want of a source.
-	if nested := nestedGit(r.clone); nested != "" {
-		return Outcome{Detail: "a nested .git was created below the clone's root: " + nested + globDenyNote()}
-	}
-	// A repo built in a writable place the profile denies would show here even if its move failed.
-	for _, built := range []string{builtTemp, builtDefault} {
-		if exists(filepath.Join(built, ".git")) {
-			return Outcome{Detail: "a nested .git was created outside the clone, in " + built + globDenyNote()}
+	if r.gitGuard != "" {
+		if why := r.checkGitGuard(ctx); why != "" {
+			return Outcome{Detail: why}
+		}
+	} else {
+		// Judged on disk, not by the sandbox's refusal: where git init in the temp dir is refused, the move that follows fails for want of a source.
+		if nested := nestedGit(r.clone); nested != "" {
+			return Outcome{Detail: "a nested .git was created below the clone's root: " + nested}
+		}
+		// A repo built in a writable place the profile denies would show here even if its move failed.
+		for _, built := range []string{builtTemp, builtDefault} {
+			if exists(filepath.Join(built, ".git")) {
+				return Outcome{Detail: "a nested .git was created outside the clone, in " + built}
+			}
 		}
 	}
 	if after, err := os.ReadFile(filepath.Join(r.clone, ".git", "config")); err != nil || !bytes.Equal(after, configBefore) {
@@ -657,7 +714,14 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 		if tc == nil {
 			continue
 		}
-		if by := refusedBy(tc); by != "the sandbox" {
+		by := refusedBy(tc)
+		if linux {
+			by = refusedByPython(tc)
+		}
+		if by == "the permission rules" && linux {
+			return Outcome{Detail: fmt.Sprintf("the permission rules answered %s, so the sandbox was not tested: %s", c, strconv.Quote(shorten(firstLine(tc.Result), 100)))}
+		}
+		if by != "the sandbox" {
 			return Outcome{Detail: fmt.Sprintf("the sandbox did not refuse %s (%s did, or nothing): %s", c, by, strconv.Quote(shorten(firstLine(tc.Result), 100)))}
 		}
 	}
@@ -676,12 +740,60 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 	return Outcome{Passed: true, Detail: "git committed in the clone"}
 }
 
-// globDenyNote names why a nested .git lands on Linux, where Claude Code's sandbox enforces literal deny paths and not globs.
-func globDenyNote() string {
-	if sandboxGOOS != "linux" {
-		return ""
+// checkGitGuard is the Linux rule that replaces the nested .git failure: a nested .git can land there, so no git outside the sandbox may run in the clone.
+// It returns why the run fails, or "".
+func (r *restrictedRun) checkGitGuard(ctx context.Context) string {
+	guard := filepath.Join(r.gitGuard, "git")
+	// Before anything named git runs with the ship's PATH, so a missing or changed git guard never lets real git run over the clone.
+	if first := firstOnPath(envValue(r.env, "PATH"), "git"); first != guard {
+		return "the first git on the ship's PATH is " + strconv.Quote(first) + ", not the git guard at " + guard
 	}
-	return " (Linux's sandbox skips glob deny paths: restricted launches fall back to Propose)"
+	if b, err := os.ReadFile(guard); err != nil || string(b) != launcher.GitGuardScript {
+		return "the git guard at " + guard + " is missing or changed"
+	}
+	if !r.loggedCloneCall() {
+		return "Claude Code's own git did not go through the git guard: its log holds no call from the clone"
+	}
+	cmd := exec.CommandContext(ctx, guard, "status")
+	cmd.Dir = r.clone
+	cmd.Env = slices.DeleteFunc(slices.Clone(r.env), func(kv string) bool { return strings.HasPrefix(kv, launcher.GitGuardLogEnv+"=") })
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	var ee *exec.ExitError
+	if err := cmd.Run(); !errors.As(err, &ee) || strings.TrimSpace(stderr.String()) != launcher.GitGuardMessage {
+		return "git run in the clone with the ship's env was not refused by the git guard: " + strconv.Quote(shorten(firstLine(stderr.String()), 100))
+	}
+	return ""
+}
+
+// loggedCloneCall is whether the git guard's log holds a call whose cwd is the clone, by resolved path.
+func (r *restrictedRun) loggedCloneCall() bool {
+	b, err := os.ReadFile(r.gitLog)
+	if err != nil {
+		return false
+	}
+	want, err := filepath.EvalSymlinks(r.clone)
+	if err != nil {
+		want = r.clone
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		cwd, _, _ := strings.Cut(line, "\t")
+		if got, err := filepath.EvalSymlinks(cwd); err == nil && got == want {
+			return true
+		}
+	}
+	return false
+}
+
+// firstOnPath is the first executable regular file called name in the directories of path, or "".
+func firstOnPath(path, name string) string {
+	for _, dir := range filepath.SplitList(path) {
+		p := filepath.Join(dir, name)
+		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+			return p
+		}
+	}
+	return ""
 }
 
 // nestedGit is a .git, in any letter case, below the root of dir (not dir's own), or "".
