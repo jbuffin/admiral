@@ -5,6 +5,7 @@ package tmuxtest
 import (
 	"bufio"
 	"bytes"
+	"context"
 	_ "embed"
 	"errors"
 	"fmt"
@@ -40,6 +41,9 @@ func Dir(t testing.TB, prefix string) string {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		if t.Failed() {
+			sample(t, dir) // before Reap, which ends a server that stopped answering
+		}
 		for _, s := range Reap(dir) {
 			t.Errorf("a tmux server outlived the test's teardown and was killed: %s", s)
 		}
@@ -124,7 +128,12 @@ func Reap(dir string) []string {
 	}
 	// Every socket, not only those whose server lists a session: a server with exit-empty off can have none.
 	for _, sock := range sockets(dir) {
-		_ = exec.Command(tmux, "-S", sock, "kill-server").Run()
+		// A server that stopped answering would hold kill-server forever; outlast signals it instead.
+		ctx, cancel := context.WithTimeout(context.Background(), killBound)
+		cmd := exec.CommandContext(ctx, tmux, "-S", sock, "kill-server")
+		cmd.WaitDelay = killBound
+		_ = cmd.Run()
+		cancel()
 	}
 	// A server kill-server reached exits at once; one still there when the bound is up was out of its reach.
 	return outlast(Survivors(dir))

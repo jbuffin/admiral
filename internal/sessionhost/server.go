@@ -101,6 +101,8 @@ func (s Server) run(c call) (string, error) {
 	if c.ctx == nil {
 		c.ctx = context.Background()
 	}
+	ctx, cancel := s.boundCall(c.ctx)
+	defer cancel()
 	argv := []string{"-f", "/dev/null", "-S", s.socket}
 	switch {
 	case c.utf8After:
@@ -111,11 +113,9 @@ func (s Server) run(c call) (string, error) {
 	if s.noStart {
 		argv = append([]string{"-N"}, argv...)
 	}
-	cmd := exec.CommandContext(c.ctx, s.tmux, append(argv, c.args...)...)
-	if c.ctx.Done() != nil {
-		// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
-		cmd.WaitDelay = cmp.Or(s.waitDelay, time.Second)
-	}
+	cmd := exec.CommandContext(ctx, s.tmux, append(argv, c.args...)...)
+	// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
+	cmd.WaitDelay = cmp.Or(s.waitDelay, time.Second)
 	if !s.keepEnv {
 		for _, kv := range os.Environ() {
 			if strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=") || (c.path != "" && strings.HasPrefix(kv, "PATH=")) {
@@ -141,7 +141,7 @@ func (s Server) run(c call) (string, error) {
 		if s.split {
 			text = errOut.String()
 		}
-		return out.String(), &CallError{Command: c.args[0], Output: text, Err: err}
+		return out.String(), &CallError{Command: commandName(c.args), Output: text, Err: s.callErr(c.ctx, ctx, err)}
 	}
 	return out.String(), nil
 }
@@ -275,7 +275,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")
 	created, err := s.runSpawn(call{args: create})
 	if err != nil {
-		return fmt.Errorf("tmux could not create the ship's session: %s", strings.TrimSpace(created))
+		return fmt.Errorf("tmux could not create the ship's session: %w", err)
 	}
 	s.primeFocus(spec.Name) // before the harness can ask for focus reporting
 	paneEnv, err := s.paneEnvArgs(spec.Name, strings.TrimSpace(created))
@@ -287,10 +287,15 @@ func (s Server) StartSession(spec SessionSpec) error {
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
 	for _, batch := range batches(cmds) {
-		if out, err := s.runSpawn(call{args: batch, path: spec.Env["PATH"]}); err != nil {
+		if _, err := s.runSpawn(call{args: batch, path: spec.Env["PATH"]}); err != nil {
+			if errors.Is(err, ErrNoAnswer) {
+				// A server that did not answer would not answer a diagnosis either.
+				_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
+				return fmt.Errorf("tmux could not start the ship: %w", err)
+			}
 			seen := s.diagnose(target)
 			_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
-			return fmt.Errorf("tmux could not start the ship: %s (%s)", strings.TrimSpace(out), seen)
+			return fmt.Errorf("tmux could not start the ship: %w (%s)", err, seen)
 		}
 	}
 	return nil
@@ -364,7 +369,7 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	cdir := literalDir(spec.Dir)
 	win, err := s.runSpawn(call{args: append([]string{"new-window", "-d", "-P", "-F", "#{window_id} #{pane_id}", "-t", target, "-n", spec.Name, "-c", cdir, "--"}, placeholder...)})
 	if err != nil {
-		return "", fmt.Errorf("tmux could not create the crew window: %s", strings.TrimSpace(win))
+		return "", fmt.Errorf("tmux could not create the crew window: %w", err)
 	}
 	w, pane, _ := strings.Cut(strings.TrimSpace(win), " ")
 	kill := func() { _, _ = s.run(call{args: []string{"kill-window", "-t", w}}) }
@@ -413,9 +418,9 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	}
 	cmds = append(cmds, respawnIsolated(w, cdir, spec.Dir, envKVs, paneEnv, spec.Command))
 	for _, batch := range batches(cmds) {
-		if out, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
+		if _, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
-			return "", fmt.Errorf("tmux could not start the crew boat: %s", strings.TrimSpace(out))
+			return "", fmt.Errorf("tmux could not start the crew boat: %w", err)
 		}
 	}
 	return pane, nil
@@ -498,7 +503,7 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 	size := []string{"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
 	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-g", "focus-events", "on")...)})
 	if err != nil {
-		return errors.Unwrap(err)
+		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
 	kill := func() { _, _ = s.run(call{args: []string{"kill-session", "-t", target}}) }
 	s.primeFocus(name)
@@ -509,7 +514,7 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 	}
 	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", "", env, paneEnv, argv)}); err != nil {
 		kill()
-		return errors.Unwrap(err)
+		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
 	return nil
 }
