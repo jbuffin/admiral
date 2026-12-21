@@ -970,9 +970,10 @@ test.describe('installed app', () => {
 });
 
 // The fleets: harbor (Harborlight) and lagoon (Lagoonside) have their own AdmiralBot; alpha (Homeport) has no Claude Code dock.
-async function startChats(page: Page, admiral: Admiral) {
+// An idle chat gets a flush turn before New chat, and the fake Claude Code never ends one, so a journey that taps New chat bounds it.
+async function startChats(page: Page, admiral: Admiral, env: Record<string, string> = {}) {
   seedFleets(admiral, { live: true, chat: true });
-  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms' } });
+  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CHAT_WATCH_EVERY: '50ms', ...env } });
   return { watch: watchPage(page, admiral.url), main: page.getByRole('main') };
 }
 
@@ -1045,7 +1046,7 @@ test("the Chat surface shows the fleet's AdmiralBot history beside the Inbox rai
 test("a New chat keeps the history on the Chat surface and the open question, still answerable, and each fleet's chat shows only its own", { tag: '@critical' }, async ({ page, admiral }) => {
   chatSays(admiral, 'harbor', [line.user('Where are the ships')]);
   chatSays(admiral, 'lagoon', [line.user('Is the lagoon calm'), line.assistant('Glass flat.')]);
-  const { watch, main } = await startChats(page, admiral);
+  const { watch, main } = await startChats(page, admiral, { ADMIRAL_CHAT_FLUSH_WAIT: '500ms' });
   await page.goto(admiral.url + 'app/chat?fleet=harbor');
   await expect(main).toContainText('Where are the ships');
 
