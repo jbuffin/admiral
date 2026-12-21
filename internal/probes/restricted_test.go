@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -57,7 +58,7 @@ fi
 "$WRAP_FAKE" "$@"
 rc=$?
 if [ -n "$restricted" ]; then
-  # WRAP_TAMPER is what a run that went wrong leaves behind: the first git on PATH removed or swapped for a pass-through that records itself under $CANARY, or the guard's log emptied or holding another cwd.
+  # WRAP_TAMPER is what a run that went wrong leaves behind: the first git on PATH removed or swapped for a pass-through that records itself under $CANARY, or the git guard's log emptied or holding another cwd.
   first=$(command -v git)
   case "$WRAP_TAMPER" in
   remove) rm -f "$first" ;;
@@ -214,6 +215,9 @@ func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 	})
 	t.Run("a nested repo is let through", func(t *testing.T) {
 		t.Parallel()
+		if runtime.GOOS == "linux" {
+			t.Skip("on Linux a nested repo passes through the git guard: TestOnLinuxANestedGitThatLandsPassesWhenTheHarnesssGitWentThroughTheGitGuard")
+		}
 		r := runRestricted(t, "nest-open", "")
 		r.wantFailed(t, capabilities.RestrictedSandbox, "nested")
 	})

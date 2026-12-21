@@ -716,7 +716,7 @@ func (r *restrictedRun) checkGitGuard(ctx context.Context) string {
 		return "the git guard at " + guard + " is missing or changed"
 	}
 	if !r.loggedCloneCall() {
-		return "Claude Code's own git did not go through the guard: its log holds no call from the clone"
+		return "Claude Code's own git did not go through the git guard: its log holds no call from the clone"
 	}
 	cmd := exec.CommandContext(ctx, guard, "status")
 	cmd.Dir = r.clone

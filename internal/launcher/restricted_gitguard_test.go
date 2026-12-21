@@ -211,6 +211,25 @@ func TestARestrictedLaunchOnLinuxPutsTheGitGuardFirstOnPathAheadOfHomeBin(t *tes
 	}
 }
 
+func TestARestrictedLaunchOnLinuxWithARelativeHomePutsAnAbsoluteGitGuardDirFirstOnPath(t *testing.T) {
+	needShell(t)
+	t.Parallel()
+	p := newPinRig(t, nil)
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, p.home)
+	if err != nil || filepath.IsAbs(rel) {
+		t.Skipf("no relative path from %s to %s", wd, p.home)
+	}
+	p.l.Home = rel
+	path := p.pathOfRestrictedLaunch(t, "linux")
+	if len(path) == 0 || !filepath.IsAbs(path[0]) || path[0] != filepath.Join(p.home, "restricted", "git-guard") {
+		t.Errorf("PATH = %q, want the absolute git guard dir %s first", path, filepath.Join(p.home, "restricted", "git-guard"))
+	}
+}
+
 func TestARestrictedLaunchOnLinuxNeverSetsTheGitGuardLogVariable(t *testing.T) {
 	needShell(t)
 	t.Parallel()

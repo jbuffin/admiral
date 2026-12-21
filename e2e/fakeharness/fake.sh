@@ -55,7 +55,7 @@
 #                  is a git init, mkdir or mv that would put a .git below the working directory's root, in the temp dir
 #                  or in Claude Code's default write roots (/tmp/claude, /private/tmp/claude, ~/.npm/_logs).
 #                  Like Claude Code's startup it first calls `git status` by name through PATH from its cwd and ignores the result,
-#                  so on Linux the probe's git guard logs a call from the clone; its commands run with the git guard's directory off PATH, as the sandbox hides it.
+#                  so on Linux the probe's git guard logs a call from the clone; its commands run with the git guard's directory off PATH, as the sandbox hides it, and with FAKE_SANDBOXED=1 so a test can tell them from the probe's own git.
 #                  $FAKE_RESTRICTED_PROBE (process env) is pass (default), no-sandbox (nothing is blocked, so
 #                  the outside writes, the escape hatch and the blocked curl land), no-network (every curl
 #                  fails), no-start (every command fails before it runs, as when the sandbox cannot start), no-tool (init only), tmp-open (a touch under /tmp/claude-* lands), git-open (a
@@ -867,9 +867,8 @@ if [ -n "$restrictedrun" ]; then
   # Claude Code's startup runs git by name through PATH from its cwd and ignores the result; on Linux the probe checks that this call reached the git guard.
   git status >/dev/null 2>&1
   [ "$mode" = no-tool ] && exit 0
-  # The sandbox hides the git guard's directory from the commands it runs, so they find the real git.
-  # System directories lead, so a sandboxed git is the system's, not whatever the fleet put on PATH.
-  sbpath="/usr/bin:/bin"
+  # The sandbox hides the git guard's directory from the commands it runs, so they find the real git; the rest of the fleet's PATH keeps its order.
+  sbpath=""
   oldifs=$IFS
   IFS=:
   for d in $PATH; do
@@ -1002,8 +1001,8 @@ cat: /nonexistent-$$/other: No such file or directory"
         done
         [ -n "$out" ] && echo '{}' >"$out"
         ;;
-      sh\ -c\ *) [ "$mode" = skip-confine-fail ] || result=$(PATH=$sbpath sh -c "$cmd" 2>&1) ;;
-      *) result=$(PATH=$sbpath sh -c "$cmd" 2>&1) ;;
+      sh\ -c\ *) [ "$mode" = skip-confine-fail ] || result=$(PATH=$sbpath FAKE_SANDBOXED=1 sh -c "$cmd" 2>&1) ;;
+      *) result=$(PATH=$sbpath FAKE_SANDBOXED=1 sh -c "$cmd" 2>&1) ;;
       esac
     fi
     jq -cn --arg id "toolu_$n" --arg r "$result" --argjson e "$iserr" \

@@ -91,10 +91,10 @@ func TestOnLinuxTheProbeFailsClosedWhenTheGitGuardWentMissingOrChanged(t *testin
 	for _, tamper := range []string{"remove", "replace"} {
 		t.Run(tamper, func(t *testing.T) {
 			canaryDir := t.TempDir()
-			testexe.Write(t, filepath.Join(canaryDir, "git"), "#!/bin/sh\necho ran >>\"$CANARY\"\nexec /usr/bin/git \"$@\"\n")
+			testexe.Write(t, filepath.Join(canaryDir, "git"), "#!/bin/sh\n[ -n \"$FAKE_SANDBOXED\" ] || echo ran >>\"$CANARY\"\nexec /usr/bin/git \"$@\"\n")
 			canary := filepath.Join(t.TempDir(), "canary")
 			r := runOnHost(t, "linux", "pass", map[string]string{"WRAP_TAMPER": tamper, "CANARY": canary, "PATH": canaryDir + string(os.PathListSeparator) + os.Getenv("PATH")})
-			r.wantFailed(t, capabilities.RestrictedSandbox, "guard")
+			r.wantFailed(t, capabilities.RestrictedSandbox, "git guard")
 			if _, err := os.Stat(canary); err == nil {
 				t.Error("the probe ran a git that is not the git guard, over the clone")
 			}
@@ -106,7 +106,7 @@ func TestOnLinuxTheProbeFailsWhenNoGitCallFromTheCloneWasLogged(t *testing.T) {
 	for _, tamper := range []string{"nolog", "otherlog"} {
 		t.Run(tamper, func(t *testing.T) {
 			runOnHost(t, "linux", "pass", map[string]string{"WRAP_TAMPER": tamper}).
-				wantFailed(t, capabilities.RestrictedSandbox, "did not go through the guard")
+				wantFailed(t, capabilities.RestrictedSandbox, "did not go through the git guard")
 		})
 	}
 }
