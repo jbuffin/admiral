@@ -144,26 +144,44 @@ func EventShips(fleet string, recs []Trigger, listed []ListedShip) []LiveShip {
 // first, so the first record per session is the current launch; session names are reused, so the ship must still hold that
 // record's routine key and not predate the record.
 func EventLaunchedShips(fleet string, recs []Trigger, listed []ListedShip) []LiveShip {
+	newest := newestByShip(recs)
+	var out []LiveShip
+	for _, sh := range listed {
+		rec, ok := newest[sh.Session]
+		// a newer launch of any kind that reused the name is not an event ship
+		if !ok || rec.Event == "" || sh.Fleet != fleet || !isLaunchOf(rec, sh) {
+			continue
+		}
+		out = append(out, LiveShip{Session: sh.Session, DedupeKey: rec.DedupeKey, Ended: !isLiveStatus(sh.Status), Trigger: rec.ID, Launched: rec.At, Proposal: rec.Via == ViaProposal})
+	}
+	return out
+}
+
+// HasLaunchRecord says whether recs, newest first, hold the record of the launch of this routine's ship, scheduled or
+// from an event. A ship without one can't be told apart from a restricted event ship.
+func HasLaunchRecord(recs []Trigger, sh ListedShip) bool {
+	rec, ok := newestByShip(recs)[sh.Session]
+	return ok && isLaunchOf(rec, sh)
+}
+
+func newestByShip(recs []Trigger) map[string]Trigger {
 	newest := map[string]Trigger{}
 	for _, r := range recs {
 		if _, ok := newest[r.Ship]; !ok && r.Ship != "" {
 			newest[r.Ship] = r
 		}
 	}
-	var out []LiveShip
-	for _, sh := range listed {
-		rec, ok := newest[sh.Session]
-		// a newer launch of any kind that reused the name is not an event ship
-		if !ok || rec.Event == "" || sh.Fleet != fleet || sh.Routine != routineKey(rec.Routine) {
-			continue
-		}
-		// the wall clock starts from Admiral's own record, not from a time the ship's tmux session holds
-		if at, err := time.Parse(time.RFC3339, sh.Launched); err == nil && at.Before(rec.At.Truncate(time.Second)) {
-			continue
-		}
-		out = append(out, LiveShip{Session: sh.Session, DedupeKey: rec.DedupeKey, Ended: !isLiveStatus(sh.Status), Trigger: rec.ID, Launched: rec.At, Proposal: rec.Via == ViaProposal})
+	return newest
+}
+
+// isLaunchOf says whether rec can be the launch of sh: the ship holds its routine key and doesn't predate it.
+func isLaunchOf(rec Trigger, sh ListedShip) bool {
+	if sh.Routine != routineKey(rec.Routine) {
+		return false
 	}
-	return out
+	// the wall clock starts from Admiral's own record, not from a time the ship's tmux session holds
+	at, err := time.Parse(time.RFC3339, sh.Launched)
+	return err != nil || !at.Before(rec.At.Truncate(time.Second))
 }
 
 // EventLive is the EventLoad over the listed event-launched ships, proposal ships included: they hold dedupe_keys but never count as worker ships. When Listed is set, Load reads them against records the

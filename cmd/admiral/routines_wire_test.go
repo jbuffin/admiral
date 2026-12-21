@@ -83,6 +83,9 @@ func TestEventShipTellsRestrictedAndOutsideEventShipsAndFailsClosedOnAnUnreadabl
 	for _, rec := range []routines.Trigger{
 		{ID: "t-open", Tier: "T1", At: now, Routine: "r1", Event: "issue.opened", Ship: "outside", Outcome: routines.Outcome("launched")},
 		{ID: "t-locked", Tier: "T3", At: now, Routine: "r2", Event: "issue.opened", Ship: "locked", Restricted: "no-network", Outcome: routines.Outcome("launched")},
+		{ID: "t-nightly", Tier: "T0", At: now, Routine: "r3", Ship: "nightly", Outcome: routines.Outcome("launched")},
+		{ID: "t-old", Tier: "T0", At: now, Routine: "r3", Ship: "reused", Outcome: routines.Outcome("launched")},
+		{ID: "t-later", Tier: "T0", At: now, Routine: "r3", Ship: "later", Outcome: routines.Outcome("launched")},
 	} {
 		if _, err := store.AppendTrigger("work", rec); err != nil {
 			t.Fatal(err)
@@ -93,6 +96,10 @@ func TestEventShipTellsRestrictedAndOutsideEventShipsAndFailsClosedOnAnUnreadabl
 			{Session: "outside", Fleet: "work", Routine: "routine:r1", Status: "working"},
 			{Session: "locked", Fleet: "work", Routine: "routine:r2", Status: "working"},
 			{Session: "own", Fleet: "work", Status: "working"},
+			{Session: "nightly", Fleet: "work", Routine: "routine:r3", Status: "working"},
+			{Session: "unrecorded", Fleet: "work", Routine: "routine:r1", Status: "working"},
+			{Session: "reused", Fleet: "work", Routine: "routine:r1", Status: "working"},
+			{Session: "later", Fleet: "work", Routine: "routine:r3", Launched: now.Add(-time.Hour).Format(time.RFC3339), Status: "working"},
 		}
 	}
 	ask := eventShip(store, listed)
@@ -100,10 +107,16 @@ func TestEventShipTellsRestrictedAndOutsideEventShipsAndFailsClosedOnAnUnreadabl
 		session            string
 		restricted, fromEv bool
 		tier               string
-	}{{"outside", false, true, "T1"}, {"locked", true, true, "T3"}, {"own", false, false, ""}} {
+	}{{"outside", false, true, "T1"}, {"locked", true, true, "T3"}, {"own", false, false, ""}, {"nightly", false, false, ""}} {
 		restricted, fromEv, tier, err := ask("work", c.session)
 		if err != nil || restricted != c.restricted || fromEv != c.fromEv || tier != c.tier {
 			t.Errorf("%s: restricted=%v fromEvent=%v tier=%q err=%v; want %v %v %q", c.session, restricted, fromEv, tier, err, c.restricted, c.fromEv, c.tier)
+		}
+	}
+	// no record of the ship's own launch: none at all, another routine's, or one written after it launched
+	for _, session := range []string{"unrecorded", "reused", "later"} {
+		if _, _, _, err := ask("work", session); err == nil {
+			t.Errorf("%s: a routine's ship with no trigger record answered without an error; want a refusal", session)
 		}
 	}
 	if _, fromEv, _, err := ask("work", "gone"); err == nil || fromEv {
