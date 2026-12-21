@@ -49,6 +49,9 @@ func ship(name, status, reason string) ships.Ship {
 
 func needsYou(name, reason string) ships.Ship { return ship(name, ships.StatusNeedsYou, reason) }
 
+// standingBy is a ship whose turn ended with nothing to answer, as the wire shows it.
+func standingBy(name string) ships.Ship { return ship(name, "standing_by", "stop") }
+
 func working(name string) ships.Ship { return ship(name, ships.StatusUnderway, "") }
 
 // count is the Push and Alert outcomes: the events that announce something, not the clears that retire one.

@@ -88,13 +88,15 @@ func TestBriefNamesOnlyTheShipsItShould(t *testing.T) {
 		{Name: "bot-sailing-off", Status: "sailing_off", Via: "admiralbot"},
 		{Name: "mine-underway", Status: "underway"},
 		{Name: "mine-needs-you", Status: "needs_you"},
+		{Name: "bot-standing-by", Status: "standing_by", Via: "admiralbot"},
+		{Name: "mine-standing-by", Status: "standing_by"},
 	}})
-	for _, want := range []string{"bot-underway", "bot-moored", "mine-needs-you"} {
+	for _, want := range []string{"bot-underway", "bot-moored", "mine-needs-you", "bot-standing-by"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("brief lacks %q: AdmiralBot's running or moored ships and any waiting on the engineer belong in it:\n%s", want, out)
 		}
 	}
-	for _, not := range []string{"bot-anchored", "bot-sailing-off", "mine-underway"} {
+	for _, not := range []string{"bot-anchored", "bot-sailing-off", "mine-underway", "mine-standing-by"} {
 		if strings.Contains(out, not) {
 			t.Errorf("brief names %q, which is neither AdmiralBot's running ship nor one waiting on the engineer:\n%s", not, out)
 		}

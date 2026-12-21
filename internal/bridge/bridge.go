@@ -167,7 +167,7 @@ func (w *watch) end() {
 }
 
 func live(sh ships.Ship) bool {
-	return sh.Status == ships.StatusUnderway || sh.Status == ships.StatusNeedsYou
+	return ships.IsLive(sh.Status)
 }
 
 type shipMsg struct {

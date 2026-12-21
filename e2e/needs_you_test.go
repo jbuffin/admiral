@@ -404,7 +404,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	}
 	waitShipsMsg(t, ws, "the stop seen", func(l []shipJSON) bool {
 		sh, ok := shipIn(l, s.Session)
-		return ok && sh.Seen && sh.Status == "needs_you"
+		return ok && sh.Seen && sh.Status == "standing_by"
 	})
 	if got := w.paneState(s.Session); got != "needs_you" {
 		t.Errorf("after seen @admiral-state = %q, want needs_you", got)
@@ -417,7 +417,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	waitStatus(t, ws, s.Session, "underway")
 	w.setPaneState(s.Session, "needs_you")
 	next := waitShipsMsg(t, ws, "the next stop", func(l []shipJSON) bool {
-		return statusOf(l, s.Session) == "needs_you"
+		return statusOf(l, s.Session) == "standing_by"
 	})
 	if sh, _ := shipIn(next, s.Session); sh.Seen {
 		t.Errorf("a new stop came back seen")
@@ -553,7 +553,7 @@ func TestRestartKeepsAnchoredAndNeedsYou(t *testing.T) {
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{
 		"anchor": {"hook working", "exit 3"},
-		"hook":   {"hook needs_you"},
+		"hook":   {"hook working", `event Stop {"background_tasks":[]}`},
 		"bell":   {"hook working", "sleep 1", "bell", "sleep 3600"},
 		"busy":   {"hook working"},
 	})
@@ -562,7 +562,7 @@ func TestRestartKeepsAnchoredAndNeedsYou(t *testing.T) {
 	h := w.launchIn("hook", "claude", "s7h")
 	b := w.launchIn("bell", "codex", "s7b")
 	u := w.launchIn("busy", "claude", "s7u")
-	want := map[string]string{a.Session: "anchored", h.Session: "needs_you", b.Session: "needs_you", u.Session: "underway"}
+	want := map[string]string{a.Session: "anchored", h.Session: "standing_by", b.Session: "needs_you", u.Session: "underway"}
 	// One poll for all four: a WebSocket wait per ship would hang on a slow
 	// machine when an earlier wait had already read the message for a later ship.
 	w.in.waitShipsList(t, "all four ships in their statuses", func(l []shipJSON) bool {

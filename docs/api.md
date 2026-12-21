@@ -32,6 +32,8 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 `{"ships": [...], "home": "..."}`: this Admiral's own ships, and the id of its home. Each ship is also in the WebSocket `{"type":"ships","ships":[...]}` message, which is sent on connect and again whenever any ship's fields change, its `tail` included. Every ship, live or moored, carries `auto_merge` (boolean): its own switch, whether Admiral merges its PR once it is ready. A campaign child can also auto-merge through its commitment's switch (see `PUT …/commitments/<id>/auto-merge`), which this field does not show.
 
+A ship's `status` is `underway`, `needs_you`, `standing_by`, `moored`, `anchored` or `sailing_off`; the first three are live. `standing_by` is the wire status of a ship whose turn ended with nothing to answer: its session is `needs_you` with reason `stop`, its latest report (if any) is not `partial` or `failed`, and none of its crew boats needs you. It keeps `reason` `stop`, `stop_id`, `stop_since` and `seen`; a ship in any other needs-you state, or one whose report is `partial` or `failed`, stays `needs_you`. `admiral ships` with the server down gives the same status from the pane alone, which cannot read the report.
+
 A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. The response's `home` is a different id: it names the data of the Admiral that answered, so it is not the home of a ship another station runs. `station` names the Admiral to call.
 
 On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the last ships of every paired station, sent again whenever any of those lists changes or a station goes offline or returns. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. A disconnected station keeps the ships it last sent, until it sends a new list or is removed. Those ships and `seen` are also kept in `$ADMIRAL_HOME/station-ships.json`, so they survive a restart of this Admiral; a stored station is offline from that start until it sends a `ships` message. A station's stored fleets are not in that file: they are on its station record, as of the last stations listing (`GET /api/stations`).
@@ -623,7 +625,7 @@ A need card is a chat entry with `kind: "need_card"` that the server posts in th
 
 ### Stop cards
 
-A stop card is a need card for a ship that needs you for a permission prompt, a finished turn or a launch that never started. `item_kind` is `permission`, `stop` or `not_started`; other reasons (a plan to approve, a question tool, a bare notification) post none. It posts once per stop: `id` is `need-` and a hash of the session and the stop's identity, and a restart posts nothing twice.
+A stop card is a need card for a ship that needs you for a permission prompt, a finished turn (the ship is `needs_you` or `standing_by`) or a launch that never started. `item_kind` is `permission`, `stop` or `not_started`; other reasons (a plan to approve, a question tool, a bare notification) post none. It posts once per stop: `id` is `need-` and a hash of the session and the stop's identity, and a restart posts nothing twice.
 
 - `item` is the stop's identity: the id the ship's pane minted when it began needing you (`@admiral-stop-id`, new for each stop and cleared when the ship works). A ship that was never started has had no hook write, so its `item` is its launch stamp.
 - `tool` is the tool a permission prompt asks about. `answerable` is `false` when the card has no buttons: a prompt the keys can't answer (a question tool, a plan, a tool the harness's menu has no card for), and always for `not_started`. Show those with no buttons and say to answer in the terminal; `not_started` points to the Terminal tab.
@@ -821,7 +823,7 @@ A station socket gets local items with no `station`, at most 2000 of them in a m
 The WebSocket (`/ws`, `/ws/v1`) also sends `{"type": "attention", "count": N}`: how many things wait on the engineer across every fleet (see ADR 0033). On `/ws/v1`, a client that is not a station gets the group's count: this Admiral's plus each connected paired station's own. `/ws` gets this Admiral's alone. It is sent to each new connection and again whenever the count changes; a ships or inbox change that leaves it the same sends nothing. It counts five parts:
 
 - inbox items of any kind except `notice`
-- ships with status `needs_you` and a reason other than `crew`, seen or not
+- ships with status `needs_you` and a reason other than `crew`, seen or not (a `standing_by` ship is not counted)
 - crew boats with status `needs_you`, on ships that aren't `sailing_off`
 - moored ships with `stack_ready`, no `ready_seen` and no PR with `reviewing` set, whatever its state
 - moored ships with a PR that is `reviewing`, `responded` and `OPEN` (a re-review)

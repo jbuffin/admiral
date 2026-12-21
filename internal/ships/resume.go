@@ -25,10 +25,10 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 		return !s.Host.ReadAll(), false, nil
 	}
 	sh := s.ship(sess)
-	if sh.Status != StatusUnderway && sh.Status != StatusNeedsYou {
+	if !IsLive(sh.Status) {
 		return false, false, nil
 	}
-	if sh.Status != StatusNeedsYou || sh.Reason != "stop" || sess.PaneID == "" {
+	if sh.Status == StatusUnderway || sh.Reason != "stop" || sess.PaneID == "" {
 		return true, false, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

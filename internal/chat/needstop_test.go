@@ -62,9 +62,13 @@ func (r *needRig) stopCalls() []stopCall {
 	return slices.Clone(r.stops.calls)
 }
 
-// needing is a ship of the rig's fleets that waits on the prompt stopID for the reason.
+// needing is a ship of the rig's fleets that waits on the prompt stopID for the reason; a plain stop stands by rather than needing you.
 func needing(name, fleet, reason, stopID string) ships.Ship {
-	return ships.Ship{Session: name, Name: name, Fleet: fleet, Harness: "claude", Status: ships.StatusNeedsYou, Reason: reason,
+	status := ships.StatusNeedsYou
+	if reason == "stop" {
+		status = "standing_by" // a plain stop is standing by on the wire
+	}
+	return ships.Ship{Session: name, Name: name, Fleet: fleet, Harness: "claude", Status: status, Reason: reason,
 		StopID: stopID, StopSince: "2026-11-20T10:00:00Z", Launched: "2026-11-20T09:00:00Z", FirstLaunched: "2026-11-20T09:00:00Z"}
 }
 

@@ -213,7 +213,7 @@ func (in Input) sections() []section {
 
 	var ships []string
 	for _, s := range in.Ships {
-		if !(s.Via == "admiralbot" && (s.Status == "underway" || s.Status == "moored") || s.Status == "needs_you") {
+		if !(s.Via == "admiralbot" && (s.Status == "underway" || s.Status == "moored" || s.Status == "standing_by") || s.Status == "needs_you") {
 			continue
 		}
 		line := "- " + Clean(s.Name) + " (" + Clean(s.Status) + ")"

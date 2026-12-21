@@ -54,10 +54,10 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch sh := s.ship(sess); {
-	case sh.Status != StatusUnderway && sh.Status != StatusNeedsYou:
+	case !IsLive(sh.Status):
 		writeError(w, http.StatusConflict, "ship "+session+" is "+sh.Status+", not afloat: wake it instead if it is moored")
 		return
-	case sh.Status != StatusNeedsYou || sh.Reason != "stop":
+	case sh.Status == StatusUnderway || sh.Reason != "stop":
 		writeError(w, http.StatusConflict, "ship "+session+" is mid-turn or waiting on something else, so its turn has not ended")
 		return
 	}

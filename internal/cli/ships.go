@@ -57,7 +57,11 @@ func shipsFromTmux(dir string, warn io.Writer) ([]ships.Ship, error) {
 	now := time.Now()
 	list := []ships.Ship{}
 	for _, s := range sessions {
-		list = append(list, ships.FromSession(s, now))
+		sh := ships.FromSession(s, now)
+		if ships.StandsBy(sh.Status, sh.Reason, "", sh.Crew) {
+			sh.Status = ships.StatusStandingBy
+		}
+		list = append(list, sh)
 	}
 	return list, nil
 }
@@ -210,7 +214,7 @@ func Attach(args []string, std IO) error {
 	where, readOnly := sessionhost.ShipTarget(ship.Name), false
 	if crewName == "" {
 		st := ships.FromSession(*ship, time.Now()).Status
-		readOnly = st != ships.StatusUnderway && st != ships.StatusNeedsYou
+		readOnly = !ships.IsLive(st)
 	} else {
 		var boat *sessionhost.Crew
 		for i, c := range ship.Crew {

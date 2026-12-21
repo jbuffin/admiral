@@ -43,7 +43,7 @@ type Resolver struct {
 // ForShip is the id of the card the ship's current stop posts and its choices, or "" when the stop posts no card.
 func (r Resolver) ForShip(sh ships.Ship) (string, []Choice) {
 	kind, identity := StopKind(sh.Reason), StopIdentity(sh)
-	if sh.Status != ships.StatusNeedsYou || kind == "" || identity == "" || sh.Fleet == "" || sessionhost.IsChatSession(sh.Session) || sh.Session == inbox.AdmiralSession || !r.Configured(sh.Fleet) {
+	if sh.Status != ships.StatusNeedsYou && sh.Status != ships.StatusStandingBy || kind == "" || identity == "" || sh.Fleet == "" || sessionhost.IsChatSession(sh.Session) || sh.Session == inbox.AdmiralSession || !r.Configured(sh.Fleet) {
 		return "", nil
 	}
 	if kind == StopPermission && StopAnswerable(sh) {

@@ -188,7 +188,9 @@ func (l EventLive) live(fleet string, recs []Trigger) []LiveShip {
 
 func (l EventLive) WorkerShips(fleet string) int { return countWorking(l.Ships(fleet)) }
 
-func isLiveStatus(status string) bool { return status == "underway" || status == "needs_you" }
+func isLiveStatus(status string) bool {
+	return status == "underway" || status == "needs_you" || status == "standing_by"
+}
 
 func countWorking(ships []LiveShip) int {
 	n := 0

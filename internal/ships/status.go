@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -11,8 +12,10 @@ import (
 // Anchored here means anchored and staying; the glossary's Anchored also covers
 // the exit-0 ship that is leaving.
 const (
-	StatusUnderway   = "underway"
-	StatusNeedsYou   = "needs_you"
+	StatusUnderway = "underway"
+	StatusNeedsYou = "needs_you"
+	// StatusStandingBy is a wire-only status: the ship's turn ended with nothing to answer.
+	StatusStandingBy = "standing_by"
 	StatusAnchored   = "anchored"
 	StatusSailingOff = "sailing_off"
 )
@@ -69,4 +72,15 @@ func HiddenOrders(list []Ship) map[OrderKey]bool {
 		}
 	}
 	return out
+}
+
+// IsLive is a ship that is working or waiting, whatever it waits on.
+func IsLive(status string) bool {
+	return status == StatusUnderway || status == StatusNeedsYou || status == StatusStandingBy
+}
+
+// StandsBy is a plain stop: the turn ended, no report escalates it and no crew boat waits on the engineer.
+func StandsBy(status, reason, result string, crew []CrewBoat) bool {
+	return status == StatusNeedsYou && reason == "stop" && result != "partial" && result != "failed" &&
+		!slices.ContainsFunc(crew, func(b CrewBoat) bool { return b.Status == sessionhost.CrewNeedsYou })
 }

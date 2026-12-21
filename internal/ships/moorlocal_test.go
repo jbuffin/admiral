@@ -53,10 +53,11 @@ func TestAShipThatIsNotDoneOrNotLocalOnlyIsNotFinishedByItsTurnEnding(t *testing
 		localOnly bool
 		report    string
 		write     bool
+		want      string
 	}{
-		{"a local-only ship with a partial report", true, "partial", true},
-		{"a local-only ship with no report", true, "", false},
-		{"a GitHub ship with a done report and no PR", false, "done", true},
+		{"a local-only ship with a partial report", true, "partial", true, "needs_you"},
+		{"a local-only ship with no report", true, "", false, "standing_by"},
+		{"a GitHub ship with a done report and no PR", false, "done", true, "standing_by"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newLiveRig(t, false)
@@ -68,9 +69,11 @@ func TestAShipThatIsNotDoneOrNotLocalOnlyIsNotFinishedByItsTurnEnding(t *testing
 				r.writeReport(t, c.report)
 			}
 			r.turn(t, "needs_you", "stop")
+			// The report is read on the pass after the stop, so the status settles before it holds.
+			waitUntil(t, "the ship to show "+c.want, func() bool { s, _, ok := r.wire(t); return ok && s.Status == c.want })
 			holdsFor(t, settleHold(), "the ship was ended or finished", func() bool {
 				s, _, ok := r.wire(t)
-				return ok && s.Status == "needs_you" && !contains(r.eventNames(t), "finished")
+				return ok && s.Status == c.want && !contains(r.eventNames(t), "finished")
 			})
 		})
 	}

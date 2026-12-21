@@ -105,7 +105,7 @@ func TestShipAnswer_PermissionCardSendsTheKeyMapsKeysOnlyWhileTheReasonMatches(t
 			t.Fatalf("answer deny = %d, want 200 or 204", code)
 		}
 		w.waitStdinOf(ship.Session, "", allow+deny)
-		w.waitShip(ship.Session, "needs_you stop after the deny", func(s apiShip) bool { return s.Status == "needs_you" && s.Reason == "stop" })
+		w.waitShip(ship.Session, "needs_you stop after the deny", func(s apiShip) bool { return s.Status == "standing_by" && s.Reason == "stop" })
 		if code := answer("/answer", answerReq("permission", "permission:Bash", map[string]any{"choice": "deny"})); code != http.StatusConflict {
 			t.Errorf("a second deny of the same card = %d, want 409", code)
 		}

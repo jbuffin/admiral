@@ -540,7 +540,7 @@ func TestAFollowerGetsOneMessagePerChangeOfTheCount(t *testing.T) {
 	if m := r.wantNext(live, "push"); m.num("attention") != 1 {
 		t.Fatalf("push %v, want attention 1", m)
 	}
-	// A finished turn counts and never pushes: only the count moves.
+	// A stop that needs you counts and never pushes: only the count moves.
 	r.w.Ships([]ships.Ship{needsYou("Dory", "question"), needsYou("Nemo", "stop")})
 	if m := r.wantNext(live, "attention"); m.num("count") != 2 {
 		t.Fatalf("got %v, want the count 2 as the very next message", m)
@@ -648,7 +648,7 @@ func TestANullFollowBeforeReadySendsNothingUntilTheCountIsKnown(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the server never handled the follow")
 	}
-	// A finished turn moves the count and pushes nothing; before ready it must not reach the follower either.
+	// A stop that needs you moves the count and pushes nothing; before ready it must not reach the follower either.
 	r.w.Ships([]ships.Ship{working("Dory"), needsYou("Nemo", "stop")})
 	r.ready.Store(true)
 	r.w.Ships([]ships.Ship{needsYou("Dory", "stop"), needsYou("Nemo", "stop")})
@@ -745,5 +745,12 @@ func TestASeenStopThatNeverPushedSendsNoClear(t *testing.T) {
 	seen := needsYou("Dory", "question")
 	seen.Seen = true
 	r.w.Ships([]ships.Ship{seen, working("Nemo")})
+	r.quiet(live)
+}
+
+func TestAStandingByShipMovesNoCountAndSendsNoPush(t *testing.T) {
+	r := newFollowRig(t)
+	live := r.follower()
+	r.w.Ships([]ships.Ship{standingBy("Dory"), working("Nemo")})
 	r.quiet(live)
 }

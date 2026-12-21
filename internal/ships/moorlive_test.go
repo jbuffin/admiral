@@ -314,11 +314,12 @@ func TestAShipThatIsNotDoneWithOpenPRsStaysLive(t *testing.T) {
 		prs          []string
 		open         map[string]bool
 		wantOpen     bool
+		wantStatus   string
 	}{
-		{"partial", "partial", []string{livePR7}, map[string]bool{livePR7: true}, true},
-		{"failed", "failed", []string{livePR7}, map[string]bool{livePR7: true}, true},
-		{"no result", "", []string{livePR7}, map[string]bool{livePR7: true}, true},
-		{"done with only a closed PR", "done", []string{livePR8}, map[string]bool{}, false},
+		{"partial", "partial", []string{livePR7}, map[string]bool{livePR7: true}, true, "needs_you"},
+		{"failed", "failed", []string{livePR7}, map[string]bool{livePR7: true}, true, "needs_you"},
+		{"no result", "", []string{livePR7}, map[string]bool{livePR7: true}, true, "standing_by"},
+		{"done with only a closed PR", "done", []string{livePR8}, map[string]bool{}, false, "standing_by"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newLiveRig(t, false)
@@ -334,7 +335,7 @@ func TestAShipThatIsNotDoneWithOpenPRsStaysLive(t *testing.T) {
 			holdsFor(t, settleHold(), "the ship left the live list or got a record", func() bool {
 				s, _, ok := r.wire(t)
 				_, err := os.Stat(r.mooredFile())
-				return ok && s.Status == "needs_you" && err != nil && !contains(r.eventNames(t), "moored")
+				return ok && s.Status == c.wantStatus && err != nil && !contains(r.eventNames(t), "moored")
 			})
 		})
 	}
@@ -516,7 +517,7 @@ func TestADoneShipWhoseRecordCannotBeWrittenStaysLive(t *testing.T) {
 	r.turn(t, "needs_you", "stop")
 	holdsFor(t, settleHold(), "the ship left the live list", func() bool {
 		s, _, ok := r.wire(t)
-		return ok && s.Status == "needs_you" && !contains(r.eventNames(t), "ended")
+		return ok && s.Status == "standing_by" && !contains(r.eventNames(t), "ended")
 	})
 }
 
@@ -561,7 +562,7 @@ func TestADoneShipWhoseGitHubCheckFailedMoorsOnceGitHubAnswersWithTheReportUncha
 	r.turn(t, "needs_you", "stop")
 	holdsFor(t, settleHold(), "the ship moored or listed a PR while GitHub failed", func() bool {
 		s, _, ok := r.wire(t)
-		return ok && s.Status == "needs_you" && len(s.OpenPRs) == 0 && !contains(r.eventNames(t), "moored")
+		return ok && s.Status == "standing_by" && len(s.OpenPRs) == 0 && !contains(r.eventNames(t), "moored")
 	})
 
 	r.gh.set(map[string]bool{livePR7: true}, nil)

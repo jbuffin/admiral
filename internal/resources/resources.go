@@ -226,7 +226,7 @@ func (s *Set) checkState(name string, def config.Resource) string {
 func (s *Set) shipHolders(defs map[string]config.Resource) map[string][]string {
 	held := map[string][]string{}
 	for _, sh := range s.opt.Ships() {
-		if sh.Status != ships.StatusUnderway && sh.Status != ships.StatusNeedsYou {
+		if !ships.IsLive(sh.Status) {
 			continue
 		}
 		for _, name := range sh.Resources {
