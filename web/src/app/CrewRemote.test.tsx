@@ -38,17 +38,38 @@ test("another station's crew lists that station's members, read from that statio
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });
 
-test("Import, Share, Unpublish and the update check show for another station's fleet and ask that station, but Connect GitHub stays off", async () => {
+test("Import, Share, Unpublish and the update check show for another station's fleet and ask that station", async () => {
   const published = member('far-ada', 'Pick for the far harbor.', { published: true, shared: sharedFrom, update: 'available' });
   const { server } = await show('far-ada', [published], (s) => (s.answers[`${CREW}/updates`] = { updates: { 'far-ada': 'available' } }));
   await screen.findByRole('heading', { name: 'far-ada', level: 2 });
   expect(await screen.findByRole('button', { name: 'Unpublish' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Import' })).toBeTruthy();
   expect(await screen.findByRole('button', { name: 'Update', exact: true } as never)).toBeTruthy();
-  expect(screen.queryByText(/Sharing needs GitHub/)).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Connect GitHub' })).toBeNull();
   expect(server.count(`GET ${CREW}/sharing`)).toBeGreaterThan(0);
   expect(server.count(`GET ${CREW}/updates`)).toBeGreaterThan(0);
+  expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
+});
+
+const GITHUB_PAGE = `/app/preferences/${encodeURIComponent(AWAY)}/github`;
+
+test("Sharing needs GitHub on another station's fleet links Connect GitHub to that station's GitHub page", async () => {
+  const { router } = await show('far-ada', [member('far-ada', 'Pick for the far harbor.')], (s) => (s.answers[`${CREW}/sharing`] = sharingView({ connected: false, login: '' })));
+  expect(await screen.findByText(/Sharing needs GitHub/)).toBeTruthy();
+  const link = screen.getByRole('link', { name: 'Connect GitHub' });
+  expect(link.getAttribute('href')).toBe(GITHUB_PAGE);
+  fireEvent.click(link);
+  expect(router.loc.value.path).toBe(GITHUB_PAGE);
+});
+
+test("the Import panel on another station's fleet links Connect GitHub to that station's GitHub page", async () => {
+  const { server, router } = await show(null, undefined, (s) => (s.answers[`${CREW}/sharing`] = sharingView({ connected: false, login: '' })));
+  fireEvent.click(await screen.findByRole('button', { name: 'Import' }));
+  const panel = await screen.findByRole('region', { name: 'Import' });
+  expect(await within(panel).findByText(/Connect GitHub \(github.com\) for this fleet first/)).toBeTruthy();
+  const link = within(panel).getByRole('link', { name: 'Connect GitHub' });
+  expect(link.getAttribute('href')).toBe(GITHUB_PAGE);
+  fireEvent.click(link);
+  expect(router.loc.value.path).toBe(GITHUB_PAGE);
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });
 

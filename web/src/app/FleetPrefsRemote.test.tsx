@@ -279,12 +279,39 @@ describe('the Plugin sources page', () => {
   });
 });
 
+describe('the GitHub page', () => {
+  const connection = (state: string, over: Record<string, unknown> = {}) => ({ state, host: 'github.com', checked_at: '2026-12-17T10:00:00Z', fix: ['gh auth login'], ...over });
+  const source = (c: Record<string, unknown>) => ({ key: 'github-zulu', name: 'GitHub', plugin: 'github', fleet: 'zulu', icon_url: '', has_schema: true, views: [], state: 'ok', error: null, warnings: [], connection: c });
+
+  test("opens from the nav for the station's fleet, reads that station's source and shows its sign-in dot there alone", async () => {
+    const far = source(connection('signed_out'));
+    const page = await openSettings((server) => {
+      server.answers[peer('sources')] = [far];
+      server.answers[peer('sources/github-zulu/settings')] = { name: 'GitHub', settings: { views: [] } };
+      server.answers[peer('sources/github-zulu/repos')] = { repos: [], owners: [], default: false, warnings: [] };
+    });
+    await field('Search root 1');
+    page.link.sources.value = [source(connection('connected', { login: 'westhand' })) as never];
+    page.link.remoteSources.value = { [STUDIO]: [far as never] };
+    const far_ = within(screen.getByRole('group', { name: 'Far harbor fleet' }));
+    const west = within(screen.getByRole('group', { name: 'Westwind fleet' }));
+    await vi.waitFor(() => expect(far_.getByRole('img', { name: 'not signed in' })).toBeTruthy());
+    expect(west.queryByRole('img', { name: 'not signed in' })).toBeNull();
+
+    fireEvent.click(far_.getByRole('link', { name: /GitHub/ }));
+    expect(await screen.findByText(/Not signed in to github.com/)).toBeTruthy();
+    expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+    await vi.waitFor(() => expect(page.server.count(`GET ${peer('sources/github-zulu/settings')}`)).toBeGreaterThan(0));
+    expect(page.server.sent.filter((r) => /\/api\/v1\/sources/.test(r) && !r.includes(STUDIO))).toEqual([]);
+  });
+});
+
 describe('the navigation on its fleet', () => {
   test('opens the pages a station can serve and keeps the ones that still need the station itself off', async () => {
     await openSettings();
     await field('Search root 1');
-    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage', 'Plugin sources']) expect(isDisabled(nav(open)), open).toBe(false);
-    for (const off of ['GitHub', 'Harness capabilities']) {
+    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage', 'Plugin sources', 'GitHub']) expect(isDisabled(nav(open)), open).toBe(false);
+    for (const off of ['Harness capabilities']) {
       const link = nav(off);
       expect(isDisabled(link), off).toBe(true);
       fireEvent.click(link);
