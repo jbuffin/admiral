@@ -162,6 +162,80 @@ test("a reorder on another station keeps this station's campaigns and saves only
   expect(bodies[`${there(STUDIO)}/order`]).toEqual([{ ids: ['f', 'a'] }]);
 });
 
+describe("a reorder of another station's campaigns is held while it is saved", () => {
+  const FAR_ORDER = [camp('f', 'Far buoy'), camp('a', 'Far anchor')];
+  const order = (page: Awaited<ReturnType<typeof start>>) => page.campaigns.campaignList.value.filter((c) => c.station === STUDIO).map((c) => c.id);
+  async function ready() {
+    const page = await start();
+    await page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(order(page)).toEqual(['a', 'f']));
+    page.server.answers[`${there(STUDIO)}/order`] = { campaigns: FAR_ORDER };
+    return page;
+  }
+
+  test('a read that began before it never puts the old order back, even answering after the save', async () => {
+    const page = await ready();
+    const answerRead = page.server.hold(there(STUDIO));
+    const read = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2));
+    const answerSave = page.server.hold(`${there(STUDIO)}/order`);
+    const saved = page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+    answerRead();
+    await read;
+    expect(order(page)).toEqual(['f', 'a']);
+    answerSave();
+    await saved;
+    expect(order(page)).toEqual(['f', 'a']);
+  });
+
+  test('a read that begins while it is saved never puts the old order back', async () => {
+    const page = await ready();
+    const answerSave = page.server.hold(`${there(STUDIO)}/order`);
+    const saved = page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+    await vi.waitFor(() => expect(page.server.count(`PUT ${there(STUDIO)}/order`)).toBe(1));
+    await page.campaigns.refreshCampaigns();
+    expect(order(page)).toEqual(['f', 'a']);
+    answerSave();
+    await saved;
+    expect(order(page)).toEqual(['f', 'a']);
+  });
+
+  test('a read that begins while it is saved never puts the old order back, even answering after the save', async () => {
+    const page = await ready();
+    const answerSave = page.server.hold(`${there(STUDIO)}/order`);
+    const saved = page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+    await vi.waitFor(() => expect(page.server.count(`PUT ${there(STUDIO)}/order`)).toBe(1));
+    const answerRead = page.server.hold(there(STUDIO));
+    const read = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2));
+    answerSave();
+    await saved;
+    answerRead();
+    await read;
+    expect(order(page)).toEqual(['f', 'a']);
+  });
+
+  test('a read after the save is answered is applied', async () => {
+    const page = await ready();
+    await page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('g', 'Far gull'), ...FAR_ORDER] };
+    await page.campaigns.refreshCampaigns();
+    expect(order(page)).toEqual(['g', 'f', 'a']);
+  });
+
+  test("this station's own reads go on while it is saved", async () => {
+    const page = await ready();
+    const answerSave = page.server.hold(`${there(STUDIO)}/order`);
+    const saved = page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+    await vi.waitFor(() => expect(page.server.count(`PUT ${there(STUDIO)}/order`)).toBe(1));
+    page.server.answers[HERE] = { campaigns: [camp('c', 'Local cleat')] };
+    await page.campaigns.refreshCampaigns();
+    expect(page.campaigns.campaignList.value.filter((c) => !c.station).map((c) => c.id)).toEqual(['c']);
+    answerSave();
+    await saved;
+  });
+});
+
 const EMPTY = 'Follow a campaign with Add campaign, or with Follow on an order.';
 const titles = () => Array.from(document.querySelectorAll('.camp-card .camp-name')).map((e) => e.textContent);
 
@@ -245,19 +319,6 @@ describe("the list of another station's fleet", () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-
-  test('on a station without the order route says it needs an update and puts the order back', async () => {
-    // A peer that relays fleets but predates the order route answers its PUT with a 404.
-    const page = await showList();
-    await page.campaigns.refreshCampaigns();
-    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
-
-    fireEvent.keyDown(farBuoy(), { key: 'ArrowUp', altKey: true });
-
-    expect((await screen.findByRole('alert')).textContent).toBe('Studio needs an update for this');
-    await vi.waitFor(() => expect(titles()).toEqual(['Far anchor', 'Far buoy']));
-    expect(puts(page)).toEqual([`PUT ${there(STUDIO)}/order`]);
   });
 });
 

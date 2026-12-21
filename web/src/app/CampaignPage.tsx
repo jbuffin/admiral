@@ -220,7 +220,7 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
   const unread = !showEnded && !!station && !campaignsReadFrom.value.includes(station);
   const sort = useCardDrag(async (ids) => {
     setError('');
-    setError((await reorderCampaigns(ids, station)) ?? '');
+    setError((await reorderCampaigns(ids, otherStation({ station }))) ?? '');
   });
   const held = showEnded ? undefined : sort.held;
   const shown = held ? [...list].sort((a, b) => (held.indexOf(a.id) + 1 || Infinity) - (held.indexOf(b.id) + 1 || Infinity)) : list;
