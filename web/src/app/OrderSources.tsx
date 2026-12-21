@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { addSource, fetchPlugins, fetchSources, iconSrc, removeSource, restartSource, saveSource, type PluginInfo, type Source } from './api';
 import { Actions, Button } from './Button';
 import { fleetAddress } from './fleetAddress';
@@ -167,22 +167,22 @@ export function OrderSources({ fleet }: { fleet: Fleet }) {
   useEffect(() => () => void (alive.current = false), []);
 
   const station = otherStation(fleet);
-  const reload = async () => {
+  const reload = useCallback(async () => {
     const r = await fetchSources(station);
     if (!alive.current) return;
     if (r.ok) {
       setSources(r.data);
       setError(null);
     } else setError(r.error);
-  };
-  useEffect(() => void reload(), []);
+  }, [station]);
+  useEffect(() => void reload(), [reload]);
 
   // A source that is still starting settles on its own; ask again until it has.
   useEffect(() => {
     if (!sources?.some((s) => s.state === 'starting')) return;
     const t = setTimeout(reload, 1000);
     return () => clearTimeout(t);
-  }, [sources]);
+  }, [sources, reload]);
 
   // Restart answers at once; the state it moves through is only seen by asking again, until two reads in a row are settled.
   const restart = async (key: string) => {
