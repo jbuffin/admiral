@@ -31,7 +31,7 @@ test("Make campaign on another station's fleet names the account in that station
   const server = serve();
   await boot('/app/orders?fleet=zulu');
   const { MakeCampaignSheet } = await import('./MakeCampaignSheet');
-  const issues = [{ url: 'https://github.com/acme/widgets/issues/20', title: 'Widgets', ref: 'acme/widgets #20' }];
+  const issues = [{ url: 'https://github.com/acme/widgets/issues/20', title: 'Widgets', ref: 'acme/widgets issue 20' }];
   render(<MakeCampaignSheet fleet={{ station: STUDIO, key: 'zulu' }} sourceKeys={[KEY]} issues={issues} projects={[]} onClose={() => {}} />);
   await screen.findByText(/Admiral creates a parent issue on GitHub as/);
   expect(await screen.findByText(/as @farhand/)).toBeTruthy();
