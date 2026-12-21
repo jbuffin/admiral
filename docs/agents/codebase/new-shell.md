@@ -32,7 +32,7 @@ The shell's modules are in `web/src/app/`: `api.ts` (the only place that builds 
 
 The harness flag (`Flag`, `web/src/app/Flag.tsx`) renders `<img src={logoUrl(harness)}>` and falls back to the `HARNESS_PLACEHOLDERS` letters. `LogoFlag` (`web/src/Logos.tsx`) is the old UI's SVG pennant, and nothing under `web/src/app/` imports it.
 
-Base `.btn` in `web/src/app/shell.css` gets `min-height: var(--shape-min-touch-target)` under `@media (pointer: coarse)`. `.btn.quiet` sets only background, border and color, so it keeps that minimum, and a `Button` needs no coarse-pointer rule of its own unless a parent rule overrides `min-height`.
+Base `.btn` in `web/src/app/shell.css` gets `min-height: var(--shape-min-touch-target)` under `@media (pointer: coarse)`. `.btn.quiet` sets only background, border and color, so it keeps that minimum. A variant or more specific rule that sets its own `min-height` overrides it (`.btn.link` sets 0) and then needs its own coarse rule.
 
 The Ships page groups the active fleet's ships as Needs you, Underway, Moored, then Anchored (`shipList.ts`).
 
