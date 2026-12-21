@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { AnswerCard } from './answerCard';
-import { SLOW_TIMEOUT_MS } from './api';
+import { SLOW_TIMEOUT_MS, type Item } from './api';
 import { silentStation } from './testRelay';
 import { AnswerCardView } from './ConversationView';
 
@@ -190,7 +190,7 @@ test('a terminal card with no why shows only its title and button', () => {
 });
 
 // The answer path over the ship's UI server: the feedback box, the answer body and the outcomes.
-type Call = NonNullable<AnswerCard & { kind: 'permission' }['call']>;
+type Call = Item;
 const serverCall = (over: { id?: string; answerable?: boolean; done?: boolean; approving?: boolean; extra?: object } = {}): Call => ({
   id: over.id ?? 'toolu_1',
   kind: 'tool_call',
