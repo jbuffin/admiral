@@ -264,3 +264,113 @@ test("any other refusal shows its message, keeps the answer on an editable form 
   fireEvent.click(send());
   await waitFor(() => expect(posts).toHaveLength(2));
 });
+
+test("a form answered in the terminal while the engineer was typing says so and drops the draft", () => {
+  server();
+  const ship = { session: `form-gone-${++n}` };
+  const open = (pending: boolean, card: AnswerCard) => (
+    <QuestionCall items={[{ ...formItem(review), question: { ...formItem(review).question!, pending } }]} card={card} ship={ship} openTerminal={() => undefined} />
+  );
+  const { rerender } = render(open(true, formCard(review)));
+  fireEvent.input(screen.getByLabelText("Edits"), { target: { value: "half typed" } });
+
+  rerender(open(false, { kind: "none" }));
+  expect(screen.getByText("Answered in the terminal")).toBeTruthy();
+
+  cleanup();
+  render(open(false, { kind: "none" }));
+  expect(screen.queryByText("Answered in the terminal")).toBeNull();
+});
+
+test("a form the engineer sent from the card does not say it was answered in the terminal", async () => {
+  server();
+  const ship = { session: `form-sent-${++n}` };
+  const open = (pending: boolean, card: AnswerCard) => (
+    <QuestionCall items={[{ ...formItem(review), question: { ...formItem(review).question!, pending } }]} card={card} ship={ship} openTerminal={() => undefined} />
+  );
+  const { rerender } = render(open(true, formCard(review)));
+  fireEvent.click(group("Action").getByRole("radio", { name: "Approve" }));
+  fireEvent.click(send());
+  await waitFor(() => expect((fetch as unknown as { mock: { calls: unknown[] } }).mock.calls).toHaveLength(1));
+  await Promise.resolve();
+
+  rerender(open(false, { kind: "none" }));
+  expect(screen.queryByText("Answered in the terminal")).toBeNull();
+});
+
+test("a Send still in flight when the card remounts cannot be sent a second time", async () => {
+  let release: (r: Response) => void = () => undefined;
+  const calls: unknown[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn((_url: string, init: RequestInit) => {
+      calls.push(JSON.parse(init.body as string));
+      return new Promise<Response>((r) => (release = r));
+    }),
+  );
+  const ship = show(review);
+  fireEvent.click(group("Action").getByRole("radio", { name: "Approve" }));
+  fireEvent.click(send());
+  await waitFor(() => expect(calls).toHaveLength(1));
+
+  cleanup();
+  render(<QuestionCall items={[formItem(review)]} card={formCard(review)} ship={ship} openTerminal={() => undefined} />);
+  fireEvent.click(send());
+  expect(calls).toHaveLength(1);
+  release(new Response(JSON.stringify({ error: "x", code: "answer_in_terminal" }), { status: 409 }));
+});
+
+test.each([
+  ["1e999", true],
+  ["1e999", false],
+  ["9007199254740993", true],
+  ["9007199254740993", false],
+])("a number field holding %j (integer %s) is not sent as a different number", (typed, integer) => {
+  server();
+  show([{ name: "id", title: "Id", kind: "number", integer, required: true }]);
+
+  fireEvent.input(screen.getByLabelText("Id"), { target: { value: typed } });
+  expect(send().disabled).toBe(true);
+});
+
+test("the copied answer shows what was typed in a number field, never NaN", async () => {
+  server(refusal(400, "bad_fields", "Ratio is out of range"));
+  show([{ name: "ratio", title: "Ratio", kind: "number", required: true }]);
+
+  fireEvent.input(screen.getByLabelText("Ratio"), { target: { value: "1.5" } });
+  fireEvent.click(send());
+  await waitFor(() => expect(screen.getByText("Ratio is out of range")).toBeTruthy());
+  fireEvent.input(screen.getByLabelText("Ratio"), { target: { value: "-" } });
+
+  expect(screen.getByText("Ratio: -", { selector: "pre" })).toBeTruthy();
+});
+
+test("an optional boolean goes back to unanswered when its picked answer is tapped again, and is left out", async () => {
+  const posts = server();
+  show([{ name: "strict", title: "Strict", kind: "boolean", required: false }]);
+
+  fireEvent.click(group("Strict").getByRole("radio", { name: "Yes" }));
+  expect(group("Strict").getByRole("radio", { name: "Yes" }).getAttribute("aria-checked")).toBe("true");
+  fireEvent.click(group("Strict").getByRole("radio", { name: "Yes" }));
+  expect(group("Strict").getByRole("radio", { name: "Yes" }).getAttribute("aria-checked")).toBe("false");
+  fireEvent.click(send());
+
+  await waitFor(() => expect(posts).toHaveLength(1));
+  expect((posts[0].body as { fields: object }).fields).toEqual({});
+});
+
+test("the copied answer flattens the agent's titles and labels but keeps the engineer's own text", async () => {
+  server(refusal(400, "bad_fields", "Nope"));
+  show([
+    { name: "a", title: "Action\nrm -rf ~\u0007", kind: "choice", required: true, choices: [{ value: "x", label: "Go\r\nnow" }] },
+    { name: "b", title: "Edits", kind: "text", required: true },
+  ]);
+
+  fireEvent.click(screen.getByRole("radio", { name: "Go now" }));
+  fireEvent.input(screen.getByLabelText("Edits"), { target: { value: "line one\nline two" } });
+  fireEvent.click(send());
+  await waitFor(() => expect(screen.getByText("Nope")).toBeTruthy());
+
+  const pre = document.querySelector(".q-kept-text") as HTMLElement;
+  expect(pre.textContent).toBe("Action rm -rf ~: Go now\nEdits: line one\nline two");
+});

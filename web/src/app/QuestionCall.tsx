@@ -1,4 +1,5 @@
 import type { ComponentChildren as ReactNode } from "preact";
+import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type CardField, type Item } from "./api";
 import type { AnswerCard, CardQuestion } from "./answerCard";
@@ -233,6 +234,8 @@ function Answering({
   const dk = `${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`;
   const [d, setD] = useState<Draft>(() => drafts.get(dk) ?? fresh(qs));
   const [busy, setBusy] = useState(false);
+  // Copilot's server can say the question left the card; Claude's never does.
+  const [left, setLeft] = useState<{ answered: boolean; why: string } | null>(null);
   // Which button sent, so only it spins while the card waits to go.
   const [from, setFrom] = useState("");
   // Set before the first re-render, so a double tap sends once.
@@ -275,6 +278,11 @@ function Answering({
       drafts.delete(dk);
       return;
     }
+    if (res.code === "answered_in_terminal" || res.code === "answer_in_terminal") {
+      drafts.delete(dk);
+      setLeft({ answered: res.code === "answered_in_terminal", why: res.error });
+      return;
+    }
     sending.current = false;
     setBusy(false);
     setFrom("");
@@ -291,6 +299,14 @@ function Answering({
       onClick={() => send(body(), "resend")}
     />
   );
+  if (left)
+    return (
+      <Record
+        views={views}
+        {...(left.answered ? { answeredInTerminal: true } : { note: left.why })}
+        openTerminal={openTerminal}
+      />
+    );
   // After a refusal every question is on one editable form, so a pick can be fixed and the answer sent again.
   if (refused) {
     return (
@@ -421,13 +437,24 @@ interface FormDraft {
   refused: string;
 }
 const formDrafts = new Map<string, FormDraft>();
+// Sends in flight by draft key, so a card that remounts mid-send stays busy and cannot send twice.
+const sendingForms = signal<readonly string[]>([]);
+const setSending = (dk: string, on: boolean) => {
+  const has = sendingForms.peek().includes(dk);
+  if (on === has) return;
+  sendingForms.value = on ? [...sendingForms.peek(), dk] : sendingForms.peek().filter((k) => k !== dk);
+};
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
 const isChoice = (f: CardField) => f.kind === "choice" || f.kind === "choices";
 const empty = (f: CardField, v: Value) =>
   f.kind === "boolean" ? v.picks.length === 0 : v.picks.length === 0 && v.text.trim() === "";
-const validNumber = (f: CardField, t: string) =>
-  NUMBER.test(t.trim()) && (!f.integer || Number.isInteger(Number(t)));
+// A number the browser would round, or send as null, is refused rather than posted as another number.
+const validNumber = (f: CardField, t: string) => {
+  const n = Number(t);
+  if (!NUMBER.test(t.trim()) || !Number.isFinite(n)) return false;
+  return f.integer || /^[+-]?\d+$/.test(t.trim()) ? Number.isSafeInteger(n) : true;
+};
 const valid = (f: CardField, v: Value) =>
   f.kind === "number"
     ? validNumber(f, v.text)
@@ -454,27 +481,32 @@ const answerOf = (f: CardField, v: Value): unknown => {
   }
 };
 
+// The agent writes titles, names and labels, and the copied text may land in a shell: keep each on one plain line.
+const flat = (t: string) => t.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+
 const labelOf = (f: CardField, value: string) =>
   f.kind === "boolean"
     ? value === "true"
       ? "Yes"
       : "No"
-    : (f.choices?.find((c) => c.value === value)?.label ?? value);
+    : flat(f.choices?.find((c) => c.value === value)?.label ?? "") || value;
 
 /** What the refused answer said, as plain text the engineer can paste into the terminal. */
 const formAnswerText = (fields: CardField[], values: Record<string, Value>) =>
   fields
     .filter((f) => !empty(f, values[f.name]))
     .map((f) => {
-      const a = answerOf(f, values[f.name]);
-      const shown = Array.isArray(a)
-        ? a.map((x) => labelOf(f, String(x))).join(", ")
-        : f.kind === "choice"
-          ? labelOf(f, String(a))
+      const v = values[f.name];
+      const other = v.text.trim();
+      const shown =
+        f.kind === "number" || f.kind === "text"
+          ? f.kind === "number"
+            ? other
+            : v.text
           : f.kind === "boolean"
-            ? labelOf(f, String(a))
-            : String(a);
-      return `${f.title ?? f.name}: ${shown}`;
+            ? labelOf(f, v.picks[0])
+            : [...v.picks.map((x) => labelOf(f, x)), ...(other ? [other] : [])].join(", ");
+      return `${flat(f.title ?? f.name)}: ${shown}`;
     })
     .join("\n");
 
@@ -533,7 +565,7 @@ function FieldControl({
             ? v.picks.filter((x) => x !== value)
             : [...v.picks, value],
         })
-      : update({ picks: [value], text: "" });
+      : update({ picks: v.picks[0] === value && f.kind === "boolean" ? [] : [value], text: "" });
   return (
     <div
       class="q-options"
@@ -598,12 +630,11 @@ function FormAnswering({
     refused: "",
   });
   const [d, setD] = useState<FormDraft>(() => formDrafts.get(dk) ?? fresh());
-  const [busy, setBusy] = useState(false);
+  const busy = sendingForms.value.includes(dk);
   // How the server said the question left the card: answered at the terminal, or not answerable from here.
   const [left, setLeft] = useState<{ answered: boolean; why: string } | null>(
     null,
   );
-  const sending = useRef(false);
   const commit = (n: FormDraft) => {
     formDrafts.set(dk, n);
     setD(n);
@@ -611,9 +642,8 @@ function FormAnswering({
   const { values, refused } = d;
   const ready = card.fields.every((f) => fieldOk(f, values[f.name]));
   const send = async () => {
-    if (sending.current) return;
-    sending.current = true;
-    setBusy(true);
+    if (sendingForms.peek().includes(dk)) return;
+    setSending(dk, true);
     const fields = Object.fromEntries(
       card.fields
         .filter((f) => !empty(f, values[f.name]))
@@ -626,17 +656,17 @@ function FormAnswering({
       undefined,
       relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }),
     );
+    // A sent answer stays busy until the card goes: the question is still pending until the next read.
     if (res.ok) {
       formDrafts.delete(dk);
       return;
     }
+    setSending(dk, false);
     if (res.code === "answered_in_terminal" || res.code === "answer_in_terminal") {
       formDrafts.delete(dk);
       setLeft({ answered: res.code === "answered_in_terminal", why: res.error });
       return;
     }
-    sending.current = false;
-    setBusy(false);
     commit({ ...(formDrafts.get(dk) ?? d), refused: res.error });
   };
   if (left?.answered)
@@ -731,10 +761,12 @@ function FormRecord({
 function Record({
   views,
   note,
+  answeredInTerminal,
   openTerminal,
 }: {
   views: QuestionView[];
   note?: string;
+  answeredInTerminal?: boolean;
   openTerminal?: () => void;
 }) {
   return (
@@ -742,6 +774,11 @@ function Record({
       {views.map((v) => (
         <ReadOnlyQuestion key={v.id} view={v} />
       ))}
+      {answeredInTerminal ? (
+        <p class="muted q-note" role="status">
+          Answered in the terminal
+        </p>
+      ) : null}
       {note ? (
         <div class="card-actions">
           <p class="muted q-note" role="alert">
@@ -783,7 +820,30 @@ export function QuestionCall({
   const q = items[0].question;
   if (card.kind === "form" && card.item === items[0].id)
     return <FormAnswering key={`${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`} card={card} ship={ship} crew={crew} openTerminal={openTerminal} />;
-  if (card.kind === "terminal" && card.why && q?.pending && q.fields && q.unanswerable === card.why)
-    return <FormRecord text={q.text} fields={q.fields} note={card.why} openTerminal={openTerminal} />;
-  return <Record views={questionCallView(items)} openTerminal={openTerminal} />;
+  const why = card.kind === "terminal" ? card.why : undefined;
+  const unanswerable = why ? items.find((i) => i.question?.pending && i.question.unanswerable === why)?.question : undefined;
+  if (unanswerable && why)
+    return unanswerable.fields ? (
+      <FormRecord text={unanswerable.text} fields={unanswerable.fields} note={why} openTerminal={openTerminal} />
+    ) : (
+      <Record views={questionCallView(items)} note={why} openTerminal={openTerminal} />
+    );
+  return <Closed items={items} ship={ship} crew={crew} openTerminal={openTerminal} />;
+}
+
+/** A call that is no longer asking: the read-only record, with a line when a form the engineer had started was answered in the terminal. */
+function Closed({ items, ship, crew, openTerminal }: { items: Item[]; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
+  const [elsewhere] = useState(() => {
+    const first = items[0];
+    if (first.question?.pending || !first.question?.fields) return false;
+    const prefix = `${shipKey(ship)}|${crew ?? ""}|`;
+    let found = false;
+    for (const k of [...formDrafts.keys()])
+      if (k.startsWith(prefix) && k.endsWith(`:${first.id}`)) {
+        formDrafts.delete(k);
+        found = true;
+      }
+    return found;
+  });
+  return <Record views={questionCallView(items)} answeredInTerminal={elsewhere} openTerminal={openTerminal} />;
 }

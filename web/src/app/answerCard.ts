@@ -73,11 +73,13 @@ function copilotQuestion(r: string, conv: Conversation): AnswerCard {
   const newest = turn.filter((i) => i.kind === 'question' && i.question?.pending).pop();
   if (!newest) return conv.items.some((i) => i.kind === 'question' && i.question?.pending) ? { kind: 'terminal', why: WHY_EARLIER } : { kind: 'terminal', why: WHY_SHAPE };
   const q = newest.question!;
+  const call = turn.filter((i) => i.kind === 'question' && callOf(i.id) === callOf(newest.id));
+  // The server's own reason comes first, so the card and the log say the same thing.
+  const unanswerable = call.map((i) => i.question?.unanswerable).find(Boolean);
+  if (unanswerable) return { kind: 'terminal', why: unanswerable };
   const fields = q.fields ?? [];
   if (fields.length === 0) return r === 'question' ? questionCard(r, conv, 'copilot') : { kind: 'terminal', why: WHY_SHAPE };
-  const call = turn.filter((i) => i.kind === 'question' && callOf(i.id) === callOf(newest.id));
   if (call.length > 1 || call.some((i) => !i.question?.pending)) return { kind: 'terminal', why: WHY_SHAPE };
-  if (q.unanswerable) return { kind: 'terminal', why: q.unanswerable };
   if (fields.length === 1 && fields[0].kind === 'choice' && (fields[0].choices?.length ?? 0) <= SINGLE_CHOICE_MAX) return questionCard(r, conv, 'copilot');
   return { kind: 'form', reason: r, item: newest.id, text: q.text, fields };
 }

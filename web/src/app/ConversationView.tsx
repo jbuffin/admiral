@@ -113,10 +113,11 @@ function useTick(ms: number) {
   return now;
 }
 
-function Card({ title, children }: { title: string; children?: preact.ComponentChildren }) {
+function Card({ title, why, children }: { title: string; why?: string; children?: preact.ComponentChildren }) {
   return (
     <div class="convo-card">
       <p class="convo-card-title">{title}</p>
+      {why ? <p class="muted q-note" role="alert">{why}</p> : null}
       {children}
     </div>
   );
@@ -219,7 +220,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   return null;
 }
 
-function ConversationBody({ conv, harness, anchored = false, working, noneTitle, footer, card, ship, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
+function ConversationBody({ conv, harness, why, anchored = false, working, noneTitle, footer, card, ship, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; why?: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
   const now = useTick(15_000);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -234,13 +235,13 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
   const terminal = openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null;
   if (conv.state === 'none')
     return noneTitle ? (
-      <Card title={noneTitle}>{terminal}</Card>
+      <Card title={noneTitle} why={why}>{terminal}</Card>
     ) : !hasConversationAdapter(harness) ? (
-      <Card title="No conversation for this harness">{terminal}</Card>
+      <Card title="No conversation for this harness" why={why}>{terminal}</Card>
     ) : anchored ? (
-      <Card title="No conversation recorded">{terminal}</Card>
+      <Card title="No conversation recorded" why={why}>{terminal}</Card>
     ) : null;
-  if (conv.state === 'unreadable') return <Card title="Admiral can't read this conversation">{terminal}</Card>;
+  if (conv.state === 'unreadable') return <Card title="Admiral can't read this conversation" why={why}>{terminal}</Card>;
   if (conv.state === 'gone') return <Card title="Conversation no longer available" />;
 
   const blocks = blocksOf(conv.items);
@@ -285,14 +286,19 @@ function ConversationBody({ conv, harness, anchored = false, working, noneTitle,
 /** The conversation with the card that answers its prompt in place, always in the same position below it. */
 export function ConversationView(props: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
   const { card, ship, crew, openTerminal } = props;
-  // A state that has its own Open terminal card needs no second one; a permission card needs no transcript.
-  const shown: AnswerCard = card.kind === 'terminal' && props.conv.state !== 'ok' ? { kind: 'none' } : card;
-  // An unanswerable form's own card says why, so the terminal card would repeat it.
+  // A state that has its own Open terminal card needs no second one, but that card carries the why; a permission card needs no transcript.
+  const own = card.kind === 'terminal' && props.conv.state !== 'ok';
+  const shown: AnswerCard = own ? { kind: 'none' } : card;
+  const why = own && card.kind === 'terminal' ? card.why : undefined;
+  // An empty conversation draws nothing of its own, so the terminal card stays.
+  const bare = props.conv.state === 'none' && !props.noneTitle && !props.anchored && hasConversationAdapter(props.harness);
+  // An unanswerable question's own card says why, so the terminal card would repeat it.
   const repeats = shown.kind === 'terminal' && !!shown.why && props.conv.items.some((i) => i.question?.pending && i.question.unanswerable === shown.why);
+  const below: AnswerCard = repeats ? { kind: 'none' } : own && bare ? card : shown;
   return (
     <>
-      <ConversationBody conv={props.conv} harness={props.harness} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
-      <AnswerCardView card={repeats ? { kind: 'none' } : shown} ship={ship} crew={crew} openTerminal={openTerminal} />
+      <ConversationBody conv={props.conv} harness={props.harness} why={why} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
+      <AnswerCardView card={below} ship={ship} crew={crew} openTerminal={openTerminal} />
     </>
   );
 }

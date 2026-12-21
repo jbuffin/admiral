@@ -386,4 +386,12 @@ describe('answerCard: Copilot forms', () => {
       }
     }
   });
+
+  it('gives the server\'s reason for a question with no fields, and for one inside a batch', () => {
+    const why = 'The question offers no choices or fields to fill in';
+    const bare: Item = { id: 'f', kind: 'question', question: { text: 'Post?', pending: true, unanswerable: why } };
+    expect(copilot('question', ok(bare))).toMatchObject({ kind: 'terminal', why });
+    expect(copilot('notification:elicitation_dialog', ok(bare))).toMatchObject({ kind: 'terminal', why });
+    expect(copilot('question', ok(form('a#0', review, { unanswerable: why }), form('a#1', review)))).toMatchObject({ kind: 'terminal', why });
+  });
 });

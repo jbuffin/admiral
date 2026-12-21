@@ -598,3 +598,38 @@ test("an answer to another station's question outwaits the relay, and names the 
 
   expect((await screen.findByRole("alert")).textContent).toContain("Outpost did not answer in time");
 });
+
+const lone: Asked[] = [{ header: "Q", text: "Which color?", options: ["Red", "Green", "Blue"] }];
+const refusal = (code: string, error: string) => () => new Response(JSON.stringify({ error, code }), { status: 409 });
+
+test("a lone single-choice question answered in the terminal first says so and drops its draft", async () => {
+  const posts = stubPosts(refusal("answered_in_terminal", "The question moved on"));
+  const ship = { session: "lone-answered" };
+  const view = () => <QuestionCall items={callOf(lone)} card={cardOf(lone, "question")} ship={ship} openTerminal={() => undefined} />;
+  const { unmount } = render(view());
+
+  fireEvent.click(screen.getByRole("button", { name: "Green" }));
+  await waitFor(() => expect(screen.getByText("Answered in the terminal")).toBeTruthy());
+  expect(posts).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Send answers" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy answer" })).toBeNull();
+  expect(screen.queryByText("The question moved on")).toBeNull();
+
+  unmount();
+  render(view());
+  expect(screen.queryByText("Answered in the terminal")).toBeNull();
+  expect(screen.getByRole("button", { name: "Green" }).getAttribute("aria-checked")).not.toBe("true");
+});
+
+test("a lone single-choice question the server cannot answer from the card goes read-only with the server's why", async () => {
+  const why = "Admiral has no way to send this answer from the card";
+  stubPosts(refusal("answer_in_terminal", why));
+  render(<QuestionCall items={callOf(lone)} card={cardOf(lone, "question")} ship={{ session: "lone-readonly" }} openTerminal={() => undefined} />);
+
+  fireEvent.click(screen.getByRole("button", { name: "Green" }));
+  await waitFor(() => expect(screen.getByText(why)).toBeTruthy());
+  expect(screen.getAllByText(why)).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: "Green" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send answers" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Open terminal" })).toBeTruthy();
+});
