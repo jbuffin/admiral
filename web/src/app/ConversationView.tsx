@@ -127,6 +127,8 @@ const CHECK_MS = 3000;
 
 const cardKey = (c: AnswerCard) => (c.kind === 'permission' ? `p:${c.reason}:${c.call?.id ?? ''}` : c.kind === 'question' ? `q:${c.reason}:${c.item}` : c.kind);
 
+type PermissionCard = Extract<AnswerCard, { kind: 'permission' }>;
+
 export function AnswerCardView({ card, ship, crew, openTerminal }: { card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
   // Which button was tapped; it stays busy until the card goes or the answer fails.
   const [tapped, setTapped] = useState<string | null>(null);
@@ -135,17 +137,28 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   // After a failure the answer may have landed, and the owner would take a second one for whatever prompt came next.
   // `approving` is whether the call was flagged as waiting when the answer was tapped.
   const [held, setHeld] = useState<{ approving: boolean; waited: boolean } | null>(null);
+  const [feedback, setFeedback] = useState('');
+  // The prompt as it was answered: answering closes its handle and can drop its call, and neither may change the card or offer it again.
+  const [taken, setTaken] = useState<{ who: string; card: PermissionCard; note?: string } | null>(null);
   // Set before the first re-render, so a double tap sends once.
   const sending = useRef(false);
   const key = cardKey(card);
+  const who = `${shipKey(ship)}/${crew ?? ''}`;
+  const answered = card.kind === 'permission' && taken?.who === who && (!card.call || card.call.id === taken.card.call?.id) ? taken : null;
+  // A ref, so that letting go of the answered prompt after a failure does not itself reset the card.
+  const keeping = useRef(false);
+  keeping.current = !!answered;
   // A refused card must not hide the next prompt, which can share its key.
   useEffect(() => {
+    if (keeping.current) return;
     sending.current = false;
     setTapped(null);
     setGone(null);
     setError('');
     setHeld(null);
-  }, [key]);
+    setFeedback('');
+    setTaken(null);
+  }, [key, who]);
   // Only a later read that still shows this very call waiting offers the answer again.
   const asked = card.kind === 'permission' ? card.call?.id : undefined;
   const conversation = conversationUrl(ship, undefined, crew);
@@ -191,28 +204,58 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     sending.current = true;
     setTapped(choice);
     setError('');
-    const res = await request('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
-    if (res.ok) return;
+    const asking = card.kind === 'permission' ? card.call?.id : undefined;
+    if (card.kind === 'permission' && asking) setTaken({ who, card });
+    const res = await request<{ outcome?: string; fallback?: string } | null>('POST', `${shipUrl(ship, crew)}/answer`, body, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
+    if (res.ok) {
+      const unsent = 'feedback' in body ? "; your feedback wasn't sent" : '';
+      const note = res.data?.outcome === 'answered_in_terminal' ? 'Answered in the terminal' : res.data?.fallback ? `Sent as keys: ${res.data.fallback}${unsent}` : undefined;
+      if (note) setTaken((t) => (t && t.card.call?.id === asking ? { ...t, note } : t));
+      return;
+    }
+    setTaken(null);
     // A 409 says the pane has left this prompt; after any other failure it may still be waiting.
-    if (res.status === 409) return setGone(key);
+    if (res.status === 409) {
+      sending.current = false;
+      setTapped(null);
+      return setGone(key);
+    }
     setTapped(null);
     setError(res.error);
     setHeld({ approving: card.kind === 'permission' && !!card.call?.tool?.approving, waited: false });
   };
   if (card.kind === 'permission') {
-    const tool = card.call?.tool;
+    const shown = answered?.card ?? card;
+    const tool = shown.call?.tool;
     const input = tool?.input;
+    const server = !!tool?.answerable && !tool.done;
+    const answer = (choice: 'allow' | 'deny') => {
+      const reason = choice === 'deny' && server ? feedback.trim() : '';
+      send(choice, { card: 'permission', reason: shown.reason, choice, ...(shown.call ? { item: shown.call.id } : {}), ...(reason ? { feedback: reason } : {}) });
+    };
     return (
-      <Card title={`${card.tool} needs your permission`}>
+      <Card title={`${shown.tool} needs your permission`}>
         {input ? <pre class="approve-input">{input}</pre> : null}
         {tool && (input ? tool.summary && tool.summary !== input : true) ? <p class="muted approve-note">{tool.summary ?? tool.name}</p> : null}
-        {error ? <p class="alert" role="alert">{error}</p> : null}
-        {held ? <p class="muted approve-note">The answer may have landed, so check the terminal before trying again.</p> : null}
-        {held && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
-        <Actions class="card-actions">
-          <Button label="Allow once" disabled={!!held} busy={tapped === 'allow'} pending={['ship', shipKey(ship), 'allow', crew ?? '']} onClick={() => send('allow', { card: 'permission', reason: card.reason, choice: 'allow' })} />
-          <Button label="Deny" disabled={!!held} busy={tapped === 'deny'} pending={['ship', shipKey(ship), 'deny', crew ?? '']} onClick={() => send('deny', { card: 'permission', reason: card.reason, choice: 'deny' })} />
-        </Actions>
+        {answered?.note ? (
+          <p class="muted approve-note">{answered.note}</p>
+        ) : (
+          <>
+            {error ? <p class="alert" role="alert">{error}</p> : null}
+            {held ? <p class="muted approve-note">The answer may have landed, so check the terminal before trying again.</p> : null}
+            {held && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+            {server ? (
+              <label class="approve-feedback">
+                <span class="muted">Reason for denying (optional)</span>
+                <textarea class="inbox-note" rows={2} maxLength={2000} value={feedback} disabled={!!tapped} onInput={(e) => setFeedback(e.currentTarget.value)} />
+              </label>
+            ) : null}
+            <Actions class="card-actions">
+              <Button label="Allow once" disabled={!!held} busy={tapped === 'allow'} pending={['ship', shipKey(ship), 'allow', crew ?? '']} onClick={() => answer('allow')} />
+              <Button label="Deny" disabled={!!held} busy={tapped === 'deny'} pending={['ship', shipKey(ship), 'deny', crew ?? '']} onClick={() => answer('deny')} />
+            </Actions>
+          </>
+        )}
       </Card>
     );
   }

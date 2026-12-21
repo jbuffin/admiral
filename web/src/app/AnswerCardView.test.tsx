@@ -374,3 +374,31 @@ test('after a failed answer the typed feedback is kept while the box is still sh
 
   expect(feedbackBox()!.value).toBe('Use rg');
 });
+
+test('a later prompt that names no call is offered again after the answered one is gone', async () => {
+  answers(terminalAnswered);
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_t1' })), 'card-later'));
+
+  fireEvent.click(allowOnce());
+  await screen.findByText('Answered in the terminal');
+  rerender(view({ kind: 'none' }, 'card-later'));
+  rerender(view(copilotAsking(), 'card-later'));
+
+  expect(screen.queryByText('Answered in the terminal')).toBeNull();
+  expect(allowOnce().disabled).toBe(false);
+});
+
+test('a card that loses its call while the answer is in flight stays as it was, and sends nothing more', async () => {
+  const fetchSpy = vi.fn(() => new Promise<Response>(() => undefined));
+  vi.stubGlobal('fetch', fetchSpy);
+  const { rerender } = render(view(copilotAsking(serverCall({ id: 'toolu_lost', extra: { input: 'rm -rf build' } })), 'card-lost-call'));
+
+  fireEvent.click(allowOnce());
+  rerender(view({ kind: 'permission', tool: '', reason: 'notification:permission_prompt' }, 'card-lost-call'));
+
+  await waitFor(() => expect(allowOnce().getAttribute('aria-busy')).toBe('true'));
+  expect(screen.getByText('Bash needs your permission')).toBeTruthy();
+  expect(screen.getByText('rm -rf build')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Deny' }));
+  expect(fetchSpy).toHaveBeenCalledTimes(1);
+});
