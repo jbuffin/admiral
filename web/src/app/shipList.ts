@@ -1,6 +1,6 @@
 import type { Ship, ShipStatus } from './api';
 
-export type VisibleStatus = Exclude<ShipStatus, 'sailing_off' | 'standing_by'>;
+export type VisibleStatus = Exclude<ShipStatus, 'sailing_off'>;
 
 export interface ShipGroup {
   status: VisibleStatus;
