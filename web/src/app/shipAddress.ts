@@ -152,6 +152,10 @@ export const itemApi = (a: ShipAddress, id: string, rest = ''): string => `${und
 
 export const bridgeSocketPath = (a: ShipAddress, crew?: string): string => `/ws/v1${under(a)}/bridge/${enc(a.session)}${crew !== undefined ? `/crew/${enc(crew)}` : ''}`;
 
+/** AdmiralBot's terminal socket for a fleet; the local one is the fleet's `_chat-` bridge session. */
+export const chatBridgeSocketPath = (station: string | undefined, fleet: string): string =>
+  station ? `/ws/v1${under({ station, session: '' })}/chat/${enc(fleet)}/bridge` : bridgeSocketPath({ session: `_chat-${fleet}` });
+
 /** A ship's client-state key: the bare session on this station. */
 export const shipKey = (a: ShipAddress): string => {
   const station = otherStation(a);

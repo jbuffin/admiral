@@ -8,7 +8,7 @@ import { activeFleet, canOpenSettings, configRead, fleetGone, fleetPaint, fleetS
 import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
-import { onlyOn } from './stations';
+import { chatTerminalReason } from './stations';
 import { ships, shipsLink } from './shipsLink';
 import { OfflineLine } from './StationPill';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
@@ -37,7 +37,7 @@ import { useHideTabBar } from './tabBar';
 import { workingLabel } from './turns';
 import type { Surface } from './surfaces';
 import { blankDraft } from '../questions';
-import { bridgeSocketPath, chatPeekPath, chatPeekOf, shipKey, shipPath } from './shipAddress';
+import { chatBridgeSocketPath, chatPeekPath, chatPeekOf, shipKey, shipPath } from './shipAddress';
 
 type Chat = ReturnType<typeof useChat>;
 
@@ -505,8 +505,7 @@ function ChatComposer({ chat, fleet, phone }: { chat: Chat; fleet: FleetAddress;
 const openTerminal = (fleet: FleetAddress) => go(chatTerminalPath(fleetRef(fleet)), fleetSearch.value);
 
 function OpenTerminal({ fleet }: { fleet: FleetAddress }) {
-  if (!isLocalFleet(fleet)) return <OnlyThere label="Open terminal" station={fleet.station!} />;
-  return <Button label="Open terminal" onClick={() => openTerminal(fleet)} />;
+  return <Button label="Open terminal" reason={chatTerminalReason(fleet.station)} onClick={() => openTerminal(fleet)} />;
 }
 
 /** The fleet's chat session through the bridge, in place of its conversation. */
@@ -516,7 +515,7 @@ function ChatTerminal({ fleet, head }: { fleet: FleetAddress; head: (buttons: Co
     session: `_chat-${fleet.key}`,
     open: true,
     gone: () => go('/app/chat', fleetSearch.value, true),
-    path: bridgeSocketPath({ station: fleet.station, session: `_chat-${fleet.key}` }),
+    path: chatBridgeSocketPath(fleet.station, fleet.key),
     probe: () => probeChatSession(fleet),
     signedOut: () => (shipsLink.value = 'signed-out'),
   });
@@ -559,7 +558,7 @@ function Conversation({ fleet, phone, head }: { fleet: FleetAddress; phone: bool
         </>,
         <>
           {snap?.running ? (
-            <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} disabled={!isLocalFleet(fleet)} reason={isLocalFleet(fleet) ? undefined : onlyOn(fleet.station!)} />
+            <MenuItem label="Open terminal" onSelect={() => openTerminal(fleet)} disabled={chatTerminalReason(fleet.station) !== undefined} reason={chatTerminalReason(fleet.station)} />
           ) : null}
           <MenuItem label="New chat" onSelect={() => chat.newChat()} />
         </>,
@@ -630,7 +629,7 @@ export function ChatPanel({ surface, title, phone }: { surface: Surface; title: 
   const address = fleet && fleetAddress(fleet);
   const ref = address && fleetRef(address);
   const terminal = chatTerminalOf(loc.value.path);
-  const ownTerminal = !!address && isLocalFleet(address) && terminal === ref;
+  const ownTerminal = !!address && !chatTerminalReason(address.station) && terminal === ref;
   const stray = fleet !== null && terminal !== null && !ownTerminal;
   // A terminal path for another fleet, or another station's, shows this fleet's conversation, so the address says so.
   useEffect(() => {

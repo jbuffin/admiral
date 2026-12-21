@@ -53,6 +53,7 @@ export const stationCapabilityFor = {
   launchHere: 'fleet-relay',
   relayedAction: 'fleet-relay',
   mergeMethod: 'merge-method',
+  chatTerminal: 'fleet-chat-bridge',
 } as const;
 
 export type StationFeature = keyof typeof stationCapabilityFor;
@@ -82,6 +83,10 @@ export const offlineReason = (station: string): string => `${stationName(station
 /** Why a relayed action on this station's ship or Inbox item is off: the station is offline, or online and lacks what relaying needs. */
 export const relayReason = (station: string | undefined): string | undefined =>
   station && offlineStation(station) ? offlineReason(station) : station && needsUpdate(station, 'relayedAction') ? needsUpdateReason(stationName(station)) : undefined;
+
+/** Why AdmiralBot's terminal on this station's fleet is off: the station is offline, or lacks the chat bridge. */
+export const chatTerminalReason = (station: string | undefined): string | undefined =>
+  station && offlineStation(station) ? offlineReason(station) : station && needsUpdate(station, 'chatTerminal') ? needsUpdateReason(stationName(station)) : undefined;
 
 export const LAUNCH_NEEDS_UPDATE = 'Update Admiral to launch here';
 
