@@ -1087,7 +1087,7 @@ test("a New chat keeps the history on the Chat surface and the open question, st
   await expect(main.getByRole('textbox', { name: 'Message AdmiralBot' })).toHaveCount(0);
   // Leaving before the page's loads land makes WebKit log each one as an error.
   const loads = ['instructions', 'notes', 'commitments'].map((part) => page.waitForResponse((r) => new URL(r.url()).pathname === `/api/v1/chat/alpha/${part}`));
-  await main.getByRole('link', { name: /AdmiralBot/ }).tap();
+  await main.getByRole('link', { name: 'AdmiralBot settings' }).tap();
   await expect(page).toHaveURL(/\/app\/preferences\/alpha\/admiralbot/);
   await Promise.all(loads);
   expectCleanTraffic(watch);
