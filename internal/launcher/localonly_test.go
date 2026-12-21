@@ -328,8 +328,8 @@ func TestTheClosingStepsSayARunLeftWaitingOnTheEngineerReportsPartial(t *testing
 		if !strings.Contains(steps, "waiting on the engineer") {
 			t.Errorf("%s closing steps = %q, want them to speak of a run left waiting on the engineer", name, steps)
 		}
-		if n := strings.Count(steps, "partial"); n < 2 {
-			t.Errorf("%s closing steps = %q, want partial named for a run left waiting, besides the result list", name, steps)
+		if !strings.Contains(steps, "reports partial") {
+			t.Errorf("%s closing steps = %q, want them to say a run left waiting reports partial", name, steps)
 		}
 	}
 }
