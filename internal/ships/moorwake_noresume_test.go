@@ -24,11 +24,10 @@ func (f *mooredFixture) noResumeAged(t *testing.T, name string, prs ...string) {
 	}
 }
 
-func TestAReviewAFailingCheckAndBehindBaseDoNotMakeAShipWithNoResumeTextDue(t *testing.T) {
+func TestAReviewAndBehindBaseDoNotMakeAShipWithNoResumeTextDue(t *testing.T) {
 	t.Parallel()
 	st := reviewed()
 	st.Head, st.Mergeable, st.MergeState, st.StrictBase = "h1", "MERGEABLE", "BEHIND", true
-	st.Contexts = []moor.CheckContext{{Kind: "CheckRun", Name: "ci", State: "FAILURE", AppSlug: "github-actions", HasWorkflowRun: true}}
 	g := &pollGitHub{}
 	g.set(prSeven, st)
 	f := mooredService(t, map[string]*pollGitHub{"work": g})
@@ -37,12 +36,12 @@ func TestAReviewAFailingCheckAndBehindBaseDoNotMakeAShipWithNoResumeTextDue(t *t
 	f.s.PollMoored(context.Background())
 
 	seen := f.wakeState(t, "Nelson").PRs[prSeven].Seen
-	if seen["check:h1:ci"].IsZero() || seen["behind"].IsZero() {
-		t.Fatalf("first-seen times = %v, want the check and the behind base kept", seen)
+	if seen["behind"].IsZero() {
+		t.Fatalf("first-seen times = %v, want the behind base kept", seen)
 	}
 	long := time.Now().Add(-20 * time.Minute).UTC().Truncate(time.Second)
 	if err := moor.WriteWake(f.home, "Nelson", moor.WakeState{PRs: map[string]moor.PRWake{
-		prSeven: {Seen: map[string]time.Time{"check:h1:ci": long, "behind": long}}}}); err != nil {
+		prSeven: {Seen: map[string]time.Time{"behind": long}}}}); err != nil {
 		t.Fatal(err)
 	}
 

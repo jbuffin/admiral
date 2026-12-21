@@ -43,7 +43,7 @@ type FixRound struct {
 }
 
 // DecideFixRound is one hand round for every answered OPEN PR the ship authored, carrying their merge problems and all waiting feedback.
-// It reports false when none of them has a merge problem, or a conflict where there is no resume text.
+// It reports false when none of them has a merge problem, or a conflict or failing check where there is no resume text.
 func DecideFixRound(in WakeInput) (FixRound, bool) {
 	in.Record.PRs = slices.DeleteFunc(slices.Clone(in.Record.PRs), func(u string) bool { return slices.Contains(in.Record.Reviewing, u) })
 	found, next, _, _, _ := scan(in)
@@ -59,7 +59,7 @@ func DecideFixRound(in WakeInput) (FixRound, bool) {
 		p, bad := ProblemsOf(pr, in.Answers[pr])
 		if bad {
 			out.Problems = append(out.Problems, p)
-			if out.PR == "" && (!in.NoResume || p.conflicted()) {
+			if out.PR == "" && (!in.NoResume || p.conflicted() || len(p.FailingChecks) > 0) {
 				out.PR = pr
 			}
 		}

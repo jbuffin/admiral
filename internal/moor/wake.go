@@ -125,7 +125,7 @@ type WakeInput struct {
 	Now       time.Time
 	// Debounce is how long the newest waking event must have waited before the ship wakes; zero waits ADMIRAL_WAKE_DEBOUNCE, or 10 minutes.
 	Debounce time.Duration
-	// NoResume is a record with no resume text: it wakes only for a conflict, and its strangers' feedback is not proposed.
+	// NoResume is a record with no resume text: it wakes only for a conflict or an own failing check, and its strangers' feedback is not proposed.
 	NoResume bool
 }
 
@@ -214,6 +214,17 @@ func newerThan(c Cursor, at time.Time, id string) bool {
 }
 
 func failingState(c CheckContext) bool { return FailingCheckState(c.Kind, c.State) }
+
+// runningState is a check run with no conclusion yet, or a commit status still pending.
+func runningState(c CheckContext) bool {
+	switch c.Kind {
+	case "CheckRun":
+		return c.State == ""
+	case "StatusContext":
+		return c.State == "PENDING" || c.State == "EXPECTED"
+	}
+	return false
+}
 
 // FailingCheckState reports whether a check run (kind CheckRun, by conclusion) or a commit status (kind StatusContext) is failing.
 func FailingCheckState(kind, state string) bool {
@@ -487,7 +498,7 @@ func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, b
 		if slices.Contains(in.Record.Reviewing, pr) {
 			continue
 		}
-		newProblem = newProblem || slices.ContainsFunc(found[pr].cond, func(e Event) bool { return !in.NoResume || e.Kind == EventConflict })
+		newProblem = newProblem || slices.ContainsFunc(found[pr].cond, func(e Event) bool { return !in.NoResume || wakesNoResume(e.Kind) })
 		events = append(events, found[pr].waking...)
 	}
 	if !newProblem {
@@ -498,11 +509,12 @@ func problemRound(in WakeInput, found map[string]prEvents) (FixRound, []Event, b
 	return round, events, ok
 }
 
-// conflictsOnly is scan's chosen PR and debounce clock read from conflicts alone, so other events neither wake nor delay.
-func conflictsOnly(prs []string, found map[string]prEvents) (chosen string, newest time.Time) {
+// noResumeOnly is scan's chosen PR and debounce clock read from the events that wake a ship with no resume text, so other
+// events neither wake nor delay.
+func noResumeOnly(prs []string, found map[string]prEvents) (chosen string, newest time.Time) {
 	for _, pr := range prs {
 		for _, e := range found[pr].cond {
-			if e.Kind != EventConflict {
+			if !wakesNoResume(e.Kind) {
 				continue
 			}
 			if chosen == "" {
@@ -516,6 +528,9 @@ func conflictsOnly(prs []string, found map[string]prEvents) (chosen string, newe
 	return chosen, newest
 }
 
+// wakesNoResume is whether an event wakes a ship with no resume text, whose round Admiral's own prompt starts.
+func wakesNoResume(k EventKind) bool { return k == EventConflict || k == EventCheckFailed }
+
 // DecideWake is pure: the same input gives the same Decision.
 func DecideWake(in WakeInput) Decision {
 	d := Decision{Next: cloneState(in.State)}
@@ -525,7 +540,7 @@ func DecideWake(in WakeInput) Decision {
 	found, next, t3, chosen, newest := scan(in)
 	if in.NoResume {
 		t3 = nil
-		chosen, newest = conflictsOnly(in.Record.PRs, found)
+		chosen, newest = noResumeOnly(in.Record.PRs, found)
 	}
 	d.Next, d.T3 = next, t3
 	if chosen == "" || in.Now.Sub(newest) < debounceOr(in.Debounce) {

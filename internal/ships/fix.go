@@ -27,7 +27,7 @@ func (s *Service) fixRound(rec moor.Record, state moor.WakeState, answers map[st
 // resolvePrompt is Admiral's prompt for the next round of a ship with no resume text, on the PRs it opened that are still open.
 func resolvePrompt(rec moor.Record, answers map[string]moor.Status) string {
 	open := slices.DeleteFunc(slices.Clone(rec.PRs), func(u string) bool { return answers[u].State != "OPEN" || slices.Contains(rec.Reviewing, u) })
-	return moor.MooredResolvePrompt(open, moor.Conflicts(open, answers), rec.Round+1)
+	return moor.MooredResolvePrompt(open, moor.NoResumeProblems(open, answers), rec.Round+1)
 }
 
 // resolveRound wakes a ship with no resume text with resolvePrompt and the ship context, which no skill is there to read.
@@ -84,11 +84,11 @@ func (s *Service) fixWake(ctx context.Context, session string) (Ship, *launcher.
 	s.mooredMu.Unlock()
 	round, ok := s.fixRound(rec, state, answers)
 	if !ok {
-		problem := "problem"
+		problem := "merge problem"
 		if !moor.ValidResume(rec.Resume) {
-			problem = "conflict"
+			problem = "merge conflict or failing check"
 		}
-		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " has no merge " + problem + " on its open PRs"}
+		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " has no " + problem + " on its open PRs"}
 	}
 	pr := round.PR
 	if !moor.ValidResume(rec.Resume) {
