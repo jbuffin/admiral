@@ -281,7 +281,7 @@ export function ConfirmStep({ fleet, start, filed, onFiled, onClose, onBack, onB
       const settled = await Promise.all(
         github.map(async (s) => ({
           key: s.key,
-          r: await fetchSettings(s.key),
+          r: await fetchSettings({ key: s.key }),
         })),
       );
       if (!live) return;

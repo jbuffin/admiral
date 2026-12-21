@@ -427,7 +427,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
 
   useEffect(() => {
     if (!key) return;
-    void fetchSettings(key).then((r) => {
+    void fetchSettings({ key }).then((r) => {
       if (!alive.current) return;
       if (!r.ok) return fail('page', r.error);
       const views = (r.data.settings.views as ViewEntry[] | undefined) ?? BUILTIN_VIEWS.map((b) => ({ id: b.id, builtin: true, hidden: false }));
@@ -450,7 +450,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
     const run = chain.current.then(async () => {
       if (!alive.current || !key || !confirmed.current) return false;
       const body = op.apply(confirmed.current);
-      const r = await saveSource(key, { settings: { ...body.settings, views: forSave(body.views) } });
+      const r = await saveSource({ key }, { settings: { ...body.settings, views: forSave(body.views) } });
       if (!alive.current) return false;
       pending.current = pending.current.filter((o) => o.id !== op.id);
       if (r.ok && confirmed.current) confirmed.current = op.apply(confirmed.current);

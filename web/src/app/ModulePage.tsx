@@ -9,8 +9,6 @@ import { closeRow, openRow } from './moduleNav';
 import { go, loc, moduleOf, modulePath } from './router';
 import { openableRow } from './modules';
 import { fleetSources } from './fleets';
-import { OnlyThere } from './OnlyThere';
-import { otherStation } from './shipAddress';
 
 const isWebUrl = (u?: string) => !!u && /^https?:\/\//i.test(u);
 
@@ -377,7 +375,7 @@ export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: st
 
   const restart = async () => {
     setRestarting(true);
-    const r = await restartSource(sourceKey);
+    const r = await restartSource(at);
     setRestarting(false);
     setProblem(r.ok ? '' : r.error);
   };
@@ -434,7 +432,7 @@ export function ModulePage({ sourceKey, station, title, phone }: { sourceKey: st
         {page?.state === 'error' ? (
           <div class="note error" role="alert">
             <p>{page.error}</p>
-            {otherStation(at) ? <OnlyThere label="Restart" station={station!} /> : <Button label="Restart" busy={restarting} onClick={() => void restart()} />}
+            <Button label="Restart" busy={restarting} onClick={() => void restart()} />
           </div>
         ) : null}
         {page && page.groups.length > 0 ? (
