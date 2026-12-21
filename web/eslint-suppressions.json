@@ -14,11 +14,6 @@
       "count": 1
     }
   },
-  "e2e/shell.spec.ts": {
-    "playwright/no-force-option": {
-      "count": 2
-    }
-  },
   "src/AddSource.tsx": {
     "admiral/no-raw-effect": {
       "count": 1
