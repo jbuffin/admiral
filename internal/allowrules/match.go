@@ -78,7 +78,7 @@ func Match(rules []Rule, permissionRequest, promptRequest, approvalPolicy json.R
 		read := map[string]bool{}
 		for _, seg := range req.Segments {
 			// A segment of a command no rule was asked about is as unknown as a command whose text never came.
-			if seg.Unbound == nil || *seg.Unbound || !named[seg.Identifier] || refuseCommandText(seg.Text) != "" {
+			if seg.Unbound == nil || *seg.Unbound || !named[seg.Identifier] || refuseCommandText(seg.Identifier, seg.Text) != "" {
 				return "", false
 			}
 			read[seg.Identifier] = true

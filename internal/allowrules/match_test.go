@@ -235,6 +235,9 @@ func TestACommandIsAlsoJudgedAsItWouldRun(t *testing.T) {
 		{"make", "X=1 make", false},
 		{"make", "make $(cat targets)", false},
 		{"make", "", false},
+		{"git log", "/usr/bin/GIT log -5", true},
+		{"git log", "env git log --output=out.txt", false},
+		{"git log", "timeout 5 git log --output=out.txt", false},
 	}
 	for _, c := range cases {
 		t.Run(c.text, func(t *testing.T) {

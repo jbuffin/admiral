@@ -96,7 +96,7 @@ func TestEventShipTellsRestrictedAndOutsideEventShipsAndFailsClosedOnAnUnreadabl
 			{Session: "outside", Fleet: "work", Routine: "routine:r1", Status: "working"},
 			{Session: "locked", Fleet: "work", Routine: "routine:r2", Status: "working"},
 			{Session: "own", Fleet: "work", Status: "working"},
-			{Session: "nightly", Fleet: "work", Routine: "routine:r3", Status: "working"},
+			{Session: "nightly", Fleet: "work", Routine: "routine:r3", Launched: now.Format(time.RFC3339), Status: "working"},
 			{Session: "unrecorded", Fleet: "work", Routine: "routine:r1", Status: "working"},
 			{Session: "reused", Fleet: "work", Routine: "routine:r1", Status: "working"},
 			{Session: "later", Fleet: "work", Routine: "routine:r3", Launched: now.Add(-time.Hour).Format(time.RFC3339), Status: "working"},
