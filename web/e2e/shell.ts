@@ -357,7 +357,7 @@ export interface LaunchedShip {
 
 type ShipJSON = LaunchedShip & { status: string };
 
-async function listShips(a: Admiral): Promise<ShipJSON[]> {
+export async function listShips(a: Admiral): Promise<ShipJSON[]> {
   const res = await fetch(`${a.url}api/v1/ships`);
   return ((await res.json()) as { ships: ShipJSON[] }).ships;
 }
@@ -1206,11 +1206,21 @@ export function boatSessionId(a: Admiral, ship: LaunchedShip, name: string): str
   return args[i + 1];
 }
 
-/** What the boat's fake ui-server (`FAKE_UI_SERVER=protocol`) was asked, a line each in `ui-server-calls`: the method, and the session id of `session.resume`. */
-export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) => {
-  const f = join(boatDir(a, ship, name), 'ui-server-calls');
-  return existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
-};
+const linesOf = (f: string) => (existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : []);
+
+/** What the fake ui-server (`FAKE_UI_SERVER=protocol`) was asked, a line each in `ui-server-calls`: the method, the session id of `session.resume`, and an answered prompt as a JSON object. */
+export const uiServerCalls = (a: Admiral, ship: LaunchedShip) => linesOf(join(a.home, 'rec', ship.session, 'ui-server-calls'));
+export const boatUIServerCalls = (a: Admiral, ship: LaunchedShip, name: string) => linesOf(join(boatDir(a, ship, name), 'ui-server-calls'));
+
+/** The events of the ship's permission log, `$ADMIRAL_HOME/permissions/<session>.jsonl`. */
+export const permissionLog = (a: Admiral, ship: LaunchedShip) =>
+  linesOf(join(a.home, 'permissions', `${ship.session}.jsonl`)).map((l) => JSON.parse(l) as Record<string, unknown>);
+
+/** Types into the ship's pane, past Admiral, so a test can tell that nothing else reached it first. */
+export function typeInPane(a: Admiral, ship: LaunchedShip, text: string) {
+  const r = tmux(a, ship.session, 'send-keys', '-t', ship.session, '-l', text);
+  expect(r.status, r.stderr).toBe(0);
+}
 
 /** The ship's fake ui-server's `ui-server-calls`, as `boatUIServerCalls` reads a boat's, plus `disconnect` when a connection that had resumed closes. */
 export const shipUIServerCalls = (a: Admiral, ship: LaunchedShip) => {
