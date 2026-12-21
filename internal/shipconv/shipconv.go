@@ -605,8 +605,8 @@ type watch struct {
 	lastFind time.Time
 	// lastLocate and reset follow a Codex ship's recorded rollout: reset is set when the file switched and the client has not been told.
 	lastLocate time.Time
-	reset      bool // the file switched and the client has not been told
-	wasLive    bool // the last poll found the app-server observer serving this ship
+	reset      bool   // the file switched and the client has not been told
+	wasLive    bool   // the last poll found the app-server observer serving this ship
 	formCalls  string // the forms the server held open at the last poll, so a handle opening or closing re-sends their cards
 	subs       map[*server.Client]struct{}
 }

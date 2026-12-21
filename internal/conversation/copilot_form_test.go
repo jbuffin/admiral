@@ -5,6 +5,7 @@ package conversation_test
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -231,3 +232,115 @@ func TestCopilotAskUserCorpusIsAnswerableOrFlagged(t *testing.T) {
 		}
 	}
 }
+
+func TestCopilotAskUserTheDecoderCannotReadIsAQuestionFlaggedUnanswerable(t *testing.T) {
+	for _, c := range []struct{ name, args, text string }{
+		{"choices not strings", `{"question":"Pick one","choices":[1,2]}`, "Pick one"},
+		{"choices not a list", `{"question":"Pick one","choices":"a"}`, "Pick one"},
+		{"no message and no question", `{"choices":["a","b"]}`, ""},
+		{"empty arguments object", `{}`, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			q := decodeForm(t, c.args)
+			if q.Unanswerable == "" || !q.Pending {
+				t.Errorf("question = %+v, want a pending question flagged unanswerable", q)
+			}
+			if c.text != "" && q.Text != c.text {
+				t.Errorf("text = %q, want %q", q.Text, c.text)
+			}
+			if q.Text == "" {
+				t.Error("the card has no text at all")
+			}
+		})
+	}
+}
+
+func TestCopilotAskUserTheServerRefusedStaysAFailedToolCallEvenWhenUnreadable(t *testing.T) {
+	start := askUserLine(t, "call-1", `{"choices":[1]}`)
+	done := `{"type":"tool.execution_complete","id":"c-1","timestamp":"2026-11-11T20:00:01.000Z","data":{"toolCallId":"call-1","success":false,"error":{"message":"refused"}}}` + "\n"
+	items := readLines(t, start+done)
+	if len(items) != 1 || items[0].Tool == nil || !items[0].Tool.Error || items[0].Question != nil {
+		t.Errorf("items = %+v, want one failed tool call", items)
+	}
+}
+
+func TestCopilotUnknownFieldsListTheFirstFewAndCountTheRestWithEachNameCut(t *testing.T) {
+	long := strings.Repeat("n", 500)
+	var props []string
+	for _, n := range []string{long, "b", "c", "d", "e", "f"} {
+		props = append(props, `"`+n+`":{"type":"object"}`)
+	}
+	q := decodeForm(t, `{"message":"M","requestedSchema":{"properties":{`+strings.Join(props, ",")+`}}}`)
+	if len(q.Unanswerable) > 600 || strings.Contains(q.Unanswerable, long) {
+		t.Errorf("unanswerable is %d bytes and holds the whole name, want the names cut", len(q.Unanswerable))
+	}
+	if !strings.Contains(q.Unanswerable, `"b"`) || strings.Contains(q.Unanswerable, `"f"`) || !strings.Contains(q.Unanswerable, "3 more") {
+		t.Errorf("unanswerable = %q, want the first three fields and a count of 3 more", q.Unanswerable)
+	}
+}
+
+func formContent(t *testing.T, schema, body string) (map[string]any, error) {
+	t.Helper()
+	var vals map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &vals); err != nil {
+		t.Fatal(err)
+	}
+	return conversation.FormContent(json.RawMessage(schema), vals, func(s string) string { return strings.Join(strings.Fields(s), " ") })
+}
+
+func TestFormContentSendsAListedChoiceValueUntouchedAndCleansOtherText(t *testing.T) {
+	long := strings.Repeat("v", 600)
+	schema := `{"properties":{"c":{"type":"string","enum":["a  b","line\none","` + long + `"]}}}`
+	for _, v := range []string{"a  b", "line\none", long} {
+		got, err := formContent(t, schema, `{"c":`+quote(v)+`}`)
+		if err != nil || got["c"] != v {
+			t.Errorf("listed %q: got %v, %v; want it sent untouched", v[:min(len(v), 10)], got["c"], err)
+		}
+	}
+	got, err := formContent(t, schema, `{"c":"other   text"}`)
+	if err != nil || got["c"] != "other text" {
+		t.Errorf("Other text = %v, %v; want it cleaned", got["c"], err)
+	}
+	if _, err := formContent(t, schema, `{"c":`+quote(strings.Repeat("x", 501))+`}`); err == nil {
+		t.Error("Other text over its cap was cut, not refused")
+	}
+}
+
+func TestFormContentKeepsIntegersExactAndRefusesAnInexactOne(t *testing.T) {
+	schema := `{"properties":{"n":{"type":"integer"}}}`
+	if got, err := formContent(t, schema, `{"n":9007199254740993}`); err != nil || got["n"] != int64(9007199254740993) {
+		t.Errorf("n = %v, %v; want 9007199254740993 exactly", got["n"], err)
+	}
+	if got, err := formContent(t, schema, `{"n":4.0}`); err != nil || got["n"] != int64(4) {
+		t.Errorf("n = %v, %v; want 4", got["n"], err)
+	}
+	for _, bad := range []string{`1e300`, `1.5`, `99999999999999999999`} {
+		if got, err := formContent(t, schema, `{"n":`+bad+`}`); err == nil {
+			t.Errorf("n = %s sent as %v, want it refused", bad, got["n"])
+		}
+	}
+	if got, err := formContent(t, `{"properties":{"n":{"type":"number"}}}`, `{"n":2.5}`); err != nil || fmt.Sprint(got["n"]) != "2.5" {
+		t.Errorf("number = %v, %v; want 2.5", got["n"], err)
+	}
+}
+
+func TestFormContentRefusesABlankRequiredChoiceAndOmitsABlankOptionalOne(t *testing.T) {
+	req := `{"properties":{"c":{"type":"string","enum":["a","b"]}},"required":["c"]}`
+	if _, err := formContent(t, req, `{"c":"   "}`); err == nil {
+		t.Error("a blank required choice was accepted")
+	}
+	opt := `{"properties":{"c":{"type":"string","enum":["a","b"]}},"required":[]}`
+	if got, err := formContent(t, opt, `{"c":""}`); err != nil || len(got) != 0 {
+		t.Errorf("blank optional = %v, %v; want it left out", got, err)
+	}
+}
+
+func TestFormContentCutsAnUnknownFieldNameInItsError(t *testing.T) {
+	long := strings.Repeat("z", 500)
+	_, err := formContent(t, `{"properties":{"c":{"type":"string"}}}`, `{"c":"x","`+long+`":"y"}`)
+	if err == nil || len(err.Error()) > 200 {
+		t.Errorf("err = %v, want a short error", err)
+	}
+}
+
+func quote(s string) string { b, _ := json.Marshal(s); return string(b) }

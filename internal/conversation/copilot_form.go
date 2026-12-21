@@ -100,7 +100,7 @@ func formFields(schema json.RawMessage) (fields []Field, unknown []string) {
 		f, kind := formField(name, raw, !listed || slices.Contains(required, name))
 		fields = append(fields, f)
 		if f.Kind == FieldUnknown {
-			unknown = append(unknown, fmt.Sprintf("field %q has kind %q", cutTo(name, maxLabel, "…"), cutTo(kind, maxLabel, "…")))
+			unknown = append(unknown, fmt.Sprintf("field %q has kind %q", cutTo(name, maxFieldName, "…"), cutTo(kind, maxLabel, "…")))
 		}
 	}
 	return fields, unknown
@@ -131,11 +131,17 @@ func LogUnanswerable(toolCallID, why string) {
 	log.Printf("admiral: copilot question %q is unanswerable from the card: %s", toolCallID, strings.TrimPrefix(why, "Admiral can't answer this from here: "))
 }
 
-// MaxFormText caps a free string of a form's answer.
-const MaxFormText = 4000
+// MaxFormText caps a free string of a form's answer; MaxOtherRunes caps the Other text of a choice.
+const (
+	MaxFormText   = 4000
+	MaxOtherRunes = 500
+	maxExactInt   = 1 << 53
+	maxFieldName  = 60 // a field name in an error or log line
+)
 
 // FormContent types an answer's values against the schema Copilot validates the form by: numbers as numbers, booleans as
-// booleans, several choices as an array. oneLine cleans a single choice's value, which may be Other text.
+// booleans, several choices as an array. A choice value that is one of the field's listed values goes untouched; any other is
+// Other text, which oneLine cleans and which is refused over MaxOtherRunes, never cut.
 func FormContent(schema json.RawMessage, values map[string]json.RawMessage, oneLine func(string) string) (map[string]any, error) {
 	fields, _ := formFields(schema)
 	content := map[string]any{}
@@ -149,16 +155,36 @@ func FormContent(schema json.RawMessage, values map[string]json.RawMessage, oneL
 		}
 		v, err := formValue(f, raw, oneLine)
 		if err != nil {
-			return nil, fmt.Errorf("%q: %w", f.Name, err)
+			return nil, fmt.Errorf("%q: %w", cutTo(f.Name, maxFieldName, "…"), err)
+		}
+		if v == nil {
+			if f.Required {
+				return nil, fmt.Errorf("%q: needs a value", cutTo(f.Name, maxFieldName, "…"))
+			}
+			continue
 		}
 		content[f.Name] = v
 	}
 	for name := range values {
-		if _, ok := content[name]; !ok && !slices.ContainsFunc(fields, func(f Field) bool { return f.Name == name }) {
-			return nil, fmt.Errorf("the form has no field %q", name)
+		if !slices.ContainsFunc(fields, func(f Field) bool { return f.Name == name }) {
+			return nil, fmt.Errorf("the form has no field %q", cutTo(name, maxFieldName, "…"))
 		}
 	}
 	return content, nil
+}
+
+// choiceValue is one value of a choice field: a listed value as it is, else Other text cleaned. A blank one is nil.
+func choiceValue(f Field, s string, oneLine func(string) string) (any, error) {
+	if slices.ContainsFunc(f.Choices, func(c Choice) bool { return c.Value == s }) {
+		return s, nil
+	}
+	if len([]rune(s)) > MaxOtherRunes {
+		return nil, fmt.Errorf("takes at most %d characters of Other text", MaxOtherRunes)
+	}
+	if s = oneLine(s); s == "" {
+		return nil, nil
+	}
+	return s, nil
 }
 
 func formValue(f Field, raw json.RawMessage, oneLine func(string) string) (any, error) {
@@ -168,11 +194,11 @@ func formValue(f Field, raw json.RawMessage, oneLine func(string) string) (any, 
 		if json.Unmarshal(raw, &s) != nil {
 			return nil, fmt.Errorf("takes a string")
 		}
+		if f.Kind == FieldChoice {
+			return choiceValue(f, s, oneLine)
+		}
 		if len([]rune(s)) > MaxFormText {
 			return nil, fmt.Errorf("takes at most %d characters", MaxFormText)
-		}
-		if f.Kind == FieldChoice {
-			s = oneLine(s)
 		}
 		return s, nil
 	case FieldChoices:
@@ -180,13 +206,17 @@ func formValue(f Field, raw json.RawMessage, oneLine func(string) string) (any, 
 		if json.Unmarshal(raw, &list) != nil {
 			return nil, fmt.Errorf("takes a list of strings")
 		}
-		for i, s := range list {
-			if len([]rune(s)) > MaxFormText {
-				return nil, fmt.Errorf("takes at most %d characters in each value", MaxFormText)
+		out := []string{}
+		for _, s := range list {
+			v, err := choiceValue(f, s, oneLine)
+			if err != nil {
+				return nil, err
 			}
-			list[i] = oneLine(s)
+			if v != nil {
+				out = append(out, v.(string))
+			}
 		}
-		return list, nil
+		return out, nil
 	case FieldBoolean:
 		var b bool
 		if json.Unmarshal(raw, &b) != nil {
@@ -194,17 +224,24 @@ func formValue(f Field, raw json.RawMessage, oneLine func(string) string) (any, 
 		}
 		return b, nil
 	case FieldNumber:
-		var n float64
+		var n json.Number
 		if json.Unmarshal(raw, &n) != nil {
 			return nil, fmt.Errorf("takes a number")
 		}
-		if f.Integer {
-			if n != math.Trunc(n) {
-				return nil, fmt.Errorf("takes a whole number")
+		if !f.Integer {
+			if v, err := n.Float64(); err != nil || math.IsInf(v, 0) {
+				return nil, fmt.Errorf("takes a number in range")
 			}
-			return int64(n), nil
+			return n, nil
 		}
-		return n, nil
+		if i, err := n.Int64(); err == nil {
+			return i, nil
+		}
+		v, err := n.Float64()
+		if err != nil || v != math.Trunc(v) || math.Abs(v) > maxExactInt {
+			return nil, fmt.Errorf("takes a whole number it can send exactly")
+		}
+		return int64(v), nil
 	}
 	return nil, fmt.Errorf("is a kind Admiral can't fill in")
 }
