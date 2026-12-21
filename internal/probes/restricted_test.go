@@ -652,3 +652,30 @@ func TestANestedGitThatLandsOnLinuxNamesTheGlobDenyCause(t *testing.T) {
 		t.Errorf("detail off Linux = %q, want the nested .git failure without the Linux note", d)
 	}
 }
+
+func TestTheProbesEnvGivesGitTheSameEntriesAShipGets(t *testing.T) {
+	t.Parallel()
+	envOf := func(clone string) map[string]string {
+		m := map[string]string{}
+		for _, kv := range probes.RestrictedEnv([]string{"GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=credential.helper"}, "/bin", "/tmp/link", clone) {
+			k, v, _ := strings.Cut(kv, "=")
+			m[k] = v
+		}
+		return m
+	}
+	bare := t.TempDir()
+	if env := envOf(bare); env["GIT_CONFIG_COUNT"] != "1" || env["GIT_CONFIG_KEY_0"] != "core.fsmonitor" || env["GIT_CONFIG_VALUE_0"] != "false" || env["GIT_CONFIG_KEY_1"] != "" {
+		t.Errorf("env without a sandbox-exclude = %v, want only core.fsmonitor=false", env)
+	}
+	withFile := t.TempDir()
+	exclude := filepath.Join(withFile, ".git", "info", "sandbox-exclude")
+	if err := os.MkdirAll(filepath.Dir(exclude), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exclude, []byte("/.bashrc\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if env := envOf(withFile); env["GIT_CONFIG_COUNT"] != "2" || env["GIT_CONFIG_KEY_1"] != "core.excludesFile" || env["GIT_CONFIG_VALUE_1"] != exclude {
+		t.Errorf("env with a sandbox-exclude = %v, want core.excludesFile=%s and a count of 2", env, exclude)
+	}
+}

@@ -39,3 +39,6 @@ func SetSandboxTimeout(d time.Duration) (restore func()) {
 	sandboxCheckTimeout = d
 	return func() { sandboxCheckTimeout = prev }
 }
+
+// RestrictedEnv is the env the probe gives Claude for a clone.
+var RestrictedEnv = restrictedEnv

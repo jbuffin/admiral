@@ -142,7 +142,7 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = r.clone
-	cmd.Env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink)
+	cmd.Env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -152,7 +152,7 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 }
 
 // restrictedEnv is the fleet's env without the ship and pane variables and the GitHub tokens, with admiral on PATH for the guard hook.
-func restrictedEnv(base []string, bin, tempLink string) []string {
+func restrictedEnv(base []string, bin, tempLink, clone string) []string {
 	env := map[string]string{}
 	for _, kv := range base {
 		if k, v, ok := strings.Cut(kv, "="); ok {
@@ -163,6 +163,7 @@ func restrictedEnv(base []string, bin, tempLink string) []string {
 		delete(env, k)
 	}
 	launcher.ScrubRestrictedEnv(env)
+	launcher.SetRestrictedGitConfig(env, clone)
 	for k, v := range launcher.RestrictedTempEnv(tempLink) {
 		env[k] = v
 	}

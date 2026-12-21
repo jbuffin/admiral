@@ -28,6 +28,16 @@ var RestrictedGitEnv = map[string]string{"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_
 
 var githubTokenVars = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN"}
 
+// SetRestrictedGitConfig sets the git entries a restricted ship's env carries, on an env ScrubRestrictedEnv already cleaned; the probe calls it too, so it runs git as a ship does.
+func SetRestrictedGitConfig(env map[string]string, clone string) {
+	// Defense in depth against a planted nested repo's core.fsmonitor only; it does not stop filter drivers, so the reuse check stays the guard.
+	env["GIT_CONFIG_KEY_0"], env["GIT_CONFIG_VALUE_0"], env["GIT_CONFIG_COUNT"] = "core.fsmonitor", "false", "1"
+	// Only the ship's git skips the sandbox's placeholders; Admiral's own git never reads this file, so Promote sees every file.
+	if fi, err := os.Lstat(sandboxExcludePath(clone)); err == nil && fi.Mode().IsRegular() {
+		env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"], env["GIT_CONFIG_COUNT"] = "core.excludesFile", sandboxExcludePath(clone), "2"
+	}
+}
+
 // ScrubRestrictedEnv drops from env what could carry a credential into a restricted ship (the GitHub tokens, git's
 // env-supplied config, askpass and the ssh agent socket), and sets RestrictedGitEnv. It returns the names it removed.
 func ScrubRestrictedEnv(env map[string]string) []string {
