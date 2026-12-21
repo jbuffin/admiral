@@ -43,6 +43,7 @@ func (r *nextRig) turn(t *testing.T, state, reason string) {
 	if out, err := exec.Command(r.s.Launcher.Tmux, args...).CombinedOutput(); err != nil {
 		t.Fatalf("set @admiral-reason: %v: %s", err, out)
 	}
+	// A turn that stops or moors the ship can end its session before a sync sees the turn: Admiral acted on it.
 	waitUntil(t, "the host to see the turn", func() bool {
 		_ = r.s.Host.Sync(context.Background())
 		for _, sess := range r.s.sessions() {
@@ -50,7 +51,7 @@ func (r *nextRig) turn(t *testing.T, state, reason string) {
 				return sess.State == state && sess.Reason == reason
 			}
 		}
-		return false
+		return exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "has-session", "-t", "saltpaw").Run() != nil
 	})
 }
 
