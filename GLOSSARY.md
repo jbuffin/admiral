@@ -421,11 +421,11 @@ _Avoid_: crew boat (for a subagent), mark
 The ocean in the middle of the screen where ships sail once launched. Work Fleet ships drift toward the top and Home Fleet ships toward the bottom; the engineer can drag ships anywhere.
 
 **Needs you**:
-A ship whose session cannot move until the engineer does: a question, an approval, a finished turn whose report is partial or failed, a crew boat that needs you, or a session that has not started (no hook since launch, often Claude's folder-trust prompt, which the engineer answers in its Terminal tab). It shakes, waves its flag fast and plays a chime.
+A ship whose session cannot move until the engineer does: a question, an approval, a finished turn whose report is partial or failed, a crew boat that needs you, or a session that has not started (no hook since launch, often Claude's folder-trust prompt, which the engineer answers in its Terminal tab). It waves its flag fast, plays a chime, pushes and counts toward the attention number.
 _Avoid_: alert, blocked, error
 
 **Standing by**:
-A ship whose turn ended with nothing to answer: no question, no approval, and no `partial` or `failed` report. It is live and can take a next prompt, but it does not shake, chime, push or count toward the attention number. Its stop still shows in the Inbox under To review. A finished turn whose report is partial or failed, or that leaves a crew boat needing you, is **Needs you** instead.
+A ship whose turn ended with nothing to answer: no question, no approval, and no `partial` or `failed` report. It is live and can take a next prompt, but it does not chime, push or count toward the attention number. Its stop still shows in the Inbox under To review. A finished turn whose report is partial or failed, or that leaves a crew boat needing you, is **Needs you** instead.
 _Avoid_: idle, done, waiting
 
 **Inbox**:

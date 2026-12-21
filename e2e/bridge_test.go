@@ -104,7 +104,7 @@ func TestBridgeS2_TwoBrowsers(t *testing.T) {
 	w.start()
 	s := w.launchIn("f", "claude", "b2")
 	w.waitFile(s.Session, "cues-done")
-	w.in.waitStatusList(t, s.Session, "standing_by")
+	w.in.waitStatusList(t, s.Session, "needs_you")
 
 	a, _ := w.joinBridge(t, s.Session, 100, 30)
 	w.waitPaneSize(t, s.Session, "100x30")
@@ -138,7 +138,7 @@ func TestBridgeS2_TwoBrowsers(t *testing.T) {
 		t.Errorf("right after browser B typed, GET status = %q, want underway", got)
 	}
 	w.setPaneState(s.Session, "needs_you")
-	w.in.waitStatusList(t, s.Session, "standing_by")
+	w.in.waitStatusList(t, s.Session, "needs_you")
 	typed := "\x03\x1b[A\r é \t"
 	a.input(typed)
 	w.waitStdin(t, s.Session, "y"+typed)

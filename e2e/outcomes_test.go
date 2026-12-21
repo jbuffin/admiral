@@ -651,8 +651,8 @@ func TestOutcomeUnwritableDirectoryDoesNotStopLaunching(t *testing.T) {
 
 	a := w.launchIn("f", "claude", "unw1")
 	b := w.launchIn("f", "claude", "unw2")
-	w.in.waitStatusList(t, a.Session, "standing_by")
-	w.in.waitStatusList(t, b.Session, "standing_by")
+	w.in.waitStatusList(t, a.Session, "needs_you")
+	w.in.waitStatusList(t, b.Session, "needs_you")
 	if code, _ := send(t, http.MethodGet, w.in.LocalURL+"/api/ships", nil); code != 200 || !w.hasSession(b.Session) {
 		t.Errorf("with an unwritable log GET /api/ships = %d, ship b present: %v", code, w.hasSession(b.Session))
 	}

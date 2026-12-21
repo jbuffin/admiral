@@ -192,3 +192,12 @@ func TestAStandingByShipStillCountsTowardTheAutopilotCap(t *testing.T) {
 		t.Fatalf("Launch = %v, want the autopilot cap to refuse it while a standing_by ship holds the only slot", lerr)
 	}
 }
+
+func TestAShipThatHasNotStartedOrSitsIdleStaysNeedsYou(t *testing.T) {
+	t.Parallel()
+	for _, reason := range []string{"not_started", "idle"} {
+		if StandsBy(StatusNeedsYou, reason, "", nil) {
+			t.Errorf("a needs_you ship with reason %q stands by, want it to stay needs_you", reason)
+		}
+	}
+}

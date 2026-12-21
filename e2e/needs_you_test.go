@@ -194,7 +194,7 @@ func TestHooksSetNeedsYouAndUnderway(t *testing.T) {
 	for _, h := range []string{"claude", "codex", "copilot"} {
 		s := w.launchIn("f", h, "s1"+h)
 		w.waitFile(s.Session, "recorded")
-		waitStatus(t, ws, s.Session, "standing_by")
+		waitStatus(t, ws, s.Session, "needs_you")
 		waitStatus(t, ws, s.Session, "underway")
 		if got := statusOf(w.in.ships(t), s.Session); got != "underway" {
 			t.Errorf("%s ship after its working hook: GET status = %q, want underway", h, got)
@@ -346,7 +346,7 @@ func TestInputSeenClearsNeedsYou(t *testing.T) {
 	w.start()
 	s := w.launchIn("f", "claude", "s4")
 	w.waitFile(s.Session, "cues-done")
-	w.in.waitStatusList(t, s.Session, "standing_by")
+	w.in.waitStatusList(t, s.Session, "needs_you")
 	w.mustTmux("set-option", "-p", "-t", s.Session, "@admiral-reason", "stop")
 
 	if code := w.inputSeen(s.Session); code/100 != 2 {
@@ -370,7 +370,7 @@ func TestInputSeenClearsNeedsYou(t *testing.T) {
 
 	ws := dialWS(t, w.in.instance)
 	w.setPaneState(s.Session, "needs_you")
-	waitStatus(t, ws, s.Session, "standing_by")
+	waitStatus(t, ws, s.Session, "needs_you")
 }
 
 func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
@@ -380,7 +380,7 @@ func TestSeenMarksTheStopWithoutClearingIt(t *testing.T) {
 	w.start()
 	s := w.launchIn("f", "claude", "s4seen")
 	w.waitFile(s.Session, "cues-done")
-	w.in.waitStatusList(t, s.Session, "standing_by")
+	w.in.waitStatusList(t, s.Session, "needs_you")
 	w.mustTmux("set-option", "-p", "-t", s.Session, "@admiral-reason", "stop")
 	ws := dialWS(t, w.in.instance)
 	first := waitShipsMsg(t, ws, "the stop's start", func(l []shipJSON) bool {
@@ -502,7 +502,7 @@ func TestExitSailsOffOrAnchors(t *testing.T) {
 	// A ship that was waiting when it exited is anchored, not needs_you.
 	n3 := w.launchIn("waited", "claude", "s5wait")
 	w.waitPaneState(n3.Session, "needs_you") // a loaded runner starts the fake late
-	waitStatus(t, ws, n3.Session, "standing_by")
+	waitStatus(t, ws, n3.Session, "needs_you")
 	w.waitFile(n3.Session, "recorded")
 	w.touch(n3.Session, "go")
 	waitStatus(t, ws, n3.Session, "anchored")
@@ -553,7 +553,7 @@ func TestRestartKeepsAnchoredAndNeedsYou(t *testing.T) {
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{
 		"anchor": {"hook working", "exit 3"},
-		"hook":   {"hook needs_you"},
+		"hook":   {"hook working", `event Stop {"background_tasks":[]}`},
 		"bell":   {"hook working", "sleep 1", "bell", "sleep 3600"},
 		"busy":   {"hook working"},
 	})

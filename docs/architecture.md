@@ -44,7 +44,7 @@ A starting point for the build, not a decision record. The decisions it rests on
 | Fleet | `id`, `name`, `color`, `docks[]` |
 | Dock | `fleet`, `harness`, `logo`, `shipsAtSea` |
 | Order | `id`, `title`, `url`, `source`, `hot`, `panel` |
-| Ship | `id`, `order`, `fleet`, `harness`, `skill`, `name`, `status` (`underway`, `needs_you`, `anchored`), `position?`, `crew[]` |
+| Ship | `id`, `order`, `fleet`, `harness`, `skill`, `name`, `status` (`underway`, `needs_you`, `standing_by`, `anchored`), `position?`, `crew[]` |
 | Crew boat | `id`, `name`, `role` (teammate, subagent), `job` |
 | Terminal stream | per ship and per crew boat: bytes out, keystrokes in, size |
 

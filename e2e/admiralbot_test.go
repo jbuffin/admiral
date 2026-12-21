@@ -352,7 +352,7 @@ func TestAdmiralBot_ReadCommandsFindTheServerByADMIRAL_PORT(t *testing.T) {
 		return s.State == "ok" && len(s.Views) == 2 && s.Views[0].hasOrder("o1")
 	})
 	ship := w.launchIn("ship", "claude", "repo1")
-	w.in.waitStatusList(t, ship.Session, "standing_by")
+	w.in.waitStatusList(t, ship.Session, "needs_you")
 	_, inboxDir := shipPaths(w.record(ship.Session))
 	seedItem(t, inboxDir, "q-1", questionItem("q-1", "2026-10-22T10:00:00Z"))
 	w.in.waitInbox(t, "q-1")
@@ -418,8 +418,8 @@ func TestAdmiralBot_ReadCommandsFindTheServerByADMIRAL_PORT(t *testing.T) {
 		if compactJSON(t, got.Items) != compactJSON(t, api.Items) {
 			t.Errorf("inbox --json items differ from GET /api/inbox\ncli: %s\napi: %s", got.Items, api.Items)
 		}
-		if len(got.NeedsYou) != 0 {
-			t.Errorf("needs_you = %+v, want none: the stopped ship stands by", got.NeedsYou)
+		if len(got.NeedsYou) != 1 || got.NeedsYou[0].Session != ship.Session || got.NeedsYou[0].Status != "needs_you" {
+			t.Errorf("needs_you = %+v, want the one needs-you ship %s", got.NeedsYou, ship.Session)
 		}
 	})
 
