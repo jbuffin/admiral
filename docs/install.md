@@ -50,7 +50,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ### Where Linux differs
 
-- **No restricted ships yet.** Claude Code's Linux sandbox does not apply glob deny paths, so the restricted probe fails and untrusted-work (restricted) ships fall back to Propose on Linux for now.
+- **Restricted ships hide git from Claude Code.** Claude Code's Linux sandbox does not apply glob deny paths, so a restricted Claude ship has a git guard first on its `PATH` that refuses every git Claude Code runs outside the sandbox. Claude Code treats the clone as not a git repository and its system prompt has no git context; the ship's own sandboxed git works.
 
 - **tmux version.** On tmux older than 3.7, a browser that joins a pane that already turned bracketed paste on misses that mode, so its multi-line pastes go in unbracketed. On tmux older than 3.8, no focus reports reach the pane. Admiral keeps working on older tmux with these two gaps. Homebrew's tmux avoids both; Ubuntu 24.04's own package is 3.4 and has both.
 - **Claude's sandbox can't start.** `install.sh`, `admiral doctor` and `admiral setup` run Claude Code's sandbox steps once when `bwrap` and `unshare` are on `PATH` (a user namespace, then a nested one inside it, each capped at 10 seconds; a timeout concludes nothing) and warn when they fail. Restricted ships then fail closed and Claude's sandbox probes fail. The warning names an AppArmor fix only when there is evidence of AppArmor, and never changes AppArmor itself:
