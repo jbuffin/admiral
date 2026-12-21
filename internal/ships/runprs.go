@@ -22,6 +22,9 @@ type running struct {
 	order     orderCheck
 	reviewing []string // carried PRs the ship reviews, found by the order check; the session's reviewing option holds them too
 
+	sawOpen map[string]bool // carried PRs a poll of this launch answered open
+	told    map[string]bool // carried PRs the ship was told merged or closed
+
 	resolvePrompts int    // times this launch was told to resolve conflicts before mooring
 	resolveStop    string // the stop already acted on, so only a new one is checked again
 }
@@ -58,7 +61,7 @@ func (s *Service) runState(sess sessionhost.Session) *running {
 	}
 	rs := s.running[sess.Name]
 	if rs == nil || rs.launched != sess.Options["launched"] {
-		rs = &running{launched: sess.Options["launched"], rejected: map[string]bool{}, tries: map[string]int{}}
+		rs = &running{launched: sess.Options["launched"], rejected: map[string]bool{}, tries: map[string]int{}, sawOpen: map[string]bool{}, told: map[string]bool{}}
 		s.running[sess.Name] = rs
 	}
 	return rs
@@ -215,6 +218,11 @@ func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status
 		}
 	}
 	rs.poll = polled{status: status, at: time.Now().UTC().Truncate(time.Second)}
+	for u, st := range status {
+		if st.State == "OPEN" {
+			rs.sawOpen[u] = true
+		}
+	}
 	return added
 }
 

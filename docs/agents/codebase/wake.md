@@ -76,6 +76,7 @@ How the moored poll decides to wake a ship, hand rounds, tiers and the wake stat
   - Each confirmed PR is appended to the session's `@admiral-prs` option (which a wake also fills from the record), so a restart keeps it, and `running.found` only caches it.
   - At a clean exit `countedPRs` passes the carried open PRs and the report's through `moor.CountedOK`, and falls back to the last poll's open PRs only when GitHub cannot be reached.
   - `GET /api/ships/<session>/pr` (`prdetail.go`) reads one carried PR fresh.
+  - A carried PR a poll of this launch saw open and now sees merged or closed is told to the ship once (`prdone.go`): one PR notice per poll, stored with `Notice` through `storeMessage` and typed by `advanceMessages` like AdmiralBot's, with no reply line. A notice the message limits refuse is tried again next poll.
 - **Reviewing ships.** A ship whose `url` option is a PR or stack URL, or whose `launch-prs` option (the PR URLs a sourceless round-0 launch's note and text name, found by `conversation.PRURLsInText` in `LaunchOrder`) is set, carries those PRs from launch (`internal/ships/revieworder.go`): another author's as *reviewing*, the fleet user's own as a plain PR.
   - `running.order` is the launch's one check of the order URL and launch PRs, kept apart from the printed candidates', which reject any PR the viewer did not open.
   - A stack resolves through `GitHub.StackOpenPRs` (REST `repos/<o>/<r>/stacks/<N>`, strict parse in `moor.ParseStack`).

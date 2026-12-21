@@ -482,7 +482,7 @@ Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **AdmiralBot message to a ship**:
-Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** is such a message that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
+Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** and a **PR notice** are such messages that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next needs-you stop that a finished turn raised, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **Stall**:
@@ -492,6 +492,10 @@ _Avoid_: wake, hang, stuck
 **Nudge**:
 The message Admiral types into a **stalled** ship, naming the sign and telling it to carry on. The ship sees it as an AdmiralBot message to a ship. It is typed only at the stop it was written for. A stall gets at most two; after that, or when one is refused, the fleet's chat says the ship needs the engineer.
 _Avoid_: wake (a moored ship's), notification, reminder, ping
+
+**PR notice**:
+The message Admiral sends a running **ship** when a PR it carries merges or closes, naming the PR and its merge commit so the ship can do what follows. The ship sees it as an AdmiralBot message to a ship, with no reply line. A ship gets it once per PR per launch, and only for a PR its launch saw open; a moored ship is woken instead.
+_Avoid_: notification, merge event, ping
 
 **Need card**:
 A card the server posts in a fleet's chat when one of its ships needs the engineer: an Inbox item or a needs-you stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.

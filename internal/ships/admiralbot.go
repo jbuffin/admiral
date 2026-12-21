@@ -146,9 +146,12 @@ func (s *Service) storeMessage(session string, draft state.AdmiralBotMessage) (m
 	msg.ID, msg.At, msg.Status = "botmsg:"+rand.Text(), now, state.MessageWaiting
 	s.unposted.Store(msg.ID, true)
 	var err error
-	if msg.Nudge {
+	switch {
+	case msg.Nudge:
 		err = s.State.AddNudge(session, msg.Fleet, msg.ID, msg.Text, msg.Stop, msg.Sign, now)
-	} else {
+	case msg.Notice:
+		err = s.State.AddNotice(session, msg.Fleet, msg.ID, msg.Text, now)
+	default:
 		err = s.State.AddAdmiralBotMessage(session, msg.Fleet, msg.ID, msg.Text, now)
 	}
 	if err != nil {
@@ -298,8 +301,8 @@ func (s *Service) deliverMessage(name string) {
 		return
 	}
 	typing := botMessageLead + msg.Text
-	// A nudge asks for work, not an answer.
-	if !msg.Nudge {
+	// A nudge or notice asks for work, not an answer.
+	if !msg.Nudge && !msg.Notice {
 		typing += botMessageReply
 	}
 	_, typed, err := s.TypeResume(name, typing)

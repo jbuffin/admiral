@@ -179,6 +179,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 			if s.storeRun(run, answer, candAnswer, candFailed) {
 				s.persistCarried(ctx, run.sess)
 			}
+			s.tellPRsDone(run.sess)
 		}
 		s.fetchMergeMethods(ctx, fleet, gh, byFleet[fleet]) // before the landings, so an auto-merge that a method refusal held back is tried this poll
 		campaigns := s.campaignSwitches(fleet)
