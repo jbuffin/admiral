@@ -144,13 +144,13 @@ test.each([
   await waitFor(() => expect(server.sent.filter((s) => s.endsWith('/mute'))).toEqual([`POST ${mute}`]));
 });
 
-test('another station’s withdrawn chat question is not called answered because this station’s chat answered one', async () => {
+test('another station’s expired chat question is not called answered because this station’s chat answered one', async () => {
   const asked: InboxItem = { ...question('_chat-zulu', 'q-chat', 'AdmiralBot'), fleet: 'zulu' };
   chats.value = { zulu: { questions: [{ id: 'q-chat', answer: { text: 'yes' } }] } } as unknown as typeof chats.value;
   await open(`/app/stations/${STUDIO}/inbox/_chat-zulu/item/q-chat`, [], [asked]);
   await screen.findByRole('radio', { name: '8080' });
   inboxItems.value = [];
-  expect((await screen.findByRole('alert')).textContent).toBe('AdmiralBot withdrew this question.');
+  expect((await screen.findByRole('alert')).textContent).toBe('This question expired or was dismissed.');
 });
 
 test('another station’s ship opens under its own fleet, not this station’s of the same key', async () => {
@@ -206,4 +206,12 @@ test('a stop of a station without the fleet relay keeps its message box, off, wi
   expect(screen.getByRole('region', { name: 'Peek' }).textContent).toContain(REASON);
   fireEvent.keyDown(box, { key: 'Enter' });
   expect(server.sent.filter((s) => s.startsWith('POST'))).toEqual([]);
+});
+
+test('Dismiss on another station’s chat question posts remove to that station', async () => {
+  const path = `${relayed}/inbox/_chat-zulu/q-dismiss/remove`;
+  const asked: InboxItem = { ...question('_chat-zulu', 'q-dismiss', 'AdmiralBot'), fleet: 'zulu' };
+  const server = await open(`/app/stations/${STUDIO}/inbox/_chat-zulu/item/q-dismiss`, [], [asked], { [path]: {} });
+  fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }), { detail: 1 });
+  await waitFor(() => expect(server.sent.filter((s) => s.endsWith('/remove'))).toEqual([`POST ${path}`]));
 });

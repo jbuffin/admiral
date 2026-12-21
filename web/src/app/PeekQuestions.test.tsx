@@ -1,8 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
-import { expect, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { type AnswerBody, type Draft, blankDraft } from '../questions';
 import type { InboxQuestion } from './inbox';
+import type { Entry } from './inbox';
+import { Peek, peekKeys } from './Peek';
 import { PeekQuestions } from './PeekQuestions';
 
 const HOSTILE = '<img src=x onerror="window.__xss=1"> <script>window.__xss=1</script>';
@@ -125,4 +127,89 @@ test('inline code in an option button picks the option without copying, while co
   expect(writeText).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('make'));
   await waitFor(() => expect(writeText.mock.calls).toEqual([['make']]));
+});
+
+// A chat question in Peek: context, Dismiss and the notice for a question that is gone.
+const EXPIRED = 'This question expired or was dismissed.';
+const ANSWERED = 'This question was already answered.';
+afterEach(() => vi.unstubAllGlobals());
+
+const chatEntry = (context?: string) =>
+  ({
+    key: 'item:_chat-alpha/q1',
+    type: 'item',
+    session: '_chat-alpha',
+    id: 'q1',
+    folded: null,
+    since: 0,
+    item: { id: 'q1', kind: 'question', name: 'AdmiralBot', title: 'Send the ship?', ...(context === undefined ? {} : { context }), question: { questions: [{ id: 'a', text: 'Send it?', options: [{ label: 'Yes' }, { label: 'No' }] }] } },
+  }) as unknown as Entry;
+
+function serve(reply: () => Response) {
+  const sent: string[] = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') sent.push(url);
+    return url.endsWith('/remove') || url.endsWith('/answer') ? reply() : new Response('{}');
+  });
+  return sent;
+}
+const refusal = (status: number, error: string) => new Response(JSON.stringify({ error }), { status });
+const dismiss = () => screen.getByRole('button', { name: 'Dismiss' });
+
+test('a chat question with a context shows it as markdown above the choices, and one without shows nothing extra', () => {
+  const { container } = render(<Peek entry={chatEntry('Yes sends **Calm Otter**: [PR 7](https://github.com/acme/api/pull/7)')} fold={vi.fn()} />);
+  const link = container.querySelector('a[href="https://github.com/acme/api/pull/7"]')!;
+  expect(link.textContent).toBe('PR 7');
+  expect(container.querySelector('strong')?.textContent).toBe('Calm Otter');
+  expect(link.compareDocumentPosition(screen.getByRole('radio', { name: 'Yes' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  cleanup();
+  const bare = render(<Peek entry={chatEntry()} fold={vi.fn()} />);
+  expect(bare.container.querySelector('.peek-form a, .peek-form strong')).toBeNull();
+  expect(bare.container.querySelector('.peek-form')!.firstElementChild!.textContent).toContain('Send it?');
+});
+
+test('Dismiss on a chat question posts remove for that item and closes the Peek, with no answer sent', async () => {
+  const sent = serve(() => new Response('{}'));
+  const fold = vi.fn();
+  render(<Peek entry={chatEntry()} fold={fold} />);
+  fireEvent.click(dismiss(), { detail: 1 });
+  await waitFor(() => expect(fold).toHaveBeenCalledTimes(1));
+  expect(sent).toEqual(['/api/v1/inbox/_chat-alpha/q1/remove']);
+});
+
+test('E dismisses a chat question the way the button does', async () => {
+  const sent = serve(() => new Response('{}'));
+  const fold = vi.fn();
+  render(<Peek entry={chatEntry()} fold={fold} />);
+  act(() => peekKeys.current?.({ kind: 'remove' }));
+  await waitFor(() => expect(fold).toHaveBeenCalledTimes(1));
+  expect(sent).toEqual(['/api/v1/inbox/_chat-alpha/q1/remove']);
+});
+
+test.each([
+  [404, 'inbox item _chat-alpha/q1 not found', EXPIRED],
+  [409, 'inbox item _chat-alpha/q1 is already answered', ANSWERED],
+])('a Dismiss refused with %i shows the plain notice, never the server text, and Dismiss is gone', async (status, error, notice) => {
+  serve(() => refusal(status, error));
+  const fold = vi.fn();
+  const { container } = render(<Peek entry={chatEntry()} fold={fold} />);
+  fireEvent.click(dismiss(), { detail: 1 });
+  expect((await screen.findByRole('alert')).textContent).toBe(notice);
+  expect(container.textContent).not.toContain('_chat');
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+  expect(fold).not.toHaveBeenCalled();
+});
+
+test('a chat question that disappears while open shows the expired notice and no Dismiss', () => {
+  render(<Peek entry={chatEntry()} fold={vi.fn()} gone />);
+  expect(screen.getByRole('alert').textContent).toBe(EXPIRED);
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+});
+
+test('a Send refused with 404 shows the expired notice', async () => {
+  serve(() => refusal(404, 'inbox item _chat-alpha/q1 not found'));
+  render(<Peek entry={chatEntry()} fold={vi.fn()} />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Yes' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Send answers' }), { detail: 1 });
+  expect((await screen.findByRole('alert')).textContent).toBe(EXPIRED);
 });

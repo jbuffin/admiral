@@ -150,17 +150,40 @@ test('the chat thread shows an interrupted entry as a divider with its time', as
   expect((await screen.findByRole('separator')).textContent).toMatch(/^Interrupted · \S+/);
 });
 
-test("an interrupted turn's question reads Withdrawn with no answer controls while a campaign proposal stays open", async () => {
+const GONE = 'This question expired or was dismissed.';
+
+test('a question the fleet no longer lists reads as expired or dismissed with no answer controls while a campaign proposal stays open', async () => {
   const at = '2026-01-02T03:04:05Z';
   open('idle', {
     messages: [
       { id: 'q-ask-1', kind: 'question', text: 'Which panel?', at, card: asked },
       { id: 'q-campaign-c1-ab12-1', kind: 'question', text: 'Start the campaign?', at: '2026-01-02T03:04:06Z', card: proposal },
-      { id: 'int-1', kind: 'interrupted', text: 'Interrupted', at: '2026-01-02T03:04:07Z' },
     ],
     questions: [{ ...proposal, answer: null }] as unknown as ChatSnapshot['questions'],
   });
-  const withdrawn = (await screen.findByText('Withdrawn')).closest('.chat-card') as HTMLElement;
-  expect(within(withdrawn).queryByRole('button')).toBeNull();
+  const gone = (await screen.findByText(GONE)).closest('.chat-card') as HTMLElement;
+  expect(within(gone).queryByRole('button')).toBeNull();
+  expect(screen.queryByText('Withdrawn')).toBeNull();
   expect(screen.getAllByRole('button', { name: 'Send answers' })).toHaveLength(1);
+});
+
+test('an open question card shows its context as markdown above the choices', async () => {
+  const withContext = { ...asked, context: 'Yes sends [PR 7](https://github.com/acme/api/pull/7)' };
+  open('idle', {
+    messages: [{ id: 'q-ask-1', kind: 'question', text: 'Which panel?', at: '2026-01-02T03:04:05Z', card: withContext }],
+    questions: [{ ...withContext, answer: null }] as unknown as ChatSnapshot['questions'],
+  });
+  const card = (await screen.findByRole('button', { name: 'Send answers' })).closest('.chat-card') as HTMLElement;
+  const link = card.querySelector('a[href="https://github.com/acme/api/pull/7"]')!;
+  expect(link.textContent).toBe('PR 7');
+  expect(link.compareDocumentPosition(within(card).getByRole('radio', { name: 'Yes' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+});
+
+test('an open question card without a context shows no link', async () => {
+  open('idle', {
+    messages: [{ id: 'q-ask-1', kind: 'question', text: 'Which panel?', at: '2026-01-02T03:04:05Z', card: asked }],
+    questions: [{ ...asked, answer: null }] as unknown as ChatSnapshot['questions'],
+  });
+  const card = (await screen.findByRole('button', { name: 'Send answers' })).closest('.chat-card') as HTMLElement;
+  expect(card.querySelector('a')).toBeNull();
 });
