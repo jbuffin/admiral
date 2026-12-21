@@ -128,6 +128,7 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 		}
 		r.ours[requestID] = true
 	}
+	r.signal()
 	return out
 }
 
@@ -291,6 +292,7 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 	}
 	if closes {
 		r.closeHandle(kind, d)
+		r.signal()
 		return
 	}
 	if d.ResolvedByHook {
@@ -308,6 +310,13 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 		}
 	}
 	r.openHandle(kind, d)
+	if kind == HandlePermission {
+		if len(r.asked) >= maxPending {
+			r.asked = nil
+		}
+		r.asked = append(r.asked, d.RequestID)
+		r.signal()
+	}
 }
 
 func (r *ServerReader) openHandle(kind HandleKind, d promptData) {

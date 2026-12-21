@@ -309,6 +309,14 @@ func Fold(ship string, evs []Event) []Record {
 		// A card that names its request is that prompt's, whoever the log says answered it.
 		if k := slices.IndexFunc(cards, func(c Event) bool { return c.ID == r.ID }); k >= 0 {
 			c := cards[k]
+			// A rule answered, so no card did, whatever the harness's own completion line says.
+			if c.Rule != "" {
+				r.By, r.Rule, r.Answer, r.Via, r.Sent = Rule, c.Rule, Allow, "", c.Sent
+				if r.Answered == "" {
+					r.Answered = c.At
+				}
+				continue
+			}
 			r.Via, r.Sent = Card, c.Sent
 			if r.Answer == Open && c.Answer == Deny {
 				r.Answer, r.Answered = Deny, c.At

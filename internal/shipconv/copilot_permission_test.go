@@ -22,12 +22,12 @@ func TestACompletionForAPromptThatWasNeverOpenClearsNothing(t *testing.T) {
 	s.peer.permissionEvent("permission.completed", "req-9", "tc-9")
 	s.peer.settle(s.sub, "after")
 	// The marker below proves the poll that read the completion is done before the check.
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 	wantTerminalCall(t, ch)
 	s.peer.settle(s.sub, "end")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 }
 
 func TestATerminalHookThatBlocksDoesNotStopThePushes(t *testing.T) {
@@ -341,15 +341,13 @@ func wantTerminalCallAs(t *testing.T, ch chan string, want string) {
 	}
 }
 
-// wantNoMoreTerminalCalls first waits for the hook calls the poll started, which now run off its goroutine.
-func wantNoMoreTerminalCalls(t *testing.T, f *fixture, ch chan string) {
+// wantNoMoreTerminalCalls has the terminal deny one more prompt: the hook's calls are made in order, so its denial must be the next.
+// No other prompt may be open.
+func wantNoMoreTerminalCalls(t *testing.T, s *permissionShip, ch chan string) {
 	t.Helper()
-	f.svc.hooks.Wait()
-	select {
-	case got := <-ch:
-		t.Errorf("TerminalAnswered(%q) was called again", got)
-	default:
-	}
+	s.peer.permissionEvent("permission.requested", "req-last", "tc-last")
+	s.peer.permissionEventWith("permission.completed", "req-last", "tc-last", "denied-interactively-by-user")
+	wantTerminalCallAs(t, ch, "pilot:denied")
 }
 
 func openWithHook(t *testing.T) (*permissionShip, chan string) {
@@ -371,7 +369,7 @@ func TestAPromptAnsweredInTheTerminalTellsTheShip(t *testing.T) {
 
 	wantTerminalCall(t, ch)
 	s.peer.settle(s.sub, "after")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 }
 
 // answerOverServer answers req-1 as the ship's answer endpoint does, with the server's reply.
@@ -395,13 +393,13 @@ func TestAPromptAdmiralAnsweredIsNotReportedAsAnsweredInTheTerminal(t *testing.T
 	}
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 	s.peer.settle(s.sub, "first")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 	s.peer.permissionEvent("permission.requested", "req-2", "tc-1")
 	s.peer.permissionEvent("permission.completed", "req-2", "tc-1")
 
 	wantTerminalCall(t, ch) // req-2's: the only prompt the terminal answered
 	s.peer.settle(s.sub, "after")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 }
 
 func TestAPromptThatLostTheRaceToTheTerminalIsReportedAsAnsweredThere(t *testing.T) {
@@ -422,10 +420,12 @@ func TestATerminalAnswerLeavesTheStopWhileAnotherPermissionPromptIsOpen(t *testi
 	s.peer.permissionEvent("permission.requested", "req-2", "tc-2")
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 	s.peer.settle(s.sub, "first")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	if len(ch) != 0 {
+		t.Errorf("TerminalAnswered was called while req-2 is still asking")
+	}
 
 	s.peer.permissionEvent("permission.completed", "req-2", "tc-2")
 	wantTerminalCall(t, ch)
 	s.peer.settle(s.sub, "second")
-	wantNoMoreTerminalCalls(t, s.f, ch)
+	wantNoMoreTerminalCalls(t, s, ch)
 }

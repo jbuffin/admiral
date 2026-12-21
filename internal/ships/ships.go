@@ -203,6 +203,8 @@ type Service struct {
 	answering sync.Map
 	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; written under the pane's answer lock.
 	sentAnswers sentAnswers
+	// ruled holds the panes a rule answered whose permission stop hasn't been seen yet.
+	ruled sync.Map
 	// returning holds the ships a Return to port step is running for.
 	returning sync.Map
 	// handing holds the ships a Hand to Commodore step is running for; hands holds each hand's entry.
@@ -734,6 +736,7 @@ func (s *Service) Run(ctx context.Context) {
 		if resumed {
 			s.baselineAll()
 		}
+		s.clearLateRuleStops()
 		s.observe(ctx)
 		s.advanceReturns()
 		s.advanceScouts()
@@ -833,9 +836,6 @@ func (s *Service) Asking(session, crew string, asking bool) {
 		mark("working", "")
 	}
 }
-
-// RuleAnswered clears the permission needs-you stop of a prompt an allow rule answered.
-func (s *Service) RuleAnswered(session string) {}
 
 // TerminalAnswered settles a ship's permission needs-you stop after the terminal answered the prompt: an approval clears it, a denial leaves the ship needing the engineer.
 func (s *Service) TerminalAnswered(session string, denied bool) {

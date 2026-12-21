@@ -223,16 +223,7 @@ func copilotRules(rec permlog.Record, at place) ([]drawn, string) {
 		}
 		var out []drawn
 		for _, id := range c.Identifiers {
-			d := drawn{Rule: Rule{Harness: "copilot", Repo: rec.Repo, Rule: "shell(" + id + ")"}}
-			// Copilot's shell(id) allows every command under id, so the never list judges id as a prefix.
-			words, ok := splitWords(id)
-			switch {
-			case !ok || strings.ContainsAny(id, ":*()"):
-				d.reason = "Admiral can't read the identifier: " + id
-			default:
-				d.reason = refuseShell(shellRule{words: words, prefix: true}, at)
-			}
-			out = append(out, d)
+			out = append(out, drawn{Rule: Rule{Harness: "copilot", Repo: rec.Repo, Rule: "shell(" + id + ")"}, reason: refuseIdentifier(id, at)})
 		}
 		return out, ""
 	case "write":
@@ -253,6 +244,16 @@ func copilotRules(rec permlog.Record, at place) ([]drawn, string) {
 		return nil, "an MCP tool's effects can't be checked against the never list"
 	}
 	return nil, "no narrow rule form for a Copilot " + c.Kind + " request"
+}
+
+// refuseIdentifier is the never list's reason to refuse Copilot's shell(id), which allows every command under id,
+// so id is judged as a prefix.
+func refuseIdentifier(id string, at place) string {
+	words, ok := splitWords(id)
+	if !ok || strings.ContainsAny(id, ":*()") {
+		return "Admiral can't read the identifier: " + id
+	}
+	return refuseShell(shellRule{words: words, prefix: true}, at)
 }
 
 var plainWord = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)

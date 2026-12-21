@@ -135,7 +135,7 @@ func (r *ServerReader) ItemSettled(id string) bool {
 	return ended && req != ""
 }
 
-// PermissionOpen says whether a permission prompt other than except is open.
+// PermissionOpen says whether a permission prompt other than except is open and unanswered by Admiral.
 func (r *ServerReader) PermissionOpen(except string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -144,7 +144,7 @@ func (r *ServerReader) PermissionOpen(except string) bool {
 
 func (r *ServerReader) permissionOpenExcept(except string) bool {
 	for id, h := range r.handles {
-		if h.Kind == HandlePermission && id != except {
+		if h.Kind == HandlePermission && id != except && !r.ours[id] {
 			return true
 		}
 	}

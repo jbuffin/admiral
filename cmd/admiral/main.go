@@ -667,7 +667,7 @@ func serve(args []string) error {
 	if err := chatService.RemoveOldLayout(); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: chat: %v\n", err)
 	}
-	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered}
+	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered, RuleAnswered: shipService.RuleAnswered}
 	shipService.Ended = convService.End
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
 		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)
@@ -859,6 +859,7 @@ func serve(args []string) error {
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerItemSettled = convService.ItemSettled
+	shipService.PermissionOpen = convService.PermissionPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)
 	updateExe, _ := os.Executable()
 	if resolved, err := filepath.EvalSymlinks(updateExe); err == nil {

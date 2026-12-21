@@ -342,7 +342,7 @@ func TestAClientThatOpensAfterRuleAnswersGetsNothingOld(t *testing.T) {
 			seen = seen || o["text"] == "after"
 		}
 	}
-	wantNoMoreTerminalCalls(t, r.terminal)
+	wantNoMoreTerminalCalls(t, &permissionShip{peer: peer}, r.terminal)
 	if len(r.ruled) != 0 {
 		t.Errorf("opening the conversation cleared a stop again")
 	}

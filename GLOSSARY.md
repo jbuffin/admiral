@@ -89,7 +89,7 @@ A rule the engineer added through Admiral that lets one harness's ships in one f
 _Avoid_: permission, auto-approve, allowlist (that is a Limit's word)
 
 **Permission log**:
-A ship's record of every permission prompt it and its crew boats hit, and how each was answered: by a person in the terminal or from a card, by the harness's reviewer, or refused. Allow rule proposals are built from it.
+A ship's record of every permission prompt it and its crew boats hit, and how each was answered: by a person in the terminal or from a card, by an allow rule, by the harness's reviewer, or refused. Allow rule proposals are built from it.
 
 **Allow rule proposal**:
 An Inbox item offering allow rules, either built from prompts a person allowed by hand on a ship, or sent by a run's preflight before any prompt. Add keeps the rule; Skip keeps it from being proposed again.
