@@ -243,12 +243,13 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 	prs := make([][]moor.PR, len(recs))
 	polls := make([]polled, len(recs))
 	seen := make([]bool, len(recs))
-	methods := make([]string, len(recs))
+	methods := make([]repoMethods, len(recs))
+	known := make([]bool, len(recs))
 	for i, r := range recs {
 		prs[i], polls[i] = s.prsOf(r), s.mooredPolls[r.Session]
 		seen[i] = s.readySeen[r.Session] == mooringID(r)
 		if repo, ok := repoOfPRs(r.PRs); ok {
-			methods[i] = s.mergeMethods[methodKey(r.Fleet, repo)]
+			methods[i], known[i] = s.mergeMethods[methodKey(r.Fleet, repo)]
 		}
 	}
 	s.mooredMu.Unlock()
@@ -277,7 +278,10 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 		}
 		s.showDrafting(&sh)
 		sh.StackReady, sh.ReadyUpTo = moor.StackReady(prs[i])
-		sh.MergeMethod = methods[i]
+		if known[i] {
+			repo, _ := repoOfPRs(r.PRs)
+			sh.MergeMethod, sh.MergeMethods, sh.MergeMethodDefault = effectiveMethod(cfg, r.Fleet, repo, methods[i]), methods[i].allowed, methods[i].def
+		}
 		if !polls[i].at.IsZero() {
 			sh.PolledAt = polls[i].at.Format(time.RFC3339)
 		}

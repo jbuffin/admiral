@@ -25,7 +25,9 @@ func (f *fakeGitHub) PullRequests(context.Context, []string) (map[string]Status,
 
 func (f *fakeGitHub) PullRequestDetail(context.Context, string) (Detail, error) { return Detail{}, nil }
 
-func (f *fakeGitHub) DefaultMergeMethod(context.Context, string) (string, error) { return "merge", nil }
+func (f *fakeGitHub) DefaultMergeMethod(context.Context, string) (string, []string, error) {
+	return "merge", []string{"merge", "squash", "rebase"}, nil
+}
 
 func (f *fakeGitHub) MergePR(context.Context, string, string, string) error { return nil }
 

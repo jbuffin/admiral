@@ -461,6 +461,10 @@ _Avoid_: parked, sleeping, docked, idle
 One wake of a moored ship, under the same name, to answer the feedback since the last round.
 _Avoid_: review round (Commodore's own review pass)
 
+**Merge method**:
+How GitHub merges a pull request: merge commit, squash or rebase. The engineer chooses it per repository for a fleet, and the **Merge act**, a stack merge and **Auto-merge** all use it. A repository with no choice, or one whose choice GitHub no longer allows, uses its GitHub default. Offered only among the methods the repository allows.
+_Avoid_: merge strategy, merge type
+
 **Merge problem**:
 Something on an open PR that its own ship can fix and that keeps it from merging: a merge conflict, a branch behind a base that requires up-to-date branches, or a failing CI check of its own.
 _Avoid_: not ready, not mergeable, blocked

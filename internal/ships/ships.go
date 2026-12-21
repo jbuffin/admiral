@@ -92,13 +92,15 @@ type Ship struct {
 	// PolledAt is the last poll that answered; Stale says the latest one failed.
 	PolledAt string `json:"polled_at,omitempty"`
 	Stale    bool   `json:"stale,omitempty"`
-	// StackReady, ReadyUpTo and MergeMethod are set on a moored ship: whether every PR is ready to merge, the
-	// URL of the highest layer up to which every layer is, and the repository's default merge method.
+	// StackReady, ReadyUpTo and the merge method fields are set on a moored ship: whether every PR is ready to merge, the
+	// URL of the highest layer up to which every layer is, the method a merge uses, the methods the repository allows and its GitHub default.
 	StackReady bool `json:"stack_ready,omitempty"`
 	// ReadySeen: this mooring's Ready to merge entry was looked at, so it is out of the Inbox and the count.
-	ReadySeen   bool   `json:"ready_seen,omitempty"`
-	ReadyUpTo   string `json:"ready_up_to,omitempty"`
-	MergeMethod string `json:"merge_method,omitempty"`
+	ReadySeen          bool     `json:"ready_seen,omitempty"`
+	ReadyUpTo          string   `json:"ready_up_to,omitempty"`
+	MergeMethod        string   `json:"merge_method,omitempty"`
+	MergeMethods       []string `json:"merge_methods,omitempty"`
+	MergeMethodDefault string   `json:"merge_method_default,omitempty"`
 	// NoResume is true on a moored ship whose record has no valid resume text: a hand wake starts it bare, and only a conflict gets it a feedback round.
 	NoResume bool `json:"no_resume,omitempty"`
 	// Waiting is why a moored ship's feedback round has not started, while one is due.
@@ -219,7 +221,9 @@ type Service struct {
 	MergeGuard func(http.Handler) http.Handler
 	// CampaignAutoMerge gives the ids of a fleet's open campaign commitments with auto-merge on; nil means none.
 	CampaignAutoMerge func(fleet string) map[string]bool
-	Orders            Orders
+	// SaveMergeMethod saves a fleet's merge method for one repository; an empty method removes it. Nil refuses the route.
+	SaveMergeMethod func(fleet, repo, method string) error
+	Orders          Orders
 	// OnChange must not block.
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
@@ -367,16 +371,18 @@ type Service struct {
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
 	peerStateMu  sync.Mutex
-	peerSeen     string            // the last peers' state a kick was judged on; under peerStateMu
-	mergeMethods map[string]string // by fleet and repository: its default merge method; under mooredMu
-	merging      map[string]bool   // by session: a merge is under way; under mooredMu
+	peerSeen     string                 // the last peers' state a kick was judged on; under peerStateMu
+	mergeMethods map[string]repoMethods // by fleet and repository: what GitHub says; under mooredMu
+	merging      map[string]bool        // by session: a merge is under way; under mooredMu
 	// autoFailed is, by session and PR, the polled status a failed auto-merge saw, so only a change retries it; under mooredMu
 	autoFailed map[string]map[string]moor.Status
-	autoLogged map[string]string // under mooredMu
-	autoMu     sync.Mutex        // orders a switch against a mooring
-	landings   sync.WaitGroup    // auto-merges under way
-	pollMu     sync.Mutex        // one poll at a time
-	wakeMu     sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
+	// failedMethods is, by fleet and repository, the method a merge failed with, until the next read of GitHub; under mooredMu
+	failedMethods map[string]string
+	autoLogged    map[string]string // under mooredMu
+	autoMu        sync.Mutex        // orders a switch against a mooring
+	landings      sync.WaitGroup    // auto-merges under way
+	pollMu        sync.Mutex        // one poll at a time
+	wakeMu        sync.Mutex        // every read-modify-write of a ship's wake state; taken after mooredMu is released, never inside it
 	// issueLocks holds the GitHub issues (by ClaimKey) with a launch under way, each with who holds it.
 	issueLocks map[string]string
 	chatLocks  map[string]string
@@ -602,6 +608,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/ships/{session}/findings", s.serveFindings)
 	mux.Handle("POST /api/ships/{session}/merge", s.stationOrGuarded(http.HandlerFunc(s.serveMerge)))
 	mux.Handle("PUT /api/ships/{session}/auto-merge", s.autoMergeSwitch(http.HandlerFunc(s.serveAutoMerge)))
+	mux.Handle("PUT /api/ships/{session}/merge-method", s.stationOrGuarded(http.HandlerFunc(s.serveMergeMethod)))
 	mux.Handle("POST /api/ships/{session}/update-branch", s.stationOrGuarded(http.HandlerFunc(s.serveUpdateBranch)))
 	mux.Handle("POST /api/ships/{session}/ready-for-review", s.stationOrGuarded(http.HandlerFunc(s.serveReadyForReview)))
 	mux.HandleFunc("GET /api/ships/{session}/stack", s.serveStackShape)

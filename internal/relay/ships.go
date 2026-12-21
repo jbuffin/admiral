@@ -73,6 +73,7 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodGet, name: "stack", maxAnswer: maxPR},
 	{method: http.MethodPost, name: "merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
 	{method: http.MethodPut, name: "auto-merge", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
+	{method: http.MethodPut, name: "merge-method", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
 	{method: http.MethodPost, name: "update-branch", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
 	{method: http.MethodPost, name: "ready-for-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},
 	{method: http.MethodPost, name: "stack", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true, merges: true},

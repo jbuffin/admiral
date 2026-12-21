@@ -564,7 +564,7 @@ func serve(args []string) error {
 	}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
@@ -959,6 +959,7 @@ func serve(args []string) error {
 	sourceService.StationOf = s.StationOf
 	chatService.MergeGuard = s.MergeGuard
 	chatService.StationOf = s.StationOf
+	shipService.SaveMergeMethod = cfg.SetMergeMethod
 	shipService.CampaignAutoMerge = func(fleet string) map[string]bool {
 		open, err := chatService.Notes().Commitments(fleet)
 		if err != nil {

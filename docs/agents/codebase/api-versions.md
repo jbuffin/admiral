@@ -22,6 +22,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `fleet-links`: linked fleets: `links` in `GET /api/stations`, `POST /api/stations/links`, `PATCH` and `DELETE /api/stations/links/<id>`, and the `station-links` change (see `docs/api.md`).
   - `campaigns`: following, creating and launching from campaigns (`/api/campaigns`; see `docs/api.md`).
   - `usage`: `GET /api/usage` and `GET /api/ships/<session>/usage` (see `docs/api.md`).
+  - `merge-method`: `PUT /api/ships/<session>/merge-method`, and a moored ship's `merge_methods` and `merge_method_default` (see `docs/api.md`).
   - `conversation`: a Claude Code, Codex or Copilot ship's conversation (`GET /api/ships/<session>/conversation` and the WebSocket `conversation` messages; see `docs/api.md`).
     - It also covers a crew boat's (`GET /api/ships/{session}/crew/{name}/conversation` and the `crew` field of the WebSocket messages): `internal/shipconv` keys a subscription by session or by `{session}/crew/{name}`, and reads the boat's path fresh from its pane: a Copilot boat's launch option (`@admiral-transcript`), bound as a ship's is; otherwise the hook-written `@admiral-crew-transcript`, confined by `transcriptfs` and `ValidCrewTranscriptPath` only.
     - A Codex ship or boat is read the same way through the rollout adapter (`internal/conversation/codex.go`, selected by `Options.Format`) with `transcriptfs.OpenIn` on `<Codex home>/sessions/`; the hook's `SessionStart` records the path, and a watch re-reads the option about once a second to follow a new rollout.

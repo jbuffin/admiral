@@ -54,15 +54,18 @@ type pollGitHub struct {
 	stackErr   error               // when set, StackOpenPRs fails
 	stackCalls []string
 
-	merged     []string      // each merge as "pr URL method" or "stack N method"
-	stackMerr  error         // what MergeStack answers; MergePR answers mergeErr
-	method     string        // the default merge method; empty is merge
-	mergeBlock chan struct{} // when set, MergePR waits for it to close
-	linkBlock  chan struct{} // when set, LinkStack waits for it to close
-	linkErr    error         // what LinkStack answers
-	linked     [][]int       // the numbers of each LinkStack call
-	linkedBase []string
-	linkedRepo []string
+	merged      []string      // each merge as "pr URL method" or "stack N method"
+	stackMerr   error         // what MergeStack answers; MergePR answers mergeErr
+	method      string        // the default merge method; empty is merge
+	allowed     []string      // the methods the repository allows; empty is all three
+	methodErr   error         // when set, DefaultMergeMethod fails
+	methodReads int           // how often DefaultMergeMethod was asked
+	mergeBlock  chan struct{} // when set, MergePR waits for it to close
+	linkBlock   chan struct{} // when set, LinkStack waits for it to close
+	linkErr     error         // what LinkStack answers
+	linked      [][]int       // the numbers of each LinkStack call
+	linkedBase  []string
+	linkedRepo  []string
 
 	updated     []string      // the URL of each UpdateBranch call
 	updateErr   error         // what UpdateBranch answers
@@ -159,11 +162,36 @@ func (g *pollGitHub) PullRequests(ctx context.Context, urls []string) (map[strin
 	return out, nil
 }
 
-func (g *pollGitHub) DefaultMergeMethod(context.Context, string) (string, error) {
-	if g.method != "" {
-		return g.method, nil
+// DefaultMergeMethod answers the default in method (merge when empty) and the allowed methods in allowed (all three when empty).
+func (g *pollGitHub) DefaultMergeMethod(context.Context, string) (string, []string, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.methodReads++
+	if g.methodErr != nil {
+		return "", nil, g.methodErr
 	}
-	return "merge", nil
+	def := g.method
+	if def == "" {
+		def = "merge"
+	}
+	allowed := g.allowed
+	if len(allowed) == 0 {
+		allowed = []string{"merge", "squash", "rebase"}
+	}
+	return def, slices.Clone(allowed), nil
+}
+
+// setMethods changes what GitHub answers for the repository from now on.
+func (g *pollGitHub) setMethods(def string, allowed ...string) {
+	g.mu.Lock()
+	g.method, g.allowed = def, allowed
+	g.mu.Unlock()
+}
+
+func (g *pollGitHub) methodReadCount() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.methodReads
 }
 
 // MergePR merges only the head it is pinned to, as GitHub does for --match-head-commit.

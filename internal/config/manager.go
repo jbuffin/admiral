@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -141,6 +143,47 @@ func (m *Manager) SetFleetFields(key string, f FleetFields) error {
 	repos := m.repos
 	m.mu.Unlock()
 	if err := editFleet(filepath.Dir(m.path), key, f, m.Current(), repos); err != nil {
+		return err
+	}
+	m.reload()
+	return nil
+}
+
+// SetMergeMethod saves the merge method for one repo of a fleet, replacing an entry that differs only by case; an empty method
+// removes it. It reloads before it returns.
+func (m *Manager) SetMergeMethod(fleet, repo, method string) error {
+	if !ValidRepoRef(repo) {
+		return fmt.Errorf("%q is not <owner>/<name>", repo)
+	}
+	if method != "" && !ValidMergeMethod(method) {
+		return fmt.Errorf("%q is not merge, squash or rebase", method)
+	}
+	m.edit.Lock()
+	defer m.edit.Unlock()
+	err := rewriteFleet(filepath.Dir(m.path), fleet, func(_, f *Object) error {
+		saved := NewObject()
+		if raw, ok := f.Get("merge_methods"); ok {
+			var err error
+			if saved, err = ParseObject(raw); err != nil {
+				return fmt.Errorf("%w: %w", ErrConflict, err)
+			}
+		}
+		for _, k := range saved.Keys() {
+			if strings.EqualFold(k, repo) {
+				saved.Delete(k)
+			}
+		}
+		if method != "" {
+			saved.Set(repo, json.RawMessage(strconv.Quote(method)))
+		}
+		if saved.Len() == 0 {
+			f.Delete("merge_methods")
+		} else {
+			f.Set("merge_methods", saved.JSON())
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 	m.reload()

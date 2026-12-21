@@ -23,8 +23,8 @@ type GitHub interface {
 	PullRequests(ctx context.Context, urls []string) (map[string]Status, error)
 	// PullRequestDetail reads one pull request in full, fresh, with one query.
 	PullRequestDetail(ctx context.Context, url string) (Detail, error)
-	// DefaultMergeMethod is the repository's default merge method: merge, squash or rebase.
-	DefaultMergeMethod(ctx context.Context, nameWithOwner string) (string, error)
+	// DefaultMergeMethod is the repository's default merge method (merge, squash or rebase) and the methods it allows, in that order.
+	DefaultMergeMethod(ctx context.Context, nameWithOwner string) (string, []string, error)
 	// MergePR merges one pull request with the method, only while its head is still head. Only the engineer's Merge act and
 	// auto-merge call it. An error is gh's message; ErrMergeTimeout says gh ran past its limit, so the merge may have happened.
 	MergePR(ctx context.Context, url, method, head string) error

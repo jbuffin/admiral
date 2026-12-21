@@ -145,6 +145,15 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		t.Fatalf("the relayed auto-merge switch off = %d %s, want 200", code, raw)
 	}
 	eventually(t, "station B running the ship with auto-merge off", autoMergeOnB(false))
+	// The merge method is relayed like the auto-merge switch: A's merge guard first, then B's own answer (this ship is not moored, so B refuses it).
+	methodPath := a.base() + "/api/v1/stations/" + idB + "/ships/" + ship.Session + "/merge-method"
+	if code, body := send(t, http.MethodPut, methodPath, map[string]any{"method": "squash"}); code != http.StatusForbidden {
+		t.Errorf("the relayed merge-method with no merge token = %d %s, want 403", code, body)
+	}
+	code, raw = through(t, http.MethodPut, methodPath, "", `{"method":"squash"}`, map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
+	if code != http.StatusConflict || !strings.Contains(string(raw), "is not moored") {
+		t.Errorf("the relayed merge-method on a ship that is not moored = %d %s, want station B's 409 that the ship is not moored", code, raw)
+	}
 	socketShips(t, ships, "on station A", []string{idB + "/" + own.Session, idB + "/" + ship.Session}, func(m shipsMessage) bool {
 		for _, sh := range m.Ships {
 			switch sh.Session {
