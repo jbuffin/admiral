@@ -81,15 +81,17 @@ func (s *Service) serveAskAnswer(w http.ResponseWriter, r *http.Request) {
 	defer root.Close()
 	deadline := time.Now().Add(time.Duration(wait) * time.Second)
 	fc := s.chat(fleet)
+	var gen uint64
 	if wait > 0 {
-		defer fc.waitOn(id)()
+		var release func()
+		release, gen = fc.waitOn(id)
+		defer release()
 		fc.questionsChanged()
 	}
 	for {
 		if b, ok := inbox.ReadQuestionAnswer(root, fleet, id); ok {
 			if wait > 0 {
-				// The call delivers the answer itself, so the Answer turn would say it twice.
-				fc.dropAnswerTurn(id)
+				fc.dropAnswerTurn(id, gen)
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"state": "answered", "answer": json.RawMessage(b)})
 			return

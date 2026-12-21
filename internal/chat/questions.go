@@ -135,6 +135,7 @@ func (s *fleetChat) scanQuestions() []Question {
 	// Proposals sort above time ids, so they are capped on their own and never crowd out AdmiralBot's questions;
 	// answered questions are capped apart from unanswered ones, which the cap on asking keeps within maxQuestions.
 	var asked, answered, proposed int
+	var over []string // answered questions the listing leaves out, which expiry still owes a sweep
 	for _, id := range ids {
 		n := &asked
 		switch {
@@ -144,6 +145,9 @@ func (s *fleetChat) scanQuestions() []Question {
 			n = &answered
 		}
 		if *n == maxQuestions {
+			if n == &answered {
+				over = append(over, id)
+			}
 			continue
 		}
 		it := s.questionItem(dir, id)
@@ -153,6 +157,7 @@ func (s *fleetChat) scanQuestions() []Question {
 		*n++
 		out = append(out, Question{Item: *it, Answer: s.answerOf(dir, id)})
 	}
+	s.qOver = over
 	sort.Slice(out, func(i, j int) bool {
 		a, b := out[i].Item, out[j].Item
 		if !a.Created.Equal(b.Created) {
@@ -287,11 +292,30 @@ func (s *fleetChat) expire(qs []Question) bool {
 			gone = append(gone, q.Item.ID)
 		}
 	}
-	if len(gone) == 0 {
+	s.cmu.Lock()
+	over := s.qOver
+	s.cmu.Unlock()
+	s.qmu.Lock()
+	dir, err := s.openQuestions()
+	if err != nil {
+		s.qmu.Unlock()
 		return false
 	}
-	s.qmu.Lock()
-	if dir, err := s.openQuestions(); err == nil {
+	for _, id := range over {
+		var a answerFile
+		if json.Unmarshal(readAnswer(dir, id), &a) != nil {
+			continue
+		}
+		if at, err := time.Parse(time.RFC3339, a.Answered); err == nil && !now.Before(at.Add(questionLife)) {
+			gone = append(gone, id)
+		}
+	}
+	if len(gone) == 0 {
+		dir.Close()
+		s.qmu.Unlock()
+		return false
+	}
+	{
 		s.record(Snapshot{Questions: qs})
 		for _, id := range gone {
 			s.dropQuestionFiles(dir, id)
@@ -344,29 +368,35 @@ func (s *fleetChat) callWaiting(qs []Question) bool {
 	return false
 }
 
-// waitOn registers a call that is waiting on the question until the returned func runs.
-func (s *fleetChat) waitOn(id string) (release func()) {
+// waitOn registers a call that is waiting on the question until the returned func runs. The generation lets a call
+// tell that an Interrupt or New chat has forgotten it since.
+func (s *fleetChat) waitOn(id string) (release func(), gen uint64) {
 	s.wmu.Lock()
 	if s.waiters == nil {
 		s.waiters = map[string]int{}
 	}
 	s.waiters[id]++
+	gen = s.wgen
 	s.wmu.Unlock()
 	return func() {
 		s.wmu.Lock()
 		defer s.wmu.Unlock()
+		if s.wgen != gen {
+			return
+		}
 		if s.waiters[id] > 1 {
 			s.waiters[id]--
 		} else {
 			delete(s.waiters, id)
 		}
-	}
+	}, gen
 }
 
 // dropWaiters forgets every waiting call: the turn that asked is over, so a caller still polling holds nothing.
 func (s *fleetChat) dropWaiters() {
 	s.wmu.Lock()
 	s.waiters = nil
+	s.wgen++
 	s.wmu.Unlock()
 }
 

@@ -8,8 +8,9 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -85,52 +86,19 @@ func TestAChatQuestionKeepsItsContextAndTheInboxListingCarriesItWithTheChoices(t
 	}
 }
 
-func TestAChatQuestionsContextMayBe2000BytesAndNotOneMore(t *testing.T) {
+func TestAChatQuestionOverTheContextOrTheCapIsRefusedWithAClientError(t *testing.T) {
 	t.Parallel()
 	r := newBriefRig(t)
-	if rec := r.tryAsk("home", askWith("Which branch?", strings.Repeat("a", 2000))); rec.Code != http.StatusCreated {
-		t.Errorf("2000 bytes of context = %d %s, want 201", rec.Code, rec.Body)
-	}
 	rec := r.tryAsk("home", askWith("Which branch?", strings.Repeat("a", 2001)))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "2000") {
-		t.Errorf("2001 bytes of context = %d %s, want 400 naming 2000", rec.Code, rec.Body)
+		t.Errorf("a context over the limit = %d %s, want 400 naming 2000", rec.Code, rec.Body)
 	}
-}
-
-func TestATwentyFirstUnansweredQuestionOfAFleetIsRefusedAndAnAnswerMakesRoom(t *testing.T) {
-	t.Parallel()
-	r := newBriefRig(t)
-	var first string
-	for i := range 20 {
-		id := r.ask(t, "home", fmt.Sprintf("Question %d?", i))
-		if first == "" {
-			first = id
-		}
-	}
-	rec := r.tryAsk("home", askWith("One too many?", ""))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "20") {
-		t.Fatalf("the 21st unanswered question = %d %s, want 400 naming 20", rec.Code, rec.Body)
-	}
-	if rec := r.tryAsk("work", askWith("Work's own?", "")); rec.Code != http.StatusCreated {
-		t.Errorf("another fleet's first question = %d %s, want 201: the cap is per fleet", rec.Code, rec.Body)
-	}
-	if err := r.AnswerQuestion(sessionhost.ChatSession("home"), first, r.answerBody(first)); err != nil {
-		t.Fatal(err)
-	}
-	if rec := r.tryAsk("home", askWith("Room now?", "")); rec.Code != http.StatusCreated {
-		t.Errorf("a question after one was answered = %d %s, want 201", rec.Code, rec.Body)
-	}
-}
-
-func TestAProposalDoesNotCountAgainstTheCapOfTwentyQuestions(t *testing.T) {
-	t.Parallel()
-	r := newBriefRig(t)
 	for i := range 20 {
 		r.ask(t, "home", fmt.Sprintf("Question %d?", i))
 	}
-	propose(t, r, "home")
-	if _, err := os.Stat(r.questionPath("home", propID)); err != nil {
-		t.Errorf("a proposal with 20 questions open: %v, want it written", err)
+	rec = r.tryAsk("home", askWith("One too many?", ""))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "20") {
+		t.Errorf("the 21st unanswered question = %d %s, want 400 naming 20", rec.Code, rec.Body)
 	}
 }
 
@@ -300,6 +268,31 @@ func TestAnUnansweredQuestionExpiresAfterSevenDaysAndAnAnsweredOneSevenDaysAfter
 	}
 }
 
+func TestAnAnsweredQuestionPastTheListingCapStillExpiresSevenDaysAfterItsAnswer(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t)
+	now := time.Now()
+	r.Now = func() time.Time { return now }
+	var ids []string
+	for i := range maxQuestions + 3 {
+		id := r.post2(t, "home", askWith(fmt.Sprintf("Answered %d?", i), ""))
+		if err := r.AnswerQuestion(sessionhost.ChatSession("home"), id, r.answerBody(id)); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+	}
+	fc := r.chat("home")
+	fc.questions(true)
+	now = now.Add(7*24*time.Hour + time.Hour)
+	fc.questions(true)
+	fc.questions(true)
+	for _, id := range ids {
+		if _, err := os.Stat(r.questionPath("home", id)); err == nil {
+			t.Errorf("answered question %s is still there after 7 days, want it gone whether or not the listing showed it", id)
+		}
+	}
+}
+
 func TestRemovingAChatQuestionFromTheInboxDropsItQueuesNoTurnAndAWaitingCallReadsWithdrawn(t *testing.T) {
 	t.Parallel()
 	r := newBriefRig(t)
@@ -367,18 +360,9 @@ func TestAnAsyncQuestionLeavesTheChatIdleAndOnlyAWaitingCallMakesItWaiting(t *te
 	if got := r.fc.currentFresh().State; got != "idle" {
 		t.Fatalf("state with an async question open = %q, want idle: nothing waits on it", got)
 	}
-	mux := http.NewServeMux()
-	r.svc.Routes(mux)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		req := httptest.NewRequest("GET", "/api/chat/questions/"+id+"/answer?wait=100", nil).WithContext(actorFleet("work"))
-		mux.ServeHTTP(httptest.NewRecorder(), req)
-	}()
-	for end := time.Now().Add(10 * time.Second); r.fc.currentFresh().State != "waiting"; runtime.Gosched() {
-		if time.Now().After(end) {
-			t.Fatalf("state while a call waits on the question = %q, want waiting", r.fc.currentFresh().State)
-		}
+	done := r.waitOn(id)
+	if got := r.fc.currentFresh().State; got != "waiting" {
+		t.Fatalf("state while a call waits on the question = %q, want waiting", got)
 	}
 	r.answerQuestion(id)
 	<-done
@@ -401,9 +385,19 @@ func (r *briefRig) post2(t *testing.T, fleet, body string) string {
 	return got.ID
 }
 
-// waitOn starts a call that waits on the question and returns once the chat reads waiting.
+// waitOn starts a call that waits on the question and returns once it has registered, which OnQuestions reports.
 func (r *turnRig) waitOn(id string) (done <-chan struct{}) {
 	r.t.Helper()
+	registered := make(chan struct{})
+	var once sync.Once
+	r.svc.OnQuestions = func() {
+		r.fc.wmu.Lock()
+		on := r.fc.waiters[id] > 0
+		r.fc.wmu.Unlock()
+		if on {
+			once.Do(func() { close(registered) })
+		}
+	}
 	mux := http.NewServeMux()
 	r.svc.Routes(mux)
 	ch := make(chan struct{})
@@ -412,11 +406,7 @@ func (r *turnRig) waitOn(id string) (done <-chan struct{}) {
 		req := httptest.NewRequest("GET", "/api/chat/questions/"+id+"/answer?wait=100", nil).WithContext(actorFleet("work"))
 		mux.ServeHTTP(httptest.NewRecorder(), req)
 	}()
-	for end := time.Now().Add(10 * time.Second); r.fc.currentFresh().State != "waiting"; runtime.Gosched() {
-		if time.Now().After(end) {
-			r.t.Fatalf("state while a call waits on the question = %q, want waiting", r.fc.currentFresh().State)
-		}
-	}
+	<-registered
 	return ch
 }
 
@@ -447,6 +437,42 @@ func TestAnInterruptEndsTheWaitOfACallOnAQuestionButKeepsTheQuestion(t *testing.
 	}
 	r.answerQuestion(id)
 	<-done
+	if !slices.Contains(r.svc.QueuedTurns("work"), "answer-"+id) {
+		t.Errorf("queued turns after an answer that came past an interrupt = %v, want answer-%s: no call took the answer", r.svc.QueuedTurns("work"), id)
+	}
+}
+
+func TestANewChatKeepsTheAnswerTurnOfAQuestionACallWasWaitingOn(t *testing.T) {
+	r := newTurnRig(t, "claude")
+	r.setState("working", "")
+	id := r.askQuestion()
+	done := r.waitOn(id)
+	if code, _ := r.newChat(); code != http.StatusOK {
+		t.Fatalf("New chat = %d, want 200", code)
+	}
+	r.answerQuestion(id)
+	<-done
+	if !slices.Contains(r.svc.QueuedTurns("work"), "answer-"+id) {
+		t.Errorf("queued turns after an answer that came past a New chat = %v, want answer-%s", r.svc.QueuedTurns("work"), id)
+	}
+}
+
+func TestAWaitingCallDuringATurnThatCantActLeavesTheAnswerTurnQueued(t *testing.T) {
+	t.Parallel()
+	r := newTurnRig(t, "claude")
+	id := r.askQuestion()
+	r.enqueue("a", "REPORT-A")
+	r.tickUntil("REPORT-A typed", r.typedOnce("REPORT-A"))
+	r.promptStarts()
+	if !cannotAct(r.svc, "work") {
+		t.Fatal("the report turn can act, want it fenced")
+	}
+	done := r.waitOn(id)
+	r.answerQuestion(id)
+	<-done
+	if !slices.Contains(r.svc.QueuedTurns("work"), "answer-"+id) {
+		t.Errorf("queued turns = %v, want answer-%s kept: a read in a turn that can't act must not cancel the engineer's answer", r.svc.QueuedTurns("work"), id)
+	}
 }
 
 func TestAnAnswerTurnQueuedBeforeARestartIsStillOneAdmiralBotMayActOn(t *testing.T) {

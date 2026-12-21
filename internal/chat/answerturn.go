@@ -30,11 +30,22 @@ func (s *fleetChat) queueAnswerTurn(asked inbox.Item, answer json.RawMessage) er
 	return s.enqueueTurn(s.key, answerTurnID(asked.ID), answerTurnText(asked, answer), true)
 }
 
-// dropAnswerTurn drops a question's Answer turn that is still queued, for a waiting call that has the answer in hand.
-func (s *fleetChat) dropAnswerTurn(question string) {
+// dropAnswerTurn drops a question's queued Answer turn for a call that is still waiting on it, since the call hands the
+// answer over itself. A call that an Interrupt or New chat forgot, or one read in a turn that can't act, hands nothing
+// over, so the turn stays: a double delivery is harmless and a lost answer is not.
+func (s *fleetChat) dropAnswerTurn(question string, gen uint64) {
 	s.qmu.Lock()
 	defer s.qmu.Unlock()
-	s.dropQueuedTurn(answerTurnID(question))
+	s.wmu.Lock()
+	defer s.wmu.Unlock()
+	if s.wgen != gen || s.waiters[question] == 0 {
+		return
+	}
+	cant := false
+	s.turns(func(t *turnState) { cant = t.active && !t.acts })
+	if !cant {
+		s.dropQueuedTurn(answerTurnID(question))
+	}
 }
 
 // answerTurnText is the Answer turn: marker, turn id line, what AdmiralBot may do, then the question as asked and as answered.

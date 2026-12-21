@@ -177,10 +177,12 @@ type fleetChat struct {
 	qAt      time.Time
 	qItems   map[string]cachedQuestion
 	qAnswers map[string]cachedAnswer
-	qSig     string // the waiting set the Inbox was last told of
+	qSig     string   // the waiting set the Inbox was last told of
+	qOver    []string // answered questions past the listing's cap, from the last scan
 
 	wmu     sync.Mutex     // the waiting calls below
 	waiters map[string]int // question ids an ask_question call is waiting on right now, in memory only
+	wgen    uint64         // moves each time the waiters are forgotten
 
 	tq        turnState // the report-turn queue
 	th        threadState
