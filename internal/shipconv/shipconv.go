@@ -449,7 +449,27 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, v := s.pageOf(k, loc, before, page)
+	if p, ok := v.(Page); ok {
+		s.noAnswerChannel(session, crew, p.Items)
+	}
 	writeJSON(w, status, v)
+}
+
+// noAnswerChannel flags each pending Copilot form that keys can't answer when the ship holds no handle for its call,
+// so the card shows read-only before a tap. A crew boat never has a handle.
+func (s *Service) noAnswerChannel(session, crew string, items []conversation.Item) {
+	for _, it := range items {
+		q := it.Question
+		if q == nil || !q.Pending || q.Unanswerable != "" || q.ToolCallID == "" || len(q.Fields) == 0 ||
+			(len(q.Fields) == 1 && q.Fields[0].Kind == conversation.FieldChoice) {
+			continue
+		}
+		if _, open := s.OpenHandle(session, q.ToolCallID); open && crew == "" {
+			continue
+		}
+		q.Unanswerable = "Admiral can't answer this from here: the ship has no answer channel for this form"
+		conversation.LogUnanswerable(q.ToolCallID, q.Unanswerable)
+	}
 }
 
 // pageOf reads one page of the conversation at loc; page carries the no-conversation default. An empty k is a read with no ship to remember.

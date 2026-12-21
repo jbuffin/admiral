@@ -1,7 +1,7 @@
 package conversation
 
 import (
-	"cmp"
+	"bytes"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -167,7 +167,10 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 	}
 	if data.ToolName == "ask_user" {
 		if q, ok := copilotQuestion(data.Arguments); ok {
-			q.Pending = true
+			q.Pending, q.ToolCallID = true, data.ToolCallID
+			if q.Unanswerable != "" {
+				LogUnanswerable(data.ToolCallID, q.Unanswerable)
+			}
 			d.calls[data.ToolCallID] = copilotCall{id: l.ID, question: true}
 			return item(Item{Kind: KindQuestion, Question: &q})
 		}
@@ -247,20 +250,16 @@ func (d *copilotDecoder) toolComplete(data copilotData) []emission {
 // copilotQuestion reads ask_user's arguments in both shapes: {message, requestedSchema} and {question, choices}.
 func copilotQuestion(args json.RawMessage) (Question, bool) {
 	var in struct {
-		Message         string   `json:"message"`
-		Question        string   `json:"question"`
-		Choices         []string `json:"choices"`
-		RequestedSchema struct {
-			Properties map[string]struct {
-				Enum  []string `json:"enum"`
-				OneOf []struct {
-					Const string `json:"const"`
-					Title string `json:"title"`
-				} `json:"oneOf"`
-			} `json:"properties"`
-		} `json:"requestedSchema"`
+		Message         string          `json:"message"`
+		Question        string          `json:"question"`
+		Choices         []string        `json:"choices"`
+		RequestedSchema json.RawMessage `json:"requestedSchema"`
 	}
 	if json.Unmarshal(args, &in) != nil {
+		return Question{}, false
+	}
+	// Copilot refuses a schema that is not an object and shows no form, so the call stays a tool call. The tool.execution_start copy has no "type":"object", so this is judged by JSON kind.
+	if schema := bytes.TrimSpace(in.RequestedSchema); len(schema) > 0 && schema[0] != '{' && string(schema) != "null" {
 		return Question{}, false
 	}
 	text := in.Message
@@ -272,16 +271,12 @@ func copilotQuestion(args json.RawMessage) (Question, bool) {
 	}
 	q := Question{Text: cutTo(text, maxQuestionLen, "…")}
 	labels := in.Choices
-	// A form of several fields is not one choice, so it has no options and is answered in the terminal.
-	if len(in.RequestedSchema.Properties) == 1 {
-		for _, p := range in.RequestedSchema.Properties {
-			labels = p.Enum
-			if len(p.OneOf) > 0 {
-				labels = nil
-			}
-			for _, o := range p.OneOf {
-				labels = append(labels, cmp.Or(o.Title, o.Const))
-			}
+	fields, unknown := formFields(in.RequestedSchema)
+	q.Fields = fields
+	if len(fields) == 1 && fields[0].Kind == FieldChoice {
+		labels = nil
+		for _, c := range fields[0].Choices {
+			labels = append(labels, c.Label)
 		}
 	}
 	for _, label := range labels {
@@ -289,6 +284,12 @@ func copilotQuestion(args json.RawMessage) (Question, bool) {
 			break
 		}
 		q.Options = append(q.Options, Option{Label: cutTo(label, maxLabel, "…")})
+	}
+	switch {
+	case len(unknown) > 0:
+		q.Unanswerable = noAnswer(strings.Join(unknown, ", "))
+	case len(fields) == 0 && len(q.Options) == 0:
+		q.Unanswerable = noAnswer("the question offers no choices or fields to fill in")
 	}
 	return q, true
 }

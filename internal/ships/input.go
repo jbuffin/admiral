@@ -331,6 +331,8 @@ type answerRequest struct {
 	Option int    `json:"option"`
 	// Answers answers every question of a call at once, in order: the listed options chosen (1-based) or an Other text.
 	Answers []callAnswer `json:"answers"`
+	// Fields answers a Copilot form by field name: a string, a list of strings, a boolean or a number.
+	Fields map[string]json.RawMessage `json:"fields"`
 }
 
 type callAnswer struct {
@@ -365,15 +367,18 @@ func (a answerRequest) valid() bool {
 	case "permission":
 		return a.Choice == "allow" || a.Choice == "deny"
 	case "question":
-		return a.Item != "" && (a.Option >= 1 || len(a.Answers) > 0)
+		return a.Item != "" && (a.Option >= 1 || len(a.Answers) > 0 || len(a.Fields) > 0)
 	}
 	return false
 }
 
+// maxAnswerBody fits four form fields of conversation.MaxFormText multi-byte characters, each escaped.
+const maxAnswerBody = 1 << 20
+
 // serveAnswer picks an item of the pane's permission or question menu, but only while the pane is on that very card.
 func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	var req answerRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxAnswerBody)).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
@@ -398,6 +403,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// The card shows from the transcript while the answer checks the pane, so the log is where a refusal says which one disagreed.
 	undo := func() {}
+	refuseCode := func(status int, code, why string) {
+		undo()
+		log.Printf("admiral: answer to %s refused: %d %s (card %s, reason %.64q)", t.what, status, why, req.Card, req.Reason)
+		writeJSON(w, status, map[string]string{"error": why, "code": code})
+	}
 	refuse := func(status int, why string) {
 		undo()
 		log.Printf("admiral: answer to %s refused: %d %s (card %s, reason %.64q)", t.what, status, why, req.Card, req.Reason)
@@ -418,38 +428,59 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	keys, plan, why := s.answerKeys(ctx, t, session, req)
-	if why != "" {
-		refuse(http.StatusConflict, why)
+	send, no := s.serverRoute(ctx, t, session, req)
+	if no != nil {
+		refuseCode(no.status, no.code, no.why)
 		return
 	}
-	undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
-	if plan != nil {
-		// Claude clips its menu to the pane, and a phone's terminal leaves the pane too short for the plan to read the menu.
-		_, memo, err := s.Host.Grow(ctx, t.pane, planCols, planRows)
-		if err != nil {
-			if memo.Grown {
-				_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
-			}
-			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
+	served := false
+	if send != nil {
+		undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
+		switch out := s.ServerAnswer(ctx, session, send.requestID, send.answer); {
+		case out.Status == conversation.Answered:
+			served = true
+		case out.Status == conversation.LostRace:
+			refuseCode(http.StatusConflict, "answered_in_terminal", "the question was answered in the terminal first")
+			return
+		case !send.keyed:
+			refuseCode(http.StatusConflict, "answer_in_terminal", cleanOther("the ship's server could not take the answer: "+out.Reason+": answer in the terminal"))
 			return
 		}
-		why, err := runPlan(ctx, *plan, paneIO{
-			capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) },
-			send:    func(ctx context.Context, keys string) error { return s.Host.SendText(ctx, t.pane, keys) },
-		})
-		_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
-		switch {
-		case err != nil:
-			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
-			return
-		case why != "":
+	}
+	if !served {
+		keys, plan, why := s.answerKeys(ctx, t, session, req)
+		if why != "" {
 			refuse(http.StatusConflict, why)
 			return
 		}
-	} else if err := s.Host.SendText(ctx, t.pane, keys); err != nil {
-		refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
-		return
+		undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
+		if plan != nil {
+			// Claude clips its menu to the pane, and a phone's terminal leaves the pane too short for the plan to read the menu.
+			_, memo, err := s.Host.Grow(ctx, t.pane, planCols, planRows)
+			if err != nil {
+				if memo.Grown {
+					_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
+				}
+				refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
+				return
+			}
+			why, err := runPlan(ctx, *plan, paneIO{
+				capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) },
+				send:    func(ctx context.Context, keys string) error { return s.Host.SendText(ctx, t.pane, keys) },
+			})
+			_, _ = s.Host.RestoreSize(ctx, t.pane, memo)
+			switch {
+			case err != nil:
+				refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
+				return
+			case why != "":
+				refuse(http.StatusConflict, why)
+				return
+			}
+		} else if err := s.Host.SendText(ctx, t.pane, keys); err != nil {
+			refuse(http.StatusBadGateway, "could not send the answer: "+err.Error())
+			return
+		}
 	}
 	if req.Card == "permission" {
 		if err := s.finishPermission(ctx, t, session, req.Choice); err != nil {
@@ -531,6 +562,23 @@ func (s *Service) markStopAnswered(ctx context.Context, t target, stopID, via st
 	return func() { _ = s.markStopAnsweredOn(context.WithoutCancel(ctx), t.pane, "") }
 }
 
+// paneReason is why the pane needs the engineer, or why it is not asking what the request answers.
+func (s *Service) paneReason(ctx context.Context, t target, req answerRequest) (reason, why string) {
+	// The poll cache can trail a hook by half a second, so the pane's own options decide.
+	state, err := s.readPaneOption(ctx, t.pane, "state")
+	if err != nil {
+		return "", t.what + " could not be read: " + err.Error()
+	}
+	reason, err = s.readPaneOption(ctx, t.pane, "reason")
+	if err != nil {
+		return "", t.what + " could not be read: " + err.Error()
+	}
+	if state != "needs_you" || reason != req.Reason {
+		return "", t.what + " is no longer asking that"
+	}
+	return reason, ""
+}
+
 // answerKeys gives the keys or the plan that answers, or why the pane cannot take the answer now.
 func (s *Service) answerKeys(ctx context.Context, t target, session string, req answerRequest) (keys string, plan *keymap.Plan, why string) {
 	m, ok := keymap.For(t.harness)
@@ -540,17 +588,9 @@ func (s *Service) answerKeys(ctx context.Context, t target, session string, req 
 	case !ok:
 		return "", nil, t.what + " has no answer keys for its harness: answer in its terminal"
 	}
-	// The poll cache can trail a hook by half a second, so the pane's own options decide.
-	state, err := s.readPaneOption(ctx, t.pane, "state")
-	if err != nil {
-		return "", nil, t.what + " could not be read: " + err.Error()
-	}
-	reason, err := s.readPaneOption(ctx, t.pane, "reason")
-	if err != nil {
-		return "", nil, t.what + " could not be read: " + err.Error()
-	}
-	if state != "needs_you" || reason != req.Reason {
-		return "", nil, t.what + " is no longer asking that"
+	reason, why := s.paneReason(ctx, t, req)
+	if why != "" {
+		return "", nil, why
 	}
 	if req.Card == "permission" {
 		switch reason {
@@ -665,3 +705,73 @@ func btoi(b bool) int {
 
 // callOf is the id of the transcript line an item came from: items of one line share it before the `#`.
 func callOf(id string) string { return strings.SplitN(id, "#", 2)[0] }
+
+// serverAnswer is an answer for the open handle of a Copilot form.
+type serverAnswer struct {
+	requestID string
+	answer    conversation.Answer
+	// keyed is a one-field single choice, which keys answer when the server can't.
+	keyed bool
+}
+
+type refusal struct {
+	status    int
+	code, why string
+}
+
+// serverRoute decides how a pending Copilot form is answered: through the ship's --ui-server when it holds the call's
+// handle, or a refusal. Both nil means the keys answer it, as they do any other question.
+func (s *Service) serverRoute(ctx context.Context, t target, session string, req answerRequest) (*serverAnswer, *refusal) {
+	if req.Card != "question" || t.harness != "copilot" || s.Questions == nil || len(req.Answers) > 0 {
+		return nil, nil
+	}
+	qs := s.Questions(session, t.crew)
+	if len(qs) == 0 {
+		return nil, nil
+	}
+	it := qs[len(qs)-1]
+	q := it.Question
+	if it.ID != req.Item || !q.Pending || q.ToolCallID == "" || len(q.Fields) == 0 {
+		return nil, nil
+	}
+	single := len(q.Fields) == 1 && q.Fields[0].Kind == conversation.FieldChoice
+	var h conversation.AnswerHandle
+	open := false
+	if t.crew == "" && s.OpenHandle != nil && s.ServerAnswer != nil {
+		h, open = s.OpenHandle(session, q.ToolCallID)
+		open = open && h.Kind == conversation.HandleElicitation
+	}
+	if !open && single && len(req.Fields) == 0 {
+		return nil, nil
+	}
+	if t.exited {
+		return nil, &refusal{http.StatusConflict, "", t.what + " has exited"}
+	}
+	reason, why := s.paneReason(ctx, t, req)
+	if why == "" && reason != "question" && reason != "notification:elicitation_dialog" {
+		why = t.what + " is no longer asking that"
+	}
+	switch {
+	case why != "":
+		return nil, &refusal{http.StatusConflict, "", why}
+	case !open:
+		return nil, &refusal{http.StatusConflict, "answer_in_terminal", "this form has no answer channel from Admiral: answer in the terminal"}
+	}
+	values := req.Fields
+	if len(values) == 0 {
+		f := q.Fields[0]
+		switch {
+		case !single || req.Option < 1:
+			return nil, &refusal{http.StatusBadRequest, "", "a form is answered by its fields"}
+		case req.Option > len(f.Choices):
+			return nil, &refusal{http.StatusConflict, "", "the question has no option " + strconv.Itoa(req.Option)}
+		}
+		v, _ := json.Marshal(f.Choices[req.Option-1].Value)
+		values = map[string]json.RawMessage{f.Name: v}
+	}
+	content, err := conversation.FormContent(h.RequestedSchema, values, cleanOther)
+	if err != nil {
+		return nil, &refusal{http.StatusBadRequest, "", err.Error()}
+	}
+	return &serverAnswer{requestID: h.RequestID, answer: conversation.AcceptElicitation(content), keyed: single}, nil
+}

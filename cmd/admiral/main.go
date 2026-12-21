@@ -853,6 +853,8 @@ func serve(args []string) error {
 	titler := newTitler(dir, cfg, shipService, tails, supervisor)
 	shipService.Titling = titler.Titling
 	shipService.Questions = convService.PendingQuestions
+	shipService.OpenHandle = convService.OpenHandle
+	shipService.ServerAnswer = convService.Answer
 	shipService.Approving = convService.ApprovalPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)
 	updateExe, _ := os.Executable()
