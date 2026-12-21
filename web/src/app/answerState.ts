@@ -69,11 +69,12 @@ export function setAnswerState(answer: Answer, state: AnswerState) {
 }
 
 /** Whether the ship list says this prompt is over; a ship it does not hold says nothing. */
-function over(list: readonly Ship[], { ship, crew }: Answer): boolean {
+function over(list: readonly Ship[], { ship, crew, card }: Answer): boolean {
   const listed = shipAt(list, ship);
   if (!listed) return false;
   const target = crew ? listed.crew.find((c) => c.name === crew) : listed;
-  return !target || target.status !== 'needs_you' || target.reason === 'crew' || target.reason === 'stop';
+  // Another reason is another prompt, even while the ship still needs you.
+  return !target || target.status !== 'needs_you' || (target.reason ?? '') !== card.reason;
 }
 
 effect(() => {

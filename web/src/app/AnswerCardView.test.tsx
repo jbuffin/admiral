@@ -591,9 +591,31 @@ test("one ship's outcome is not shown on another ship's card that names no call"
   expect(allowOnce().disabled).toBe(false);
 });
 
+test('a refused prompt that names no call does not hide the next one once the pane has moved on', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const posts = answers({ error: 'refused' }, 409);
+  const at = (reason: string) => [{ session: 'card-moved-on', status: 'needs_you', reason, crew: [] } as unknown as Ship];
+  ships.value = at('notification:permission_prompt');
+  const { rerender } = render(view(copilotAsking(), 'card-moved-on'));
+  fireEvent.click(allowOnce());
+  await tick(0);
+  expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+
+  ships.value = at('bell');
+  rerender(view({ kind: 'terminal' }, 'card-moved-on'));
+  ships.value = at('notification:permission_prompt');
+  rerender(view(copilotAsking(), 'card-moved-on'));
+  // Past the first tap's spinner minimum.
+  await tick(2000);
+
+  expect(allowOnce().disabled).toBe(false);
+  fireEvent.click(allowOnce());
+  expect(posts).toHaveLength(2);
+});
+
 test("a boat's outcome lasts while the boat needs you, whatever its ship does", async () => {
   answers(terminalAnswered);
-  const crewed = (ship: Ship['status'], boat: string) => [{ session: 'card-boat', status: ship, crew: [{ name: 'mate', status: boat }] } as unknown as Ship];
+  const crewed = (ship: Ship['status'], boat: string) => [{ session: 'card-boat', status: ship, crew: [{ name: 'mate', status: boat, reason: 'notification:permission_prompt' }] } as unknown as Ship];
   const card = <AnswerCardView card={copilotAsking(serverCall({ id: 'toolu_boat' }))} ship={{ session: 'card-boat' }} crew="mate" />;
   ships.value = crewed('needs_you', 'needs_you');
   const first = render(card);
