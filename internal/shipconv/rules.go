@@ -116,7 +116,7 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 		return
 	}
 	sh, ok := s.shipOf(l.session, false)
-	if !ok || sh.Launched+"|" != l.of.launched {
+	if !ok || launchedOf(where{ship: sh}) != l.of.launched {
 		return
 	}
 	rules, err := store.For(sh.Fleet, "copilot", launcher.RepoKey(ships.CheckoutOf(sh)))
@@ -128,18 +128,11 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 	if !ok {
 		return
 	}
-	if s.Ships.EventShip != nil {
-		restricted, fromEvent, tier, err := s.Ships.EventShip(sh.Fleet, l.session)
-		if err == nil && fromEvent && tier == "" {
-			err = errors.New("its trigger record is missing")
-		}
+	if may, err := mayAnswerByRule(s.Ships.EventShip, sh.Fleet, l.session); !may {
 		if err != nil {
 			log.Printf("admiral: ship %s: %s not applied, its launch cannot be read: %v", l.session, rule, err)
-			return
 		}
-		if restricted {
-			return
-		}
+		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, ruleAnswerWait)
 	defer cancel()
@@ -163,6 +156,18 @@ func (s *Service) answerByRule(ctx context.Context, l *uiLink, h conversation.An
 	default:
 		log.Printf("admiral: ship %s: %s was not confirmed as answering a prompt: %s", l.session, rule, out.Reason)
 	}
+}
+
+// mayAnswerByRule says whether the ship is known not to be a restricted one; the error says why it isn't known.
+func mayAnswerByRule(eventShip func(fleet, session string) (bool, bool, string, error), fleet, session string) (bool, error) {
+	if eventShip == nil {
+		return false, errors.New("nothing tells event ships apart")
+	}
+	restricted, fromEvent, tier, err := eventShip(fleet, session)
+	if err == nil && fromEvent && tier == "" {
+		err = errors.New("its trigger record is missing")
+	}
+	return err == nil && !restricted, err
 }
 
 // PermissionPending says whether a permission prompt Admiral hasn't answered is open on the ship's server. With no

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"maps"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -21,14 +22,12 @@ import (
 
 // ruledShip is the running Copilot ship "pilot" of fleet work, in a checkout with no origin, so its repo key is its real path.
 type ruledShip struct {
-	f          *fixture
-	srv        *fakeUIServer
-	path       string
-	repo       string
-	store      *allowrules.Store
-	launched   string // guarded by f.mu
-	restricted bool
-	unreadable error
+	f        *fixture
+	srv      *fakeUIServer
+	path     string
+	repo     string
+	store    *allowrules.Store
+	launched string // guarded by f.mu
 
 	cards    chan permlog.Event
 	ruled    chan string
@@ -65,7 +64,7 @@ func newRuledShip(t *testing.T, rules ...string) *ruledShip {
 	f.svc.liveRound = func(ships.Ship) int { return 0 }
 	f.svc.crew = func(ships.Ship, string) (sessionhost.Crew, string, bool) { return sessionhost.Crew{}, "", false }
 	f.svc.Ships = &ships.Service{Launcher: &launcher.Launcher{Home: home},
-		EventShip: func(string, string) (bool, bool, string, error) { return r.restricted, false, "", r.unreadable }}
+		EventShip: func(string, string) (bool, bool, string, error) { return false, false, "", nil }}
 	f.svc.reconcileEvery, f.svc.uiRetry = 20*time.Millisecond, 20*time.Millisecond
 	f.svc.Permissions = func(_ string, evs []permlog.Event) {
 		for _, ev := range evs {
@@ -247,31 +246,57 @@ func TestARestrictedShipsPromptIsNotAnswered(t *testing.T) {
 		name       string
 		restricted bool
 		unreadable error
-		want       string
 	}{
-		{"an unrestricted ship", false, nil, "approve-once"},
-		{"a restricted ship", true, nil, "reject"},
-		{"a ship whose trigger record can't be read", false, errors.New("no trigger record"), "reject"},
+		{"a restricted ship", true, nil},
+		{"a ship whose trigger record can't be read", false, errors.New("no trigger record")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newRuledShip(t, "shell(go test)")
-			r.restricted, r.unreadable = c.restricted, c.unreadable
+			var judged atomic.Int32
+			// Only the first prompt is judged restricted, so the second's answer shows the first was decided.
+			r.f.svc.Ships.EventShip = func(string, string) (bool, bool, string, error) {
+				if judged.Add(1) == 1 {
+					return c.restricted, false, "", c.unreadable
+				}
+				return false, false, "", nil
+			}
 			r.start(t)
 			s := openOn(t, r.f, r.srv, r.path, nil)
 
 			s.peer.asks("req-1", nil, "go test")
-			if c.want == "approve-once" {
-				s.peer.decided("req-1", c.want, true)
-				return
-			}
-			s.peer.barrier(s.sub, "read")
+			s.peer.asks("req-2", nil, "go test")
+
+			s.peer.decided("req-2", "approve-once", true)
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 			defer cancel()
 			done := make(chan conversation.AnswerOutcome, 1)
 			go func() { done <- r.f.svc.Answer(ctx, "pilot", "req-1", conversation.Reject("no")) }()
-			s.peer.decided("req-1", c.want, true)
+			s.peer.decided("req-1", "reject", true)
 			<-done
 		})
+	}
+}
+
+func TestOnlyAShipKnownToBeUnrestrictedMayBeAnsweredByRule(t *testing.T) {
+	answers := func(restricted, fromEvent bool, tier string, err error) func(string, string) (bool, bool, string, error) {
+		return func(string, string) (bool, bool, string, error) { return restricted, fromEvent, tier, err }
+	}
+	for _, c := range []struct {
+		name      string
+		eventShip func(string, string) (bool, bool, string, error)
+		may       bool
+	}{
+		{"an ordinary ship", answers(false, false, "", nil), true},
+		{"an unrestricted event ship", answers(false, true, "T1", nil), true},
+		{"a restricted ship", answers(true, true, "T3", nil), false},
+		{"an unreadable trigger log", answers(false, false, "", errors.New("unreadable")), false},
+		{"an event ship with no tier", answers(false, true, "", nil), false},
+		{"nothing wired to say", nil, false},
+	} {
+		may, err := mayAnswerByRule(c.eventShip, "work", "pilot")
+		if may != c.may {
+			t.Errorf("%s: may = %v (%v), want %v", c.name, may, err, c.may)
+		}
 	}
 }
 
