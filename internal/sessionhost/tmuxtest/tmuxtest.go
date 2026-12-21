@@ -15,9 +15,11 @@ import (
 type Fake struct {
 	Path string
 
-	t     testing.TB
-	mu    sync.Mutex
-	armed []string
+	t       testing.TB
+	mu      sync.Mutex
+	armed   []string
+	reached map[string]chan struct{}
+	notify  []*os.File
 }
 
 // The loops end with the home, so a test that fails leaves no script behind.
@@ -33,6 +35,7 @@ case "$sock" in
 "$home"/*) ;;
 *) echo "tmuxtest: refusing the socket '$sock'" >&2; exit 1 ;;
 esac
+printf '%s\n' "$*" >>"$sock.calls"
 if [ -e "$sock.fail" ]; then cat "$sock.fail" >&2; exit 1; fi
 if [ -e "$sock.linger" ]; then
 	(while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done) &
@@ -45,6 +48,9 @@ fi
 for a in "$@"; do
 	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
 	if [ -e "$sock.hang-$a" ]; then
+		: >"$sock.blocked"
+		echo x >>"$sock.attempts-$a"
+		if [ -p "$sock.notify" ]; then echo x >"$sock.notify"; fi
 		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
 	fi
 done
@@ -79,6 +85,9 @@ func New(t testing.TB, home string) *Fake {
 		for _, sock := range f.armed {
 			_ = os.WriteFile(sock+".gate", nil, 0o600)
 		}
+		for _, n := range f.notify {
+			_ = n.Close()
+		}
 	})
 	return f
 }
@@ -112,6 +121,51 @@ func (f *Fake) FailCommand(sock, command, stderr string) {
 func (f *Fake) HangCommand(sock, command string) {
 	f.t.Helper()
 	f.arm(sock, ".hang-"+command, "")
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.reached[sock] != nil {
+		return
+	}
+	// Opened for reading and writing, so the fake's write never waits for a reader and the test's read never polls.
+	if out, err := exec.Command("mkfifo", sock+".notify").CombinedOutput(); err != nil {
+		f.t.Fatalf("mkfifo: %v\n%s", err, out)
+	}
+	n, err := os.OpenFile(sock+".notify", os.O_RDWR, 0)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.notify = append(f.notify, n)
+	if f.reached == nil {
+		f.reached = map[string]chan struct{}{}
+	}
+	ch := make(chan struct{})
+	f.reached[sock] = ch
+	go func() {
+		var b [1]byte
+		if _, err := n.Read(b[:]); err == nil {
+			close(ch)
+		}
+	}()
+}
+
+// Reached is closed when a call first blocks on a command HangCommand armed on sock, so a test waits on it instead of
+// polling Blocked. Arm sock with HangCommand first.
+func (f *Fake) Reached(sock string) <-chan struct{} {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.reached[sock]
+}
+
+// Attempts is how many calls on sock ran command while it was hung.
+func (f *Fake) Attempts(sock, command string) int {
+	b, _ := os.ReadFile(sock + ".attempts-" + command)
+	return strings.Count(string(b), "\n")
+}
+
+// Calls is every call on sock, in order, as its arguments joined by spaces.
+func (f *Fake) Calls(sock string) []string {
+	b, _ := os.ReadFile(sock + ".calls")
+	return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 }
 
 // Hang holds every call on sock until Release.

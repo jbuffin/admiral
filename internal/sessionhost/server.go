@@ -27,6 +27,8 @@ type Server struct {
 	split        bool // a failure carries stderr alone
 	waitDelay    time.Duration
 	noStart      bool // tmux -N: the call fails rather than start a server
+	answerWithin time.Duration
+	bound        func(parent context.Context) (context.Context, context.CancelFunc)
 }
 
 // withWaitDelay bounds how long a canceled call waits for a child holding tmux's pipes; zero keeps one second.
