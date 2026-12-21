@@ -685,8 +685,9 @@ func TestAReviewedPRTheAuthorPushedToShowsRespondedWithoutWakingAndReReviewWakes
 	if woken := decodeShip(t, body); woken.Session != ship.Session || woken.Name != ship.Name {
 		t.Errorf("woken ship = %s (%s), want %s (%s)", woken.Name, woken.Session, ship.Name, ship.Session)
 	}
-	if got := promptWithHooks(t, w, w.record(ship.Session)); got != "/commodore "+reviewedPR {
-		t.Errorf("prompt = %q, want %q", got, "/commodore "+reviewedPR)
+	want := "/commodore " + reviewedPR + "\n\nThis is a re-review."
+	if got := promptWithHooks(t, w, w.record(ship.Session)); !strings.HasPrefix(got, want) {
+		t.Errorf("prompt = %q, want it to start %q", got, want)
 	}
 	log := w.waitEvent(ship.Session, "woken", 1)
 	if e := lastOf(log, "woken"); e["by"] != "hand" || e["pr"] != reviewedPR {
