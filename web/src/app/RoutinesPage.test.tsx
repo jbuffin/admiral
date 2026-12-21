@@ -52,9 +52,9 @@ beforeEach(() => {
   skills = [];
   uses = [];
   draftReply = () => json({ error: 'not found' }, 404);
-  capabilities.value = [];
-  capabilitiesLoaded.value = false;
-  capabilitiesFailed.value = false;
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
+  capabilitiesFailed.value = {};
   sources.value = [];
   history.replaceState(null, '', '/app/routines?fleet=zulu');
   vi.stubGlobal(

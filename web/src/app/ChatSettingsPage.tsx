@@ -266,10 +266,10 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
               notes={(v) => {
                 const o = closed.find((x) => x.harness === v);
                 if (!o) return null;
-                const error = checkErrors.value[checkKey(fleet.key, o.harness)];
+                const error = checkErrors.value[checkKey(fleetAddress(fleet), o.harness)];
                 return (
                   <div key={v}>
-                    <MissingCapability id={`chat-harness-note-${v}`} fleet={fleet.key} harness={o.harness} reason={o.reason} />
+                    <MissingCapability id={`chat-harness-note-${v}`} fleet={fleetAddress(fleet)} harness={o.harness} reason={o.reason} />
                     {error ? (
                       <p class="note error" role="alert">
                         {error}

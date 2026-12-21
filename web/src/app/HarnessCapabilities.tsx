@@ -10,7 +10,7 @@ import { Sheet } from './Sheet';
 import { isLocal } from './shipAddress';
 import { isRunning } from './shipList';
 import { ships } from './shipsLink';
-import { capabilitiesFailed, capabilitiesLoaded, capabilities, checkErrors, checkKey, checking, loadCapabilities, recheck } from './capabilities';
+import { capabilitiesFailedOf, capabilitiesLoadedOf, capabilitiesOf, checkErrors, checkKey, checking, loadCapabilities, recheck } from './capabilities';
 
 const STATUS: Record<Capability['status'], string> = { passed: 'passed', failed: 'failed', not_checked: 'not checked' };
 
@@ -103,7 +103,8 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
 }
 
 function HarnessBox({ fleet, h, risk, reload }: { fleet: string; h: Harness; risk?: RiskAcceptanceEntry; reload: () => Promise<void> }) {
-  const key = checkKey(fleet, h.harness);
+  const address = { key: fleet };
+  const key = checkKey(address, h.harness);
   const busy = !!checking.value[key];
   const error = checkErrors.value[key];
   const id = `cap-${fleet}-${h.harness}`;
@@ -114,7 +115,7 @@ function HarnessBox({ fleet, h, risk, reload }: { fleet: string; h: Harness; ris
         <h2 id={id}>{harnessName(h.harness)}</h2>
         <span class="muted">{h.version ? `version ${h.version}` : 'version not detected'}</span>
         <span class="muted" aria-live="polite">{busy ? 'Checking…' : ''}</span>
-        <Button label={`Check again ${harnessName(h.harness)}`} busy={busy} onClick={() => void recheck(fleet, h.harness)}>
+        <Button label={`Check again ${harnessName(h.harness)}`} busy={busy} onClick={() => void recheck(address, h.harness)}>
           Check again
         </Button>
       </div>
@@ -128,7 +129,7 @@ function HarnessBox({ fleet, h, risk, reload }: { fleet: string; h: Harness; ris
                 <div class="set-text">
                   <strong>{c.label}</strong>
                   {c.detail ? <span class="muted">{c.detail}</span> : null}
-                  {c.status === 'failed' ? <MissingCapability fleet={fleet} harness={h.harness} capability={c.label} /> : null}
+                  {c.status === 'failed' ? <MissingCapability fleet={address} harness={h.harness} capability={c.label} /> : null}
                 </div>
                 <span class={`status status-${c.status}`}>{STATUS[c.status]}</span>
               </li>
@@ -177,14 +178,14 @@ export function HarnessCapabilities({ fleet }: { fleet: Fleet }) {
     void reloadRisks();
     return () => {};
   });
-  const current = capabilities.value.find((f) => f.key === fleet.key);
+  const current = capabilitiesOf({ key: fleet.key });
   const harnesses = current?.harnesses ?? [];
   return (
     <section class="caps" aria-label="Harness capabilities">
       <p class="line">What each harness was probed to do in this fleet. Features that need a capability stay off until it passes.</p>
-      {capabilitiesFailed.value ? <p class="alert" role="alert">Couldn't reach Admiral. Try again.</p> : null}
-      {!capabilitiesLoaded.value ? <p class="line">Loading…</p> : null}
-      {capabilitiesLoaded.value && !capabilitiesFailed.value && harnesses.length === 0 ? <p class="line">No harnesses set up in this fleet.</p> : null}
+      {capabilitiesFailedOf() ? <p class="alert" role="alert">Couldn't reach Admiral. Try again.</p> : null}
+      {!capabilitiesLoadedOf() ? <p class="line">Loading…</p> : null}
+      {capabilitiesLoadedOf() && !capabilitiesFailedOf() && harnesses.length === 0 ? <p class="line">No harnesses set up in this fleet.</p> : null}
       {current?.judge ? <JudgeLine judge={current.judge} /> : null}
       {harnesses.map((h) => (
         <HarnessBox key={h.harness} fleet={fleet.key} h={h} risk={risks?.entries?.find((e) => e.fleet === fleet.key && e.harness === h.harness && e.platform === risks.platform)} reload={reloadRisks} />
