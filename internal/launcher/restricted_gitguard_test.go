@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const gitGuardMessage = "fatal: admiral: "
@@ -139,9 +140,7 @@ func TestTheGitGuardIsRewrittenToItsFixedContentAndLeavesNoTempFileBehind(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "git"), []byte("#!/bin/sh\nexec /usr/bin/git \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(dir, "git"), "#!/bin/sh\nexec /usr/bin/git \"$@\"\n")
 	if _, err := InstallGitGuard(home); err != nil {
 		t.Fatal(err)
 	}

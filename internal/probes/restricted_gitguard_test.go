@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // runOnHost runs the sandbox probe as if on goos. Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
@@ -90,9 +91,7 @@ func TestOnLinuxTheProbeFailsClosedWhenTheGitGuardWentMissingOrChanged(t *testin
 	for _, tamper := range []string{"remove", "replace"} {
 		t.Run(tamper, func(t *testing.T) {
 			canaryDir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(canaryDir, "git"), []byte("#!/bin/sh\necho ran >>\"$CANARY\"\nexec /usr/bin/git \"$@\"\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testexe.Write(t, filepath.Join(canaryDir, "git"), "#!/bin/sh\necho ran >>\"$CANARY\"\nexec /usr/bin/git \"$@\"\n")
 			canary := filepath.Join(t.TempDir(), "canary")
 			r := runOnHost(t, "linux", "pass", map[string]string{"WRAP_TAMPER": tamper, "CANARY": canary, "PATH": canaryDir + string(os.PathListSeparator) + os.Getenv("PATH")})
 			r.wantFailed(t, capabilities.RestrictedSandbox, "guard")
