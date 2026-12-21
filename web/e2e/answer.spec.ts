@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, listShips, appendLines, permissionLog, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, typeInPane, uiServerCalls, viewPanel, viewTab, withFakeGh } from './shell';
+import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, listShips, appendLines, permissionLog, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, shipUIServerCalls, typeInPane, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
@@ -227,7 +227,7 @@ test('a Copilot permission is denied with a reason through the ship\'s ui-server
   });
   await open(page, admiral, ship);
   // Admiral has asked for what was already pending before the prompt exists, so only a pushed event can bring it.
-  await expect.poll(() => uiServerCalls(admiral, ship)).toContain('session.permissions.pendingRequests');
+  await expect.poll(() => shipUIServerCalls(admiral, ship)).toContain('session.permissions.pendingRequests');
   writeFileSync(join(admiral.home, 'rec', ship.session, 'attached'), '');
 
   const reason = viewPanel(page).getByRole('textbox', { name: 'Reason for denying (optional)' });
@@ -242,7 +242,7 @@ test('a Copilot permission is denied with a reason through the ship\'s ui-server
   expect(res.status(), await res.text()).toBe(200);
   expect(await res.json()).toMatchObject({ answered: true, sent: 'server' });
 
-  const answers = uiServerCalls(admiral, ship).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+  const answers = shipUIServerCalls(admiral, ship).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
   expect(answers).toEqual([
     { method: 'session.permissions.handlePendingPermissionRequest', requestId: 'fake-perm-request', result: { kind: 'reject', feedback: 'Keep the build folder; list it instead.' } },
   ]);

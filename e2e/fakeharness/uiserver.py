@@ -5,7 +5,8 @@ import json, os, signal, socket, sys, threading, time
 port, d, parent = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
 log = threading.Lock()
 resumed = {}  # connection -> (its write lock, its session id), for the connections that did session.resume
-pending = []  # forms the pane has raised and nobody has answered
+pending = {}  # requestId -> the elicitation.requested or permission.requested event still unanswered
+holding = threading.Lock()  # an answer checks and takes a pending request in one step
 
 
 def read_frame(f):
@@ -26,15 +27,19 @@ def read_frame(f):
 
 
 def send(conn, lock, msg):
-    body = json.dumps(msg).encode()
+    body = json.dumps({"jsonrpc": "2.0", **msg}).encode()
     with lock:
         conn.sendall(b"Content-Length: %d\r\n\r\n%s" % (len(body), body))
+
+
+def session_event(sid, event):
+    return {"method": "session.event", "params": {"sessionId": sid, "event": event}}
 
 
 def push(event):
     for conn, (lock, sid) in list(resumed.items()):
         try:
-            send(conn, lock, {"jsonrpc": "2.0", "method": "session.event", "params": {"sessionId": sid, "event": event}})
+            send(conn, lock, session_event(sid, event))
         except OSError:
             pass
 
@@ -44,60 +49,126 @@ def event(kind, data):
             "timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime()), "parentId": None}
 
 
+def held(kind):
+    return [e for e in list(pending.values()) if e["type"] == kind]
+
+
+def take(kind, request):
+    """Removes and returns the pending request only if it is of this kind; call with holding."""
+    if request in pending and pending[request]["type"] == kind:
+        return pending.pop(request)
+    return None
+
+
+def record(name, line):
+    with log, open(os.path.join(d, name), "a") as out:
+        out.write(line + "\n")
+
+
+def complete(sid, asked, answer):
+    data = {"requestId": asked["data"]["requestId"], "toolCallId": asked["data"]["permissionRequest"]["toolCallId"]}
+    if answer["kind"] == "reject":
+        data["result"] = {**answer, "kind": "denied-interactively-by-user"}
+    else:
+        data["result"] = {"kind": "approved"}
+    done = {"type": "permission.completed", "id": "fake-perm-permission.completed", "parentId": asked["id"],
+            "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "data": data}
+    with open(os.path.join(os.environ["COPILOT_HOME"], "session-state", sid, "events.jsonl"), "a") as out:
+        out.write(json.dumps(done) + "\n")
+    push(done)
+
+
 def serve(conn):
     lock = threading.Lock()
+    attached = False  # outlives session.detach, so the close is still recorded
     try:
         f = conn.makefile("rb")
         while True:
             msg = read_frame(f)
             if "id" not in msg or "method" not in msg:
                 continue
-            method, result, line = msg["method"], {}, msg["method"]
+            method, params, line = msg["method"], msg.get("params", {}), msg["method"]
+            reply, asked, form = {"result": {}}, None, None
             if method == "connect":
-                result = {"ok": True, "protocolVersion": 3, "version": "1.0.109", "taskKinds": ["agent", "shell"]}
+                reply["result"] = {"ok": True, "protocolVersion": 3, "version": "1.0.109", "taskKinds": ["agent", "shell"]}
             elif method == "session.resume":
-                result = {"sessionId": msg["params"]["sessionId"]}
-                line += " " + result["sessionId"]
-                resumed[conn] = (lock, result["sessionId"])
+                reply["result"] = {"sessionId": params["sessionId"]}
+                line += " " + params["sessionId"]
             elif method == "session.ui.snapshot":
-                result = {"pendingElicitationRequests": [{"requestId": p["requestId"], "request": p["request"]} for p in pending],
-                          "pendingUserInputRequests": []}
+                reply["result"] = {"pendingElicitationRequests": [
+                    {"requestId": e["data"]["requestId"], "request": {k: v for k, v in e["data"].items() if k != "requestId"}}
+                    for e in held("elicitation.requested")], "pendingUserInputRequests": []}
             elif method == "session.ui.handlePendingElicitation":
-                params = msg["params"]
-                with log:
-                    with open(os.path.join(d, "ui-server-answers.jsonl"), "a") as out:
-                        out.write(json.dumps({"requestId": params["requestId"], "result": params["result"]}) + "\n")
-                    # Only a pending id is answered, and the check and the removal are one step: the real server answers a lost race with success false.
-                    known = any(p["requestId"] == params["requestId"] for p in pending)
-                    pending[:] = [p for p in pending if p["requestId"] != params["requestId"]]
-                result = {"success": known}
-            with log, open(os.path.join(d, "ui-server-calls"), "a") as out:
-                out.write(line + "\n")
-            send(conn, lock, {"jsonrpc": "2.0", "id": msg["id"], "result": result})
-            if method == "session.ui.handlePendingElicitation" and known:
+                record("ui-server-answers.jsonl", json.dumps({"requestId": params["requestId"], "result": params["result"]}))
+                # Only a pending id is answered, and the check and the removal are one step: the real server answers a lost race with success false.
+                with holding:
+                    form = take("elicitation.requested", params["requestId"])
+                reply["result"] = {"success": form is not None}
+            elif method == "session.permissions.pendingRequests":
+                reply["result"] = {"items": [{"requestId": e["data"]["requestId"], "request": e["data"]["promptRequest"]}
+                                             for e in held("permission.requested")]}
+            elif method == "session.permissions.handlePendingPermissionRequest":
+                with holding:
+                    asked = take("permission.requested", params["requestId"])
+                if asked:
+                    reply["result"] = {"success": True}
+                    line = json.dumps({"method": method, "requestId": params["requestId"], "result": params["result"]})
+                else:
+                    reply = {"error": {"code": -32603, "message": "Request not found"}}
+            record("ui-server-calls", line)
+            send(conn, lock, {"id": msg["id"], **reply})
+            if method == "session.resume":
+                resumed[conn] = (lock, params["sessionId"])
+                attached = True
+            elif method == "session.detach":
+                resumed.pop(conn, None)
+            if form:
                 push(event("elicitation.completed", {"requestId": params["requestId"], "action": params["result"]["action"],
                                                      "content": params["result"].get("content")}))
+            if asked:
+                complete(params["sessionId"], asked, params["result"])
     except (EOFError, OSError):
         pass
     finally:
-        if resumed.pop(conn, None):
-            with log, open(os.path.join(d, "ui-server-calls"), "a") as out:
-                out.write("disconnect\n")
+        resumed.pop(conn, None)
+        if attached:
+            record("ui-server-calls", "disconnect")
         conn.close()
 
 
-def watch_form():
-    """The form cue renames form.json into the recording directory; the fake then holds it until answered."""
-    path = os.path.join(d, "form.json")
-    while not os.path.exists(path):
-        time.sleep(0.05)
-    with open(path) as f:
-        form = json.load(f)
-    req = {"requestId": "fake-form-req", "request": {"toolCallId": form["toolCallId"], "message": form["message"],
-                                                      "requestedSchema": form["requestedSchema"]}}
-    pending.append(req)
-    open(os.path.join(d, "form-pending"), "w").close()
-    push(event("elicitation.requested", dict(req["request"], requestId=req["requestId"])))
+def load(name):
+    """A cue's request file, consumed; None until the cue renames it into place."""
+    path = os.path.join(d, name)
+    try:
+        with open(path) as f:
+            request = json.load(f)
+    except FileNotFoundError:
+        return None
+    os.remove(path)
+    return request
+
+
+def hold(event):
+    # Held before it is pushed, so a client attaching in between finds it in the pending lists.
+    with holding:
+        pending[event["data"]["requestId"]] = event
+
+
+def raise_form():
+    form = load("form.json")
+    if form:
+        asked = event("elicitation.requested", {"requestId": "fake-form-req", "toolCallId": form["toolCallId"],
+                                                "message": form["message"], "requestedSchema": form["requestedSchema"]})
+        hold(asked)
+        open(os.path.join(d, "form-pending"), "w").close()
+        push(asked)
+
+
+def raise_prompt():
+    asked = load("permission.json")
+    if asked:
+        hold(asked)
+        push(asked)
 
 
 def accept_all(server):
@@ -108,8 +179,9 @@ def accept_all(server):
 signal.signal(signal.SIGHUP, lambda *_: sys.exit(0))
 server = socket.create_server(("127.0.0.1", port))
 threading.Thread(target=accept_all, args=(server,), daemon=True).start()
-threading.Thread(target=watch_form, daemon=True).start()
 open(os.path.join(d, "ui-server-listening"), "w").close()
 # The pid is passed in: a shell killed during startup has already reparented this process.
 while os.getppid() == parent:
+    raise_form()
+    raise_prompt()
     time.sleep(0.05)

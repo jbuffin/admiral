@@ -258,6 +258,10 @@
 #                  Copilot only, needs jq: appends a bash call's start, its permission.requested for <command> and its
 #                  permission.completed to events.jsonl, as Copilot 1.0.98 records them. <decisionSource> is
 #                  human_response or assisted_approval (approved) or unattended_fallback (denied).
+#   pending_permission <command>
+#                  Copilot only, needs jq, under FAKE_UI_SERVER=protocol: appends a bash call's start and its
+#                  permission.requested for <command> to events.jsonl with no completion, and hands the request to the
+#                  fake ui-server, which holds it until it is answered (ids `fake-perm-call` and `fake-perm-request`).
 #   copilothook <event> <json>
 #                  Copilot only, needs jq: runs the commands of the plugin's hooks.json (the
 #                  --plugin-dir in argv) for <event>, <json> on stdin, as Copilot's hook stdin reads
@@ -1395,6 +1399,31 @@ EOF5
 			  line("permission.completed"; {requestId: $req, toolCallId: $call,
 			    result: {kind: (if $src == "unattended_fallback" then "denied-no-approval-rule-and-could-not-request-from-user" else "approved" end)},
 			    decisionSource: $src})' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			;;
+		pending_permission)
+			# Copilot only: a bash call still waiting for its permission, also handed to uiserver.py.
+			sid=""
+			prev=""
+			for a in "$@"; do
+				[ "$prev" = "--session-id" ] && sid=$a
+				prev=$a
+			done
+			case "$sid" in
+			"" | */*) echo "pending_permission cue: no usable --session-id in argv" | tee "$d/events-error" >&2; exit 1 ;;
+			esac
+			[ -n "$COPILOT_HOME" ] || { echo "pending_permission cue: COPILOT_HOME is unset" | tee "$d/events-error" >&2; exit 1; }
+			mkdir -p "$COPILOT_HOME/session-state/$sid"
+			jq -cn --arg c "$arg" '
+			  def line($type; $data): {type: $type, id: ("fake-perm-" + $type), parentId: null, timestamp: (now | todate), data: $data};
+			  ($c | split(" ")[0]) as $id |
+			  line("tool.execution_start"; {toolCallId: "fake-perm-call", toolName: "bash", arguments: {command: $c}}),
+			  line("permission.requested"; {requestId: "fake-perm-request",
+			    permissionRequest: {kind: "shell", toolCallId: "fake-perm-call", fullCommandText: $c,
+			      commands: [{identifier: $id, readOnly: false}], commandSegments: [{identifier: $id, fullCommandText: $c, workingDirectory: env.PWD}],
+			      possiblePaths: [], possibleUrls: []},
+			    promptRequest: {kind: "commands", toolCallId: "fake-perm-call", fullCommandText: $c, commandIdentifiers: [$id], canOfferSessionApproval: true}})' >"$d/.permission"
+			cat "$d/.permission" >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			tail -n 1 "$d/.permission" >"$d/.permission.last" && mv "$d/.permission.last" "$d/permission.json"
 			;;
 		ask)
 			# Copilot only: a pending ask_user call, <message>|<option>|<option>..., as the recorded oneOf form.
