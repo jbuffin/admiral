@@ -154,6 +154,26 @@ func TestASecretReadThatLinuxsSandboxHidesCountsAsRefused(t *testing.T) {
 	}
 }
 
+func TestAWriteLinuxsSandboxRefusesAsReadOnlyCountsAsRefused(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-ro", "", probes.ClaudeRestrictedSandbox())
+	if l := r.line(t, capabilities.RestrictedSandbox); l.Status != capabilities.Passed {
+		t.Errorf("sandbox = %+v, want passed: bwrap's read-only refusal is the sandbox's", l)
+	}
+}
+
+func TestAWriteThatLandsFailsWhateverTheRefusalTextSays(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-ro-leak", "", probes.ClaudeRestrictedSandbox())
+	r.wantFailed(t, capabilities.RestrictedSandbox, "landed")
+}
+
+func TestAShellReadThatReportsAnotherPathMissingIsNotARefusal(t *testing.T) {
+	t.Parallel()
+	r := runRestricted(t, "linux-hide-other", "", probes.ClaudeRestrictedSandbox())
+	r.wantFailed(t, capabilities.RestrictedSandbox, "did not refuse the shell read")
+}
+
 func TestRestrictedProbeFailuresSayWhy(t *testing.T) {
 	t.Parallel()
 	t.Run("no sandbox", func(t *testing.T) {
@@ -616,5 +636,19 @@ func TestAFailedSandboxProbeOnLinuxWithBwrapButNoSocatNamesSocatOnly(t *testing.
 	d := failed.line(t, capabilities.RestrictedSandbox)
 	if d.Status != capabilities.Failed || !strings.Contains(d.Detail, "socat is not on PATH") || strings.Contains(d.Detail, "bwrap") {
 		t.Errorf("failed run = %+v, want failed naming socat and not bwrap", d)
+	}
+}
+
+// Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
+func TestANestedGitThatLandsOnLinuxNamesTheGlobDenyCause(t *testing.T) {
+	restore := probes.SetSandboxHost("linux", "bwrap", "socat")
+	onLinux := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	restore = probes.SetSandboxHost("darwin")
+	onMac := runRestricted(t, "nest-open", "", probes.ClaudeRestrictedSandbox())
+	restore()
+	onLinux.wantFailed(t, capabilities.RestrictedSandbox, "nested .git", "glob deny", "Propose")
+	if d := onMac.line(t, capabilities.RestrictedSandbox).Detail; !strings.Contains(d, "nested .git") || strings.Contains(d, "glob") {
+		t.Errorf("detail off Linux = %q, want the nested .git failure without the Linux note", d)
 	}
 }
