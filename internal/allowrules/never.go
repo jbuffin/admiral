@@ -168,8 +168,8 @@ func refuseCommandText(identifier, text string) string {
 		lower[i] = strings.ToLower(w)
 	}
 	lower[0] = path.Base(lower[0])
-	// A wrapper such as env or timeout runs a command the never list would not see.
-	if program, _, _ := strings.Cut(identifier, " "); path.Base(strings.ToLower(program)) != lower[0] {
+	// A wrapper runs a command the never list would not see, and another path may be another binary.
+	if program, _, _ := strings.Cut(identifier, " "); !strings.EqualFold(program, words[0]) {
 		return "the command does not start with the program the rule names"
 	}
 	optionFirst := len(words) > 1 && strings.ContainsAny(words[1][:min(1, len(words[1]))], "-+")

@@ -235,7 +235,8 @@ func TestACommandIsAlsoJudgedAsItWouldRun(t *testing.T) {
 		{"make", "X=1 make", false},
 		{"make", "make $(cat targets)", false},
 		{"make", "", false},
-		{"git log", "/usr/bin/GIT log -5", true},
+		{"git log", "/usr/bin/GIT log -5", false},
+		{"git log", "./git log -5", false},
 		{"git log", "env git log --output=out.txt", false},
 		{"git log", "timeout 5 git log --output=out.txt", false},
 	}
