@@ -80,6 +80,7 @@ func fleetCalls() []fleetCall {
 
 		get("fleets/their-work/allow-rules"), post("fleets/their-work/allow-rules/remove"), post("fleets/their-work/allow-rules/skipped/remove"),
 		get("usage?fleet=their-work"),
+		get("harness-capabilities"),
 	}
 }
 

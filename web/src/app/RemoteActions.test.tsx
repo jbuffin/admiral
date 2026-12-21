@@ -96,15 +96,17 @@ test("shows an all-fleets stop result on this station's other fleets, and not on
   expect(screen.queryByText('Stopped 2 ships')).toBeNull();
 });
 
-test("New routine on another station's fleet says why it has no docks, and stops loading", async () => {
+test("New routine on another station's fleet offers that station's docks", async () => {
+  const proven = { fleets: [{ key: 'zulu', name: 'Far harbor', judge: { harness: 'claude' }, harnesses: [{ harness: 'claude', version: '', detected_at: null, features: [{ id: 'autopilot', label: 'Autopilot', capabilities: [{ id: 'autopilot.guard_hook', label: 'Guard', status: 'passed', checked_at: null, detail: '' }] }] }] }] };
   const page = await show(`/app/routines/new?fleet=${AWAY}`, (server) => {
     server.answers[`${RELAY}/fleets/zulu/routines`] = { routines: [], zone: 'UTC' };
     server.answers[`${RELAY}/fleet-launch/dirs`] = { entries: [] };
+    server.answers[`${RELAY}/harness-capabilities`] = proven;
   });
   const form = await screen.findByRole('form', { name: 'Routine' });
-  await vi.waitFor(() => expect(page.server.count(`GET ${RELAY}/fleets/zulu/routines`)).toBeGreaterThan(0));
-  await vi.waitFor(() => expect(within(form).queryByText('Loading docks…')).toBeNull());
-  expect(within(form).getByText(ONLY)).toBeTruthy();
+  await vi.waitFor(() => expect(page.server.count(`GET ${RELAY}/harness-capabilities`)).toBeGreaterThan(0));
+  await vi.waitFor(() => expect(within(form).getByRole('radio', { name: /claude/i })).toBeTruthy());
+  expect(within(form).queryByText(ONLY)).toBeNull();
 });
 
 const pr = { state: 'OPEN', review: 'REVIEW_REQUIRED', checks: 'SUCCESS', mergeable: 'MERGEABLE', conflicts: false };

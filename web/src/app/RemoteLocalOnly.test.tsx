@@ -17,8 +17,9 @@ test("copies another station's standing orders to that station's other fleets, a
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor'), fleet('yankee', 'Far reef')];
   server.answers[`${REMOTE}/standing-orders/copy`] = { ...ORDERS, loosens: [] };
   server.answers[`${REMOTE}/standing-orders`] = ORDERS;
-  // This station's zulu has no judge; the other station's says nothing about it.
+  // This station's zulu has no judge; the other station's has one.
   server.answers['/api/v1/harness-capabilities'] = { fleets: [{ key: 'zulu', name: 'Westwind', harnesses: [], judge: { harness: null } }] };
+  server.answers[`/api/v1/stations/${STUDIO}/harness-capabilities`] = { fleets: [{ key: 'zulu', name: 'Far harbor', harnesses: [], judge: { harness: 'claude' } }] };
   const page = await boot('/app/routines/standing-orders?fleet=zulu');
   const { StandingOrdersPage } = await import('./StandingOrdersPage');
   const { stationName } = await import('./stations');
@@ -27,8 +28,7 @@ test("copies another station's standing orders to that station's other fleets, a
   render(<StandingOrdersPage fleet={{ ...fleet('zulu', 'Far harbor'), station: STUDIO } as never} title />);
   await vi.waitFor(() => expect(screen.getByText('Ships ask first.')).toBeTruthy());
 
-  const { capabilitiesLoaded } = await import('./capabilities');
-  await vi.waitFor(() => expect(capabilitiesLoaded.value).toBe(true));
+  await vi.waitFor(() => expect(server.count(`GET /api/v1/stations/${STUDIO}/harness-capabilities`)).toBeGreaterThan(0));
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
   expect(button('Copy to another fleet').disabled).toBe(false);
   expect(screen.getByRole('link', { name: 'Ships ask first.' }).getAttribute('href')).toBe(`/app/preferences/${STUDIO}%3Azulu/limits?field=ships&fleet=zulu`);
