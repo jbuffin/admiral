@@ -114,7 +114,7 @@ export function useChat(address: FleetAddress) {
     if (drafts[id]?.sending) return;
     editDraft(id, (d) => ({ ...d, sending: true, error: '' }));
     const r = await answerChatQuestion(address, id, body);
-    // A 409 or 404 means the question was answered elsewhere or withdrawn; the snapshot says which, and the socket doesn't push for it.
+    // A 409 or 404 means the question was answered elsewhere, expired or dismissed; the snapshot says which, and the socket doesn't push for it.
     if (r.ok || r.status === 409 || r.status === 404) await reread();
     editDraft(id, (d) => ({ ...d, sending: false, error: r.ok ? '' : failure(r) }));
   };

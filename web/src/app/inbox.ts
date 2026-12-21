@@ -22,6 +22,7 @@ export interface InboxItem {
   fleet_name?: string;
   fleet_color?: string;
   order_url?: string;
+  context?: string;
   question?: { questions: InboxQuestion[] };
   review?: { pr_url?: string; review_id?: number | string; summary?: string };
   findings?: { pr_url?: string; cards?: unknown };
