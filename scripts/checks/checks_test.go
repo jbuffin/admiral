@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type result struct {
@@ -45,6 +47,7 @@ const midday = "2026-03-01T12:00:00+0000"
 
 func exec1(t *testing.T, dir, date, name string, args ...string) result {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
 	cmd.Env = env(date)

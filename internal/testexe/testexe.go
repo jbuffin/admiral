@@ -5,15 +5,25 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
+
+// NeedPOSIXShell skips a test that runs a shell stand-in, which has no Windows form.
+func NeedPOSIXShell(t testing.TB) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a POSIX shell")
+	}
+}
 
 // Write writes an executable file through a child process. Written in-process, the file's write
 // fd is open in this process while a parallel test forks, the fork's child inherits it until its
 // own exec, and executing the file then fails on Linux with "text file busy".
 func Write(t testing.TB, path, body string) {
 	t.Helper()
+	NeedPOSIXShell(t)
 	if err := WriteFile(path, body); err != nil {
 		t.Fatal(err)
 	}

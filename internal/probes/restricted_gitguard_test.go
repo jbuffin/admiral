@@ -4,7 +4,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,9 +16,7 @@ import (
 // runOnHost runs the sandbox probe as if on goos. Not parallel: it swaps the host the sandbox check reads, and restores it before it ends.
 func runOnHost(t *testing.T, goos, mode string, extra map[string]string) restrictedRun {
 	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the wrapper and the git guard are /bin/sh scripts")
-	}
+	testexe.NeedPOSIXShell(t)
 	restore := probes.SetSandboxHost(goos, "bwrap", "socat")
 	defer restore()
 	r := restrictedRun{home: home(t), log: t.TempDir(), rec: filepath.Join(t.TempDir(), "rec")}
