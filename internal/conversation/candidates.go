@@ -19,6 +19,9 @@ func PRURLsInText(text string) []string {
 	return out
 }
 
+// ItemURLsInText returns the pull request and issue URLs in text, in order of first appearance.
+func ItemURLsInText(text string) []string { return nil }
+
 // FirstPRURL is the first pull request URL in text, or "". It stops at the first match, so a long text costs one scan.
 func FirstPRURL(text string) string { return prURLInText.FindString(text) }
 

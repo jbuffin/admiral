@@ -189,6 +189,10 @@ type Service struct {
 	HeldWanted func(req launcher.Request) bool
 	// riskNow is the clock a held launch is stamped by; nil is time.Now.
 	riskNow func() time.Time
+	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
+	ItemGitHubFor func(fleet, host string) ItemGitHub
+	// itemsNow is the clock an answer about a pull request or issue is aged by; nil is time.Now.
+	itemsNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.

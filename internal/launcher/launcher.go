@@ -265,6 +265,8 @@ const (
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
+	// CauseClosedURLs: the launch names a pull request or issue that is merged or closed.
+	CauseClosedURLs = "closed_urls"
 )
 
 func (e *Error) Error() string { return e.Msg }
