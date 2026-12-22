@@ -208,12 +208,7 @@ func TestPreCompactPrintsNothingWithoutMemoryOrOutsideAChat(t *testing.T) {
 	t.Run("a ledger over the size bound", func(t *testing.T) {
 		h := t.TempDir()
 		seedMemory(t, h, "home", "Be brief.", "a note")
-		f, err := os.OpenFile(filepath.Join(h, "chat", "home", "ledger.jsonl"), os.O_WRONLY|os.O_APPEND, 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := f.Truncate(5 << 20); err != nil {
+		if err := os.Truncate(filepath.Join(h, "chat", "home", "ledger.jsonl"), 5<<20); err != nil {
 			t.Fatal(err)
 		}
 		if out := chatHook(t, h, "home", "PreCompact", `{"trigger":"auto"}`); out != "" {

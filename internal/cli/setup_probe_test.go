@@ -109,7 +109,7 @@ func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.
 
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	got = loginHint(config.Harness{Name: "claude"}, signedOut)
-	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+	if !strings.Contains(filepath.ToSlash(got), "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
 		t.Errorf("hint with ~/.claude set in Admiral's own env = %q, want the explicit login and the note", got)
 	}
 	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": ""}}, signedOut)
