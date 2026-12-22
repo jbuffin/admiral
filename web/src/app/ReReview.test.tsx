@@ -7,6 +7,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 const url = 'https://github.com/acme/api/pull/7';
 const responded: MooredPR = { url, state: 'OPEN', review: 'APPROVED', checks: '', mergeable: '', conflicts: false, reviewing: true, responded: true, author: 'bob' };
+const asksFor = /review of what changed.*new report/i;
 const ship = (session: string, over: Partial<Ship> = {}) => ({ session, name: 'Zulu', status: 'moored', prs: [responded], ...over }) as Ship;
 
 function stub(status = 201, body = '{}') {
@@ -27,6 +28,7 @@ test('the sheet says who responded, shows /commodore with the PR\'s URL, and the
   expect(screen.getByText('@bob has responded since your review. Commodore reviews #7 again.')).toBeTruthy();
   expect(screen.getByText('Wakes Zulu under the same name with:')).toBeTruthy();
   expect(screen.getByText(`/commodore ${url}`).tagName).toBe('CODE');
+  expect(screen.getByText(asksFor)).toBeTruthy();
 
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(calls).toEqual([]);
@@ -62,6 +64,7 @@ test('Peek\'s body is the confirmation: one tap posts the URL and folds the entr
   render(<ReReviewBody ship={ship('rr-peek')} fold={fold} />);
 
   expect(screen.getByText(`/commodore ${url}`)).toBeTruthy();
+  expect(screen.getByText(asksFor)).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Re-review' }));
 
   await waitFor(() => expect(fold).toHaveBeenCalledWith('Re-reviewing'));

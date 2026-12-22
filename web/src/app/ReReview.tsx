@@ -44,6 +44,7 @@ const Command = ({ name, url }: { name: string; url: string }) => (
     <p class="sheet-sub">
       <code class="rr-cmd">/commodore {url}</code>
     </p>
+    <p class="sheet-sub">It also asks for a review of what changed and a new report.</p>
   </>
 );
 
