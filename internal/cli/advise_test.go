@@ -92,7 +92,7 @@ var (
 // advise runs `admiral advise` as the rig's ship, with HOME in a temp dir.
 func (r *adviseRig) advise(t *testing.T, stdin string) (error, string, string) {
 	t.Helper()
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("ADMIRAL_SHIP", r.ship)
 	t.Setenv("ADMIRAL_REPORT", filepath.Join(r.home, "reports", r.ship+".json"))
 	t.Setenv("ADMIRAL_HOME", "")
@@ -315,7 +315,7 @@ func TestAdviseAnswersHighWithoutAShipOrAHome(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			r := newAdviseRig(t, "low", judgePasses, nil)
 			userHome := t.TempDir()
-			t.Setenv("HOME", userHome)
+			testexe.SetHome(t, userHome)
 			t.Setenv("ADMIRAL_SHIP", c.ship)
 			t.Setenv("ADMIRAL_HOME", "")
 			t.Setenv("ADMIRAL_REPORT", "")
@@ -357,7 +357,7 @@ func TestAdviseAnswersHighWhenTheShipsFleetIsUnknown(t *testing.T) {
 func TestAdviseFindsTheHomeFromTheReportBeforeADMIRAL_HOME(t *testing.T) {
 	r := newAdviseRig(t, "low", judgePasses, nil)
 	t.Setenv("ADMIRAL_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	other := os.Getenv("ADMIRAL_HOME")
 	t.Setenv("ADMIRAL_SHIP", r.ship)
 	t.Setenv("ADMIRAL_REPORT", filepath.Join(r.home, "reports", r.ship+".json"))

@@ -19,6 +19,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launchorders"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type fixture struct {
@@ -406,7 +407,7 @@ func writeSkillMD(t *testing.T, dir, name, description string) {
 func TestShipSkillsComeFromItsOwnHarnessAndCheckout(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	writeSkillMD(t, filepath.Join(ids, "claude", "skills"), "tdd", "Test-driven development.")
@@ -447,7 +448,7 @@ func TestShipSkillsComeFromItsOwnHarnessAndCheckout(t *testing.T) {
 func TestLaunchSkillsAnswerDescriptionsAndTheDocksMark(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	full := f.repo("full")
@@ -485,7 +486,7 @@ func TestLaunchSkillsAnswerDescriptionsAndTheDocksMark(t *testing.T) {
 func TestLaunchSkillsOnADirWithNoSkillsAnswersAnEmptyList(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	dir := f.repo("none")

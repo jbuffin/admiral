@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -514,7 +516,7 @@ func TestGuardClosesTheLastBypasses(t *testing.T) {
 
 func TestGuardReadsAbsoluteAndHomePaths(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	if err := os.WriteFile(filepath.Join(home, "env.sh"), []byte("export X=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

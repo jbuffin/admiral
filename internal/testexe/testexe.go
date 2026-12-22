@@ -18,6 +18,13 @@ func NeedPOSIXShell(t testing.TB) {
 	}
 }
 
+// SetHome points the home directory at dir for the test: Windows reads USERPROFILE, not HOME.
+func SetHome(t testing.TB, dir string) {
+	t.Helper()
+	t.Setenv("HOME", dir)
+	t.Setenv("USERPROFILE", dir)
+}
+
 // Write writes an executable file through a child process. Written in-process, the file's write
 // fd is open in this process while a parallel test forks, the fork's child inherits it until its
 // own exec, and executing the file then fails on Linux with "text file busy".

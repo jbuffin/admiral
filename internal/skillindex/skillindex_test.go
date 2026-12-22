@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/skillindex"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type ids struct {
@@ -132,7 +133,7 @@ func TestEachHarnessReadsItsOwnLocations(t *testing.T) {
 
 func TestDefaultLocationsComeFromTheFleetHome(t *testing.T) {
 	d := newIDs(t)
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	writeSkill(t, filepath.Join(os.Getenv("HOME"), ".claude", "skills"), "admiral-claude")
 	writeSkill(t, filepath.Join(d.home, ".claude", "skills"), "fleet-claude")
 	writeSkill(t, filepath.Join(d.home, ".agents", "skills"), "fleet-agents")

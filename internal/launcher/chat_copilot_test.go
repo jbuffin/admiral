@@ -60,7 +60,7 @@ func newCopilotChatRun(t *testing.T) *copilotChat {
 	t.Helper()
 	c := newChatRun(t)
 	engineer := t.TempDir()
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("COPILOT_HOME", engineer)
 	// Admiral's own environment is a second way the engineer's login or provider could reach the chat.
 	t.Setenv("GH_TOKEN", copilotFakeToken+"-ambient")

@@ -73,7 +73,7 @@ func newAcceptRig(t *testing.T) *acceptRig {
 	if err := sessionhost.NewServer(tmux, r.sock).StartSession(spec); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("ADMIRAL_HOME", dir)
 	t.Setenv("ADMIRAL_SHIP", "alpha")
 	t.Setenv("ADMIRAL_AUTOPILOT", "1")

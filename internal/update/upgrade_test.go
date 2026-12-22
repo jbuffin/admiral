@@ -613,7 +613,7 @@ func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 }
 
 func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing.T) {
-	t.Setenv("HOME", "/home/sam")
+	testexe.SetHome(t, "/home/sam")
 	opt, usr := "/opt/homebrew/bin/brew", "/usr/local/bin/brew"
 	linux, own := "/home/linuxbrew/.linuxbrew/bin/brew", "/home/sam/.linuxbrew/bin/brew"
 	cases := []struct {

@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Every fleet's harness dirs count, not only the boat's fleet's.
 func TestAutopilotArgs_AddDirOtherFleetsDirs(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"} {
 		t.Setenv(v, "")
 	}

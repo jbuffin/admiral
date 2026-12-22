@@ -20,6 +20,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const followedIssue = "https://github.com/jbuffin/admiral/issues/900"
@@ -97,7 +98,7 @@ type campaignShip struct {
 func asCampaignShip(t *testing.T, fleetKey string) *campaignShip {
 	t.Helper()
 	s := &campaignShip{name: "saltpaw-ii", home: t.TempDir(), user: t.TempDir()}
-	t.Setenv("HOME", s.user)
+	testexe.SetHome(t, s.user)
 	t.Setenv("ADMIRAL_HOME", "")
 	t.Setenv("ADMIRAL_PORT", "")
 	t.Setenv("ADMIRAL_SCOUT", "")
@@ -119,7 +120,7 @@ func asCampaignShip(t *testing.T, fleetKey string) *campaignShip {
 func outsideAShip(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("ADMIRAL_HOME", dir)
 	t.Setenv("ADMIRAL_PORT", "")
 	t.Setenv("ADMIRAL_SCOUT", "")

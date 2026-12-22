@@ -183,7 +183,7 @@ func TestOddButValidShapesLoad(t *testing.T) {
 
 func TestExecutablesAreResolvedNeverRun(t *testing.T) {
 	userHome := t.TempDir()
-	t.Setenv("HOME", userHome)
+	testexe.SetHome(t, userHome)
 	marks := t.TempDir()
 	probe := func(path string, mode os.FileMode) {
 		t.Helper()
@@ -250,7 +250,7 @@ func TestSharedIdentityWarnsOnBothDocks(t *testing.T) {
 		{"both use the harness default", "", `{}`, `{}`, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("HOME", userHome)
+			testexe.SetHome(t, userHome)
 			t.Setenv("CLAUDE_CONFIG_DIR", c.adminEnv)
 			m, _ := openView(t, withFleets(fmt.Sprintf(
 				`"work":{"name":"Work Fleet","claude":%s,"codex":{}},"home":{"name":"Home Fleet","claude":%s,"codex":{"env":{"CODEX_HOME":"~/other"}}}`, c.a, c.b)))
@@ -288,7 +288,7 @@ func TestOnlyAFleetWithSearchRootsCanLaunch(t *testing.T) {
 }
 
 func TestViewNeverCarriesEnvOrArgs(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	m, _ := openView(t, withFleets(`"work":{"name":"Work","search_roots":["/tmp"],
 	  "claude":{"args":["--api-key","arg-secret-123"],"env":{"CLAUDE_CONFIG_DIR":"~/identity-secret-789","API_TOKEN":"env-secret-456"}}},
 	  "home":{"name":"Home","claude":{"env":{"CLAUDE_CONFIG_DIR":"~/identity-secret-789"}}}`))

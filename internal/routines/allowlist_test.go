@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/routines"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func codexArgs(args ...string) func(*routines.Routine) {
@@ -41,7 +42,7 @@ func TestARoutinesCodexArgsAreVettedLikeACrewBoats(t *testing.T) {
 func userHome(t *testing.T, r *rig) (home, team string) {
 	t.Helper()
 	home = filepath.Dir(r.home)
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	team = filepath.Join(home, "claude-cfg", "teams", "run")
 	if err := os.MkdirAll(team, 0o755); err != nil {
 		t.Fatal(err)
