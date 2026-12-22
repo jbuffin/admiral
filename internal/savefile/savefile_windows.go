@@ -35,6 +35,9 @@ func Open(name string) (*os.File, error) {
 	return os.NewFile(uintptr(h), name), nil
 }
 
+// OpenNonblock is Open: Windows has no FIFO in the filesystem to wait on.
+func OpenNonblock(name string) (*os.File, error) { return Open(name) }
+
 // ReadFile is os.ReadFile through Open.
 func ReadFile(name string) ([]byte, error) {
 	f, err := Open(name)

@@ -1,8 +1,10 @@
 package fsguard
 
 import (
+	"errors"
 	"math"
 	"os"
+	"path/filepath"
 	"syscall"
 
 	"golang.org/x/sys/windows"
@@ -10,8 +12,18 @@ import (
 
 // OpenNoFollow is os.OpenFile that never opens through a link: a link at the last part gets ELOOP, as on Unix.
 func OpenNoFollow(path string, flag int, perm os.FileMode) (*os.File, error) {
-	f, err := os.OpenFile(path, flag|syscall.FILE_FLAG_OPEN_REPARSE_POINT, perm)
-	return refuseLink(f, err, path)
+	// An os.Root open shares delete, which os.OpenFile does not, so the file can be replaced while it is open.
+	var f *os.File
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err == nil {
+		defer func() { _ = root.Close() }()
+		f, err = OpenNoFollowIn(root, filepath.Base(path), flag, perm)
+	}
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		pe.Path = path
+	}
+	return f, err
 }
 
 // OpenNoFollowIn is root.OpenFile that never opens through a link.

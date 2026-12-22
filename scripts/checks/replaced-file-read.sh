@@ -44,6 +44,11 @@ hits=$(git grep -nE '(^|[^A-Za-z0-9_.])os\.(ReadFile|Open)\(' -- \
 	internal/routines/standingorders.go \
 	internal/ships/readyseen.go \
 	internal/skillindex/plugins.go \
+	internal/skillindex/skillindex.go \
+	internal/probes/restricted.go \
+	internal/crew/notes.go \
+	internal/crew/shared.go \
+	internal/crewapi/files.go \
 	internal/state/state.go \
 	internal/station/setname.go \
 	internal/station/station.go)

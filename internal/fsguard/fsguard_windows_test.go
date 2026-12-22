@@ -1,9 +1,11 @@
 package fsguard
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -24,6 +26,34 @@ func TestOpenRefusesJunctionAtLastPart(t *testing.T) {
 			refusedLink(t, f, err)
 			if got := mustRead(t, filepath.Join(o.dir, "real", "f.txt")); got != "x" {
 				t.Errorf("target file holds %q, want it unchanged", got)
+			}
+		})
+	}
+}
+
+func TestOpenedFileCanBeReplaced(t *testing.T) {
+	for _, o := range openers(t) {
+		t.Run(o.name, func(t *testing.T) {
+			write(t, filepath.Join(o.dir, "a.txt"), "old")
+			write(t, filepath.Join(o.dir, "new.txt"), "new")
+			f, err := o.open("a.txt", os.O_RDONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = f.Close() }()
+			root, err := os.OpenRoot(o.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			if err := root.Rename("new.txt", "a.txt"); err != nil {
+				t.Fatalf("replacing the open file: %v", err)
+			}
+			if held, err := io.ReadAll(f); err != nil || string(held) != "old" {
+				t.Errorf("open handle reads %q, %v, want old", held, err)
+			}
+			if got := mustRead(t, filepath.Join(o.dir, "a.txt")); got != "new" {
+				t.Errorf("path holds %q, want new", got)
 			}
 		})
 	}

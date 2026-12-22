@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // SidecarSuffix names the provenance file beside a shared member's file.
@@ -49,7 +51,7 @@ var (
 
 // readBounded opens path once, without blocking on a FIFO, and reads a regular file of at most maxBytes.
 func readBounded(path string) ([]byte, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	f, err := savefile.OpenNonblock(path)
 	if err != nil {
 		return nil, err
 	}
