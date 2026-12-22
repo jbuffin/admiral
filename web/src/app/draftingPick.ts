@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { call, type DirsAnswer } from './api';
-import { fleetAddress, localFleet, type LocalFleet } from './fleetAddress';
-import { fleets } from './fleets';
+import { call, launchListsPath, type DirsAnswer } from './api';
+import { fleetApi, type FleetAddress } from './fleetAddress';
+import { isLocal } from './shipAddress';
+import { fleets, remoteConfigs } from './fleets';
 import type { SkillsAnswer } from './launchForm';
 
 export interface Drafting {
@@ -48,9 +49,13 @@ export interface DraftingPick {
   setDir: (d: string) => void;
 }
 
+const draftingPath = (a: FleetAddress, query?: URLSearchParams) => fleetApi(a, `/fleets/${encodeURIComponent(a.key)}/drafting${query ? `?${query}` : ''}`);
+
 /** The new-campaign step's drafting skill, with the Ship line's harness and repo; kept above the step so Back keeps them. */
-export function useDraftingPick({ key: fleet }: LocalFleet, enabled: boolean): DraftingPick | null {
-  const all = (fleets.value.find((f) => localFleet(fleetAddress(f))?.key === fleet)?.docks ?? []).map((d) => ({ harness: d.harness }));
+export function useDraftingPick(address: FleetAddress, enabled: boolean): DraftingPick | null {
+  const fleet = address.key;
+  const configs = isLocal(address) ? fleets.value : (remoteConfigs.value[address.station!] ?? []);
+  const all = (configs.find((f) => f.key === fleet)?.docks ?? []).map((d) => ({ harness: d.harness }));
   const [harness, setHarnessState] = useState('');
   const [dir, setDirState] = useState('');
   const [dirs, setDirs] = useState<DirsAnswer | null>(null);
@@ -73,7 +78,7 @@ export function useDraftingPick({ key: fleet }: LocalFleet, enabled: boolean): D
   };
   // Reads a dock's dirs and settles the harness and repo on its last-used checkout; null when it can't.
   const settle = async (h: string, mine: number): Promise<string | null> => {
-    const r = await call<DirsAnswer>('POST', '/launch-orders/dirs', { fleet, harness: h });
+    const r = await call<DirsAnswer>('POST', launchListsPath(address, 'dirs'), { fleet, harness: h });
     if (mine !== gen.current) return null;
     if (!r.ok) return void fail(r.error), null;
     const list = r.data.entries.filter((e) => e.kind === 'checkout');
@@ -89,8 +94,8 @@ export function useDraftingPick({ key: fleet }: LocalFleet, enabled: boolean): D
   const read = async (h: string, d: string, mine: number, initial: boolean, movable = initial) => {
     setLoading(true);
     setError('');
-    const dp = call<Drafting>('GET', `/fleets/${encodeURIComponent(fleet)}/drafting?${new URLSearchParams({ dir: d })}`);
-    const sp = call<SkillsAnswer>('GET', `/launch-orders/skills?${new URLSearchParams({ fleet, harness: h, dir: d })}`);
+    const dp = call<Drafting>('GET', draftingPath(address, new URLSearchParams({ dir: d })));
+    const sp = call<SkillsAnswer>('GET', `${launchListsPath(address, 'skills')}?${new URLSearchParams({ fleet, harness: h, dir: d })}`);
     const dr = await dp;
     if (mine !== gen.current) return;
     if (!dr.ok) {
@@ -202,6 +207,6 @@ export function useDraftingPick({ key: fleet }: LocalFleet, enabled: boolean): D
 }
 
 /** Saves the fleet's drafting skill after a successful create; a failure only costs the next open its pick. */
-export async function saveDraftingSkill(fleet: LocalFleet, skill: string) {
-  await call('PUT', `/fleets/${encodeURIComponent(fleet.key)}/drafting`, { skill });
+export async function saveDraftingSkill(fleet: FleetAddress, skill: string) {
+  await call('PUT', draftingPath(fleet), { skill });
 }

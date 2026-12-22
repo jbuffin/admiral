@@ -53,6 +53,7 @@ func fleetCalls() []fleetCall {
 		post("campaigns/k1/launch"), act("campaigns/k1/unfollow"),
 		put("campaigns/k1/max-ships"), put("campaigns/k1/override"), put("campaigns/k1/work-repo"), put("campaigns/order"),
 		get("fleets/their-work/campaigns/search?q=a+b&page=2"), post("fleets/their-work/campaigns/draft"),
+		get("fleets/their-work/drafting?dir=%2Fwork%2Fwidgets"), put("fleets/their-work/drafting"),
 
 		get("sources"), get("sources/gh/page"), get("sources/gh/schema"), get("sources/gh/repos"), get("sources/gh/pr?url=x"),
 		get("sources/gh/rows/row1"),
