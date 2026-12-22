@@ -14,6 +14,7 @@ func TestPowerShellCmdletsAliasesAndWindowsProgramsAreRefused(t *testing.T) {
 	for _, name := range []string{
 		"Remove-Item", "del", "erase", "rd", "ri",
 		"Invoke-WebRequest", "iwr",
+		"Invoke-RestMethod", "irm",
 		"Invoke-Expression", "iex",
 		"Start-Process", "saps", "start",
 		"Set-Content", "sc",
@@ -109,6 +110,15 @@ func TestAFileRuleForAWindowsMarkIsRefused(t *testing.T) {
 		p := allowed("a", "1", "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{`/Users/me/widgets/.Git\Hooks\pre-commit`}})
 		refusedFor(t, p, "never list ("+NeverWiring+")")
 	})
+}
+
+// A backslash climbs out of the worktree as a slash does.
+func TestAFileRuleThatLeavesTheWorktreeByBackslashIsRefused(t *testing.T) {
+	for _, content := range []string{`..\x`, `a\..\..\x`, `\x`} {
+		t.Run(content, func(t *testing.T) {
+			refusedFor(t, claude("a", "1", "Edit", content), "never list ("+NeverOutside+")")
+		})
+	}
 }
 
 // A folder that only resembles a mark refuses nothing.
