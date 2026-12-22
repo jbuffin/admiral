@@ -13,13 +13,19 @@ const SESSION = <code>/sandbox disable session</code>;
 
 /** What the sandbox costs this ship, how to turn it off and the button that does. */
 export function SandboxWarning({ ship }: { ship: Ship }) {
+  return ship.sandbox ? <Warning key={shipKey(ship)} ship={ship} sandbox={ship.sandbox} /> : null;
+}
+
+function Warning({ ship, sandbox }: { ship: Ship; sandbox: NonNullable<Ship['sandbox']> }) {
   const [error, setError] = useState('');
-  if (!ship.sandbox) return null;
-  const { platform, cause } = ship.sandbox;
+  const [sent, setSent] = useState(false);
+  const { platform, cause } = sandbox;
   const turnOff = async () => {
     setError('');
+    setSent(false);
     const res = await call('POST', shipApi(ship, '/sandbox-off'));
-    if (!res.ok) setError(res.error);
+    if (res.ok) setSent(true);
+    else setError(res.error);
   };
   return (
     <div class="note warning sandbox">
@@ -36,7 +42,9 @@ export function SandboxWarning({ ship }: { ship: Ship }) {
       ) : (
         <p>{SESSION} turns it off for this ship.</p>
       )}
+      <p>Commands in this ship then run without the sandbox.</p>
       <Button label="Turn off sandbox for this ship" reason={relayReason(ship.station)} pending={['ship', shipKey(ship), 'sandbox-off']} onClick={turnOff} />
+      {sent ? <p role="status">Sent. This warning clears after the ship's next command.</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}

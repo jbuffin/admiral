@@ -34,6 +34,7 @@ test.each([
   const got = text(sandboxed(platform, 'saved'));
   expect(got).toContain(shown);
   expect(got).not.toContain(other);
+  expect(got).toContain('Commands in this ship then run without the sandbox.');
 });
 
 test.each([
@@ -65,6 +66,19 @@ test.each([
   fireEvent.click(screen.getByRole('button', { name: 'Turn off sandbox for this ship' }));
   expect(await screen.findByText(/answer it first/)).toBeTruthy();
   expect(sent).toEqual([`POST ${url}`]);
+});
+
+test('a tap that worked says so until the warning goes', async () => {
+  vi.stubGlobal('fetch', async () => new Response('{"sent":true}', { status: 200 }));
+  thisStation.value = SELF;
+  // A ship of its own: a button stays pending past the test that tapped it.
+  const tapped = { ...sandboxed('darwin', 'saved'), session: 's-tapped' };
+  const { rerender } = render(<SandboxWarning ship={tapped} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Turn off sandbox for this ship' }));
+  expect((await screen.findByRole('status')).textContent).toBe("Sent. This warning clears after the ship's next command.");
+  rerender(<SandboxWarning ship={{ ...tapped, sandbox: undefined }} />);
+  rerender(<SandboxWarning ship={tapped} />);
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
 test('the ship’s page shows the warning', () => {
