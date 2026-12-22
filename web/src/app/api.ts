@@ -284,6 +284,8 @@ export interface ToolCall {
   /** Told by the Codex app-server, which also marks the one call an approval it waits on names. */
   live?: boolean;
   approving?: boolean;
+  /** Set while the ship's UI server holds an open permission handle for this call. */
+  answerable?: boolean;
 }
 export interface Question {
   header?: string;
