@@ -39,8 +39,8 @@ type peer struct {
 	once    sync.Once
 	running sync.WaitGroup
 
-	// unread counts the answers waiting for room, so a peer that reads none cannot pile them up.
-	unread atomic.Int32
+	// unanswered counts the calls with their own goroutine, so a peer that reads no answer cannot pile them up.
+	unanswered atomic.Int32
 
 	mu sync.Mutex
 	// typing holds, per request, the input call that is still waiting.
@@ -237,10 +237,6 @@ func (p *peer) reply(msg any) {
 		p.hangUp()
 		return
 	}
-	if p.unread.Add(1) > queuedIDs {
-		p.hangUp()
-	}
-	defer p.unread.Add(-1)
 	select {
 	case p.replies <- body:
 	case <-p.gone:
@@ -307,11 +303,22 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		return
 	}
 	// Not limited: ending a harness is how a pane that takes no input is freed.
+	p.apart(func() {
+		result, err := handler.do(p.host, &req)
+		p.answer(id, result, err)
+	})
+}
+
+// apart runs one call beside the read loop, and hangs up on a peer that has too many of them unanswered.
+func (p *peer) apart(call func()) {
+	if p.unanswered.Add(1) > queuedIDs {
+		p.hangUp()
+	}
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		result, err := handler.do(p.host, &req)
-		p.answer(id, result, err)
+		defer p.unanswered.Add(-1)
+		call()
 	}()
 }
 
@@ -339,9 +346,7 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 	p.mu.Lock()
 	p.typing[id] = typing{target.input, e, canceled}
 	p.mu.Unlock()
-	p.running.Add(1)
-	go func() {
-		defer p.running.Done()
+	p.apart(func() {
 		var failed error
 		select {
 		case <-e.done:
@@ -358,7 +363,7 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 		}
 		p.mu.Unlock()
 		p.answer(id, none, failed)
-	}()
+	})
 }
 
 // cancel gives up one call that waits to be typed; the request is still answered.

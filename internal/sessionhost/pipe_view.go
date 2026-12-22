@@ -132,8 +132,13 @@ func (v *pipeView) Leave() {
 func (v *pipeView) read() {
 	defer func() {
 		_ = v.conn.Close()
+		// Done is for a view that ended by itself, and closes before Output, as on tmux.
+		select {
+		case <-v.left:
+		default:
+			close(v.done)
+		}
 		close(v.output)
-		close(v.done)
 	}()
 	for {
 		kind, payload, err := pipeproto.ReadFrame(v.conn)

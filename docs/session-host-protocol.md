@@ -65,7 +65,7 @@ The reply echoes the `id`:
 - A second `hello` gets `bad_request`.
 - A request that is canceled or loses its connection may still have been applied.
 - A request over a frame fails in the client as a `*LimitError`. A `sessions` reply over a frame comes as `part` messages that carry its `id`; join their `data` up to the one marked `last` to get the reply. Any other reply over a frame is replaced by a `limit` error for that `id`.
-- A connection with more than 1,024 replies waiting to be read is closed. An `end_harness` or `kill_session` the host already took still happens.
+- A connection with more than 1,024 input and waiting calls not yet answered is closed. An `end_harness` the host already took still happens.
 
 ## Operations
 
@@ -185,9 +185,9 @@ The host reads a pane whether or not anyone keeps up. It queues at most 16 MiB o
 While a pane has a join it counts as viewed:
 
 - A pane that turned on focus reporting (`?1004`) is sent `ESC [ I` when its first viewer joins and `ESC [ O` when its last one leaves, or when it turns reporting on with no viewer.
-- The host answers the program's terminal queries only while the pane has no join. A viewer's terminal gets the same output and answers them itself.
+The host answers the program's terminal queries, joined or not. A client that shows the output in a terminal must not send that terminal's own replies as input.
 
-A BEL sets the pane's `bell` option to a new value, which subscribers see as a `change`.
+A BEL sets the pane's `bell` option to a new value, which subscribers see as a `change`. In a window with a `crew-name` whose `harness` is `codex`, it also sets the pane's `reason` to `bell` and `state` to `needs_you`, unless the state is already `needs_you` or `idle`.
 
 ## Adding to the protocol
 

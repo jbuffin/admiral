@@ -32,7 +32,7 @@ while read -r path version dir; do
 	echo "-- $path $version"
 	licence_text "$dir"
 	# Apache-2.0, and MIT packages that ship one, ask for their NOTICE to travel with the license.
-	if [ -s "$dir/NOTICE" ]; then cat "$dir/NOTICE"; fi
+	if [ -s "$dir/NOTICE" ]; then echo; cat "$dir/NOTICE"; fi
 done <<EOM
 $mods
 EOM

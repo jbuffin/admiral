@@ -109,10 +109,13 @@ func (p *pane) resize(size sessionhost.Size) {
 		return
 	}
 	p.term.Resize(size.Cols, size.Rows)
-	p.takeResponses()
+	p.answerProgram(p.term.TakeResponses())
 	body, _ := json.Marshal(pipeproto.SizeChange{Event: pipeproto.EventSize, Cols: size.Cols, Rows: size.Rows})
 	for j := range p.joins {
-		j.add(pipeproto.KindJSON, body)
+		if !j.add(pipeproto.KindJSON, body) {
+			delete(p.joins, j)
+			p.watched()
+		}
 	}
 }
 

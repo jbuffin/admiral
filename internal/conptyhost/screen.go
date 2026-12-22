@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"tuios.dev/vt"
 
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
@@ -80,13 +81,6 @@ func (p *pane) answerProgram(data []byte) {
 	}
 }
 
-// takeResponses answers the program's queries only while nobody watches: a viewer's terminal answers them itself.
-func (p *pane) takeResponses() {
-	if answers := p.term.TakeResponses(); len(p.joins) == 0 {
-		p.answerProgram(answers)
-	}
-}
-
 // read feeds the screen and its viewers until the program's output ends.
 func (h *Host) read(p *pane, ended chan<- struct{}) {
 	defer close(ended)
@@ -106,7 +100,8 @@ func (h *Host) feed(p *pane, data []byte) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	_, _ = p.term.Write(data)
-	p.takeResponses()
+	// The host answers queries, watched or not, so no program waits on a viewer.
+	p.answerProgram(p.term.TakeResponses())
 	for j := range p.joins {
 		if !j.output(data) {
 			delete(p.joins, j)
@@ -115,10 +110,18 @@ func (h *Host) feed(p *pane, data []byte) {
 	}
 	if p.rang {
 		p.rang = false
-		p.Options["bell"] = strconv.FormatInt(time.Now().UnixNano(), 10)
-		if s, found, err := h.find(p.ID); err == nil && found == p {
-			h.publish(s.name)
-		}
+		h.ring(p)
+	}
+}
+
+func (h *Host) ring(p *pane) {
+	p.Options["bell"] = strconv.FormatInt(time.Now().UnixNano(), 10)
+	// The server only flags ships, so a Codex boat marks itself unless it already asks or rests, as on tmux.
+	if p.Window["crew-name"] != "" && p.Window["harness"] == "codex" && p.Options["state"] != "needs_you" && p.Options["state"] != sessionhost.CrewIdle {
+		p.Options["reason"], p.Options["state"] = "bell", "needs_you"
+	}
+	if s, found, err := h.find(p.ID); err == nil && found == p {
+		h.publish(s.name)
 	}
 }
 

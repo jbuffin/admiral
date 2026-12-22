@@ -276,3 +276,43 @@ func TestASlowJoinIsClosedWithLaggedAndThePaneIsStillRead(t *testing.T) {
 	p.emit(t, []byte("still read"))
 	j.readUntil(t, v, "still read")
 }
+
+func TestOneTerminalQueryGetsOneAnswerHoweverManyWatch(t *testing.T) {
+	p := newTalker()
+	j := talking(t, p)
+	j.join(t)
+	j.join(t)
+	p.emit(t, []byte("\x1b[6n"))
+	if err := j.ship.SendBytes(j.ctx, sessionhost.PaneID(j.pane), []byte("next")); err != nil {
+		t.Fatalf("SendBytes: %v", err)
+	}
+	if first, second := <-p.began, <-p.began; first != "\x1b[1;1R" || second != "next" {
+		t.Errorf("the program was typed %q then %q, want the cursor report and then next", first, second)
+	}
+}
+
+func TestABellMarksACodexBoatThatIsNotAlreadyResting(t *testing.T) {
+	j := talking(t, newTalker())
+	for name, c := range map[string]struct{ state, want string }{
+		"running": {"", "needs_you"},
+		"idle":    {sessionhost.CrewIdle, sessionhost.CrewIdle},
+	} {
+		boat := newTalker()
+		j.host.mu.Lock()
+		j.host.spawn = func(Command) (Process, error) { return boat, nil }
+		j.host.mu.Unlock()
+		id, err := j.ship.StartPane(j.ctx, "ship", sessionhost.PaneSpec{Name: name, Harness: "codex", Dir: t.TempDir(), Env: map[string]string{"PATH": "bin"}, Role: "builder", Command: []string{"codex"}})
+		if err != nil {
+			t.Fatalf("StartPane: %v", err)
+		}
+		if c.state != "" {
+			if err := j.ship.SetOptions(j.ctx, sessionhost.PaneTarget(id), []sessionhost.Option{{Name: "state", Value: c.state}}); err != nil {
+				t.Fatalf("SetOptions: %v", err)
+			}
+		}
+		boat.emit(t, []byte("\a"))
+		if got, err := j.ship.ReadOwnOption(j.ctx, id, "state"); err != nil || got != c.want {
+			t.Errorf("a %s boat reads state %q, %v after a bell, want %q", name, got, err, c.want)
+		}
+	}
+}
