@@ -60,3 +60,12 @@ func TestLaunchOfAnExistingDeviceNameMemberOnAMacStillWorks(t *testing.T) {
 		t.Errorf("argv = %q, want the member's instructions in the prompt", a)
 	}
 }
+
+func TestARelaunchOfAnExistingDeviceNameShipKeepsItsName(t *testing.T) {
+	t.Parallel()
+	l, _, _ := recordingLauncher(t, "claude")
+	name, session, err := l.nameFor(Request{Session: "nul", Name: "Nul", Round: 2}, "")
+	if err != nil || name != "Nul" || session != "nul" {
+		t.Errorf("nameFor = %q, %q, %v, want the ship's own name", name, session, err)
+	}
+}

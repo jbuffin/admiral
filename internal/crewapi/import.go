@@ -1,7 +1,6 @@
 package crewapi
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -309,8 +308,11 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 	case body.Name != "" && !crew.ValidName(body.Name):
 		writeError(w, http.StatusBadRequest, "name must be a lowercase slug of at most 64 characters")
 		return
-	case crew.ReservedName(stem) || crew.ReservedName(body.Name):
-		writeError(w, http.StatusUnprocessableEntity, cmp.Or(body.Name, stem)+" "+reservedText)
+	case crew.ReservedName(stem):
+		writeError(w, http.StatusUnprocessableEntity, stem+" "+reservedText)
+		return
+	case crew.ReservedName(body.Name):
+		writeError(w, http.StatusUnprocessableEntity, body.Name+" "+reservedText)
 		return
 	}
 	if sh.gh == nil {

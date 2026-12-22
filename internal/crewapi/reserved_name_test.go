@@ -83,6 +83,15 @@ func TestImportUnderAWindowsDeviceNameIsRefusedAndWritesNothing(t *testing.T) {
 	p.wantNothingImported("import as nul")
 }
 
+func TestImportRefusalNamesTheDeviceNameAndNotTheNewName(t *testing.T) {
+	p := newImp(t, impOpts{})
+	p.gh.seed(nulUpstream)
+	status, out := p.post("/imports", map[string]any{"repo": "hubot/crew", "path": "crew/nul.md", "name": "helper", "commit": commitSHA, "sha256": hexSum(nulUpstream.text)})
+	if msg, _ := out["error"].(string); status != 422 || !strings.HasPrefix(msg, "nul ") {
+		t.Errorf("import: %d %v, want 422 naming nul", status, out)
+	}
+}
+
 func TestWriteImportedRefusesAWindowsDeviceName(t *testing.T) {
 	commodoreAt(t)
 	f := newFixture(t)
@@ -116,6 +125,16 @@ func TestKeepMissionRefusesAWindowsDeviceName(t *testing.T) {
 	written, err := crewapi.KeepMission(home, "work", "nul", "text")
 	if written || err == nil {
 		t.Errorf("KeepMission(nul) = %v, %v, want an error", written, err)
+	}
+}
+
+func TestKeepMissionAcceptsAnExistingWindowsDeviceNameMissionWithTheSameText(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	writeFile(t, filepath.Join(home, "fleets", "work", "missions", "nul.md"), "text")
+	written, err := crewapi.KeepMission(home, "work", "nul", "text")
+	if written || err != nil {
+		t.Errorf("KeepMission(nul) = %v, %v, want false, nil", written, err)
 	}
 }
 

@@ -29,9 +29,6 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 	if IsBuiltInMission(name) {
 		return false, &MissionRefusedError{name + " is a built-in mission; a fleet mission never replaces one"}
 	}
-	if crew.ReservedName(name) {
-		return false, &MissionRefusedError{name + " " + reservedText}
-	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	dir, _, err := walk(home, true, "fleets", key, "missions")
@@ -39,6 +36,10 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 		return false, unsafePath(err)
 	}
 	dst := filepath.Join(dir, name+".md")
+	// A mission kept before the name rule still counts as kept.
+	if _, err := os.Lstat(dst); crew.ReservedName(name) && errors.Is(err, os.ErrNotExist) {
+		return false, &MissionRefusedError{name + " " + reservedText}
+	}
 	tmp, err := os.CreateTemp(dir, ".mission-*.tmp")
 	if err != nil {
 		return false, err

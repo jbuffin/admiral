@@ -1048,7 +1048,7 @@ func (l *Launcher) nameFor(req Request, branchDir string) (name, session string,
 		name, err = l.pickNameIn(branchDir)
 		return name, Slug(name), err
 	}
-	if crew.ReservedName(req.Session) {
+	if req.Round == 0 && crew.ReservedName(req.Session) {
 		return "", "", refuse(http.StatusBadRequest, "%s is a name Windows reserves for a device; pick another", req.Session)
 	}
 	sessions, _, err := l.liveNames()
