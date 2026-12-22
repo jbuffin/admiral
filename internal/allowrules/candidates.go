@@ -3,6 +3,7 @@ package allowrules
 import (
 	"encoding/json"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -188,15 +189,26 @@ func refuseClaude(tool, content string, at place) string {
 	case tool == "Read" || tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit":
 		// Claude Code reads //path as absolute, /path as relative to the settings file, and a bare path as relative.
 		switch {
+		case colonDrive.MatchString(content):
+			// The never list speaks first, so a marked path keeps its group.
+			if why := refusePathWord(content[1:], at); why != "" {
+				return why
+			}
+			return "Claude Code never matches a drive written with a colon: write it as //c/"
 		case strings.HasPrefix(content, "//"):
-			return refusePath("", content[1:], at)
+			return refusePath("", drivePath(content[1:]), at)
 		case strings.HasPrefix(content, "/"):
 			return refusal(NeverOutside, content)
+		case len(filepath.VolumeName(content)) == 2:
+			// C:\x and C:/x on Windows. A UNC path stays relative, so judging it opens no share.
+			return refusePath("", content, at)
 		}
 		return refusePath(content, "", at)
 	}
 	return "no narrow rule form for " + tool
 }
+
+var colonDrive = regexp.MustCompile(`^//[A-Za-z]:`)
 
 // claudeShell reads a Bash rule's content: "cmd:*" and "cmd *" allow every command that starts with cmd.
 func claudeShell(content string) (shellRule, bool) {
