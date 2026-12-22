@@ -592,6 +592,30 @@ func TestGuardRefusesStdinWhereXargsPutsIt(t *testing.T) {
 	})
 }
 
+func TestGuardRefusesAnXargsReplaceStringInAnyPlaceThatRuns(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a variable launchctl reads", `xargs -I{} launchctl getenv {}`, wantRuleTokenRead},
+		{"a parallel limit command", `xargs -I{} parallel --limit '{}' make ::: a`, wantRuleShellScript},
+		{"a parallel ssh command", `xargs -I{} parallel --ssh {} -S host make ::: a`, wantRuleShellScript},
+		{"a parallel server", `xargs -I{} parallel -S {} make ::: a`, wantRuleShellScript},
+		{"the program after --replace", `xargs --replace {} pr merge 5`, wantRuleShellScript},
+		{"the program after moreutils -i", `parallel -i {} pr merge 5 -- gh`, "*"},
+		{"the program under xargs", `xargs -I{} {} pr merge 5`, "*"},
+		{"beside -n", `xargs -n1 -I{} flock /tmp/l {} pr merge 5`, wantRuleShellScript},
+		{"-n with a slot in text", `xargs -n1 -I{} script -c {} out`, wantRuleShellScript},
+		{"-n still appends", `xargs -I{} -n1 flock /tmp/l`, wantRuleShellScript},
+		{"the file script writes", `xargs -a f -I{} script {}`, wantRuleShellScript},
+		{"flock's lock file", `xargs -I{} flock {} /tmp/l gh pr merge 5`, "*"},
+		{"flock's lock file alone", `xargs -I{} flock {} make`, wantRuleShellScript},
+		{"a plain lock file", `xargs -I{} flock /tmp/l make {}`, wantAllowed},
+		{"a session name", `xargs -I{} tmux new-session -d -s {} make`, wantAllowed},
+
+		{"a tab before the typed word", "tmux send-keys -l '\tgh pr mer\t 5'", wantRuleShellScript},
+		{"a shell fed by exec", `exec < cmds.txt; script -q out`, wantRuleShellScript},
+		{"a shell fed through a function", `f() { script -q out; }; echo gh pr merge 5 | f`, "*"},
+	})
+}
+
 func TestGuardNeedsTheseRunnerRules(t *testing.T) {
 	checkRunnerRows(t, []runnerRow{
 		{"parallel --env with the shell in one string", `parallel --env BASH_ENV 'bash -c "make check"' ::: a`, wantRuleShellScript},

@@ -70,8 +70,8 @@ func (h handed) text(text string) string {
 	return h.nothing() // xargs may put stdin into the line
 }
 
-// appended reports that xargs adds its stdin after the words, not where a replace string stands.
-func (h handed) appended() bool { return h.viaXargs && len(h.g.st.repl) == 0 }
+// appended reports that xargs adds its stdin after the words.
+func (h handed) appended() bool { return h.viaXargs && h.g.st.appends }
 
 // holds reports that xargs puts stdin into s.
 func (h handed) holds(s string) bool {
@@ -230,7 +230,9 @@ func optionalReadings(t flagTable, args []string) ([][]string, bool) {
 			continue
 		}
 		unset, unsure := unsetValues[name]
-		if !unsure || !last || next == "" || !notAFlag(next) || wholeReplacement.MatchString(next) {
+		// parallel's own {} is its replacement string, unless a later -- shows the flag takes no value.
+		own := t.optional["i"] != nil && wholeReplacement.MatchString(next) && !slices.Contains(args, "--")
+		if !unsure || !last || next == "" || !notAFlag(next) || own {
 			i++
 			continue
 		}
@@ -274,13 +276,12 @@ func flagTakesNext(t flagTable, a, next string) (name string, last, takes bool) 
 	return "", false, false
 }
 
-// stdinSlots is the replace strings in force after an xargs or parallel with these flags; none means it
-// appends, as does any level above that did.
-func stdinSlots(w string, flags []string, under bool, outer []string) []string {
-	if w != "xargs" || under && len(outer) == 0 {
-		return nil
+// stdinSlots is the replace strings of an xargs or parallel with these flags, and whether it also adds
+// stdin after the words.
+func stdinSlots(w string, flags []string) (slots []string, appends bool) {
+	if w != "xargs" {
+		return nil, true
 	}
-	var slots []string
 	for i := 0; i < len(flags); i++ {
 		a := flags[i]
 		value := func(inline string) string {
@@ -302,7 +303,7 @@ func stdinSlots(w string, flags []string, under bool, outer []string) []string {
 				}
 				slots = append(slots, v)
 			case "max-args", "max-lines":
-				return nil
+				appends = true
 			}
 		case len(a) > 1 && a[0] == '-':
 		cluster:
@@ -318,19 +319,18 @@ func stdinSlots(w string, flags []string, under bool, outer []string) []string {
 					}
 					slots = append(slots, v)
 					break cluster
-				case c == 'n' || c == 'L' || c == 'l':
-					return nil
-				case strings.IndexByte(xargsFlags.short, c) >= 0:
-					value(a[j+1:])
+				case strings.IndexByte(xargsFlags.short, c) >= 0 || c == 'l':
+					appends = appends || c == 'n' || c == 'L' || c == 'l'
+					if c != 'l' {
+						value(a[j+1:])
+					}
 					break cluster
 				}
 			}
 		}
 	}
-	if len(slots) == 0 || slices.Contains(slots, "") {
-		return nil
-	}
-	return append(slots, outer...)
+	slots = slices.DeleteFunc(slots, func(s string) bool { return s == "" })
+	return slots, appends || len(slots) == 0
 }
 
 // startupWord reports NAME or NAME=value that sets a shell's startup file, or whose name is not shown.
@@ -407,7 +407,7 @@ func (h handed) launchctl(args []string) string {
 		if len(args) < 2 {
 			return h.nothing()
 		}
-		if namesToken(args[1]) {
+		if namesToken(args[1]) || h.holds(args[1]) {
 			return ruleTokenRead
 		}
 		return ""
@@ -488,6 +488,9 @@ func (h handed) script(args []string) string {
 	for _, table := range scriptReadings {
 		flags, rest, _ := readFlags(table, args)
 		playback = playback || flags.has("p")
+		if slices.ContainsFunc(args[:len(args)-len(rest)+min(1, len(rest))], h.holds) {
+			return ruleShellScript // stdin could be a flag, or the file
+		}
 		read := args[:len(args)-len(rest)]
 		if len(read) == 0 || read[len(read)-1] != "--" {
 			rest = rest[min(1, len(rest)):] // the file
@@ -528,6 +531,8 @@ func (h handed) flock(args []string) string {
 		}
 	}
 	rest, script := skipWrapperFlags("flock", wrappers["flock"], args)
+	// stdin in the lock file, or before it, could be -c and a command; judge what follows first.
+	slotted := slices.ContainsFunc(args[:len(args)-len(rest)], h.holds)
 	if script != "" {
 		if r := h.elsewhere(false, false, func() string { return h.text(script) }); r != "" {
 			return r
@@ -544,10 +549,14 @@ func (h handed) flock(args []string) string {
 			return r
 		}
 	}
-	if len(rest) == 0 && script != "" {
-		return ""
+	r := ""
+	if len(rest) > 0 || script == "" {
+		r = h.argv(rest)
 	}
-	return h.argv(rest)
+	if r == "" && slotted {
+		return ruleShellScript
+	}
+	return r
 }
 
 func notAFlag(s string) bool { return !strings.HasPrefix(s, "-") }
@@ -604,7 +613,7 @@ func (h handed) parallel(args []string) string {
 		end = len(rest)
 	}
 	cmd, inputs := rest[:end], rest[end:]
-	if slices.ContainsFunc(cmd, h.holds) {
+	if slices.ContainsFunc(args[:len(args)-len(inputs)], h.holds) {
 		return ruleShellScript
 	}
 	if r := h.parallelFlagCommands(flags); r != "" {
@@ -877,7 +886,7 @@ func (h handed) tmuxHolds(name string, args []string) bool {
 	return false
 }
 
-var tokenInFormat = regexp.MustCompile(`\b(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN)\b`)
+var tokenInFormat = regexp.MustCompile(`\b(` + strings.Join(tokenNames, "|") + `)\b`)
 
 // namesToken reports a variable's name that is a token's, or that is not shown.
 func namesToken(name string) bool { return hasPlaceholder(name) || slices.Contains(tokenNames, name) }
@@ -1348,7 +1357,11 @@ func (h handed) tmuxSendKeys(flags flagValues, keys []string) string {
 		if edited {
 			return ruleShellScript
 		}
-		if before, after, tab := strings.Cut(k, "\t"); tab && (typed || strings.TrimSpace(before) != "") {
+		tabbed := k
+		if !typed {
+			tabbed = strings.TrimLeft(k, " \t") // a Tab with nothing typed completes nothing
+		}
+		if before, after, tab := strings.Cut(tabbed, "\t"); tab && (typed || strings.TrimSpace(before) != "") {
 			if after != "" {
 				return ruleShellScript
 			}

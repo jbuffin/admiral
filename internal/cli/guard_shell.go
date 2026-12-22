@@ -96,6 +96,7 @@ func (g guardCheck) command(text string, depth int) string {
 	rule := ""
 	outerFed := g.st.fed
 	defer func() { g.st.fed = outerFed }()
+	execFed := false
 	visit := func(n syntax.Node) bool {
 		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, p.Param.Value) && rule == "" {
 			rule = ruleTokenRead
@@ -108,12 +109,18 @@ func (g guardCheck) command(text string, depth int) string {
 		}
 		if s, ok := n.(*syntax.Stmt); ok && slices.ContainsFunc(s.Redirs, redirectsStdin) {
 			g.markFed(s)
+			if call, ok := s.Cmd.(*syntax.CallExpr); ok && len(call.Args) == 1 && call.Args[0].Lit() == "exec" {
+				execFed = true // the redirect holds for the rest of the line
+			}
+		}
+		if f, ok := n.(*syntax.FuncDecl); ok {
+			g.markFed(f) // a function may be called with a pipe
 		}
 		if s, ok := n.(*syntax.Stmt); ok && rule == "" {
 			switch cmd := s.Cmd.(type) {
 			case *syntax.CallExpr:
 				g.st.stdin, g.st.stdinOK = g.stdinOf(s)
-				g.st.fed = outerFed || g.st.fedStmts[s]
+				g.st.fed = outerFed || execFed || g.st.fedStmts[s]
 				rule = g.call(cmd, s.Redirs, line, depth)
 			case *syntax.DeclClause:
 				for _, a := range cmd.Args {
@@ -279,9 +286,12 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 }
 
 func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
-	outer := g.st.repl
-	defer func() { g.st.repl = outer }()
+	outer, outerAppends := g.st.repl, g.st.appends
+	defer func() { g.st.repl, g.st.appends = outer, outerAppends }()
 	for len(words) > 0 {
+		if viaXargs && slices.ContainsFunc(g.st.repl, func(r string) bool { return strings.Contains(words[0], r) }) {
+			return ruleShellScript // stdin names the program
+		}
 		if hasPlaceholder(words[0]) {
 			if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
 				return g.gh(words[1:], line)
@@ -329,7 +339,8 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 				return g.command(markWords.Replace(strings.Join(args, " ")), depth+1)
 			}
 			if w == "xargs" || w == "parallel" {
-				g.st.repl = stdinSlots(w, words[1:len(words)-len(args)], viaXargs, g.st.repl)
+				slots, appends := stdinSlots(w, words[1:len(words)-len(args)])
+				g.st.repl, g.st.appends = append(slots, g.st.repl...), g.st.appends || appends
 				viaXargs = true // it adds the words it reads from stdin
 			}
 			if w == "env" && len(args) == 0 {
