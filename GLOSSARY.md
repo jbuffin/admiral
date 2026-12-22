@@ -85,7 +85,7 @@ A skip entry the engineer adds from an event card or an event proposal: it skips
 _Avoid_: block, filter, ignore list
 
 **Allow rule**:
-A rule the engineer added through Admiral that lets one harness's ships in one fleet run one narrow kind of call in one repo without asking. A Codex allow rule covers every repo in the fleet. Admiral keeps them; nothing outside Admiral's ships uses them.
+A rule the engineer added through Admiral that lets one harness's ships in one fleet run one narrow kind of call in one repo without asking. A Copilot allow rule can instead cover every repo in the fleet, if the engineer adds it that way, and a Codex one always does. Admiral keeps them; nothing outside Admiral's ships uses them.
 _Avoid_: permission, auto-approve, allowlist (that is a Limit's word)
 
 **Permission log**:
@@ -96,6 +96,10 @@ An Inbox item offering allow rules, either built from prompts a person allowed b
 
 **Never list**:
 The calls that can never become an allow rule, however often they were allowed by hand, such as a push, a merge, a delete or a secret read. Admiral fixes it; the engineer can only add to it.
+
+**Reviewer instructions**:
+Text the engineer adds through Admiral that tells Copilot's own reviewer which routine calls it may approve without asking. It guides a judgment and guarantees nothing, unlike an allow rule, and it reaches every Copilot session that shares the same Copilot home.
+_Avoid_: allow rule, judge prompt
 
 **Sandbox-escape list**:
 The calls that can never become a Codex allow rule, because a Codex allow rule runs its call outside the sandbox and these can be made to run code the ship controls, such as git, a package manager or a build. Admiral fixes it; the engineer can only add to it.
