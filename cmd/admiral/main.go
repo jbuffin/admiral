@@ -722,6 +722,12 @@ func serve(args []string) error {
 			f, _ := cfg.Current().Fleet(key)
 			return f.Name
 		}}}
+	shipService.ItemGitHubFor = func(fleet, host string) ships.ItemGitHub {
+		if c, ok := supervisor.GitHubClient(fleet, host); ok {
+			return c
+		}
+		return nil
+	}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
 		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: sessionHost.Ready(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
