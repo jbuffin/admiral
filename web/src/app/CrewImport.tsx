@@ -1,9 +1,9 @@
 import { useId, useState } from 'preact/hooks';
-import { call } from './api';
+import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
-import { ConnectGitHubLink, noScan, type Scan, scanLine, UnpublishConfirm, type SharingView } from './CrewShare';
-import type { LocalFleet } from './fleetAddress';
+import { ConnectGitHubLink, noScan, type Scan, scanLine, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
+import { localFleet, type FleetAddress } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { MarkdownView } from './MarkdownView';
 
@@ -53,8 +53,10 @@ export function ScanNote({ scan }: { scan: Scan }) {
 }
 
 /** Previews a shared member by ref or URL, imports it, and manages the repos the fleet imports from. */
-export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFleet; harness: string; reload: () => Promise<void>; onClose: () => void }) {
+export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAddress; harness: string; reload: () => Promise<void>; onClose: () => void }) {
   const id = useId();
+  const own = localFleet(fleet);
+  const station = stationOf(fleet);
   const [view, setView] = useState<Sharing | null>(null);
   const [sources, setSources] = useState<string[]>([]);
   const [ref, setRef] = useState('');
@@ -73,7 +75,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
 
   usePollUntil(
     async (isLive) => {
-      const r = await call<Sharing>('GET', crewApi(fleet, harness, '/sharing'));
+      const r = await call<Sharing>('GET', crewApi(fleet, harness, '/sharing'), undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
       if (!r.ok) setError(r.error);
       else {
@@ -90,7 +92,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
     setBusy(true);
     setError('');
     setDone('');
-    const r = await call<Preview>('POST', crewApi(fleet, harness, '/imports/preview'), { ref: text });
+    const r = await call<Preview>('POST', crewApi(fleet, harness, '/imports/preview'), { ref: text }, undefined, relayBudget(fleet));
     setBusy(false);
     if (!r.ok) {
       setPreview(null);
@@ -118,7 +120,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
 
   const browse = async (repo: string) => {
     setError('');
-    const r = await call<{ members: Row[] }>('GET', crewApi(fleet, harness, `/sources/${slash(repo)}`));
+    const r = await call<{ members: Row[] }>('GET', crewApi(fleet, harness, `/sources/${slash(repo)}`), undefined, undefined, relayBudget(fleet));
     if (!r.ok) return setError(r.error);
     setBrowsing({ repo, rows: r.data.members });
   };
@@ -127,7 +129,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
     setBusy(true);
     setError('');
     const typed = name.trim();
-    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi(fleet, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) });
+    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi(fleet, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) }, undefined, relayBudget(fleet));
     setBusy(false);
     if (!r.ok) {
       if (r.suggested !== undefined) {
@@ -142,7 +144,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
     }
     setPreview(null);
     setRef('');
-    setDone(`Imported as ${r.data.name}.${r.data.missing_skills.length > 0 ? ` Not installed here: ${r.data.missing_skills.join(', ')}.` : ''}`);
+    setDone(`Imported as ${r.data.name}.${r.data.missing_skills.length > 0 ? ` Not installed ${station ? `on ${station}` : 'here'}: ${r.data.missing_skills.join(', ')}.` : ''}`);
     await reload();
     if (browsing) await browse(browsing.repo);
   };
@@ -153,7 +155,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: LocalFl
     <section class="crew-import" aria-label="Import">
       {view && !view.connected ? (
         <p class="note">
-          Connect GitHub (github.com) for this fleet first. <ConnectGitHubLink fleet={fleet} />
+          Connect GitHub (github.com) for this fleet first. {own ? <ConnectGitHubLink fleet={own} /> : null}
         </p>
       ) : (
         <>
