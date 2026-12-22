@@ -389,6 +389,7 @@ type Service struct {
 	mooredLoaded bool
 	readySeen    map[string]string   // by session: the mooring seen ready to merge; under mooredMu
 	mooredPolls  map[string]polled   // by session
+	itemsSeen    map[itemOf]seenItem // what a launch's lookup was answered; under mooredMu
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
