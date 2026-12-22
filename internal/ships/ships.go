@@ -272,6 +272,10 @@ type Service struct {
 	Titling func(session string) bool
 	// Questions gives the pending questions of a ship's conversation, or of a crew boat's when crew is set, oldest first.
 	Questions func(session, crew string) []conversation.Item
+	// OpenHandle gives the ship's open answer handle for a Copilot call, when its --ui-server holds one.
+	OpenHandle func(session, toolCallID string) (conversation.AnswerHandle, bool)
+	// ServerAnswer sends an answer to a ship's open request through its --ui-server.
+	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
 	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
 	Outcomes  *outcomes.Writer

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -437,6 +438,7 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		if moored && len(stitched.Items) == 0 { // nothing to show: the no-conversation state
 			stitched.State = StateNone
 		}
+		stitched.Items = s.noAnswerChannel(session, crew, stitched.Items)
 		writeJSON(w, http.StatusOK, stitched)
 		return
 	}
@@ -449,7 +451,39 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status, v := s.pageOf(k, loc, before, page)
+	if p, ok := v.(Page); ok {
+		p.Items = s.noAnswerChannel(session, crew, p.Items)
+		v = p
+	}
 	writeJSON(w, status, v)
+}
+
+// noAnswerChannel flags each pending Copilot form that keys can't answer when the ship holds no handle for its call,
+// so the card shows read-only before a tap. A crew boat never has a handle. It flags copies: the reader's items stay as decoded.
+func (s *Service) noAnswerChannel(session, crew string, items []conversation.Item) []conversation.Item {
+	out := items
+	for i, it := range items {
+		q := it.Question
+		if q == nil || !q.Pending || q.Unanswerable != "" || q.ToolCallID == "" || len(q.Fields) == 0 || keysAnswer(q) {
+			continue
+		}
+		if _, open := s.OpenHandle(session, q.ToolCallID); open && crew == "" {
+			continue
+		}
+		if len(out) > 0 && &out[0] == &items[0] {
+			out = slices.Clone(items)
+		}
+		c := *q
+		c.Unanswerable = "Admiral can't answer this from here: the ship has no answer channel for this form"
+		out[i].Question = &c
+		conversation.LogUnanswerable(q.ToolCallID, c.Unanswerable)
+	}
+	return out
+}
+
+// keysAnswer is a one-field single choice with a key for each option, which the terminal's menu takes as it takes any question.
+func keysAnswer(q *conversation.Question) bool {
+	return len(q.Fields) == 1 && q.Fields[0].Kind == conversation.FieldChoice && len(q.Fields[0].Choices) <= 9
 }
 
 // pageOf reads one page of the conversation at loc; page carries the no-conversation default. An empty k is a read with no ship to remember.
@@ -571,8 +605,9 @@ type watch struct {
 	lastFind time.Time
 	// lastLocate and reset follow a Codex ship's recorded rollout: reset is set when the file switched and the client has not been told.
 	lastLocate time.Time
-	reset      bool // the file switched and the client has not been told
-	wasLive    bool // the last poll found the app-server observer serving this ship
+	reset      bool   // the file switched and the client has not been told
+	wasLive    bool   // the last poll found the app-server observer serving this ship
+	formCalls  string // the forms the server held open at the last poll, so a handle opening or closing re-sends their cards
 	subs       map[*server.Client]struct{}
 }
 
@@ -822,6 +857,13 @@ func (s *Service) poll(w *watch) {
 	if w.server != nil {
 		items = mergeLive(w.server.Changed(), items)
 	}
+	if w.server != nil {
+		if calls := w.server.FormCalls(); calls != w.formCalls {
+			w.formCalls = calls
+			items = mergeLive(s.pendingQuestions(w.session, w.crew), items)
+		}
+	}
+	items = s.noAnswerChannel(w.session, w.crew, items)
 	if fell && !reset && len(items) == 0 {
 		// Nothing to fall back to: the view must not keep the dead server's items, a pending question among them.
 		reset, items, w.reset = true, []conversation.Item{}, false

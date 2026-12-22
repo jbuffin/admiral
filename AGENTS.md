@@ -44,7 +44,7 @@ Read these when the task touches the area:
 
 - [`docs/agents/codebase.md`](docs/agents/codebase.md): the index of area files: one line per area saying what it covers and when to read it; open it to find the file for the part you're changing.
 - [`docs/agents/testing.md`](docs/agents/testing.md): what to test and at which layer, the test seams and `$ADMIRAL_HOME` isolation. Read it before writing or changing a test.
-- [`docs/agents/testing/fakes.md`](docs/agents/testing/fakes.md): the fake harnesses and their cue language, the test sources, fake `gh` and `tailscale`, and the faked LAN. Read it before writing a test that launches a ship or needs one of them.
+- [`docs/agents/testing/fakes.md`](docs/agents/testing/fakes.md): the fake harnesses and their cue language, the test sources, fake `tailscale` and the faked LAN (the fake `gh` is in `docs/agents/testing/fake-gh.md`). Read it before writing a test that launches a ship or needs one of them.
 - [`docs/bridge-protocol.md`](docs/bridge-protocol.md): the bridge WebSocket messages. Read it before changing the bridge or `web/src/bridgeLink.ts`.
 - [`docs/api.md`](docs/api.md): the HTTP and WebSocket shapes a client reads, starting with a ship's conversation. Read it before changing `internal/shipconv/` or a client of it.
 - [`docs/cli.md`](docs/cli.md): every `admiral` command and the setup answers file. Read it before changing `internal/cli/`.

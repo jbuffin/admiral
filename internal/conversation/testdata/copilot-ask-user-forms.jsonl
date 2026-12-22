@@ -1,0 +1,12 @@
+{"message":"Which color should the badge be?","requestedSchema":{"type":"object","properties":{"color":{"type":"string","title":"Color","enum":["red","blue"]}},"required":["color"]}}
+{"message":"Choose a size and a label.","requestedSchema":{"type":"object","properties":{"size":{"type":"string","title":"Size","oneOf":[{"const":"s","title":"Small"},{"const":"l","title":"Large"}],"default":"s"},"label":{"type":"string","title":"Label"}},"required":["size"]}}
+{"message":"Should the cache be cleared?","requestedSchema":{"type":"object","properties":{"clear":{"type":"boolean","title":"Clear it"}},"required":["clear"]}}
+{"message":"Describe the change in a sentence.","requestedSchema":{"type":"object","properties":{"summary":{"type":"string","title":"Summary"}}}}
+{"message":"How many workers?","requestedSchema":{"type":"object","properties":{"workers":{"type":"integer","title":"Workers"}},"required":["workers"]}}
+{"message":"Which checks should run?","requestedSchema":{"type":"object","properties":{"checks":{"type":"array","title":"Checks","items":{"type":"string","enum":["lint","unit","e2e"]}}},"required":["checks"]}}
+{"message":"Which checks should run?","requestedSchema":{"type":"object","properties":{"checks":{"type":"array","title":"Checks","items":{"anyOf":[{"const":"lint","title":"Lint"},{"const":"unit","title":"Unit"}]}}}}}
+{"message":"Set the ratio.","requestedSchema":{"type":"object","properties":{"ratio":{"type":"number","title":"Ratio"},"note":{"type":"string"}},"required":["ratio"]}}
+{"message":"Pick one.","requestedSchema":{"properties":{"mode":{"type":"string","enum":["fast","slow"]},"verbose":{"type":"boolean"}}}}
+{"question":"Which branch?","choices":["main","next"],"allow_freeform":true}
+{"message":"Describe the target.","requestedSchema":{"type":"object","properties":{"target":{"type":"object","title":"Target","properties":{"host":{"type":"string"}}}}}}
+{"message":"List the targets.","requestedSchema":{"type":"object","properties":{"name":{"type":"string"},"targets":{"type":"array","title":"Targets","items":{"type":"object"}}}}}
