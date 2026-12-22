@@ -223,29 +223,31 @@ func TestTranscriptCall(t *testing.T) {
 		}
 		return argv("%1", transcriptCall("%1", event, p, now))
 	}
-	got := call("SessionStart", `{"transcript_path":"`+drive+`/h/.claude/projects/p/a.jsonl","source":"startup","cwd":"/x"}`)
-	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 startup " + drive + "/h/.claude/projects/p/a.jsonl"}
+	file := filepath.FromSlash(drive + "/h/.claude/projects/p/a.jsonl")
+	inJSON := func(p string) string { return strings.ReplaceAll(filepath.FromSlash(p), `\`, `\\`) }
+	got := call("SessionStart", `{"transcript_path":"`+inJSON(file)+`","source":"startup","cwd":"/x"}`)
+	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 startup " + file}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("call = %q, want %q", got, want)
 	}
 	// A clear carries the transcript's size at the hook, 0 for one not written yet.
-	if got := call("SessionStart", `{"transcript_path":"`+drive+`/h/.claude/projects/p/a.jsonl","source":"clear"}`); got == nil || got[5] != "1700000000000000005,0 clear "+drive+"/h/.claude/projects/p/a.jsonl" {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(file)+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,0 clear "+file {
 		t.Errorf("a clear of a missing transcript wrote %q, want the stamp ,0", got)
 	}
 	written := filepath.Join(t.TempDir(), "b.jsonl")
 	if err := os.WriteFile(written, []byte("{}\n{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("SessionStart", `{"transcript_path":"`+filepath.ToSlash(written)+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,6 clear "+filepath.ToSlash(written) {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(written)+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,6 clear "+written {
 		t.Errorf("a clear of a 6-byte transcript wrote %q, want the stamp ,6", got)
 	}
-	if got := call("SessionStart", `{"transcript_path":"`+drive+`/p/a.jsonl","source":"a b"}`); got == nil || !strings.Contains(got[5], " unknown ") {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(drive+"/p/a.jsonl")+`","source":"a b"}`); got == nil || !strings.Contains(got[5], " unknown ") {
 		t.Errorf("a source that is not a safe token is stored as unknown, got %q", got)
 	}
 	for name, c := range map[string][2]string{
-		"another event": {"Stop", `{"transcript_path":"` + drive + `/p/a.jsonl"}`},
+		"another event": {"Stop", `{"transcript_path":"` + inJSON(drive+"/p/a.jsonl") + `"}`},
 		"relative":      {"SessionStart", `{"transcript_path":"p/a.jsonl"}`},
-		"newline":       {"SessionStart", `{"transcript_path":"` + drive + `/p/a\n.jsonl"}`},
+		"newline":       {"SessionStart", `{"transcript_path":"` + inJSON(drive+"/p/a") + `\n.jsonl"}`},
 	} {
 		if got := call(c[0], c[1]); got != nil {
 			t.Errorf("%s: wrote %q, want nothing", name, got)

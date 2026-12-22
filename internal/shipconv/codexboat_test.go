@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -21,7 +22,7 @@ func (f *fixture) liveBoat(ship *liveFake) *liveFake {
 	f.t.Helper()
 	boat := newLiveFakeIn(f.t, ship.dir, "b.sock")
 	boat.setLoaded(otherThread)
-	boat.facts = map[string]string{otherThread: `,"cwd":"` + f.dir + `"`}
+	boat.facts = map[string]string{otherThread: `,"cwd":"` + strings.ReplaceAll(f.dir, `\`, `\\`) + `"`}
 
 	f.mu.Lock()
 	f.boats["s"] = []string{"mate"}
@@ -66,7 +67,7 @@ func liveShipAndBoat(t *testing.T, stub func(f *fixture)) (f *fixture, ship, boa
 	f = newFixture(t)
 	ship = newLiveFake(t)
 	f.liveShip(ship, false)
-	ship.facts = map[string]string{liveThread: `,"cwd":"` + f.dir + `"`}
+	ship.facts = map[string]string{liveThread: `,"cwd":"` + strings.ReplaceAll(f.dir, `\`, `\\`) + `"`}
 	boat = f.liveBoat(ship)
 	if stub != nil {
 		stub(f)

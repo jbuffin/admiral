@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -72,6 +73,9 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 }
 
 func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the login hint is written as a POSIX shell command")
+	}
 	pinLoginGOOS(t, "darwin")
 	home := t.TempDir()
 	testexe.SetHome(t, home)

@@ -82,7 +82,7 @@ func TestStartedSessionReadsTheThreadACodexShipResumed(t *testing.T) {
 
 func TestBindIgnoresASessionFlagInThePrompt(t *testing.T) {
 	const other = "11111111-2222-4333-8444-555555555555"
-	otherPath := "/cfg/projects/zz/" + other + ".jsonl"
+	otherPath := bindCfg + "/projects/zz/" + other + ".jsonl"
 	for _, flag := range []string{"--resume", "--session-id"} {
 		cmd := "'/bin/claude' '" + flag + "' '" + bindID + "' '--' 'file it; --session-id " + other + "'"
 		if _, _, ok := BindFor("claude", "1 launch "+otherPath, cmd); ok {

@@ -51,7 +51,7 @@ func TestCloneLaunchRefusals(t *testing.T) {
 		status                int
 		msg                   string
 	}{
-		{"clone with dir", `{` + base + `,"dir":"` + root + `"}`, "", 400, "dir or clone, not both"},
+		{"clone with dir", `{` + base + `,"dir":"` + filepath.ToSlash(root) + `"}`, "", 400, "dir or clone, not both"},
 		{"a repo that has a checkout, from text", `{` + base + `,"text":"see https://github.com/acme/widget/issues/1"}`, "", 409, strings.Trim(string(inJSON), `"`)},
 		{"a repo that has a checkout, from an order's repo field", `{` + base + `,"source":"s","order_id":"o1"}`, "https://github.com/acme/widget", 409, strings.Trim(string(inJSON), `"`)},
 		{"the repo changed since the form showed it", `{` + base + `,"clone_repo":"github.com/acme/other","text":"https://github.com/acme/widget"}`, "", 409, "reopen the form"},

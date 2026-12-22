@@ -3,6 +3,7 @@ package launcher
 // Naming a Copilot ship's session at launch so its events.jsonl is known.
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestCopilotConversationAnchor(t *testing.T) {
 			t.Errorf("%s: flags = %q, want --session-id and a version 4 uuid", c.name, flags)
 			continue
 		}
-		want := [2]string{"transcript", "1700000000000000000 launch " + home + "/session-state/" + flags[1] + "/events.jsonl"}
+		want := [2]string{"transcript", "1700000000000000000 launch " + filepath.Join(home, "session-state", flags[1], "events.jsonl")}
 		if len(pane) != 1 || pane[0] != want {
 			t.Errorf("%s: pane options = %q, want %q", c.name, pane, want)
 		}
@@ -66,7 +67,7 @@ func TestACopilotResumeIsAcceptedAndAnchorsTheConversationItResumes(t *testing.T
 	if len(flags) != 2 || flags[0] != "--resume" || flags[1] != id {
 		t.Errorf("flags = %q, want --resume %s and no --session-id", flags, id)
 	}
-	want := [2]string{"transcript", "1700000000000000000 launch " + home + "/session-state/" + id + "/events.jsonl"}
+	want := [2]string{"transcript", "1700000000000000000 launch " + filepath.Join(home, "session-state", id, "events.jsonl")}
 	if len(pane) != 1 || pane[0] != want {
 		t.Errorf("pane options = %q, want %q", pane, want)
 	}

@@ -91,6 +91,9 @@ func (f *fixture) repo(rel string, remotes ...string) string {
 
 func (f *fixture) launched(fleet, harness, dir string, at time.Time) {
 	f.state.SetLastDir(fleet, harness, dir)
+	// A later launch must rank later, and a coarse clock can give two the same time.
+	for !time.Now().After(f.state.DirUsed(dir)) {
+	}
 	f.ships = append(f.ships, ships.Ship{Fleet: fleet, Harness: harness, Dir: dir, Status: ships.StatusUnderway, Launched: at.UTC().Format(time.RFC3339)})
 }
 
