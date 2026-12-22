@@ -41,8 +41,11 @@ export async function createTerminal(host: HTMLElement): Promise<Term> {
     },
   });
   // xterm.js sends CR for Shift+Enter as for Enter, so the harness would submit. Send a new line instead.
+  const windows = /Windows/.test(navigator.userAgent);
   term.attachCustomKeyEventHandler((e) => {
-    if (e.key !== 'Enter' || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return true;
+    // Windows pastes with Ctrl+V, which xterm.js would send to the pane as ^V and so cancel the browser's paste.
+    if (windows && e.keyCode === 86 && e.ctrlKey && !e.altKey && !e.metaKey) return false;
+    if(e.key !== 'Enter' || !e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return true;
     if (e.type === 'keydown') term.input(NEWLINE);
     e.preventDefault();
     return false;
