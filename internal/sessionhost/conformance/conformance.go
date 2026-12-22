@@ -54,6 +54,8 @@ type Subject struct {
 	DropViewers func(t *testing.T, pane sessionhost.PaneID)
 	// NoFocusReports says why the backend cannot tell which panes want focus reports, "" if it can.
 	NoFocusReports string
+	// NoTerminal says why a pane has no terminal, "" if it has one; its program then speaks over plain pipes.
+	NoTerminal string
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
@@ -61,17 +63,6 @@ type Factory func(t *testing.T) Subject
 
 // deadline is the one clock of a test: every wait ends by it.
 const deadline = 30 * time.Second
-
-// needTmux skips under -short and without tmux, like the copy in the sessionhost tests; PR CI runs -short and has no tmux.
-func needTmux(t *testing.T) {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("needs tmux: skipped under -short")
-	}
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Fatal("tmux is required:", err)
-	}
-}
 
 type tier struct {
 	name string
@@ -82,7 +73,6 @@ var modelTiers = []tier{{"options", options}, {"events", events}, {"lifecycle", 
 
 // Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {
-	needTmux(t)
 	runTiers(t, factory, buildPaneBot(t), append(slices.Clone(modelTiers), tier{"terminal", terminal}))
 }
 

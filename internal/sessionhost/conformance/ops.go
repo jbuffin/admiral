@@ -15,8 +15,8 @@ import (
 func (r *rig) catShip(name string) ship {
 	r.t.Helper()
 	argv := []string{"cat"}
-	// A host with no screen echoes nothing to read, and Windows has no cat.
-	if r.noProgram != "" {
+	// Without a screen or a terminal nothing echoes to read, and Windows has no cat.
+	if r.noProgram != "" || r.noTerminal != "" {
 		argv = []string{r.bot, filepath.Join(r.t.TempDir(), "gate")}
 	}
 	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: argv})
@@ -108,6 +108,7 @@ func ops(t *testing.T, factory Factory, bot string) {
 			}
 		}
 		r.needProgram()
+		r.needTerminal()
 		if err := r.h.Paste(r.ctx, s.pane, "ab", true); err != nil {
 			t.Fatalf("Paste: %v", err)
 		}
@@ -123,7 +124,7 @@ func ops(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "a pasted message keeps its lines", factory, bot, func(t *testing.T, r *rig) {
-		if r.noProgram == "" && r.typed == nil {
+		if r.noProgram == "" && r.noTerminal == "" && r.typed == nil {
 			t.Skip("a terminal reads this: the terminal tier reads what arrives there")
 		}
 		record := filepath.Join(t.TempDir(), "typed")

@@ -2,9 +2,11 @@
 package conptyhost_test
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -45,13 +47,39 @@ func (s *serving) dial(context.Context) (net.Conn, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	host := s.host
-	s.conns = append(s.conns, server)
+	w := &watched{Conn: server}
+	s.conns = append(s.conns, w)
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		host.ServeConn(context.Background(), server)
+		host.ServeConn(context.Background(), w)
 	}()
 	return client, nil
+}
+
+// watched notes whether a connection asked to join a pane.
+type watched struct {
+	net.Conn
+	joined atomic.Bool
+}
+
+func (w *watched) Read(b []byte) (int, error) {
+	n, err := w.Conn.Read(b)
+	if bytes.Contains(b[:n], []byte(`"op":"join"`)) {
+		w.joined.Store(true)
+	}
+	return n, err
+}
+
+// dropJoins cuts the connections that joined a pane and leaves the rest.
+func (s *serving) dropJoins() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		if w := c.(*watched); w.joined.Load() {
+			_ = w.Close()
+		}
+	}
 }
 
 // drop cuts every connection and leaves the host running.
@@ -84,15 +112,16 @@ func client(t *testing.T, dial func(context.Context) (net.Conn, error)) sessionh
 	return h
 }
 
-func TestConformanceModel(t *testing.T) {
-	conformance.RunModelPrograms(t, func(t *testing.T) conformance.Subject {
+func TestConformance(t *testing.T) {
+	conformance.Run(t, func(t *testing.T) conformance.Subject {
 		s := newServing(t)
 		return conformance.Subject{
 			Host:  client(t, s.dial),
 			Crash: s.crash,
 			// The host hands out ids, so one it has not reached is a live one made longer.
-			Missing:   func(live sessionhost.PaneID) sessionhost.PaneID { return live + "999999" },
-			NoProgram: "plain pipes have no screen to capture",
+			Missing:     func(live sessionhost.PaneID) sessionhost.PaneID { return live + "999999" },
+			NoTerminal:  "plain pipes are no terminal",
+			DropViewers: func(*testing.T, sessionhost.PaneID) { s.dropJoins() },
 		}
 	})
 }

@@ -37,6 +37,14 @@ type rig struct {
 	selectWindow     func(*testing.T, sessionhost.PaneID)
 	dropViewers      func(*testing.T, sessionhost.PaneID)
 	noFocusReports   string
+	noTerminal       string
+}
+
+func (r *rig) needTerminal() {
+	r.t.Helper()
+	if r.noTerminal != "" {
+		r.t.Skip(r.noTerminal)
+	}
 }
 
 func (r *rig) needFocus() {
@@ -63,7 +71,8 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 		end: s.End, goneFrom: s.Missing, noProgram: s.NoProgram, typed: s.Typed,
 		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, stranger: s.Stranger, hold: s.Hold,
 		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows,
-		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports}, cancel
+		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports,
+		noTerminal: s.NoTerminal}, cancel
 }
 
 // newRig runs the host and waits until it has read once.
