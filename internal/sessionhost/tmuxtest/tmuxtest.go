@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Fake runs the real tmux, and only on a socket under its test's home.
@@ -41,23 +43,25 @@ if [ -e "$sock.linger" ]; then
 	(while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done) &
 	exit 0
 fi
+# A hang's sleeps keep off the call's pipes, so killing a hung call frees them at once.
 if [ -e "$sock.hang" ]; then
 	: >"$sock.blocked"
-	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+	while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done
 fi
 for a in "$@"; do
 	if [ -f "$sock.fail-$a" ]; then cat "$sock.fail-$a" >&2; exit 1; fi
+	if [ -f "$sock.once-$a" ]; then cat "$sock.once-$a" >&2; rm -f "$sock.once-$a"; exit 1; fi
 	if [ -e "$sock.hang-$a" ]; then
 		: >"$sock.blocked"
 		echo x >>"$sock.attempts-$a"
 		if [ -p "$sock.notify" ]; then echo x >"$sock.notify"; fi
-		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done
 	fi
 done
 if [ -e "$sock.mute" ]; then
 	case " $* " in *" -C "*)
 		: >"$sock.blocked"
-		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05; done ;;
+		while [ -d "$home" ] && [ ! -e "$sock.gate" ]; do sleep 0.05 </dev/null >/dev/null 2>&1; done ;;
 	esac
 fi
 exec @TMUX@ "$@"
@@ -76,9 +80,7 @@ func New(t testing.TB, home string) *Fake {
 		t.Fatal(err)
 	}
 	body := strings.NewReplacer("@HOME@", quote(home), "@TMUX@", quote(real)).Replace(script)
-	if err := os.WriteFile(f.Path, []byte(body), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, f.Path, body)
 	t.Cleanup(func() {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -117,6 +119,12 @@ func (f *Fake) Mute(sock string) { f.t.Helper(); f.arm(sock, ".mute", "") }
 func (f *Fake) FailCommand(sock, command, stderr string) {
 	f.t.Helper()
 	f.arm(sock, ".fail-"+command, stderr+"\n")
+}
+
+// FailCommandOnce is FailCommand for only the next call on sock that has command among its arguments.
+func (f *Fake) FailCommandOnce(sock, command, stderr string) {
+	f.t.Helper()
+	f.arm(sock, ".once-"+command, stderr+"\n")
 }
 
 // HangCommand is Hang for the calls on sock that run command.

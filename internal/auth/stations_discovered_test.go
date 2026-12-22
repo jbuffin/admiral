@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 // The tailnet Macs Add a station can offer, and the Online check it shares with the add itself.
@@ -228,9 +229,8 @@ func TestDiscoveredLeavesOutPairedStations(t *testing.T) {
 func TestDiscoveredLeavesOutMachinesThatDoNotAnswerAsAdmiral(t *testing.T) {
 	d := newDiscovery(t)
 	good, _ := d.mac("good")
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
-	d.urls[d.machine("printer")] = closed.URL
+	offline := testnet.DroppedURL(t)
+	d.urls[d.machine("printer")] = offline
 	for short, status := range map[string]int{"nas": http.StatusNotFound, "locked": http.StatusUnauthorized} {
 		_, o := d.mac(short)
 		o.versionStatus = status

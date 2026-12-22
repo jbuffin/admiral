@@ -109,11 +109,16 @@ func (r *liveRig) writeReport(t *testing.T, result string, prs ...string) {
 		rep["result"] = result
 	}
 	b, _ := json.Marshal(rep)
-	if err := os.WriteFile(path, b, 0o600); err != nil {
+	// Stamped before the rename: a pass between a write and its Chtimes would see two reports and ask GitHub twice.
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r.stamp = r.stamp.Add(time.Minute)
-	if err := os.Chtimes(path, r.stamp, r.stamp); err != nil {
+	if err := os.Chtimes(tmp, r.stamp, r.stamp); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -362,6 +367,8 @@ func TestAReturningShipIsStoppedNotMooredWhenItsCleanUpTurnEnds(t *testing.T) {
 	}
 	r.turn(t, "needs_you", "stop")
 	waitUntil(t, "the clean-up prompt at the ship's prompt", func() bool { return strings.Contains(r.pane(t), "Return to port") })
+	// Admiral marks the pane working after it types the prompt, which would overwrite a turn set before.
+	waitUntil(t, "the clean-up prompt marked sent", func() bool { return r.options(t, "saltpaw")["returning"] == "sent" })
 	r.turn(t, "working", "")
 	r.turn(t, "needs_you", "stop")
 	r.gone(t, "the ship to be stopped")

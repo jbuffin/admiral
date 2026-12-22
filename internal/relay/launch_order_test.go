@@ -5,7 +5,6 @@ package relay_test
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/relay"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 var sentOrder = launcher.SentOrder{Text: "Mend the mainsail", Title: "Torn sail", URL: "https://github.com/acme/widget/issues/7",
@@ -207,10 +207,9 @@ func TestAnOrderLaunchWithNoAnswerKeepsTheOrder(t *testing.T) {
 	})
 	t.Run("unreachable", func(t *testing.T) {
 		t.Parallel()
-		closed := httptest.NewServer(http.NotFoundHandler())
-		closed.Close()
+		offline := testnet.DroppedURL(t)
 		o := &ownOrders{order: sentOrder}
-		bd := orderBoard(t, &station{url: closed.URL}, o, linkedToBarnacle())
+		bd := orderBoard(t, &station{url: offline}, o, linkedToBarnacle())
 		wantError(t, bd.launch(t, anOrder()), http.StatusBadGateway)
 		wantOutcome(t, o, "claim", "unanswered")
 	})

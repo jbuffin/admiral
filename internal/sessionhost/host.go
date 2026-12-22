@@ -492,7 +492,10 @@ func (h *Host) Run(ctx context.Context) {
 	}
 }
 
-func (h *Host) connect(ctx context.Context) error {
+// errNoPtyStart is a connect whose client could not open a pty for its first session, which a start can try again.
+var errNoPtyStart = errors.New("tmux could not open a terminal to start its server")
+
+func (h *Host) connect(ctx context.Context) (err error) {
 	args := []string{"-f", "/dev/null", "-S", h.sock, "-u"}
 	if h.noStart {
 		args = append([]string{"-N"}, args...)
@@ -500,6 +503,8 @@ func (h *Host) connect(ctx context.Context) error {
 	cmd := exec.CommandContext(ctx, h.tmux, append(args, "-C", "new-session", "-A", "-s", Internal, "tail", "-f", "/dev/null")...)
 	cmd.Dir = filepath.Dir(h.sock)
 	cmd.Env = h.env
+	var errOut strings.Builder
+	cmd.Stderr = &errOut
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -528,6 +533,9 @@ func (h *Host) connect(ctx context.Context) error {
 		h.stdin, h.rep = nil, nil
 		h.cmdMu.Unlock()
 		_ = cmd.Wait()
+		if strings.Contains(errOut.String(), noPty) {
+			err = errors.Join(err, errNoPtyStart)
+		}
 	}()
 
 	hook, err := h.bellHook()

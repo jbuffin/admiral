@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 type wsMessage struct {
@@ -491,9 +493,8 @@ func TestAStationRefusingTheBridgeIsAPlainHTTPAnswer(t *testing.T) {
 
 func TestAnOfflineStationsBridgeIsAGatewayError(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	msg := newBridgeBoard(t, &bridgeStation{url: srv.URL}).refused(t, bridgePath(bID, "saltpaw"), http.StatusBadGateway)
+	offline := testnet.DroppedURL(t)
+	msg := newBridgeBoard(t, &bridgeStation{url: offline}).refused(t, bridgePath(bID, "saltpaw"), http.StatusBadGateway)
 	if !strings.Contains(msg, "Barnacle") {
 		t.Errorf("the error %q doesn't name the station", msg)
 	}

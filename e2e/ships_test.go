@@ -744,6 +744,7 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 	if code, body := send(t, http.MethodPut, w.in.LocalURL+"/api/ships/"+a.Session+"/position", map[string]float64{"x": 0.4, "y": 0.4}); code/100 != 2 {
 		t.Fatalf("PUT position = %d: %s", code, body)
 	}
+	until(t, "state.json holding the position of "+a.Session, func() bool { return hasPosition(t, w.home, a.Session) })
 	w.mustTmux("kill-server")
 	w.in.waitShipsList(t, "no ships once tmux is gone", func(l []shipJSON) bool { return len(l) == 0 })
 	// Admiral reconnects, which starts a new server with its hidden session.
@@ -754,12 +755,29 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 		}
 		return true, ""
 	})
+	until(t, "state.json dropping the position of "+a.Session, func() bool { return !hasPosition(t, w.home, a.Session) })
 	w.mustTmux("new-session", "-d", "-s", a.Session, "sleep", "3600")
 	w.mustTmux("set-option", "-t", a.Session+":", "@admiral-name", a.Name)
 	list := w.in.waitShipsList(t, "the recreated session", func(l []shipJSON) bool { return len(l) == 1 })
 	if list[0].Position != nil {
 		t.Errorf("a ship that took a freed name has position %+v, want null", list[0].Position)
 	}
+}
+
+func hasPosition(t *testing.T, home, session string) bool {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(home, "state.json"))
+	if err != nil {
+		return false
+	}
+	var st struct {
+		Positions map[string]json.RawMessage `json:"positions"`
+	}
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatalf("state.json is not JSON: %v", err)
+	}
+	_, ok := st.Positions[session]
+	return ok
 }
 
 func TestUnreadableShipKeepsItsPositionAcrossRestart(t *testing.T) {

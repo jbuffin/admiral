@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 type call struct{ method, path, authorization, body string }
@@ -160,9 +161,8 @@ func TestAPositionForThisStationsOwnIDIsSavedHere(t *testing.T) {
 
 func TestAnOfflineStationsPositionWriteFails(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	code, body, local := put(t, srv.URL, positionPath(aID), position, "")
+	offline := testnet.DroppedURL(t)
+	code, body, local := put(t, offline, positionPath(aID), position, "")
 	if code < http.StatusBadGateway || len(local) != 0 {
 		t.Errorf("answered %d %s (local %+v), want a gateway error", code, body, local)
 	}

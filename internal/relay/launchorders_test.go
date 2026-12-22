@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 type launchRead struct{ method, name, query, body string }
@@ -189,9 +190,8 @@ func TestAnOfflineStationsLaunchReadIsAGatewayError(t *testing.T) {
 	for name, c := range launchReads() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			srv := httptest.NewServer(http.NotFoundHandler())
-			srv.Close()
-			bd := newBoard(t, &station{url: srv.URL})
+			offline := testnet.DroppedURL(t)
+			bd := newBoard(t, &station{url: offline})
 			msg := wantError(t, bd.send(t, c.method, c.at(bID), c.body), http.StatusBadGateway)
 			if !strings.Contains(msg, "Barnacle") {
 				t.Errorf("the error %q doesn't name the station", msg)

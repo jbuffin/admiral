@@ -341,6 +341,13 @@ func startAdmiralOnce(t *testing.T, home, listen string, env []string) (*instanc
 	// Admiral has stopped (a live Admiral would start a new tmux).
 	t.Cleanup(func() { killHomeTmux(home) })
 	t.Cleanup(in.Stop)
+	// A failure's cause is often only in Admiral's own log, which CI keeps nowhere else.
+	t.Cleanup(func() {
+		if t.Failed() {
+			lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
+			t.Logf("admiral stderr, last %d lines:\n%s", min(len(lines), 200), strings.Join(lines[max(0, len(lines)-200):], "\n"))
+		}
+	})
 
 	lines := make(chan string, 8)
 	go func() {

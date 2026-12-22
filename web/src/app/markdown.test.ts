@@ -269,6 +269,15 @@ describe('renderMarkdown: ship links in AdmiralBot replies', () => {
     expect(anchors(html)[0]).not.toContain('target=');
   });
 
+
+  it("links only the ship of the shown fleet's station when two stations have a fleet of that key", () => {
+    const studio = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+    const html = render('Saltpaw is up', [ship({ session: 'near-1', name: 'Saltpaw', fleet: 'zulu' }), ship({ session: 'far-1', name: 'Saltpaw', fleet: 'zulu', station: studio })], { fleet: `${studio}:zulu` });
+    expect(anchors(html)).toHaveLength(1);
+    expect(html).toContain(`href="/app/stations/${studio}/ships/far-1?fleet=harbor"`);
+    expect(html).not.toContain('near-1');
+  });
+
   it('links every occurrence, and the longer name wins over a name it begins', () => {
     const ships = [ship({ session: 'saltpaw', name: 'Saltpaw' }), ship({ session: 'saltpaw-ii', name: 'Saltpaw II' })];
     const html = render('Saltpaw II is on it, Saltpaw too, and Saltpaw again. Saltpawn is not a ship.', ships);

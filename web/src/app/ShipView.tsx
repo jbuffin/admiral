@@ -252,8 +252,7 @@ const openTab = (tabs: readonly Tab[]): Tab => {
 // `remote` is another station's ship: what only its own station can do is left out.
 function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; phone: boolean; remote: boolean }) {
   const hideTabBar = useHideTabBar(phone);
-  const tabs = remote ? TABS.filter((t) => t !== 'PR') : TABS;
-  const [tab, setTabNow] = useState<Tab>(() => openTab(tabs));
+  const [tab, setTabNow] = useState<Tab>(() => openTab(TABS));
   const [crew, setCrewNow] = useState<string | null>(() => crewFromSearch(loc.value.search));
   // Boarding focuses the message box once: moving between tabs or boats afterwards is not a boarding.
   const moved = useRef(tab !== 'Conversation' || crew !== null);
@@ -287,7 +286,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
   const box = useComposer(target, conv);
   useSeenOnLeave(ship);
   const moored = ship.status === 'moored';
-  const summary = remote ? null : prSummary(ship.prs, ship);
+  const summary = prSummary(ship.prs, ship);
   const count = openCount(ship.prs);
   const running = runningAgents(ship);
   const Heading = title ? 'h1' : 'h2';
@@ -338,7 +337,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       {ship.crew.length > 0 ? <Flotilla ship={ship} picked={boatName ?? null} pick={setCrew} /> : null}
       <div class="view-tabs-row">
         <div role="tablist" class="view-tabs" aria-label={`${ship.name} views`}>
-          {tabs.map((t) => (
+          {TABS.map((t) => (
             <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls="view-panel" class="view-tab" onClick={() => setTab(t)}>
               {t}
               {t === 'PR' && count > 0 ? <span class="tab-count">{count}</span> : null}
@@ -371,7 +370,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
               />
               )}
             </div>
-            {remote ? null : <ShipInboxCue ship={ship} phone={phone} />}
+            <ShipInboxCue ship={ship} phone={phone} />
             <Composer target={target} box={box} interrupt={false} focus={!moved.current && !boat && !anchored && !moored && hasConversationAdapter(ship.harness)} primary onFocusChange={hideTabBar} />
           </>
         ) : tab === 'Terminal' ? (
@@ -459,7 +458,7 @@ export function ShipView({ address, title, phone }: { address: ShipAddress; titl
   return (
     <main class="panel ship-main-view">
       <ShipTabs key={shipKey(address)} ship={ship} title={title} phone={phone} remote={remote} />
-      {remote ? null : <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />}
+      <ShipInboxRail key={`rail-${shipKey(address)}`} ship={ship} phone={phone} />
     </main>
   );
 }

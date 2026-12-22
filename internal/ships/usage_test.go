@@ -32,6 +32,8 @@ func newUsageRig(t *testing.T) *usageRig {
 		Outcomes: w,
 		Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return &config.Config{} }},
 	}
+	// Runs before the outcome log closes: a usage read still going would log through a finished test.
+	t.Cleanup(r.s.settleWG.Wait)
 	return r
 }
 

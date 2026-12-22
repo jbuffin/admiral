@@ -12,8 +12,10 @@ const REMOTE = `/api/v1/stations/${STUDIO}/fleets/zulu`;
 const ORDERS = { checks: [], guidance: '', preset: 'work', sentences: [{ field: 'ships', sentence: 'Ships ask first.' }], overridden: [] };
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
-test("turns off Copy and the Limits links on another station's standing orders", async () => {
+test("copies another station's standing orders to that station's other fleets, and turns off the Limits links", async () => {
   const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor'), fleet('yankee', 'Far reef')];
+  server.answers[`${REMOTE}/standing-orders/copy`] = { ...ORDERS, loosens: [] };
   server.answers[`${REMOTE}/standing-orders`] = ORDERS;
   // This station's zulu has no judge; the other station's says nothing about it.
   server.answers['/api/v1/harness-capabilities'] = { fleets: [{ key: 'zulu', name: 'Westwind', harnesses: [], judge: { harness: null } }] };
@@ -28,13 +30,21 @@ test("turns off Copy and the Limits links on another station's standing orders",
   const { capabilitiesLoaded } = await import('./capabilities');
   await vi.waitFor(() => expect(capabilitiesLoaded.value).toBe(true));
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
-  expect(button('Copy to another fleet').disabled).toBe(true);
+  expect(button('Copy to another fleet').disabled).toBe(false);
   expect(button('Ships ask first.').disabled).toBe(true);
   expect(screen.queryByRole('link', { name: 'Ships ask first.' })).toBeNull();
-  expect(screen.getAllByText('Only on Studio itself')).toHaveLength(2);
+  expect(screen.getAllByText('Only on Studio itself')).toHaveLength(1);
+
   fireEvent.click(button('Copy to another fleet'));
-  expect(screen.queryByRole('combobox', { name: 'Copy to' })).toBeNull();
-  expect(server.sent.filter((r) => r.includes('/copy'))).toEqual([]);
+  const targets = screen.getByRole('combobox', { name: 'Copy to' });
+  expect([...targets.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['Far reef']);
+  fireEvent.click(button('Copy'));
+  const configReads = server.count(`GET /api/v1/stations/${STUDIO}/config`);
+  fireEvent.click(button('Replace Far reef’s'));
+  await vi.waitFor(() => expect(screen.getByText('Copied to Far reef.')).toBeTruthy());
+  expect(server.sent.filter((r) => r.includes('/copy'))).toEqual([`POST ${REMOTE}/standing-orders/copy`]);
+  // That station's config is where the target's orders live, so it is read again.
+  expect(server.count(`GET /api/v1/stations/${STUDIO}/config`)).toBeGreaterThan(configReads);
 });
 
 test("offers only the fleet's Hold fire on another station's fleet", async () => {

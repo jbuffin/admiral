@@ -2,6 +2,7 @@
 import { render, screen } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { ship } from './testStations';
 import { askedStudio, AWAY, boot, dock, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 
 afterEach(stopAll);
@@ -47,5 +48,21 @@ describe('an offline station', () => {
     expect(await screen.findByText('Far sweep')).toBeTruthy();
     expect(screen.queryByText(OFFLINE_LINE)).toBeNull();
     expect(server.count(`GET ${ROUTINES}`)).toBeGreaterThan(0);
+  });
+});
+
+describe("a run of another station's routine", () => {
+  const launched = { id: 'run-1', at: '2026-01-02T03:04:05Z', routine: 'r1', outcome: 'launched', ship: 'calm-otter' };
+
+  test("names that station's ship and links to its ship view, not a same-session ship here", async () => {
+    const { server, ...page } = await show();
+    server.answers[`${ROUTINES}/r1/runs`] = { runs: [launched] };
+    page.link.ships.value = [ship(undefined, 'calm-otter', 'Nearby'), ship(STUDIO, 'calm-otter', 'Faraway')];
+    page.router.go('/app/routines/r1', `?fleet=${AWAY}`);
+    await screen.findByText(/Launched/);
+    const link = await screen.findByRole('link', { name: /Faraway/ });
+    expect(link.textContent).toBe('Launched Faraway');
+    expect(link.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/ships/calm-otter(\\?|$)`));
+    expect(screen.queryByText(/Nearby/)).toBeNull();
   });
 });

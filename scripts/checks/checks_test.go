@@ -177,6 +177,8 @@ func executableWriteBad() map[string]string {
 		dir := []string{"cmd", "e2e", "internal/ships", "internal/probes"}[i%4]
 		files[fmt.Sprintf("%s/s%02d_test.go", dir, i+1)] = "package a\n\nvar _ = " + call + "\n"
 	}
+	// A helper package that tests import writes its fakes in a plain .go file.
+	files["internal/fakes/fakes.go"] = "package fakes\n\nvar _ = os.WriteFile(p, b, 0o7" + "00)\n\nfunc New(t testing.TB) {}\n\nimport \"testing\"\n"
 	return files
 }
 
@@ -314,6 +316,16 @@ var checkCases = []check{
 		clean: map[string]string{
 			"e2e/a_test.go": ownClockClean,
 			"internal/x.go": strings.Join(ownClockBad, "\n") + "\n",
+		},
+	},
+	{
+		name: "closed-test-server",
+		hint: "for an offline address use testnet.DroppedURL (internal/testnet), not a closed httptest.Server: another test can take its freed port",
+		bad:  map[string]string{"internal/a_test.go": "package a\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tsrv.Close()\n}\n"},
+		want: "internal/a_test.go:4:",
+		clean: map[string]string{
+			"internal/a_test.go": "package a\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tt.Cleanup(srv.Close)\n\tother.Close()\n}\n",
+			"internal/b.go":      "package b\n\nfunc f() {\n\tsrv := httptest.NewServer(h)\n\tsrv.Close()\n}\n",
 		},
 	},
 	{

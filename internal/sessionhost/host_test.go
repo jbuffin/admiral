@@ -32,9 +32,10 @@ func TestBellsAndPaneDeath(t *testing.T) {
 	run("set-option", "-p", "-t", "killed:", "remain-on-exit", "on")
 	run("set-option", "-t", "bell:", "@admiral-name", "Bell")
 	listed := time.Now().Add(10 * time.Second)
-	for len(h.Sessions()) < 1 {
+	// Both, or the killed pane could die before the host first sees it, and a death it never watched is no event.
+	for len(h.Sessions()) < 2 {
 		if time.Now().After(listed) {
-			t.Fatal("the host never listed the bell session")
+			t.Fatal("the host never listed the bell and killed sessions")
 		}
 		time.Sleep(testPoll)
 	}

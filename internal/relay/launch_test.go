@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 const started = `{"session":"saltpaw","name":"Saltpaw"}`
@@ -393,11 +394,10 @@ func TestALaunchDoesNotUseTheShortTimeout(t *testing.T) {
 
 func TestALaunchForAStationThatCannotBeAskedSaysSo(t *testing.T) {
 	t.Parallel()
-	closed := httptest.NewServer(http.NotFoundHandler())
-	closed.Close()
+	offline := testnet.DroppedURL(t)
 	joining := func(r *relay.Relay) {
 		stations := &paired{}
-		stations.set(auth.PairedStation{ID: bID, Name: "Barnacle", URL: closed.URL})
+		stations.set(auth.PairedStation{ID: bID, Name: "Barnacle", URL: offline})
 		r.Stations = stations
 	}
 	for name, c := range map[string]struct {
@@ -412,7 +412,7 @@ func TestALaunchForAStationThatCannotBeAskedSaysSo(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			bd := launchBoard(t, &station{url: closed.URL}, linkedToBarnacle(), c.set...)
+			bd := launchBoard(t, &station{url: offline}, linkedToBarnacle(), c.set...)
 			msg := wantError(t, bd.send(t, http.MethodPost, launchPath(c.target), launchBody(t, nil)), c.status)
 			if !strings.Contains(msg, c.says) {
 				t.Errorf("the error %q doesn't say %q", msg, c.says)

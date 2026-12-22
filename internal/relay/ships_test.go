@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 const (
@@ -464,9 +465,8 @@ func TestAShipRoutesRedirectIsNotFollowed(t *testing.T) {
 
 func TestAnOfflineStationsShipRouteIsAGatewayError(t *testing.T) {
 	t.Parallel()
-	srv := httptest.NewServer(http.NotFoundHandler())
-	srv.Close()
-	bd := newBoard(t, &station{url: srv.URL})
+	offline := testnet.DroppedURL(t)
+	bd := newBoard(t, &station{url: offline})
 	msg := wantError(t, bd.send(t, http.MethodGet, shipRoute(bID, "conversation"), ""), http.StatusBadGateway)
 	if !strings.Contains(msg, "Barnacle") {
 		t.Errorf("the error %q doesn't name the station", msg)

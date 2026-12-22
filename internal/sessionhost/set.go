@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -232,6 +233,7 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 	h := m.host
 	sock := h.sock
 	defer r.markFirst() // a loop that never attempted must not hold Ensure or Run's gate
+	starts := 1
 	for ctx.Err() == nil {
 		h.noStart = noStart
 		err := h.connect(ctx)
@@ -249,6 +251,15 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 			break
 		}
 		res, perr := s.probe(ctx, sock)
+		if res == probeNone && !noStart && errors.Is(err, errNoPtyStart) && starts < spawnTries {
+			log.Printf("admiral: tmux could not open a terminal to start %s (try %d of %d)", sock, starts, spawnTries)
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Duration(starts) * 100 * time.Millisecond):
+			}
+			starts++
+			continue
+		}
 		if res == probeNone {
 			// Gone is published before the member can start again, so a later Resumed never precedes it.
 			s.mu.Lock()

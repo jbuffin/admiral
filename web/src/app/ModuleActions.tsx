@@ -13,7 +13,7 @@ import {
 } from "./api";
 import { Actions, Button } from "./Button";
 import { fleetRef, type SourceAddress } from "./fleetAddress";
-import { fleets, fleetSearch } from "./fleets";
+import { fleets, fleetSearch, remoteConfigs } from "./fleets";
 import { LaunchForm } from "./LaunchDialog";
 import { openableRow } from "./modules";
 import { durationLabel, MAX_DURATION, parseDuration, toHHMM } from "./moduleView";
@@ -22,7 +22,13 @@ import { Sheet, useCancelFocus } from "./Sheet";
 import { isWebUrl, showResult } from "./ToastRegion";
 import { MoreMenu } from "./MoreMenu";
 import { otherStation, shipPath } from './shipAddress';
-import { OnlyThere } from './OnlyThere';
+
+/** The fleet's full config on the station the module is on; a summary has no docks. */
+const configOf = (station: string | undefined, key: string) => {
+  if (!station) return fleets.value.find((f) => f.key === key);
+  const cfg = remoteConfigs.value[station]?.find((f) => f.key === key);
+  return cfg && { ...cfg, station };
+};
 
 type Values = Record<string, string | string[]>;
 type Run = {
@@ -180,7 +186,7 @@ export function useModuleActions(
     const r = await fetchLaunchTarget(source, row, action.id);
     settle(row);
     if (!r.ok) return failed(action, row, r.error);
-    if (!fleets.value.some((f) => f.key === r.data.fleet))
+    if (!configOf(away, r.data.fleet))
       return failed(action, row, `Fleet ${r.data.fleet} is not available.`);
     setLaunch(r.data);
   };
@@ -239,7 +245,6 @@ export function useModuleActions(
     press: (target, action) => {
       if (!openableRow(target.id) || !openableRow(action.id)) return;
       const kind = builtinOf(action);
-      if (kind === "launch" && away) return;
       const key = targetKey(target);
       if (kind === "open" || pending[key] || runs[key]) return;
       if (!enabledFor(kind, blocked)) return;
@@ -254,7 +259,7 @@ export function useModuleActions(
     },
   };
 
-  const fleet = launch && fleets.value.find((f) => f.key === launch.fleet);
+  const fleet = launch && configOf(away, launch.fleet);
   const element = launch && fleet ? (
     <LaunchForm
       fleet={fleet}
@@ -333,7 +338,6 @@ export function ModuleActions({
               {a.label}
             </a>
           ) : null;
-        if (kind === "launch" && ctl?.away) return <OnlyThere key={a.id} class={cls(a)} label={a.label} station={ctl.away} />;
         const running = run?.phase === "running" && run.action === a.id;
         return (
           <button
