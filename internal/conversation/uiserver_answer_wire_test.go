@@ -6,12 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 // Captured from Copilot CLI 1.0.128, long fields cut.
@@ -166,7 +168,7 @@ func observeOwned(t *testing.T, port int, r *conversation.ServerReader) (done <-
 	t.Cleanup(cancel)
 	ch := make(chan error, 1)
 	go func() {
-		ch <- conversation.ObserveUIServerChecked(ctx, port, wireSession, r, func() bool { return true })
+		ch <- conversation.ObserveUIServerChecked(ctx, port, wireSession, r, func(netip.AddrPort) proctree.Owner { return proctree.OwnerPane })
 	}()
 	return ch, cancel
 }
@@ -602,7 +604,7 @@ func TestAnswerIsRefusedWhenTheOwnershipCheckSaysNo(t *testing.T) {
 	r := conversation.NewServerReader(conversation.Options{Harness: "copilot"})
 	done := make(chan error, 1)
 	go func() {
-		done <- conversation.ObserveUIServerChecked(context.Background(), p.port(), wireSession, r, func() bool { return false })
+		done <- conversation.ObserveUIServerChecked(context.Background(), p.port(), wireSession, r, func(netip.AddrPort) proctree.Owner { return proctree.OwnerOther })
 	}()
 	if !p.accept() {
 		t.Fatal("the client never connected")

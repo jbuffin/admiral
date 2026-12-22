@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/proctree"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/fakehost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -251,9 +252,6 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 }
 
 func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
-		t.Skip("no lsof")
-	}
 	for _, c := range []struct {
 		name             string
 		boatPID, shipPID int
@@ -264,6 +262,9 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 		{"only the ship's pane process listens", noProcess, os.Getpid(), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if !c.dialed && runtime.GOOS == "windows" {
+				t.Skip("Windows can't tell whose server this is without the pane's creation time, so it dials to read")
+			}
 			f := newFixture(t)
 			f.svc.owns = nil // the real check, over the pids the host gives
 			h := f.boatHost()
@@ -296,9 +297,6 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 }
 
 func TestCopilotShipUIServerIsStillCheckedAgainstTheShipsPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
-		t.Skip("no lsof")
-	}
 	f := newFixture(t)
 	f.svc.owns = nil
 	h := f.boatHost()
@@ -321,11 +319,14 @@ func TestCopilotBoatUIServerThatChangesHandsAfterTheDialGetsNoSession(t *testing
 	pane := f.copilotBoat(h, "mate", path, path, boatArgv(boatSid, srv.port())...)
 	var mu sync.Mutex
 	var checked []string
-	f.svc.owns = func(of string, _ int) bool {
+	f.svc.owns = func(of string, _ int, _ netip.AddrPort) proctree.Owner {
 		mu.Lock()
 		defer mu.Unlock()
 		checked = append(checked, of)
-		return len(checked) == 1
+		if len(checked) == 1 {
+			return proctree.OwnerPane
+		}
+		return proctree.OwnerOther
 	}
 	sub := dial(t, serve(t, f))
 

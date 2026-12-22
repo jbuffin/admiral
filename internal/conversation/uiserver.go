@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 // ServerReader builds a conversation from the events a Copilot --ui-server pushes. It holds what the
@@ -151,11 +154,11 @@ func ObserveUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 // ObserveUIServerChecked is ObserveUIServer with verify run once connect has succeeded and before the session id
 // is sent. If it says no, the connection is dropped and the error is returned. If it says yes, r.Answer sends
 // over this connection when, and only when, it is called.
-func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func() bool) error {
+func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func(client netip.AddrPort) proctree.Owner) error {
 	return observeUIServer(ctx, port, sessionID, r, verify, handshakeWait)
 }
 
-func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerReader, verify func() bool, wait time.Duration) error {
+func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerReader, verify func(client netip.AddrPort) proctree.Owner, wait time.Duration) error {
 	d := net.Dialer{Timeout: wait}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
@@ -171,7 +174,7 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	if err := c.call(br, "connect", map[string]any{}, r, wait); err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	if verify != nil && !verify() {
+	if verify != nil && verify(netip.AddrPort{}) != proctree.OwnerPane {
 		return errors.New("the listener is not the ship's own")
 	}
 	// disableResume keeps the server from recording a resume of a session the engineer is in.

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -19,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
+	"github.com/jbuffin/admiral/internal/proctree"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -56,7 +58,7 @@ type Service struct {
 	ship   func(session string) (ships.Ship, bool)
 	option func(sh ships.Ship) (raw, startCmd, configDir string, ok bool)
 	home   func(fleet, harness string) (string, bool)                        // a fleet's config dir for a harness
-	owns   func(pane string, port int) bool                                  // whether the pane's own Copilot listens on port
+	owns   func(pane string, port int, client netip.AddrPort) proctree.Owner // stands in for ownsPort's real check
 	crew   func(sh ships.Ship, name string) (sessionhost.Crew, string, bool) // the boat and its fleet's config dir for the boat's harness
 
 	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.

@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 func TestUIServerPortIsReadFromTheStartCommand(t *testing.T) {
@@ -332,7 +334,7 @@ func TestCopilotOnlyAShipStartedWithAUIServerIsObserved(t *testing.T) {
 
 func TestCopilotUIServerOfAnotherProcessIsNeverDialed(t *testing.T) {
 	f := newFixture(t)
-	f.svc.owns = func(string, int) bool { return false }
+	f.svc.owns = ownedBy(proctree.OwnerOther)
 	path := f.seedCopilot()
 	srv := newFakeUIServer(t)
 	f.uiServerShip("pilot", path, srv.port())

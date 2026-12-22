@@ -4,6 +4,7 @@ package shipconv
 
 import (
 	"context"
+	"net/netip"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -36,10 +37,10 @@ func (s *Service) observe(ctx context.Context, pane, sessionID string, port int,
 	first, most := orDefault(s.uiRetry, time.Second), 15*time.Second
 	wait := first
 	for ctx.Err() == nil {
-		if s.ownsPort(pane, port) {
+		if s.ownsPort(pane, port, netip.AddrPort{}) == proctree.OwnerPane {
 			began := time.Now()
 			// The listener is checked again after connect, before the session id goes out.
-			_ = conversation.ObserveUIServerChecked(ctx, port, sessionID, r, func() bool { return s.ownsPort(pane, port) })
+			_ = conversation.ObserveUIServerChecked(ctx, port, sessionID, r, func(client netip.AddrPort) proctree.Owner { return s.ownsPort(pane, port, client) })
 			if time.Since(began) > 10*time.Second {
 				wait = first
 			}
@@ -107,12 +108,15 @@ func (s *Service) panePID(pane string) (int, bool) {
 	return pid, err == nil
 }
 
-func (s *Service) ownsPort(pane string, port int) bool {
+// ownsPort judges the listener on port, or with a client address the server's end of that connection.
+func (s *Service) ownsPort(pane string, port int, client netip.AddrPort) proctree.Owner {
 	if s.owns != nil {
-		return s.owns(pane, port)
+		return s.owns(pane, port, client)
 	}
-	pid, ok := s.panePID(pane)
-	return ok && listenerBelongsTo(port, pid)
+	if pid, ok := s.panePID(pane); ok && listenerBelongsTo(port, pid) {
+		return proctree.OwnerPane
+	}
+	return proctree.OwnerOther
 }
 
 const probeWait = 5 * time.Second
