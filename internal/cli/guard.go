@@ -30,6 +30,9 @@ const mergeReason = "Autopilot ships never merge a pull request, and never chang
 const opaqueReason = "Autopilot ships run only commands the guard can read: no scripts run from a file or a pipe, " +
 	"no aliases, no gh extensions, and no reading the GitHub token."
 
+const powerShellReason = "PowerShell is refused in autopilot because Admiral can't check its commands. " +
+	"Use the Bash tool."
+
 const (
 	ruleGhPrReview    = "gh_pr_review"
 	ruleGhAPIEvent    = "gh_api_review_event"
@@ -54,6 +57,8 @@ const (
 	ruleGhUnknown   = "gh_unknown"
 	ruleGitAlias    = "git_shell_alias"
 	ruleTokenRead   = "token_read"
+
+	rulePowerShell = "powershell_tool"
 )
 
 func reasonFor(rule string) string {
@@ -65,6 +70,8 @@ func reasonFor(rule string) string {
 		return guardReason
 	case ruleShellScript, ruleShellAlias, ruleGhAlias, ruleGhExtension, ruleGhUnknown, ruleGitAlias, ruleTokenRead:
 		return opaqueReason
+	case rulePowerShell:
+		return powerShellReason
 	}
 	return mergeReason
 }
@@ -190,6 +197,8 @@ func guardDecision(raw []byte) (tool, rule string) {
 			return p.ToolName, rule
 		}
 		return p.ToolName, ""
+	case p.ToolName == "PowerShell" && hostGOOS == "windows":
+		return p.ToolName, rulePowerShell
 	case mcpMerges(p.ToolName):
 		return p.ToolName, ruleMcpMerge
 	case strings.Contains(p.ToolName, "pull_request_review"):
@@ -570,7 +579,14 @@ func (g guardCheck) readFile(name string) (string, bool) {
 		return "", false
 	}
 	if rest, ok := strings.CutPrefix(name, "~/"); ok {
-		name = filepath.Join(os.Getenv("HOME"), rest)
+		home := os.Getenv("HOME")
+		if home == "" && hostGOOS == "windows" {
+			return "", false
+		}
+		name = filepath.Join(home, rest)
+	}
+	if unmappable(hostGOOS, name) {
+		return "", false
 	}
 	if !filepath.IsAbs(name) {
 		if g.st.moved {

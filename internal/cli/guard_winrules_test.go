@@ -94,6 +94,9 @@ func TestWindowsGuardFoldsProgramNames(t *testing.T) {
 		cmdRow("xargs", `echo 5 | XARGS.EXE gh pr merge`, "gh_pr_merge"),
 		cmdRow("a runner", `TMUX.EXE new -d 'gh auth token'`, "token_read"),
 		cmdRow("tmux's default shell", `tmux set default-shell 'C:\Windows\System32\cmd.exe'`, wantRuleShellScript),
+		cmdRow("a token variable in another case", `echo $gh_token`, "token_read"),
+		cmdRow("printenv of a token in another case", `printenv Github_Token`, "token_read"),
+		cmdRow("a startup file in another case", `bash_env=x bash ok.sh`, wantRuleShellScript),
 		cmdRow("an HTTP client", `CURL.EXE -X POST http://127.0.0.1:8080/api/ships/x/merge`, "admiral_merge"),
 	})
 }
@@ -149,7 +152,7 @@ func TestMacAndLinuxGuardAnswersAreUnchanged(t *testing.T) {
 			var rows []guardTestCase
 			for _, cmd := range []string{
 				`start notepad`, `cmd //c dir`, `pwsh -File x.ps1`, `powershell -Command ls`, `wsl ls`, `./deploy.ps1`, `x.bat`,
-				`GH.EXE pr merge 5`, `GH.EXE auth token`, `ENV.EXE gh auth token`, `"C:\tools\gh.exe" auth token`,
+				`GH.EXE pr merge 5`, `GH.EXE auth token`, `ENV.EXE gh auth token`, `"C:\tools\gh.exe" auth token`, `echo $gh_token`, `printenv Github_Token`,
 			} {
 				rows = append(rows, cmdRow(cmd, cmd, wantAllowed))
 			}
@@ -189,11 +192,37 @@ func TestWindowsScoutGuardFoldsNames(t *testing.T) {
 	}
 }
 
+var otherShellScoutRows = []string{
+	`cmd`, `cmd //c dir`, `echo x | pwsh`, `env wsl ls`, `bash -c 'start notepad'`,
+	`"C:\Windows\System32\cmd.exe" //c dir`, `./BUILD.BAT`,
+}
+
+func TestWindowsScoutGuardRefusesAnotherShell(t *testing.T) {
+	guardOn(t, "windows")
+	r := newScoutRig(t)
+	rows := map[string]string{`grep cmd a.go`: wantAllowed, `cat build.cmd`: wantAllowed}
+	for _, cmd := range otherShellScoutRows {
+		rows[cmd] = "scout_command_runner"
+	}
+	for cmd, want := range rows {
+		t.Run(cmd, func(t *testing.T) {
+			err, _, _ := r.run(t, "1", "Bash", bashInput(cmd), "")
+			checkRule(t, err, want)
+		})
+	}
+}
+
 func TestMacAndLinuxScoutGuardAnswersAreUnchanged(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
 			guardOn(t, goos)
 			r := newScoutRig(t)
+			for _, cmd := range otherShellScoutRows {
+				t.Run(cmd, func(t *testing.T) {
+					err, _, _ := r.run(t, "1", "Bash", bashInput(cmd), "")
+					checkRule(t, err, wantAllowed)
+				})
+			}
 			for _, c := range foldedScoutRows {
 				t.Run(c.name, func(t *testing.T) {
 					err, _, _ := r.run(t, "1", "Bash", bashInput(c.cmd), "")

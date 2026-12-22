@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -98,7 +97,7 @@ func (g guardCheck) command(text string, depth int) string {
 	defer func() { g.st.fed = outerFed }()
 	execFed := false
 	visit := func(n syntax.Node) bool {
-		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, p.Param.Value) && rule == "" {
+		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, varName(hostGOOS, p.Param.Value)) && rule == "" {
 			rule = ruleTokenRead
 		}
 		if b, ok := n.(*syntax.BinaryCmd); ok && (b.Op == syntax.Pipe || b.Op == syntax.PipeAll) {
@@ -124,7 +123,7 @@ func (g guardCheck) command(text string, depth int) string {
 				rule = g.call(cmd, s.Redirs, line, depth)
 			case *syntax.DeclClause:
 				for _, a := range cmd.Args {
-					if a.Name != nil && slices.Contains(startupNames, a.Name.Value) {
+					if a.Name != nil && slices.Contains(startupNames, varName(hostGOOS, a.Name.Value)) {
 						g.st.startup = true
 					}
 				}
@@ -188,7 +187,7 @@ func textRule(text string) string {
 	if r := mergeTextRule(text); r != "" {
 		return r
 	}
-	if tokenExpansion.MatchString(text) {
+	if tokenExpansion.MatchString(varName(hostGOOS, text)) {
 		return ruleTokenRead
 	}
 	if reviewEventText(text) || strings.Contains(strings.ToLower(text), "review") && shortFlag.MatchString(text) {
@@ -274,7 +273,7 @@ func (g guardCheck) call(c *syntax.CallExpr, redirs []*syntax.Redirect, line *li
 		if slices.Contains(aliasTables, a.Name.Value) {
 			return ruleShellAlias
 		}
-		if slices.Contains(startupNames, a.Name.Value) {
+		if slices.Contains(startupNames, varName(hostGOOS, a.Name.Value)) {
 			g.st.startup = true
 		}
 	}
@@ -304,7 +303,10 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 			}
 			return ruleShellScript // a command held in a variable: the guard cannot see what it is
 		}
-		w, args := strings.TrimPrefix(filepath.Base(words[0]), "="), words[1:] // =gh is zsh's path lookup
+		w, args := strings.TrimPrefix(programName(hostGOOS, words[0]), "="), words[1:] // =gh is zsh's path lookup
+		if otherShell(hostGOOS, w) {
+			return ruleShellScript
+		}
 		h := handed{g, c, redirs, line, depth + 1, viaXargs}
 		if readings, ok := wrapperReadings(w, args); !ok {
 			return ruleShellScript
@@ -369,7 +371,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 				return ruleGitAlias
 			}
 		case w == "printenv":
-			if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tokenNames, a) }) {
+			if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tokenNames, varName(hostGOOS, a)) }) {
 				return ruleTokenRead
 			}
 		case w == "security":
@@ -412,7 +414,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 var startupNames = []string{"BASH_ENV", "ENV", "ZDOTDIR"}
 
 func startupAssign(word string) bool {
-	return slices.ContainsFunc(startupNames, func(n string) bool { return strings.HasPrefix(word, n+"=") })
+	return slices.ContainsFunc(startupNames, func(n string) bool { return strings.HasPrefix(varName(hostGOOS, word), n+"=") })
 }
 
 // A git alias whose value starts with ! runs a shell the guard cannot see.
