@@ -118,8 +118,8 @@ func (c ArgsContext) mayAdd(harness, dir string) bool {
 	}
 	for _, a := range args {
 		if !slices.ContainsFunc(homes, func(h []string) bool { return len(a) > len(h) && within(a, h) }) ||
-			slices.ContainsFunc(closed, func(r []string) bool { return within(a, r) || within(r, a) }) ||
-			slices.ContainsFunc(kept, func(r []string) bool { return within(r, a) }) {
+			slices.ContainsFunc(closed, func(r []string) bool { a, r := anyDrive(a, r); return within(a, r) || within(r, a) }) ||
+			slices.ContainsFunc(kept, func(r []string) bool { a, r := anyDrive(a, r); return within(r, a) }) {
 			return false
 		}
 	}
@@ -170,6 +170,14 @@ func resolveExisting(p string) (string, error) {
 
 func segments(p string) []string {
 	return strings.Split(strings.TrimSuffix(filepath.ToSlash(filepath.Clean(p)), "/"), "/")
+}
+
+// anyDrive drops both drives when one path has none: Windows takes such a path on any drive.
+func anyDrive(a, b []string) ([]string, []string) {
+	if a[0] == "" || b[0] == "" {
+		return a[1:], b[1:]
+	}
+	return a, b
 }
 
 // within says whether p is dir or inside it, ignoring case where the filesystem does by default.
