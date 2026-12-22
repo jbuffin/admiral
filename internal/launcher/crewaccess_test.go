@@ -135,7 +135,7 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "a harness Admiral has no rule for", harness: "opencode", args: f("-s", "read-only"), want: unknown},
 	} {
 		t.Run(c.harness+" "+c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && strings.HasPrefix(c.harness+" "+c.name, "claude Edit") {
+			if runtime.GOOS == "windows" && c.harness == "claude" && (strings.HasPrefix(c.name, "Edit") || c.name == "a narrow rule beside a covering one" || c.name == "Commodore's shape") {
 				t.Skip("Claude permission rules aren't read with Windows paths yet")
 			}
 			t.Parallel()

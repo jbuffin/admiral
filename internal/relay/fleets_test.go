@@ -370,7 +370,7 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()
-			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce })
 			if rec := bd.send(t, c.method, fleetPath(bID, c.path), c.body); rec.Code != http.StatusOK {
 				t.Errorf("answered %d %.200s, want the station's 200", rec.Code, rec.Body)
 			}
@@ -404,7 +404,7 @@ func TestALaunchInAnotherStationsFleetIsThatStationsOwnLaunch(t *testing.T) {
 			t.Parallel()
 			b := launched(t)
 			l := linkedToBarnacle()
-			bd := launchBoard(t, b, l, func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+			bd := launchBoard(t, b, l, func(r *relay.Relay) { r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce })
 			rec := bd.send(t, http.MethodPost, fleetLaunch(bID), body, "Cookie", "admiral=fake-cookie-browser")
 			if rec.Code != http.StatusCreated || rec.Body.String() != started {
 				t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
@@ -494,7 +494,7 @@ func TestAHoldFireSwitchOnAnotherStationUsesTheShortTimeout(t *testing.T) {
 	for _, path := range []string{"hold-fire/on", "hold-fire/off", "fleets/w/hold-fire/on"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce })
 			wantError(t, bd.send(t, http.MethodPost, fleetPath(bID, path), ""), http.StatusGatewayTimeout)
 		})
 	}

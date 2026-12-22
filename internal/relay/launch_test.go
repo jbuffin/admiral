@@ -386,7 +386,7 @@ func TestALaunchThatTimesOutNamesTheStationAndIsNotRetried(t *testing.T) {
 // A launch may clone, so it has the slow timeout.
 func TestALaunchDoesNotUseTheShortTimeout(t *testing.T) {
 	t.Parallel()
-	bd := launchBoard(t, launched(t), linkedToBarnacle(), func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+	bd := launchBoard(t, launched(t), linkedToBarnacle(), func(r *relay.Relay) { r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce })
 	if rec := bd.launch(t, nil); rec.Code != http.StatusCreated {
 		t.Errorf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
 	}

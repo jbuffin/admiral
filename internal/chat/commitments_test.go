@@ -149,7 +149,7 @@ func TestACommitmentAdmiralBotRecordsIsStoredStampedAndListed(t *testing.T) {
 		c.Trigger.Kind != "ship_sailed" || c.Trigger.Subject != "saltpaw" {
 		t.Errorf("commitment = %+v, want the trimmed text, via admiralbot, action launch and trigger ship_sailed on saltpaw", c)
 	}
-	if l := r.ledger("home"); !strings.Contains(l, `"event":"added"`) || !strings.Contains(l, `"kind":"commitment"`) || !strings.Contains(l, `"harness":"claude"`) || !strings.Contains(l, r.repo) {
+	if l := r.ledger("home"); !strings.Contains(l, `"event":"added"`) || !strings.Contains(l, `"kind":"commitment"`) || !strings.Contains(l, `"harness":"claude"`) || !strings.Contains(l, inJSON(r.repo)) {
 		t.Errorf("home's ledger = %q, want one added commitment event carrying the launch spec", l)
 	}
 	if got := r.list(t, "home"); len(got) != 1 || got[0].ID != c.ID || got[0].Waiting {
@@ -269,7 +269,7 @@ func TestARecordTimeRefusalIs4xxStoresNothingAndPostsNoInboxNotice(t *testing.T)
 			return r.body(sailed, "launch", strings.Replace(r.launch(""), `"claude"`, `"emacs"`, 1))
 		}},
 		{"a dir outside the fleet's roots", "home", func(r *promiseRig) string {
-			return r.body(sailed, "launch", strings.Replace(r.launch(""), r.repo, r.other, 1))
+			return r.body(sailed, "launch", strings.Replace(r.launch(""), inJSON(r.repo), inJSON(r.other), 1))
 		}},
 		{"an unknown resource", "home", func(r *promiseRig) string { return r.body(sailed, "launch", r.launch(`"resources":["nope"]`)) }},
 		{"control characters in the prompt", "home", func(r *promiseRig) string {
@@ -450,7 +450,10 @@ func TestACommitmentNeverStoresAutoMerge(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST commitment = %d %s, want 201", rec.Code, rec.Body)
 	}
-	if l := r.ledger("home"); !strings.Contains(l, r.repo) || strings.Contains(l, `"auto_merge":true`) {
+	if l := r.ledger("home"); !strings.Contains(l, inJSON(r.repo)) || strings.Contains(l, `"auto_merge":true`) {
 		t.Errorf("home's ledger = %q, want the launch spec without auto-merge on", l)
 	}
 }
+
+// inJSON is a path as it appears inside a JSON string, where a Windows separator is doubled.
+func inJSON(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }

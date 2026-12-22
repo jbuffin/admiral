@@ -328,7 +328,7 @@ func TestFleetSave_AFieldLeftOutStaysAsStored(t *testing.T) {
 	}
 	w := cfg.Fleets["work"]
 	if strings.Join(w.Owners, ",") != "x" || filepath.ToSlash(strings.Join(w.SearchRoots, ",")) != filepath.ToSlash(testexe.Abs("/srv/work")) ||
-		w.Color != "#112233" || w.CloneRoot != testexe.Abs("/srv/work/clones") {
+		w.Color != "#112233" || filepath.ToSlash(w.CloneRoot) != filepath.ToSlash(testexe.Abs("/srv/work/clones")) {
 		t.Errorf("work in config.json = %+v, want only owners changed", w)
 	}
 }

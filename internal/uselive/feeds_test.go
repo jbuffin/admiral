@@ -445,8 +445,8 @@ func TestTmuxClaudePanesSkipsAnOversizeStatusLine(t *testing.T) {
 }
 
 func TestTmuxCopilotFilesKeepsCopilotShipsWithAKnownDirAndBoundTranscript(t *testing.T) {
-	copilotHome := filepath.ToSlash(testexe.Abs("/srv/u/.copilot"))
-	path := copilotHome + "/session-state/" + sessionUUID + "/events.jsonl"
+	copilotHome := testexe.Abs("/srv/u/.copilot")
+	path := filepath.Join(copilotHome, "session-state", sessionUUID, "events.jsonl")
 	raw := "1800000000000000000 launch " + path
 	cmd := "copilot --session-id " + sessionUUID
 	dirs := map[string]string{"p-1": copilotHome, "p-2": ""}

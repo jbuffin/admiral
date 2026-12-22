@@ -60,7 +60,7 @@ func TestAMergingFleetActionTheMergeGuardRefusesIsNotDone(t *testing.T) {
 func TestLinkingASourcesStackOnAnotherStationDoesNotUseTheShortTimeout(t *testing.T) {
 	t.Parallel()
 	bd := newBoard(t, okStation(t), func(r *relay.Relay) {
-		r.Timeout = time.Nanosecond
+		r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce
 		r.MergeGuard = func(next http.Handler) http.Handler { return next }
 	})
 	if rec := bd.send(t, http.MethodPost, fleetPath(bID, "sources/gh/stack"), `{}`); rec.Code != http.StatusOK {
@@ -71,7 +71,7 @@ func TestLinkingASourcesStackOnAnotherStationDoesNotUseTheShortTimeout(t *testin
 func TestAcceptingAnotherStationsRisksDoesNotUseTheShortTimeout(t *testing.T) {
 	t.Parallel()
 	bd := newBoard(t, okStation(t), func(r *relay.Relay) {
-		r.Timeout = time.Nanosecond
+		r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce
 		r.MergeGuard = func(next http.Handler) http.Handler { return next }
 	})
 	if rec := bd.send(t, http.MethodPost, fleetPath(bID, "fleets/their-work/risk-acceptance/copilot/darwin"), `{"launch_held":true}`); rec.Code != http.StatusOK {
