@@ -400,7 +400,237 @@ func TestGuardReadsTheCommandOfArchAndXcrun(t *testing.T) {
 	})
 }
 
-// These pass today and guard against a flag table that would start hiding the command.
+func TestGuardRefusesATmuxFormatThatReachesAShell(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a conditional", `tmux run-shell 'true #{?1,;gh pr merge 5,}'`, wantRuleShellScript},
+		{"a literal", `tmux run-shell 'true #{l:;gh pr merge 5}'`, wantRuleShellScript},
+		{"a user option", `tmux set -g @x '; gh pr merge 5' \; run-shell 'true #{@x}'`, wantRuleShellScript},
+		{"an argument of run-shell", `tmux run-shell 'true #{1}' '; gh pr merge 5'`, wantRuleShellScript},
+		{"if-shell", `tmux if-shell 'true #{@x}' ls`, wantRuleShellScript},
+		{"pipe-pane", `tmux pipe-pane 'cat > #{@x}'`, wantRuleShellScript},
+		{"a job", `tmux display -p '#(true #{@x})'`, wantRuleShellScript},
+		{"a one-letter title", `tmux run-shell 'true #T'`, wantRuleShellScript},
+		{"a job's output", `tmux run-shell 'true #(date)'`, wantRuleShellScript},
+		{"in a tmux string", `tmux bind x 'run-shell "true #{@x}"'`, wantRuleShellScript},
+		{"typed formats", `tmux send-keys -F '#{@x}' Enter`, wantRuleShellScript},
+		{"default-command", `tmux set -g default-command 'x #{@x}'`, wantRuleShellScript},
+		{"a popup", `tmux popup 'true #{@x}'`, wantRuleShellScript},
+
+		{"an id in a tmux string", `tmux bind x 'run-shell "echo #{pane_id}"'`, wantAllowed},
+		{"ids and numbers", `tmux run-shell 'echo #{window_id} #{pane_pid} #I #P #D'`, wantAllowed},
+		{"an escaped number sign", `tmux run-shell 'echo ##{x}'`, wantAllowed},
+		{"a message", `tmux display-message -p '#{pane_current_path}'`, wantAllowed},
+		{"the status line", `tmux set -g status-right '#{host}'`, wantAllowed},
+		{"a list format", `tmux ls -F '#{session_name}'`, wantAllowed},
+
+		{"newline from strftime", `tmux pipe-pane 'true %n gh pr merge 5'`, wantRuleShellScript},
+		{"newline from strftime in a job", `tmux display-message -p '#(true %n gh pr merge 5)'`, wantRuleShellScript},
+		{"tab from strftime", `tmux pipe-pane 'true %t x'`, wantRuleShellScript},
+		{"a strftime modifier", `tmux pipe-pane 'true %-d'`, wantRuleShellScript},
+		{"a dated log", `tmux pipe-pane 'cat > ~/out.%F'`, wantAllowed},
+		{"the plain conversions", `tmux pipe-pane 'cat >> %Y%m%d-%H%M%S-%T-%y-%j-%%'`, wantAllowed},
+		{"a time in a job", `tmux display -p '#(date +%H)'`, wantAllowed},
+	})
+}
+
+func TestGuardReadsPastALoneShellAndPipeFlags(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a line ending in a shell", `tmux new -d 'gh pr merge 5; exec /bin/zsh'`, wantRuleGhPrMerge},
+		{"typed text ending in a shell", `tmux send-keys 'gh pr merge 5; /bin/bash' Enter`, wantRuleGhPrMerge},
+		{"a token read before a shell", `tmux new -d 'gh auth token;/bin/bash'`, wantRuleTokenRead},
+		{"a shell by path", `tmux new -d /bin/zsh`, wantAllowed},
+
+		{"copy-pipe -C", `tmux send-keys -X copy-pipe -C 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"copy-pipe -P", `tmux send-keys -X copy-pipe -P 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a cluster", `tmux send-keys -X copy-pipe-and-cancel -CP 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"pipe-output -a", `tmux send-keys -X pipe-output -a 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"copy-pipe-output -a", `tmux send-keys -X copy-pipe-output -a 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"an unknown copy-pipe flag", `tmux send-keys -X copy-pipe -z pbcopy`, wantRuleShellScript},
+		{"an ordinary copy-pipe", `tmux send-keys -X copy-pipe -C pbcopy`, wantAllowed},
+	})
+}
+
+func TestGuardRefusesShellSyntaxInATmuxString(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a redirection", `tmux run-shell -C 'run true>"x; gh pr merge 5"'`, wantRuleShellScript},
+		{"a redirection under if -F", `tmux if-shell -F 1 'run true>"x; gh pr merge 5"'`, wantRuleShellScript},
+		{"a redirected window name", `tmux if -F 1 'new-window -n > "gh pr merge 5"'`, "*"},
+		{"a negation", `tmux if -F 1 '! ls'`, wantRuleShellScript},
+		{"an ampersand", `tmux if -F 1 'ls &'`, wantRuleShellScript},
+		{"a pipe", `tmux if -F 1 'ls | ls'`, wantRuleShellScript},
+		{"an and", `tmux if -F 1 'ls && ls'`, wantRuleShellScript},
+		{"an or", `tmux if -F 1 'ls || ls'`, wantRuleShellScript},
+		{"a coprocess", `tmux if -F 1 'coproc ls'`, wantRuleShellScript},
+		{"a substitution", `tmux bind x 'run-shell "echo $(gh pr merge 5)"'`, "*"},
+		{"shell syntax inside the quotes", `tmux bind x 'run-shell "make | tee log > out && ls"'`, wantAllowed},
+		{"separators", "tmux if -F 1 'ls; ls\nls'", wantAllowed},
+	})
+}
+
+func TestGuardJudgesTheStdinShellOfScript(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a heredoc", "script -q /dev/null <<'E'\ngh pr merge 5\nE", wantRuleGhPrMerge},
+		{"a herestring", `script -q out <<<'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a pipe", `echo 'gh pr merge 5' | script -q /dev/null`, wantRuleGhPrMerge},
+		{"an unread pipe", `cat cmds.txt | script -q out`, wantRuleShellScript},
+		{"a pipe into a group", `cat cmds.txt | { script -q out; }`, wantRuleShellScript},
+		{"a redirected group", `{ script -q out; } < cmds.txt`, wantRuleShellScript},
+		{"a file", `script -q out < cmds.txt`, wantRuleShellScript},
+		{"a harmless heredoc", "script -q out <<'E'\nmake\nE", wantAllowed},
+		{"no stdin", `script -q out`, wantAllowed},
+		{"playback", `script -p log`, wantAllowed},
+		{"stdin for a command", `echo y | script -q out make test`, wantAllowed},
+	})
+}
+
+func TestGuardRefusesAnAbbreviatedScriptOrFlockFlag(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"script --comm", `script --comm 'gh pr merge 5' /dev/null`, wantRuleShellScript},
+		{"script --comm=", `script --comm='gh pr merge 5' /dev/null`, wantRuleShellScript},
+		{"script --comm after the file", `script out --comm 'gh pr merge 5'`, wantRuleShellScript},
+		{"script --comm= after the file", `script out --comm='gh pr merge 5'`, wantRuleShellScript},
+		{"an unknown script flag", `script --frob out`, wantRuleShellScript},
+		{"flock --comm", `flock --comm 'gh pr merge 5' /tmp/l`, wantRuleShellScript},
+		{"flock --comm after the file", `flock /tmp/l --comm 'gh pr merge 5'`, wantRuleShellScript},
+		{"flock --time", `flock --time 5 /tmp/l gh pr merge 5`, wantRuleShellScript},
+		{"a flag of the recorded command", `script -q out make --foo`, wantAllowed},
+		{"known flock flags", `flock --shared --nonblock /tmp/l make --foo`, wantAllowed},
+
+		{"a cd in flock -c", `flock /tmp/l -c 'cd /tmp && make'; bash scripts/x.sh`, wantAllowed},
+		{"a cd in script -c", `script -c 'cd /tmp' out; bash scripts/x.sh`, wantAllowed},
+		{"a cd in tmux -c", `tmux -c 'cd /tmp'; bash scripts/x.sh`, wantAllowed},
+	})
+}
+
+func TestGuardRefusesATokenReadThroughTmuxAndLaunchctl(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"show-environment of a token", `tmux show-environment GH_TOKEN`, wantRuleTokenRead},
+		{"-g", `tmux show-environment -g GITHUB_TOKEN`, wantRuleTokenRead},
+		{"showenv", `tmux showenv -g GH_ENTERPRISE_TOKEN`, wantRuleTokenRead},
+		{"show-environment of everything", `tmux show-environment -g`, wantRuleTokenRead},
+		{"show-environment of an expansion", `tmux showenv "$N"`, wantRuleTokenRead},
+		{"a format", `tmux display-message -p '#{GH_TOKEN}'`, wantRuleTokenRead},
+		{"a nested format", `tmux ls -F '#{?1,#{GITHUB_TOKEN},}'`, wantRuleTokenRead},
+		{"a format in an option", `tmux set -g status-right '#{GITHUB_ENTERPRISE_TOKEN}'`, wantRuleTokenRead},
+		{"a format in a tmux string", `tmux bind x 'run-shell "echo #{GH_TOKEN}"'`, wantRuleTokenRead},
+		{"launchctl getenv", `launchctl getenv GH_TOKEN`, wantRuleTokenRead},
+		{"launchctl getenv of an expansion", `launchctl getenv "$N"`, wantRuleTokenRead},
+		{"launchctl export", `launchctl export`, wantRuleTokenRead},
+		{"through asuser", `launchctl asuser 501 launchctl export`, wantRuleTokenRead},
+		{"another variable", `tmux show-environment -g HOME`, wantAllowed},
+		{"another getenv", `launchctl getenv PATH`, wantAllowed},
+	})
+}
+
+func TestGuardReadsBothWaysAnOptionalValueCanBeTaken(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"moreutils -i", `parallel -i gh pr merge {} -- 5`, wantRuleGhPrMerge},
+		{"-i", `parallel -i gh pr merge 5`, wantRuleGhPrMerge},
+		{"-e", `parallel -e gh pr merge 5`, wantRuleGhPrMerge},
+		{"--replace", `parallel --replace gh pr merge 5`, wantRuleGhPrMerge},
+		{"--eof", `parallel --eof gh pr merge 5`, wantRuleGhPrMerge},
+		{"in a cluster", `parallel -ki gh pr merge 5`, wantRuleGhPrMerge},
+		{"two of them", `parallel -i -e gh pr merge 5`, wantRuleGhPrMerge},
+		{"one taken and one not", `parallel -i '{}' -e gh pr merge 5`, wantRuleGhPrMerge},
+		{"too many to read", `parallel -i a -i b -i c -i d -i e -i f -i g -i h -i i -i j -i k -i l -i m -i n -i o -i p -i q make`, "*"},
+		{"flock -c with no value", `flock -c f gh pr merge 5`, wantRuleGhPrMerge},
+		{"flock --command with no value", `flock --command f gh auth token`, wantRuleTokenRead},
+		{"a replacement string", `parallel -i {} make ::: a`, wantAllowed},
+		{"xargs --replace", `xargs --replace gh pr merge 5`, wantRuleGhPrMerge},
+		{"xargs --eof", `xargs --eof gh pr merge 5`, wantRuleGhPrMerge},
+		{"xargs --max-lines", `xargs --max-lines gh pr merge 5`, wantRuleGhPrMerge},
+	})
+}
+
+func TestGuardReadsTypedTextAsAnInteractiveShellDoes(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a number sign", `tmux send-keys 'foo # ; gh pr merge 5' Enter`, wantRuleGhPrMerge},
+		{"after a job", `tmux send-keys 'echo #(x); gh pr merge 5' Enter`, wantRuleGhPrMerge},
+		{"in a buffer", `tmux set-buffer 'a # ; gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a trailing note", `tmux send-keys 'make test # quickly' Enter`, wantAllowed},
+
+		{"Tab completes a word", `tmux send-keys 'gh pr mer' Tab ' 5' Enter`, wantRuleShellScript},
+		{"Tab then Enter", `tmux send-keys 'gh pr mer' Tab Enter`, wantRuleShellScript},
+		{"C-i", `tmux send-keys 'gh pr mer' C-i Enter`, wantRuleShellScript},
+		{"0x09", `tmux send-keys 'gh pr mer' 0x09 Enter`, wantRuleShellScript},
+		{"BTab", `tmux send-keys 'gh pr mer' BTab Enter`, wantRuleShellScript},
+		{"a tab character", "tmux send-keys 'gh pr mer\t' Enter", wantRuleShellScript},
+		{"a literal tab character", "tmux send-keys -l 'gh pr mer\t 5'", wantRuleShellScript},
+		{"Tab alone", `tmux send-keys Tab`, wantAllowed},
+		{"Tab at the end", `tmux send-keys 'make' Tab`, wantAllowed},
+	})
+}
+
+func TestGuardTakesTheLastValueOfAFlag(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"expansion turned back on", `systemd-run --expand-environment=no --expand-environment=yes -E X=merge gh pr '${X}' 5`, "*"},
+		{"expansion turned back off", `systemd-run --expand-environment=yes --expand-environment=no echo '$HOME'`, wantAllowed},
+		{"launchctl -p", `launchctl submit -l x -p /bin/echo -p /opt/homebrew/bin/gh -- name pr merge 5`, wantRuleGhPrMerge},
+	})
+}
+
+func TestGuardRefusesStdinWhereXargsPutsIt(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a launchctl subcommand", `echo submit | xargs -I{} launchctl {} -l x -- gh pr merge 5`, wantRuleShellScript},
+		{"an unknown launchctl subcommand", `echo x | xargs -I{} launchctl frob {}`, wantRuleShellScript},
+		{"a launchctl target", `echo x | xargs -I{} launchctl kickstart -k {}`, wantAllowed},
+
+		{"a key for each session", `tmux ls -F '#S' | xargs -I{} tmux send-keys -t {} C-c`, wantAllowed},
+		{"a command for each session", `tmux ls -F '#S' | xargs -I{} tmux send-keys -t {} 'make test' Enter`, wantAllowed},
+		{"a target", `tmux ls -F '#S' | xargs -I{} tmux kill-session -t {}`, wantAllowed},
+		{"a shell line", `echo x | xargs -I{} tmux new-window 'make {}'`, wantRuleShellScript},
+		{"typed keys", `echo x | xargs -I{} tmux send-keys -t s {} Enter`, wantRuleShellScript},
+		{"a message format", `echo x | xargs -I{} tmux display -p {}`, wantRuleShellScript},
+		{"a list format", `echo x | xargs -I{} tmux ls -F {}`, wantRuleShellScript},
+		{"a tmux command name", `echo x | xargs -I{} tmux {} -t s`, wantRuleShellScript},
+		{"another replace string", `echo x | xargs -I% tmux send-keys % Enter`, wantRuleShellScript},
+		{"--replace", `echo x | xargs --replace tmux run-shell {}`, wantRuleShellScript},
+		{"-I with -n appends too", `echo x | xargs -I{} -n1 tmux send-keys -t {} C-c`, wantRuleShellScript},
+		{"an inner xargs appends", `echo x | xargs -I{} xargs tmux send-keys -t {} C-c`, wantRuleShellScript},
+		{"a program name", `echo x | xargs -I{} systemd-run {}`, wantRuleShellScript},
+		{"a property", `echo x | xargs -I{} systemd-run -p {} make`, wantRuleShellScript},
+	})
+}
+
+func TestGuardNeedsTheseRunnerRules(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"parallel --env with the shell in one string", `parallel --env BASH_ENV 'bash -c "make check"' ::: a`, wantRuleShellScript},
+		{":::+ starts the values", `parallel :::+ 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"::::+ starts the files", `parallel ::::+ cmds.txt`, wantRuleShellScript},
+		{"a key name ends the typed line", `tmux send-keys true F5 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a numbered template slot", `tmux command-prompt -p n 'run-shell "gh pr %1 5"'`, wantRuleGhPrMerge},
+		{"the plain template slot", `tmux command-prompt -p n 'run-shell "gh pr %% 5"'`, wantRuleGhPrMerge},
+	})
+}
+
+func TestGuardRefusesAnAmbiguousTmuxName(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"an ambiguous name", `tmux c ls`, wantRuleShellScript},
+		{"nested ambiguous names", `tmux c c c c c c c c c c ls -F x \; c c c c c c c c c c ls`, wantRuleShellScript},
+		{"an unambiguous prefix", `tmux kill-ses -t x`, wantAllowed},
+	})
+}
+
+func TestGuardReadsTheCommandsInParallelsOwnFlags(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"--limit", `parallel --limit 'gh pr merge 5' echo ::: 1`, wantRuleGhPrMerge},
+		{"--ssh", `parallel --ssh 'gh pr merge 5' -S host make ::: 1`, wantRuleGhPrMerge},
+		{"--compress-program", `parallel --compress --compress-program 'gh pr merge 5' make ::: 1`, wantRuleGhPrMerge},
+		{"--decompress-program", `parallel --decompress-program 'gh pr merge 5' make ::: 1`, wantRuleGhPrMerge},
+		{"an ssh command in -S", `parallel -S 'gh pr merge 5 host' make ::: 1`, wantRuleGhPrMerge},
+		{"an ssh command in --sshlogin", `parallel --sshlogin '4/gh pr merge 5 host' make ::: 1`, wantRuleGhPrMerge},
+		{"perl in the command", `parallel 'echo {= system("gh pr merge 5") =}' ::: 1`, "*"},
+		{"perl that unquotes", `parallel 'echo {=uq=}' ::: '; gh pr merge 5'`, "*"},
+		{"--rpl", `parallel --rpl '{x} system(1)' echo {x} ::: 1`, "*"},
+		{"--parens", `parallel --parens ,, echo ::: 1`, "*"},
+		{"--filter", `parallel --filter 'system(1)' echo ::: 1`, "*"},
+		{"--group-by", `parallel --pipe --group-by 'system(1)' cat`, "*"},
+		{"an ordinary limit", `parallel --limit true make ::: a`, wantAllowed},
+		{"an ordinary server", `parallel -S server1 make ::: a`, wantAllowed},
+	})
+}
+
+// A wrapper's flag table that takes one word too many, or too few, hides the command.
 func TestGuardStillReadsTheseWrappedCommands(t *testing.T) {
 	checkRunnerRows(t, []runnerRow{
 		{"flock --fd with a separate number", `flock --fd 9 gh pr merge 5`, wantRuleGhPrMerge},
@@ -432,6 +662,10 @@ func TestScoutReadsThroughTheSharedWrapperFlags(t *testing.T) {
 		{"arch -e", `arch -e FOO=1 git commit -am x`, scoutGit},
 		{"xcrun -sdk", `xcrun -sdk macosx git commit -am x`, scoutGit},
 		{"xcrun -toolchain", `xcrun -toolchain default git commit -am x`, scoutGit},
+		{"parallel -i with no value", `parallel -i git commit -am x`, scoutGit},
+		{"parallel -e with no value", `parallel -e git commit -am x`, scoutGit},
+		{"parallel with one value taken", `parallel -i '{}' -e git commit -am x`, scoutGit},
+		{"flock -c with no value", `flock -c f git commit -am x`, scoutGit},
 		{"a locked read", `flock /tmp/l git status`, scoutAllowed},
 		{"an arch read", `arch -arm64 git status`, scoutAllowed},
 		{"an xcrun read", `xcrun -sdk macosx git status`, scoutAllowed},

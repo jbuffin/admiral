@@ -94,6 +94,8 @@ func (g guardCheck) command(text string, depth int) string {
 	}
 	line := &lineText{text: text}
 	rule := ""
+	outerFed := g.st.fed
+	defer func() { g.st.fed = outerFed }()
 	visit := func(n syntax.Node) bool {
 		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, p.Param.Value) && rule == "" {
 			rule = ruleTokenRead
@@ -102,11 +104,16 @@ func (g guardCheck) command(text string, depth int) string {
 			if txt, ok := literalOutput(b.X); ok {
 				g.st.feeders[b.Y] = txt
 			}
+			g.markFed(b.Y)
+		}
+		if s, ok := n.(*syntax.Stmt); ok && slices.ContainsFunc(s.Redirs, redirectsStdin) {
+			g.markFed(s)
 		}
 		if s, ok := n.(*syntax.Stmt); ok && rule == "" {
 			switch cmd := s.Cmd.(type) {
 			case *syntax.CallExpr:
 				g.st.stdin, g.st.stdinOK = g.stdinOf(s)
+				g.st.fed = outerFed || g.st.fedStmts[s]
 				rule = g.call(cmd, s.Redirs, line, depth)
 			case *syntax.DeclClause:
 				for _, a := range cmd.Args {
@@ -141,6 +148,27 @@ func (g guardCheck) command(text string, depth int) string {
 		rule = textRule(text)
 	}
 	return rule
+}
+
+func redirectsStdin(r *syntax.Redirect) bool {
+	switch r.Op {
+	case syntax.Hdoc, syntax.DashHdoc, syntax.WordHdoc, syntax.RdrIn, syntax.DplIn, syntax.RdrInOut:
+		return r.N == nil || r.N.Value == "0"
+	}
+	return false
+}
+
+// markFed marks every statement inside n: they share its stdin.
+func (g guardCheck) markFed(n syntax.Node) {
+	if g.st.fedStmts == nil {
+		g.st.fedStmts = map[*syntax.Stmt]bool{}
+	}
+	syntax.Walk(n, func(n syntax.Node) bool {
+		if s, ok := n.(*syntax.Stmt); ok {
+			g.st.fedStmts[s] = true
+		}
+		return true
+	})
 }
 
 var tokenExpansion = regexp.MustCompile(`\$\{?(?:GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN)\b`)
@@ -251,6 +279,8 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 }
 
 func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
+	outer := g.st.repl
+	defer func() { g.st.repl = outer }()
 	for len(words) > 0 {
 		if hasPlaceholder(words[0]) {
 			if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
@@ -266,6 +296,16 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 		}
 		w, args := strings.TrimPrefix(filepath.Base(words[0]), "="), words[1:] // =gh is zsh's path lookup
 		h := handed{g, c, redirs, line, depth + 1, viaXargs}
+		if readings, ok := wrapperReadings(w, args); !ok {
+			return ruleShellScript
+		} else if len(readings) > 1 {
+			for _, r := range readings {
+				if rule := g.runWords(c, append([]string{words[0]}, r...), redirs, line, depth, viaXargs); rule != "" {
+					return rule
+				}
+			}
+			return ""
+		}
 		if judge, ok := runners[w]; ok {
 			return judge(h, args)
 		}
@@ -278,11 +318,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 			var script string
 			args, script = skipWrapperFlags(w, spec, args)
 			if script != "" {
-				judge := func() string { return g.command(script, depth+1) }
-				if w == "flock" {
-					judge = func() string { return h.text(script) }
-				}
-				if r := judge(); r != "" {
+				if r := g.command(script, depth+1); r != "" {
 					return r
 				}
 			}
@@ -293,6 +329,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 				return g.command(markWords.Replace(strings.Join(args, " ")), depth+1)
 			}
 			if w == "xargs" || w == "parallel" {
+				g.st.repl = stdinSlots(w, words[1:len(words)-len(args)], viaXargs, g.st.repl)
 				viaXargs = true // it adds the words it reads from stdin
 			}
 			if w == "env" && len(args) == 0 {
