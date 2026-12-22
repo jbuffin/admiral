@@ -1,6 +1,8 @@
 package sessionhost
 
 import (
+	"context"
+	"net"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -34,4 +36,13 @@ func CutRows(h *Host, session string, n int) (left func() int) {
 		}
 	}()
 	return func() int { return int(remaining.Load()) }
+}
+
+// PipeConnect says hello on conn and gives what sends one operation with no fields.
+func PipeConnect(ctx context.Context, conn net.Conn) (call func(context.Context, string) error, closeClient func(), err error) {
+	c, err := newPipeClient(ctx, conn, "test")
+	if err != nil {
+		return nil, nil, err
+	}
+	return func(ctx context.Context, op string) error { return c.call(ctx, op, nil, nil) }, c.close, nil
 }
