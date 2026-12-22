@@ -873,6 +873,7 @@ func serve(args []string) error {
 	tails := convService.Tails()
 	shipService.Tail = tails.Tail
 	shipService.Sandbox = tails.Sandbox
+	shipService.SandboxedAt = tails.SandboxedAt
 	shipService.Candidates = convService.PRCandidates
 	shipService.KeepCandidates = convService.KeepCandidates
 	titler := newTitler(dir, cfg, shipService, tails, supervisor)
@@ -881,6 +882,7 @@ func serve(args []string) error {
 	shipService.OpenHandle = convService.OpenHandle
 	shipService.ServerAnswer = convService.Answer
 	shipService.Approving = convService.ApprovalPending
+	shipService.CopilotPromptOpen = convService.CopilotPromptOpen
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerItemSettled = convService.ItemSettled

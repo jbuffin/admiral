@@ -42,13 +42,14 @@ type Tails struct {
 	locate func(session string) (w where, ok, none bool)
 	open   func(w where, path string, find bool) (*os.File, os.FileInfo, string, error)
 
-	mu      sync.Mutex
-	follows map[string]*follow
-	tails   map[string]string
-	seeds   map[string]Seed
-	warned  map[string]ships.Sandbox
-	goos    string
-	reads   int // refreshes of a reader, for tests
+	mu          sync.Mutex
+	follows     map[string]*follow
+	tails       map[string]string
+	seeds       map[string]Seed
+	warned      map[string]ships.Sandbox
+	sandboxedAt map[string]time.Time
+	goos        string
+	reads       int // refreshes of a reader, for tests
 
 	pollEvery time.Duration // zero is the production poll; tests set it short
 }
@@ -121,6 +122,7 @@ func (t *Tails) Poll() bool {
 			delete(t.tails, name)
 			delete(t.seeds, name)
 			delete(t.warned, name)
+			delete(t.sandboxedAt, name)
 		}
 	}
 	t.mu.Unlock()
@@ -196,6 +198,7 @@ func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 	}
 	file, info, p, err := t.open(f.loc, f.path, find)
 	if err != nil || file == nil {
+		t.setSandboxedAt(f, session, time.Time{})
 		if f.tail == "" && f.sandbox == (ships.Sandbox{}) {
 			return "", false
 		}
@@ -215,6 +218,8 @@ func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 		t.seeds[session] = Seed{FirstPrompt: f.reader.FirstPrompt(), Title: f.reader.Title()}
 	}
 	t.mu.Unlock()
+	// Here and not in Poll: a newer sandboxed call leaves the warning as it was.
+	t.setSandboxedAt(f, session, f.reader.SandboxedAt())
 	f.size, f.mtime = f.reader.Offset(), info.ModTime()
 	tail = conversation.Tail(f.reader.Items())
 	sandbox := f.sandbox
@@ -227,6 +232,29 @@ func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 	changed := tail != f.tail || sandbox != f.sandbox
 	f.tail, f.sandbox = tail, sandbox
 	return tail, changed
+}
+
+func (t *Tails) setSandboxedAt(f *follow, session string, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.follows[session] != f {
+		return
+	}
+	if at.IsZero() {
+		delete(t.sandboxedAt, session)
+		return
+	}
+	if t.sandboxedAt == nil {
+		t.sandboxedAt = map[string]time.Time{}
+	}
+	t.sandboxedAt[session] = at
+}
+
+// SandboxedAt is when the ship's latest sandboxed tool call was written, zero when there is none.
+func (t *Tails) SandboxedAt(session string) time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sandboxedAt[session]
 }
 
 func tailReader(w where) *conversation.Reader {

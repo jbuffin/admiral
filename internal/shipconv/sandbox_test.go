@@ -5,7 +5,9 @@ package shipconv
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -100,7 +102,7 @@ func TestLinuxCopilotShipsCarryNoSandboxWarning(t *testing.T) {
 }
 
 // Hooks a sandbox has stopped leave the pane saying nothing, so the transcript says whether a prompt is open.
-func TestACopilotPermissionPromptReadsAsAwaitingApprovalUntilItCompletes(t *testing.T) {
+func TestASandboxOffPromptReadsOpenFromTheTranscriptUntilItCompletes(t *testing.T) {
 	t.Parallel()
 	f, path, _ := sandboxedShip(t, "windows", "")
 	line := func(kind, data string) string {
@@ -108,15 +110,74 @@ func TestACopilotPermissionPromptReadsAsAwaitingApprovalUntilItCompletes(t *test
 	}
 	requested := line("requested", `"permissionRequest":{"toolCallId":"a-subagents-call"}`)
 	appendTo(t, path, requested+`{"type":"session.resume","id":"p-resume","timestamp":"2026-01-02T03:04:09.000Z","data":{}}`+"\n")
-	if f.svc.ApprovalPending("pilot", "") {
-		t.Error("ApprovalPending = true after a resume left the prompt behind, want false")
+	if f.svc.CopilotPromptOpen("pilot") {
+		t.Error("CopilotPromptOpen = true after a resume left the prompt behind, want false")
 	}
 	appendTo(t, path, requested)
-	if !f.svc.ApprovalPending("pilot", "") {
-		t.Error("ApprovalPending = false with a permission prompt open, want true")
+	if !f.svc.CopilotPromptOpen("pilot") {
+		t.Error("CopilotPromptOpen = false with a permission prompt open, want true")
 	}
 	appendTo(t, path, line("completed", `"result":{"kind":"approved"}`))
-	if f.svc.ApprovalPending("pilot", "") {
-		t.Error("ApprovalPending = true after the prompt completed, want false")
+	if f.svc.CopilotPromptOpen("pilot") {
+		t.Error("CopilotPromptOpen = true after the prompt completed, want false")
+	}
+}
+
+func TestASandboxOffPromptReadsOpenWhenTheTranscriptCannotBeRead(t *testing.T) {
+	t.Parallel()
+	f, path, _ := sandboxedShip(t, "windows", "")
+	if f.svc.CopilotPromptOpen("pilot") {
+		t.Fatal("CopilotPromptOpen = true with a readable transcript and no prompt, want false")
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if !f.svc.CopilotPromptOpen("pilot") {
+		t.Error("CopilotPromptOpen = false with no transcript to read, want true")
+	}
+}
+
+func TestSandboxedAtFollowsTheLatestSandboxedCall(t *testing.T) {
+	t.Parallel()
+	_, path, tails := sandboxedShip(t, "darwin", "")
+	first := time.Date(2026, 1, 2, 3, 4, 7, 0, time.UTC)
+	if got := tails.SandboxedAt("pilot"); !got.Equal(first) {
+		t.Fatalf("SandboxedAt = %v, want %v", got, first)
+	}
+	appendTo(t, path, strings.Replace(copilotToolCall("t2", "true"), "03:04:07", "03:09:00", 1))
+	tails.Poll()
+	if got, want := tails.SandboxedAt("pilot"), time.Date(2026, 1, 2, 3, 9, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("SandboxedAt = %v after a later sandboxed call, want %v", got, want)
+	}
+	appendTo(t, path, copilotToolCall("t3", "false"))
+	tails.Poll()
+	if got := tails.SandboxedAt("pilot"); !got.IsZero() {
+		t.Errorf("SandboxedAt = %v after an unsandboxed call, want zero", got)
+	}
+}
+
+func TestASandboxOffPromptReadsOpenWhileTheServerHoldsAForm(t *testing.T) {
+	f := newFixture(t)
+	path := f.seedCopilot()
+	srv := newFakeUIServer(t)
+	f.uiServerShip("pilot", path, srv.port())
+	sub := dial(t, serve(t, f))
+	sub.send("conversation_open", "pilot")
+	peer, ok := srv.accepted(5 * time.Second)
+	if !ok {
+		t.Fatal("opening the ship's conversation never dialed its --ui-server")
+	}
+	peer.attach()
+	sub.opened("pilot")
+	if f.svc.CopilotPromptOpen("pilot") {
+		t.Fatal("a prompt reads open with nothing asked")
+	}
+	peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid, "event": map[string]any{
+		"type": "elicitation.requested", "ephemeral": true, "id": "q1", "timestamp": "2026-01-02T03:04:05.000Z", "parentId": nil,
+		"data": map[string]any{"requestId": "req-1", "message": "Pick a mode.", "requestedSchema": map[string]any{"type": "object"}}}}})
+	peer.delta("m2", "Hello")
+	sub.nextWith("Hello")
+	if !f.svc.CopilotPromptOpen("pilot") {
+		t.Error("an open form reads as no prompt")
 	}
 }

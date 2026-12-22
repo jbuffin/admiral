@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"time"
 )
 
 // The safety limits of reading a transcript; the chat's own, so it looks the same read through here.
@@ -324,6 +325,14 @@ func (r *Reader) Title() string { return r.h.title }
 func (r *Reader) SandboxApplied() bool {
 	d, ok := r.h.dec.(*copilotDecoder)
 	return ok && d.sandboxed
+}
+
+// SandboxedAt is when that call was written, zero when it ran outside the sandbox.
+func (r *Reader) SandboxedAt() time.Time {
+	if d, ok := r.h.dec.(*copilotDecoder); ok {
+		return d.sandboxedAt
+	}
+	return time.Time{}
 }
 
 // ApprovalPending is whether Copilot's transcript shows a permission prompt still open.

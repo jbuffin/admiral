@@ -426,29 +426,32 @@ func (s *Service) livePending(k string) ([]conversation.Item, bool) {
 	return nil, false
 }
 
-// ApprovalPending is whether a ship or boat waits on an approval: a Codex one as its app-server says, a Copilot one as
-// its events.jsonl does.
+// ApprovalPending is whether the app-server of a Codex ship or boat waits on an approval.
 func (s *Service) ApprovalPending(session, crew string) bool {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	o := s.liveObserver(key(session, crew))
-	approving := o != nil && o.live.Approving()
-	s.mu.Unlock()
-	return approving || s.transcriptAsking(session, crew)
+	return o != nil && o.live.Approving()
 }
 
-func (s *Service) transcriptAsking(session, crew string) bool {
-	loc, ok, none := s.locateBoat(session, crew)
-	if !ok || none || loc.harness != "copilot" {
-		return false
+// CopilotPromptOpen is whether Enter in a Copilot ship's pane could answer a prompt, as its server or its transcript
+// says. A transcript that cannot be read counts as open.
+func (s *Service) CopilotPromptOpen(session string) bool {
+	if r := s.serverOf(session); r != nil && r.PromptOpen() {
+		return true
+	}
+	loc, ok, none := s.locate(session)
+	if !ok || none {
+		return true
 	}
 	f, info, _, err := loc.open(true)
-	if err != nil {
-		return false
+	if err != nil || f == nil {
+		return true
 	}
 	defer f.Close()
 	r := conversation.NewReader(conversation.Options{Harness: loc.harness})
 	if _, err := r.Refresh(f, info); err != nil {
-		return false
+		return true
 	}
 	return r.ApprovalPending()
 }

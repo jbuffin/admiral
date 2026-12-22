@@ -281,6 +281,10 @@ type Service struct {
 	// Tail gives a ship's conversation tail from a cache; it must not block.
 	Tail    func(session string) string
 	Sandbox func(session string) *Sandbox // nil: no ship carries the warning
+	// SandboxedAt is when a ship's latest sandboxed tool call was written, zero when there is none.
+	SandboxedAt func(session string) time.Time
+	// CopilotPromptOpen is whether a Copilot ship's server or transcript shows a prompt that Enter could answer.
+	CopilotPromptOpen func(session string) bool
 	// Candidates gives the PR URLs a ship and its crew boats printed in tool results, in order of first appearance.
 	// It must not be called under mooredMu: it re-enters Get.
 	Candidates func(session string) []string
@@ -294,7 +298,7 @@ type Service struct {
 	OpenHandle func(session, toolCallID string) (conversation.AnswerHandle, bool)
 	// ServerAnswer sends an answer to a ship's open request through its --ui-server.
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
-	// Approving is whether a Codex or Copilot ship waits on an approval: a Codex bell then may be for it, not for a question.
+	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
 	// PermissionOpen is whether a permission prompt is open on a ship's server.
 	PermissionOpen func(session string) bool
