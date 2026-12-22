@@ -26,8 +26,8 @@ func TestCodexPaneNeedsTheCommandAfterDashDash(t *testing.T) {
 
 func TestCodexPaneTakesAnEmptySocket(t *testing.T) {
 	io0 := IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
-	// The test binary with no test to run stands in for codex.
-	if err := CodexPane([]string{"--socket", "", "--", os.Args[0], "-test.run=^$"}, io0); err != nil {
+	// The test binary listing no tests stands in for codex.
+	if err := CodexPane([]string{"--socket", "", "--", os.Args[0], "-test.list=^$"}, io0); err != nil {
 		t.Errorf("CodexPane with an empty socket = %v, want the plain run", err)
 	}
 }
