@@ -357,7 +357,7 @@ func refusedFor(t *testing.T, dir, open string) {
 	if err == nil {
 		t.Fatalf("a home that another account can swap through %s is accepted", open)
 	}
-	if !strings.Contains(err.Error(), "another account can change") || !strings.Contains(err.Error(), filepath.Base(open)) {
+	if !strings.Contains(err.Error(), "another account can change") || !strings.Contains(err.Error(), `\`+filepath.Base(open)+", and so put") {
 		t.Errorf("the refusal %q does not name %s", err, open)
 	}
 }
