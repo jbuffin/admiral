@@ -585,9 +585,7 @@ export const iconSrc = (url: string, station?: string) => {
   return url.replace(/^\/api\//, () => `${API}${onStation(station, '/')}`);
 };
 
-/** A source's configuration, which is not relayed. */
-const ownSrc = (key: string) => `/sources/${encodeURIComponent(key)}`;
-const src = (s: SourceAddress, rest: string) => onStation(s.station, ownSrc(s.key) + rest);
+const src = (s: SourceAddress, rest: string) => onStation(s.station, `/sources/${encodeURIComponent(s.key)}${rest}`);
 
 /** A listed source's address; null for another station's unlisted one, which must not read as this station's. */
 export function sourceAddress(list: { key: string; station?: string }[], key: string, fleet: FleetAddress | null | undefined): SourceAddress | null {
@@ -609,11 +607,11 @@ export interface FleetRepo {
   remotes: string[] | null;
 }
 export const fetchFleetRepos = (a: FleetAddress) => call<{ repos: FleetRepo[] | null }>('GET', fleetPath(a, '/repos'));
-export const fetchPlugins = () => call<PluginInfo[]>('GET', '/plugins');
+export const fetchPlugins = (station?: string) => call<PluginInfo[]>('GET', onStation(station, '/plugins'));
 export const fetchSchema = (s: SourceAddress) => call<unknown>('GET', src(s, '/schema'));
-export const fetchSettings = (key: string) => call<{ name: string; settings: Record<string, unknown> }>('GET', `${ownSrc(key)}/settings`);
-export const saveSource = (key: string, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', ownSrc(key), body);
-export const restartSource = (key: string) => call<unknown>('POST', `${ownSrc(key)}/restart`);
+export const fetchSettings = (s: SourceAddress) => call<{ name: string; settings: Record<string, unknown> }>('GET', src(s, '/settings'));
+export const saveSource = (s: SourceAddress, body: { name?: string; fleet?: string; settings?: Record<string, unknown> }) => call<Source>('PUT', src(s, ''), body);
+export const restartSource = (s: SourceAddress) => call<unknown>('POST', src(s, '/restart'));
 /** Asks the source to search again now; the new answer arrives with the usual stream. */
 /** Makes a view the tab Orders opens on; the server clears the fleet's other sources' default, and an empty tab clears this one's. */
 export const setDefaultTab = (s: SourceAddress, tab: string) => call<{ tab: string }>('PUT', src(s, '/default-tab'), { tab });
@@ -625,8 +623,8 @@ export const checkConnection = (s: SourceAddress) => call<Connection>('POST', sr
 /** How many results a search has, as GitHub counts them. */
 export const countSearch = (s: SourceAddress, query: string, signal?: AbortSignal) => call<{ count: number }>('POST', src(s, '/search-count'), { query }, undefined, { signal });
 export const fetchRepos = (s: SourceAddress) => call<Repos>('GET', src(s, '/repos'));
-export const removeSource = (key: string) => call<unknown>('DELETE', ownSrc(key));
-export const addSource = (plugin: string, fleet: string) => call<Source>('POST', '/sources', { plugin, fleet });
+export const removeSource = (s: SourceAddress) => call<unknown>('DELETE', src(s, ''));
+export const addSource = (plugin: string, fleet: FleetAddress) => call<Source>('POST', onStation(fleet.station, '/sources'), { plugin, fleet: fleet.key });
 
 /** Saves the fleet fields in the body; the server answers the new config view. */
 export async function saveFleet(fleet: FleetAddress, body: Partial<Pick<Fleet, 'search_roots' | 'owners' | 'wake_reviewers' | 'clone_root' | 'color' | 'notify' | 'preset'>> | { crew_sharing: { enabled?: boolean; share_repo?: string } } | { limits: Record<string, unknown> } | { chat: Partial<Omit<FleetChat, 'on' | 'off_reason' | 'harnesses' | 'harness_options' | 'models' | 'efforts'>> }): Promise<Result<Fleet[]>> {

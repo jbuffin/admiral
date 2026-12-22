@@ -261,12 +261,30 @@ describe('the Limits page', () => {
   });
 });
 
+describe('the Plugin sources page', () => {
+  test("lists the station's plugin sources of the fleet, not this station's of the same key", async () => {
+    const source = { key: 'farplug', name: 'Far plug', plugin: 'farplug', fleet: 'zulu', icon_url: '', has_schema: false, views: [], state: 'ok', error: null, warnings: [] };
+    const page = await openSettings((server) => {
+      server.answers[peer('sources')] = [source, { ...source, key: 'reefplug', name: 'Reef plug', fleet: 'yankee' }];
+      server.answers[peer('sources/farplug/settings')] = { name: 'Far plug', settings: {} };
+      server.answers['/api/v1/sources'] = [{ ...source, key: 'westplug', name: 'West plug' }];
+    });
+    await field('Search root 1');
+    fireEvent.click(nav('Plugin sources'));
+    await screen.findByRole('region', { name: 'Far plug' });
+    expect(screen.queryByRole('region', { name: 'Reef plug' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'West plug' })).toBeNull();
+    expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+    expect(page.server.sent.filter((r) => /\/api\/v1\/(sources|plugins)/.test(r))).toEqual([]);
+  });
+});
+
 describe('the navigation on its fleet', () => {
   test('opens the pages a station can serve and keeps the ones that still need the station itself off', async () => {
     await openSettings();
     await field('Search root 1');
-    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage']) expect(isDisabled(nav(open)), open).toBe(false);
-    for (const off of ['GitHub', 'Plugin sources', 'Harness capabilities']) {
+    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage', 'Plugin sources']) expect(isDisabled(nav(open)), open).toBe(false);
+    for (const off of ['GitHub', 'Harness capabilities']) {
       const link = nav(off);
       expect(isDisabled(link), off).toBe(true);
       fireEvent.click(link);

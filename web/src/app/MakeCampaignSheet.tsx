@@ -64,7 +64,7 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
 
   useEffect(() => {
     let live = true;
-    void Promise.all(sourceKeys.map(async (key) => ({ key, r: await fetchSettings(key) }))).then((all) => {
+    void Promise.all(sourceKeys.map(async (key) => ({ key, r: await fetchSettings({ key }) }))).then((all) => {
       const found = accountForHost(
         all.flatMap(({ key, r }) => (r.ok ? [{ key, settings: r.data.settings }] : [])),
         host,

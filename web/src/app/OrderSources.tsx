@@ -1,24 +1,30 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
 import { addSource, fetchPlugins, fetchSources, iconSrc, removeSource, restartSource, saveSource, type PluginInfo, type Source } from './api';
 import { Actions, Button } from './Button';
-import { fleetPaint, fleets } from './fleets';
+import { fleetAddress } from './fleetAddress';
+import { fleetPaint, fleets, remoteConfigs } from './fleets';
+import { otherStation } from './shipAddress';
 import type { Fleet } from './api';
 import { SettingsForm } from './SettingsForm';
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-function Badge({ source }: { source: Source }) {
+function Badge({ source, station }: { source: Source; station?: string }) {
   const [failed, setFailed] = useState(false);
+  const icon = iconSrc(source.icon_url, station);
   return (
     <span class="badge" aria-hidden="true">
-      {source.icon_url && !failed ? <img src={iconSrc(source.icon_url)} alt="" onError={() => setFailed(true)} /> : (source.name || source.key)[0].toUpperCase()}
+      {icon && !failed ? <img src={icon} alt="" onError={() => setFailed(true)} /> : (source.name || source.key)[0].toUpperCase()}
     </span>
   );
 }
 
-function SourceCard({ source, version, reload, bump, restart }: { source: Source; version: number; reload: () => Promise<void>; bump: (key: string) => void; restart: (key: string) => Promise<{ ok: boolean; error?: string }> }) {
-  const fleet = fleets.value.find((f) => f.key === source.fleet);
-  const others = fleets.value.filter((f) => f.key !== source.fleet);
+// A station's fleets are the ones its own config lists, never this station's.
+const fleetsOn = (station?: string): Fleet[] => (station ? remoteConfigs.value[station] ?? [] : fleets.value);
+
+function SourceCard({ source, station, version, reload, bump, restart }: { source: Source; station?: string; version: number; reload: () => Promise<void>; bump: (key: string) => void; restart: (key: string) => Promise<{ ok: boolean; error?: string }> }) {
+  const fleet = fleetsOn(station).find((f) => f.key === source.fleet);
+  const others = fleetsOn(station).filter((f) => f.key !== source.fleet);
   const [target, setTarget] = useState(others[0]?.key ?? '');
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,7 +40,7 @@ function SourceCard({ source, version, reload, bump, restart }: { source: Source
   return (
     <section class="source" aria-labelledby={titleId}>
       <header class="source-head">
-        <Badge source={source} />
+        <Badge source={source} station={station} />
         <div class="source-id">
           <h2 id={titleId}>{source.name || source.key}</h2>
           <span class="source-meta">
@@ -54,7 +60,7 @@ function SourceCard({ source, version, reload, bump, restart }: { source: Source
           {w}
         </p>
       ))}
-      <SettingsForm source={source} version={version} onSaved={() => (bump(source.key), void reload())} />
+      <SettingsForm source={source} station={station} version={version} onSaved={() => (bump(source.key), void reload())} />
       <Actions class="source-actions">
         {others.length > 0 ? (
           <div class="move">
@@ -67,7 +73,7 @@ function SourceCard({ source, version, reload, bump, restart }: { source: Source
               ))}
             </select>
             <Button label="Move" disabled={!target} pending={['source', source.key, 'move']} onClick={() => run(async () => {
-              const r = await saveSource(source.key, { fleet: target });
+              const r = await saveSource({ station, key: source.key }, { fleet: target });
               if (r.ok) await reload();
               return r;
             })} />
@@ -78,7 +84,7 @@ function SourceCard({ source, version, reload, bump, restart }: { source: Source
               <div class="confirm" role="group" aria-label={`Remove ${source.name || source.key}`}>
                 <span>Remove this source?</span>
                 <Button label="Remove source" variant="danger" pending={['source', source.key, 'remove']} onClick={async () => (await run(async () => {
-                  const r = await removeSource(source.key);
+                  const r = await removeSource({ station, key: source.key });
                   if (r.ok) await reload();
                   return r;
                 })) || setConfirming(false)} />
@@ -106,7 +112,7 @@ function AddSource({ fleet, onAdded }: { fleet: Fleet; onAdded: () => Promise<vo
   const show = async () => {
     setOpen(true);
     setError(null);
-    const r = await fetchPlugins();
+    const r = await fetchPlugins(otherStation(fleet));
     if (!r.ok) return setError(r.error);
     // Giving a fleet a GitHub source is not offered here yet.
     const list = r.data.filter((p) => p.valid && p.name !== 'github');
@@ -135,7 +141,7 @@ function AddSource({ fleet, onAdded }: { fleet: Fleet; onAdded: () => Promise<vo
             ))}
           </select>
           <Button label={`Add to ${fleet.name}`} variant="primary" disabled={!pick} pending={['source', 'add', fleet.key]} onClick={async () => {
-            const r = await addSource(pick, fleet.key);
+            const r = await addSource(pick, fleetAddress(fleet));
             if (!r.ok) return setError(r.error);
             setOpen(false);
             await onAdded();
@@ -161,33 +167,34 @@ export function OrderSources({ fleet }: { fleet: Fleet }) {
   const alive = useRef(true);
   useEffect(() => () => void (alive.current = false), []);
 
-  const reload = async () => {
-    const r = await fetchSources();
+  const station = otherStation(fleet);
+  const reload = useCallback(async () => {
+    const r = await fetchSources(station);
     if (!alive.current) return;
     if (r.ok) {
       setSources(r.data);
       setError(null);
     } else setError(r.error);
-  };
-  useEffect(() => void reload(), []);
+  }, [station]);
+  useEffect(() => void reload(), [reload]);
 
   // A source that is still starting settles on its own; ask again until it has.
   useEffect(() => {
     if (!sources?.some((s) => s.state === 'starting')) return;
     const t = setTimeout(reload, 1000);
     return () => clearTimeout(t);
-  }, [sources]);
+  }, [sources, reload]);
 
   // Restart answers at once; the state it moves through is only seen by asking again, until two reads in a row are settled.
   const restart = async (key: string) => {
-    const r = await restartSource(key);
+    const r = await restartSource({ station, key });
     if (!r.ok) return r;
     // A read taken before the runner has stopped still says "ok": count settled reads only once the state has moved, or after a few reads without a move.
     let settled = 0;
     let moved = false;
     for (let i = 0; i < 40 && settled < 2 && alive.current; i++) {
       await wait(500);
-      const s = await fetchSources();
+      const s = await fetchSources(station);
       if (!s.ok || !alive.current) continue;
       setSources(s.data);
       const state = s.data.find((x) => x.key === key)?.state;
@@ -208,7 +215,7 @@ export function OrderSources({ fleet }: { fleet: Fleet }) {
       ) : null}
       {mine?.length === 0 ? <p class="line">{fleet.name} has no plugin sources.</p> : null}
       {mine?.map((s) => (
-        <SourceCard key={s.key} source={s} version={versions[s.key] ?? 0} reload={reload} bump={bump} restart={restart} />
+        <SourceCard key={s.key} source={s} station={station} version={versions[s.key] ?? 0} reload={reload} bump={bump} restart={restart} />
       ))}
       <AddSource fleet={fleet} onAdded={reload} />
     </>

@@ -74,7 +74,7 @@ function RowFields({ label, prop, rows, onRows }: { label: string; prop: Prop; r
   );
 }
 
-export function SettingsForm({ source, version, onSaved }: { source: Source; version: number; onSaved: () => void }) {
+export function SettingsForm({ source, station, version, onSaved }: { source: Source; station?: string; version: number; onSaved: () => void }) {
   const starting = source.state === 'starting';
   const [schema, setSchema] = useState<Schema | undefined>();
   const [stored, setStored] = useState<Settings>({});
@@ -92,10 +92,10 @@ export function SettingsForm({ source, version, onSaved }: { source: Source; ver
     (async () => {
       let sch = schema;
       if (!sch && source.has_schema) {
-        const r = await fetchSchema({ key: source.key });
+        const r = await fetchSchema({ station, key: source.key });
         if (r.ok && (r.data as Schema)?.properties) sch = r.data as Schema;
       }
-      const cur = await fetchSettings(source.key);
+      const cur = await fetchSettings({ station, key: source.key });
       if (!live) return;
       setSchema(sch);
       if (cur.ok) {
@@ -110,7 +110,7 @@ export function SettingsForm({ source, version, onSaved }: { source: Source; ver
     return () => {
       live = false;
     };
-  }, [source.key, source.has_schema, starting, version]);
+  }, [station, source.key, source.has_schema, starting, version]);
 
   const kinds = fieldKinds(schema, stored);
   const touch = (k: string, v: unknown) => setEdits((cur) => ({ ...cur, [k]: v }));
@@ -121,7 +121,7 @@ export function SettingsForm({ source, version, onSaved }: { source: Source; ver
     const built = schema ? buildSettings(schema, stored, edits) : parseWholeJson(whole);
     if (!built.ok) return setError(built.error);
     setSaving(true);
-    const r = await saveSource(source.key, { name, settings: built.settings });
+    const r = await saveSource({ station, key: source.key }, { name, settings: built.settings });
     setSaving(false);
     if (r.ok) {
       setError(null);
