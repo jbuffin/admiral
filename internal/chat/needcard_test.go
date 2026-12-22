@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,9 @@ import (
 	"github.com/jbuffin/admiral/internal/server"
 	admstate "github.com/jbuffin/admiral/internal/state"
 )
+
+// A ship name is a directory name, and Windows refuses "?" in one.
+var oddShip = map[bool]string{true: "odd ship %#", false: "odd ship %?#"}[runtime.GOOS == "windows"]
 
 // needRig is the Inbox and the chat service wired as Admiral wires them, over one home; fleets home and work have their chat on, off has none.
 type needRig struct {
@@ -45,7 +49,7 @@ type needRig struct {
 }
 
 var shipFleets = map[string]string{
-	"s-home": "home", "s-work": "work", "s-off": "off", "odd ship %?#": "work",
+	"s-home": "home", "s-work": "work", "s-off": "off", oddShip: "work",
 	"_chat-work": "work", "_admiral": "work", "nofleet": "", "s-ghost": "ghost",
 }
 
@@ -378,7 +382,7 @@ func TestQuestionsOfTheChatAndOfAdmiralPostNoCard(t *testing.T) {
 func TestTheHistoryAndTheSnapshotServeTheCardWithItsItemKindChoicesAndState(t *testing.T) {
 	r := newNeedRig(t)
 	r.ask("s-work", "q-1", "2026-11-20T10:00:00Z")
-	r.ask("odd ship %?#", "q-1", "2026-11-20T10:00:00Z")
+	r.ask(oddShip, "q-1", "2026-11-20T10:00:00Z")
 	r.start()
 	r.waitLogged("work", 2)
 
@@ -404,7 +408,7 @@ func TestTheHistoryAndTheSnapshotServeTheCardWithItsItemKindChoicesAndState(t *t
 	if len(byShip) != 2 {
 		t.Fatalf("served cards for ships %v, want one for s-work and one for the odd ship name", byShip)
 	}
-	if byShip["s-work"].ID == byShip["odd ship %?#"].ID {
+	if byShip["s-work"].ID == byShip[oddShip].ID {
 		t.Errorf("two ships' questions with one item id share the card id %s", byShip["s-work"].ID)
 	}
 }
