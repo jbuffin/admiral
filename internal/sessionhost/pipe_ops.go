@@ -13,12 +13,17 @@ func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (
 	var reply pipeproto.Reply
 	// The host answers end_harness only after the grace, so that is no silence.
 	within := answerWithin + time.Duration(req.GraceMS)*time.Millisecond
-	// Outside the bound: the handshake has its own, which must end before the caller's context looks done.
-	c, err := h.connection(ctx)
+	// One bound over the wait for a dial, the handshake and the call.
+	limited, cancel := h.limit(ctx, within)
+	defer cancel()
+	c, err := h.connection(ctx, limited)
 	if err != nil {
 		return reply, err
 	}
-	err = h.bounded(ctx, within, func(ctx context.Context) error { return c.call(ctx, name, req, &reply) })
+	err = c.call(limited, name, req, &reply)
+	if err != nil && limited.Err() != nil && ctx.Err() == nil {
+		return reply, pipeNoAnswer{}
+	}
 	return reply, err
 }
 

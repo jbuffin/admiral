@@ -22,6 +22,9 @@ const (
 	// drainWait bounds the wait for the last output of a program that has ended.
 	drainWait = 2 * time.Second
 
+	// lagWait bounds the last writes to a viewer that fell behind.
+	lagWait = 10 * time.Second
+
 	focusIn, focusOut = "\x1b[I", "\x1b[O"
 )
 
@@ -37,6 +40,8 @@ type screen struct {
 func (p *pane) newScreen() {
 	term := vt.NewEmulator(p.size.Cols, p.size.Rows)
 	term.SetScrollbackMaxLines(retainedLines)
+	// Unanswered uploads never open a path; files-elsewhere would still claim OK for ones nothing renders.
+	term.SetKittyUploadAnswers(false)
 	term.SetCallbacks(vt.Callbacks{
 		Bell:        func() { p.rang = true },
 		EnableMode:  func(m ansi.Mode) { p.askFocus(m, true) },
@@ -77,7 +82,7 @@ func (p *pane) watched() {
 // answerProgram types what the terminal itself says, and drops it rather than wait for room.
 func (p *pane) answerProgram(data []byte) {
 	if len(data) > 0 {
-		p.input.push(data)
+		p.input.pushAnswer(data)
 	}
 }
 

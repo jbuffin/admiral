@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -339,6 +338,48 @@ func TestAPeerThatEndsHarnessesAndNeverReadsIsHungUpOn(t *testing.T) {
 	t.Error("the host still takes calls from a peer that reads none of its answers")
 }
 
+// stubborn is a stub whose Stop, once called, waits for the test and then ends nothing.
+type stubborn struct {
+	*stub
+	stopping, release chan struct{}
+}
+
+func (s *stubborn) Stop() error {
+	close(s.stopping)
+	<-s.release
+	return nil
+}
+
+func TestAnAcceptedEndHarnessEndsTheHarnessThoughItsCallerHasHungUp(t *testing.T) {
+	p := &stubborn{stub: newStub(), stopping: make(chan struct{}), release: make(chan struct{})}
+	h := New("v")
+	h.spawn = func(Command) (Process, error) { return p, nil }
+	t.Cleanup(h.Close)
+	w := attach(t, h)
+	pane := w.start(1, "ship")
+	h.mu.Lock()
+	var served *peer
+	for only := range h.peers {
+		served = only
+	}
+	h.mu.Unlock()
+	w.send(`{"id":2,"op":"end_harness","session":"ship","reason":"stop","grace_ms":0}`)
+	<-p.stopping
+	_ = w.conn.Close()
+	<-served.gone
+	close(p.release)
+	select {
+	case <-w.served:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the call never finished")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, got, err := h.find(pane); err != nil || !got.Dead {
+		t.Errorf("the harness was left running (%v)", err)
+	}
+}
+
 func TestInputOfADroppedConnectionIsNotWritten(t *testing.T) {
 	p := newStub()
 	p.gate = make(chan struct{})
@@ -368,15 +409,11 @@ func TestInputOfADroppedConnectionIsNotWritten(t *testing.T) {
 
 func TestInputToAProgramThatHasClosedItsInputDoesNothing(t *testing.T) {
 	p := newStub()
-	p.broken = &os.PathError{Op: "write", Path: "|1", Err: syscall.EPIPE}
-	closed := newStub()
-	closed.broken = &os.PathError{Op: "write", Path: "|1", Err: os.ErrClosed}
-	w := attach(t, stubbed(t, p, closed))
-	for i, pane := range []string{w.start(1, "broken"), w.start(2, "closed")} {
-		w.text(10+i, pane, "into the closed pipe")
-		if _, a := w.until(10 + i); a.Error != nil {
-			t.Errorf("answer = %s, want the silence of a dead pane", a.Error.Message)
-		}
+	p.broken = &os.PathError{Op: "write", Path: "|1", Err: os.ErrClosed}
+	w := attach(t, stubbed(t, p))
+	w.text(10, w.start(1, "closed"), "into the closed pipe")
+	if _, a := w.until(10); a.Error != nil {
+		t.Errorf("answer = %s, want the silence of a dead pane", a.Error.Message)
 	}
 }
 

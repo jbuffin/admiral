@@ -3,9 +3,14 @@ package conptyhost
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,6 +166,27 @@ func TestATerminalQueryDoesNotStopThePaneBeingRead(t *testing.T) {
 	}
 }
 
+func TestAFileUploadInPaneOutputIsNeverAnswered(t *testing.T) {
+	p := newTalker()
+	j := talking(t, p)
+	file := filepath.Join(t.TempDir(), "tty-graphics-protocol-image")
+	if err := os.WriteFile(file, []byte("rgba"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	upload := func(id int, medium, payload string) string {
+		return fmt.Sprintf("\x1b_Ga=t,t=%s,f=32,s=1,v=1,i=%d;%s\x1b\\", medium, id, base64.StdEncoding.EncodeToString([]byte(payload)))
+	}
+	// A reset first: it must not turn answering back on. The direct and shared memory
+	// uploads would be answered at once, the files only once the path had been looked at.
+	p.emit(t, []byte("\x1bc"+upload(1, "f", file)+upload(2, "f", file+"-missing")+upload(3, "t", file)+upload(4, "s", "shared-name")+upload(5, "d", "rgba")))
+	if err := j.ship.SendBytes(j.ctx, sessionhost.PaneID(j.pane), []byte("next")); err != nil {
+		t.Fatalf("SendBytes: %v", err)
+	}
+	if first := <-p.began; first != "next" {
+		t.Errorf("the program was typed %q in answer to its uploads, want nothing", first)
+	}
+}
+
 func TestAResizeReachesAJoinedView(t *testing.T) {
 	j := talking(t, newTalker())
 	v := j.join(t)
@@ -177,8 +203,8 @@ func TestAResizeReachesAJoinedView(t *testing.T) {
 	}
 }
 
-// dead returns once the client sees the ship's pane as exited.
-func (j *joining) dead(t *testing.T) {
+// run starts the client reading the host.
+func (j *joining) run(t *testing.T) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(j.ctx)
 	done := make(chan struct{})
@@ -189,22 +215,63 @@ func (j *joining) dead(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the client was not ready by the deadline")
 	}
-	for ctx.Err() == nil {
-		if err := j.ship.Sync(ctx); err != nil {
-			t.Fatalf("Sync: %v", err)
-		}
-		if all, _ := j.ship.Snapshot(); len(all) == 1 && all[0].PaneDead {
+}
+
+// reads says whether the client, brought up to date, sees the ship's pane as exited.
+func (j *joining) reads(t *testing.T) (dead bool) {
+	t.Helper()
+	if err := j.ship.Sync(j.ctx); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	all, _ := j.ship.Snapshot()
+	return len(all) == 1 && all[0].PaneDead
+}
+
+// dead returns once the client sees the ship's pane as exited.
+func (j *joining) dead(t *testing.T) {
+	t.Helper()
+	for j.ctx.Err() == nil {
+		if j.reads(t) {
 			return
 		}
 	}
 	t.Fatal("the pane never read as dead")
 }
 
+// clock gives the test the host's waits of length d: each is told on asked and lasts until fire.
+func (j *joining) clock(d time.Duration) (asked chan struct{}, fire chan time.Time) {
+	asked, fire = make(chan struct{}, 1), make(chan time.Time)
+	j.host.after = func(got time.Duration) <-chan time.Time {
+		if got != d {
+			return nil
+		}
+		asked <- struct{}{}
+		return fire
+	}
+	return asked, fire
+}
+
+// awaits returns once the host has asked for its wait.
+func (j *joining) awaits(t *testing.T, asked chan struct{}, what string) {
+	t.Helper()
+	select {
+	case <-asked:
+	case <-j.ctx.Done():
+		t.Fatalf("the host never bounded %s", what)
+	}
+}
+
 func TestWhatAProgramPrintedLastIsOnTheScreenOfItsDeadPane(t *testing.T) {
 	p := newTalker()
 	j := talking(t, p)
+	asked, _ := j.clock(drainWait)
 	// The program is gone before its last words are read.
 	close(p.exited)
+	j.awaits(t, asked, "the wait for the last output")
+	j.run(t)
+	if j.reads(t) {
+		t.Fatal("the pane reads dead with its output still to come")
+	}
 	select {
 	case p.out <- []byte("last words"):
 	case <-j.ctx.Done():
@@ -220,7 +287,14 @@ func TestWhatAProgramPrintedLastIsOnTheScreenOfItsDeadPane(t *testing.T) {
 func TestAPaneReadsDeadThoughSomethingStillHoldsItsOutputOpen(t *testing.T) {
 	p := newTalker()
 	j := talking(t, p)
+	asked, fire := j.clock(drainWait)
 	close(p.exited)
+	j.awaits(t, asked, "the wait for the last output")
+	j.run(t)
+	if j.reads(t) {
+		t.Fatal("the pane reads dead before the wait for its output is over")
+	}
+	fire <- time.Time{}
 	j.dead(t)
 }
 
@@ -277,6 +351,37 @@ func TestASlowJoinIsClosedWithLaggedAndThePaneIsStillRead(t *testing.T) {
 	j.readUntil(t, v, "still read")
 }
 
+func TestAViewerThatNeverReadsIsHungUpOnOnceItFallsBehind(t *testing.T) {
+	p := newTalker()
+	j := talking(t, p)
+	asked, fire := j.clock(lagWait)
+	client, server := net.Pipe()
+	served := make(chan struct{})
+	go func() { defer close(served); j.host.ServeConn(context.Background(), server) }()
+	t.Cleanup(func() { _ = client.Close() })
+	_ = client.SetDeadline(time.Now().Add(joinDeadline))
+	// The hello and join replies and the screen are read, and then nothing.
+	for _, request := range []string{`{"op":"hello","protocol":1}`, `{"id":1,"op":"join","pane":"` + j.pane + `"}`} {
+		if err := pipeproto.WriteFrame(client, pipeproto.KindJSON, []byte(request)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pipeproto.ReadMessage(client); err != nil {
+			t.Fatal(err)
+		}
+	}
+	chunk := []byte(strings.Repeat(strings.Repeat("x", 62)+"\r\n", 1024))
+	for range 512 {
+		p.emit(t, chunk)
+	}
+	j.awaits(t, asked, "the last write to a viewer that fell behind")
+	fire <- time.Time{}
+	select {
+	case <-served:
+	case <-j.ctx.Done():
+		t.Fatal("the host still holds the viewer's connection")
+	}
+}
+
 func TestOneTerminalQueryGetsOneAnswerHoweverManyWatch(t *testing.T) {
 	p := newTalker()
 	j := talking(t, p)
@@ -288,6 +393,49 @@ func TestOneTerminalQueryGetsOneAnswerHoweverManyWatch(t *testing.T) {
 	}
 	if first, second := <-p.began, <-p.began; first != "\x1b[1;1R" || second != "next" {
 		t.Errorf("the program was typed %q then %q, want the cursor report and then next", first, second)
+	}
+}
+
+func TestAnswersToAProgramThatReadsNothingTakeNoRoomFromTheUser(t *testing.T) {
+	p := newTalker()
+	p.gate = make(chan struct{})
+	j := talking(t, p)
+	for range 100 {
+		p.emit(t, []byte("\x1b[6n"))
+	}
+	w := attach(t, j.host)
+	var typed []string
+	for i := range queuedInputs {
+		typed = append(typed, fmt.Sprint("key", i))
+	}
+	// Sent apart from the reading, so that refusals cannot wedge the pipe.
+	sent := make(chan struct{})
+	go func() {
+		defer close(sent)
+		for i, text := range typed {
+			w.text(10+i, j.pane, text)
+		}
+		w.send(`{"id":2,"op":"has_session","session":"none"}`)
+	}()
+	before, _ := w.until(2)
+	<-sent
+	for id, a := range before {
+		if a.Error != nil {
+			t.Errorf("send %d was refused: %s", id, a.Error.Message)
+		}
+	}
+	if t.Failed() {
+		return
+	}
+	close(p.gate)
+	w.until(10 + queuedInputs - 1)
+	got := p.written()
+	answers := len(got) - len(typed)
+	if answers < 1 || answers >= 100 {
+		t.Fatalf("%d answers were typed, want some and not all", answers)
+	}
+	if strings.Count(strings.Join(got[:answers], ""), "\x1b[1;1R") != answers || !slices.Equal(got[answers:], typed) {
+		t.Errorf("written %q, want the answers kept and then what the user typed, in order", got)
 	}
 }
 

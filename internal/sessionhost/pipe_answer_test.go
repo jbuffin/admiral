@@ -20,6 +20,8 @@ type expiring struct {
 	mu      sync.Mutex
 	cancels []context.CancelFunc
 	asked   []time.Duration
+	// asks, when set, is told of each bound given out.
+	asks chan struct{}
 }
 
 func (e *expiring) bound(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
@@ -28,6 +30,9 @@ func (e *expiring) bound(parent context.Context, d time.Duration) (context.Conte
 	defer e.mu.Unlock()
 	e.cancels = append(e.cancels, cancel)
 	e.asked = append(e.asked, d)
+	if e.asks != nil {
+		e.asks <- struct{}{}
+	}
 	return ctx, cancel
 }
 
@@ -291,6 +296,38 @@ func TestACallWaitingBehindADialGivesUpWithItsOwnContext(t *testing.T) {
 	}
 	e.expire()
 	noAnswer(t, "the call that was dialing", <-first)
+}
+
+func TestCallersBehindAMuteHostAllEndWithTheirOneBound(t *testing.T) {
+	const callers = 5
+	e := &expiring{asks: make(chan struct{}, 4*callers)}
+	mute := scripted(t, func(host net.Conn) { _, _ = io.Copy(io.Discard, host) })
+	h := boundedHost(t, e, mute)
+	ended := make(chan error, callers)
+	for range callers {
+		go func() { ended <- h.KillSession(t.Context(), "a") }()
+	}
+	guard := time.After(30 * time.Second)
+	// One bound each, and one for the handshake of the caller that is dialing.
+	for range callers + 1 {
+		select {
+		case <-e.asks:
+		case <-guard:
+			t.Fatal("not every caller has its bound while it waits for the dial")
+		}
+	}
+	e.expire()
+	for range callers {
+		select {
+		case err := <-ended:
+			noAnswer(t, "a call behind a mute host", err)
+			if !errors.Is(err, ErrHostUnavailable) {
+				t.Errorf("error = %v, want ErrHostUnavailable", err)
+			}
+		case <-guard:
+			t.Fatal("a call outlived its bound")
+		}
+	}
 }
 
 func TestACallTheCallerGivesUpOnIsCanceledAtTheHost(t *testing.T) {

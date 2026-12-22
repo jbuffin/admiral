@@ -23,6 +23,8 @@ type queued struct {
 // join is one viewer's stream. Queueing never waits, so a slow viewer cannot stall its pane.
 type join struct {
 	wake chan struct{}
+	// lagged is closed once the viewer has fallen too far behind.
+	lagged chan struct{}
 
 	mu    sync.Mutex
 	queue []queued
@@ -41,6 +43,7 @@ func (j *join) add(kind byte, body []byte) bool {
 	if j.bytes+len(body) > joinBytes {
 		j.queue, j.end = nil, closing(pipeproto.EventLagged)
 		j.signal()
+		close(j.lagged)
 		return false
 	}
 	j.queue = append(j.queue, queued{kind, body})
@@ -96,6 +99,20 @@ func closing(name string) []byte {
 	return body
 }
 
+// giveUp hangs up on a viewer that has fallen behind and does not take even the end of its stream.
+func (j *join) giveUp(p *peer, written <-chan struct{}) {
+	select {
+	case <-j.lagged:
+	case <-written:
+		return
+	}
+	select {
+	case <-p.host.after(lagWait):
+		p.hangUp()
+	case <-written:
+	}
+}
+
 // write sends head, which is never dropped, then the stream.
 func (j *join) write(p *peer, head [][]byte) {
 	defer p.hangUp()
@@ -129,7 +146,7 @@ func (j *join) write(p *peer, head [][]byte) {
 // serveJoin gives conn over to one pane's stream until the viewer closes it. It reports false if there is no such pane.
 func (p *peer) serveJoin(conn net.Conn, id uint64, pane string) bool {
 	h := p.host
-	j := &join{wake: make(chan struct{}, 1)}
+	j := &join{wake: make(chan struct{}, 1), lagged: make(chan struct{})}
 	reply, _ := json.Marshal(map[string]uint64{"id": id})
 
 	// One lock over the snapshot and the registration, so the output starts where the snapshot ends.
@@ -158,10 +175,16 @@ func (p *peer) serveJoin(conn net.Conn, id uint64, pane string) bool {
 		target.watched()
 		h.mu.Unlock()
 	}()
-	p.running.Add(1)
+	written := make(chan struct{})
+	p.running.Add(2)
 	go func() {
 		defer p.running.Done()
+		defer close(written)
 		j.write(p, [][]byte{reply, body})
+	}()
+	go func() {
+		defer p.running.Done()
+		j.giveUp(p, written)
 	}()
 	// Nothing more is asked of this connection; its end is how the viewer leaves.
 	for {

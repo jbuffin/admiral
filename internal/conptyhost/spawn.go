@@ -22,7 +22,8 @@ type Command struct {
 	Size sessionhost.Size
 }
 
-// Process is one pane's program and everything it starts; Write puts bytes into its input.
+// Process is one pane's program and everything it starts; Write puts bytes into its input,
+// and reports os.ErrClosed once the program takes no more.
 type Process interface {
 	io.Writer
 	// Read gives what the pane printed. It may still have output to give after Wait has returned.
@@ -100,7 +101,13 @@ func resolve(name, path string) (string, error) {
 	return "", fmt.Errorf("sessionhost: %q is not on the pane's PATH", name)
 }
 
-func (p *plain) Write(b []byte) (int, error) { return p.stdin.Write(b) }
+func (p *plain) Write(b []byte) (int, error) {
+	n, err := p.stdin.Write(b)
+	if closedByProgram(err) {
+		err = fmt.Errorf("%w: %w", os.ErrClosed, err)
+	}
+	return n, err
+}
 
 func (p *plain) Read(b []byte) (int, error) {
 	n, err := p.output.Read(b)

@@ -110,13 +110,13 @@ A paste carries no control character but newline and tab (U+0080 to U+009F are d
 
 `end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first.
 
-Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing. Any other failure to write to it is answered with `failed`.
+Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. What the host types itself, answers to terminal queries and focus reports, has separate room for 64 entries and 64 KiB: past that it is dropped, and it never takes a request's room. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing. Any other failure to write to it is answered with `failed`.
 
 `{"op": "cancel", "request": 7}` says the client no longer waits for request 7. It has no `id` and no reply of its own. Input still waiting leaves the queue and is never written; input whose bytes have started goes on. Request 7 is still answered once. A `cancel` for an id the host does not hold is ignored. Losing the connection cancels its waiting input the same way.
 
 ## Events
 
-After `subscribe` is answered, the host pushes messages that carry `event`. A client ignores an `event` it does not know. None but `synced` carries an `id`. A host sends a session as it holds it (its options, and each pane with its own and its window's options), and the client derives rows and `Event`s from that.
+After `subscribe` is answered, the host pushes messages that carry `event`. A client ignores an `event` it does not know. Of these, only `synced` carries an `id`; the `part` messages of a reply carry their request's. A host sends a session as it holds it (its options, and each pane with its own and its window's options), and the client derives rows and `Event`s from that.
 
 | `event` | Meaning |
 | --- | --- |
@@ -158,7 +158,7 @@ A client treats a code it does not know as a plain error with its message. It st
 
 A lost connection, during the handshake or after it, is `ErrHostUnavailable`.
 
-The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
+The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. That one bound covers the whole call, the wait behind another call's dial included. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
 
 ## Joins
 
@@ -180,12 +180,13 @@ The host replies `{"id": 1}`, then sends:
 
 A pane whose program has exited and which is kept can still be joined: it shows the last screen, and the join stays open.
 
-The host reads a pane whether or not anyone keeps up. It queues at most 16 MiB of output for one join; past that it discards the queue and sends `lagged`.
+The host reads a pane whether or not anyone keeps up. It queues at most 16 MiB of output for one join; past that it discards the queue and sends `lagged`. A client that has still not taken it 10 seconds later is disconnected.
 
 While a pane has a join it counts as viewed:
 
 - A pane that turned on focus reporting (`?1004`) is sent `ESC [ I` when its first viewer joins and `ESC [ O` when its last one leaves, or when it turns reporting on with no viewer.
-The host answers the program's terminal queries, joined or not. A client that shows the output in a terminal must not send that terminal's own replies as input.
+
+The host answers the program's terminal queries, joined or not. A client that shows the output in a terminal must not send that terminal's own replies as input. No kitty graphics upload is answered, so no path in a pane's output is ever opened.
 
 A BEL sets the pane's `bell` option to a new value, which subscribers see as a `change`. In a window with a `crew-name` whose `harness` is `codex`, it also sets the pane's `reason` to `bell` and `state` to `needs_you`, unless the state is already `needs_you` or `idle`.
 

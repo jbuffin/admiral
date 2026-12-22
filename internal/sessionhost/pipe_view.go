@@ -89,9 +89,13 @@ func openJoin(conn net.Conn, version string, pane PaneID) (PaneSnapshot, error) 
 	// A snapshot too big for one frame comes in parts.
 	var whole []byte
 	for {
-		_, payload, err := pipeproto.ReadFrame(conn)
+		kind, payload, err := pipeproto.ReadFrame(conn)
 		if err != nil {
 			return none, unavailable(err)
+		}
+		// Output here fails the join below; other kinds are a newer host's, to be skipped.
+		if kind != pipeproto.KindJSON && kind != pipeproto.KindOutput {
+			continue
 		}
 		var part pipeproto.Part
 		if err := json.Unmarshal(payload, &part); err != nil || part.Event != pipeproto.EventPart {
@@ -155,6 +159,9 @@ func (v *pipeView) read() {
 			case <-v.left:
 				return
 			}
+			continue
+		}
+		if kind != pipeproto.KindJSON {
 			continue
 		}
 		var msg pipeproto.SizeChange
