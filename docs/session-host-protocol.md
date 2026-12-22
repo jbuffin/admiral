@@ -59,7 +59,7 @@ The reply echoes the `id`:
 
 - `id` is a plain integer from 0 to 2^64-1, with no fraction or exponent, that the client chooses and never uses twice on one connection.
 - Several requests may be in flight, and replies may come in any order.
-- An operation's own fields sit flat beside `id` and `op`, in requests and replies. `id`, `op` and `error` are reserved: no operation may use one of them for a field.
+- An operation's own fields sit flat beside `id` and `op`, in requests and replies. `id`, `op`, `error` and `event` are reserved: no operation may use one of them for a field.
 - A successful reply has no `error` field, not even `null`.
 - A reply for an id the client no longer waits for is dropped, and so is a message with neither an `id` nor an `event`.
 - A second `hello` gets `bad_request`.
@@ -97,11 +97,11 @@ An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral
 
 `start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`: nothing is taken from the host's own.
 
-`end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first.
+`end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first. A client that cares for the order of its input waits for each reply before it sends the next. A connection may have 64 such requests waiting; the next is refused with `failed`.
 
 ## Events
 
-After `subscribe` is answered, the host pushes messages that carry `event`. None but `synced` carries an `id`. A host sends a session as it holds it (its options, and each pane with its own and its window's options), and the client derives rows and `Event`s from that.
+After `subscribe` is answered, the host pushes messages that carry `event`. A client ignores an `event` it does not know. None but `synced` carries an `id`. A host sends a session as it holds it (its options, and each pane with its own and its window's options), and the client derives rows and `Event`s from that.
 
 | `event` | Meaning |
 | --- | --- |
@@ -116,7 +116,7 @@ A snapshot is `snapshot`, one `change` for each session, then `ready`.
 
 `sync` returns after every change caused before it, by any connection, has been sent: `synced` is queued behind those changes. On a connection that has not subscribed it is answered as any request is.
 
-The host never waits for a subscriber. It queues at most 256 messages and 8 MiB for one; past that it discards the queue, keeps the waiting `sync` ids, and sends `lagged` and a new snapshot on the same connection. Closing with `lagged`, as [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md) has it for a slow consumer, is for joins.
+The host never waits for a subscriber. It queues at most 256 messages and 8 MiB for one; past that it discards the queue, keeps the waiting `sync` ids, and sends `lagged` and a new snapshot on the same connection. A connection with 1,024 messages and calls still waiting in that queue is closed. Closing with `lagged`, as [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md) has it for a slow consumer, is for joins.
 
 ## Errors
 

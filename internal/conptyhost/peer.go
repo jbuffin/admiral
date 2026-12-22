@@ -16,8 +16,9 @@ const (
 	// queuedEvents and queuedBytes bound what one subscriber may leave unread before it is lagged.
 	queuedEvents = 256
 	queuedBytes  = 8 << 20
-	// slowOps bounds the calls of one connection that wait on a program.
-	slowOps = 64
+	// slowOps bounds the calls of one connection that wait on a program, and queuedIDs the calls that wait in the event stream.
+	slowOps   = 64
+	queuedIDs = 1024
 	// partBytes leaves room for base64 and the part's own fields within a frame.
 	partBytes = 700_000
 )
@@ -40,8 +41,8 @@ type peer struct {
 	// resync asks the writer for a fresh snapshot, which stands for every change not queued.
 	resync bool
 	lagged bool
-	// synced are the sync calls that wait for the next snapshot.
-	synced []uint64
+	// subscribes and synced are the calls answered just before and just after the next snapshot.
+	subscribes, synced []uint64
 }
 
 // event is a queued change, or the sync call of id when body is nil.
@@ -94,15 +95,37 @@ func (p *peer) drop() {
 	p.events, p.size = nil, 0
 }
 
+// subscribe asks for a snapshot, its reply ahead of it in the same queue; the caller holds host.mu.
+func (p *peer) subscribe(id uint64) {
+	if p.full() {
+		return
+	}
+	p.drop()
+	p.subscribes = append(p.subscribes, id)
+	p.subscribed, p.resync = true, true
+	p.signal()
+}
+
 // sync puts synced after every change caused so far; the caller holds host.mu.
 func (p *peer) sync(id uint64) {
 	switch {
+	case p.full():
+		return
 	case p.resync:
 		p.synced = append(p.synced, id)
 	default:
 		p.events = append(p.events, event{id: id})
 	}
 	p.signal()
+}
+
+// full hangs up on a peer that asks and never reads, whose ids would otherwise pile up.
+func (p *peer) full() bool {
+	if len(p.events)+len(p.subscribes)+len(p.synced) < queuedIDs {
+		return false
+	}
+	p.hangUp()
+	return true
 }
 
 func syncedBody(id uint64) []byte {
@@ -116,6 +139,10 @@ func (p *peer) next() [][]byte {
 	defer p.host.mu.Unlock()
 	if p.resync {
 		var out [][]byte
+		for _, id := range p.subscribes {
+			body, _ := json.Marshal(map[string]uint64{"id": id})
+			out = append(out, body)
+		}
 		if p.lagged {
 			out = append(out, pushed(pipeproto.EventLagged))
 		}
@@ -123,7 +150,7 @@ func (p *peer) next() [][]byte {
 		for _, id := range p.synced {
 			out = append(out, syncedBody(id))
 		}
-		p.resync, p.lagged, p.synced = false, false, nil
+		p.resync, p.lagged, p.subscribes, p.synced = false, false, nil, nil
 		return out
 	}
 	if len(p.events) == 0 {
@@ -212,12 +239,9 @@ func (p *peer) handle(msg map[string]json.RawMessage) {
 	case op == "" || op == pipeproto.OpHello:
 		p.reply(refusal(id, pipeproto.CodeBadRequest, "a request needs an operation, and hello comes once"))
 	case op == pipeproto.OpSubscribe:
-		p.reply(map[string]any{"id": *id})
 		p.host.mu.Lock()
-		p.drop()
-		p.subscribed, p.resync = true, true
+		p.subscribe(*id)
 		p.host.mu.Unlock()
-		p.signal()
 	case op == pipeproto.OpSync:
 		p.host.mu.Lock()
 		subscribed := p.subscribed
@@ -256,9 +280,11 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		p.answer(id, result, err)
 		return
 	}
+	// The read loop never waits on a program: a later request may be the kill that frees it.
 	select {
 	case p.slow <- struct{}{}:
-	case <-p.gone:
+	default:
+		p.reply(refusal(&id, pipeproto.CodeFailed, "too many calls are still waiting on a program"))
 		return
 	}
 	p.running.Add(1)

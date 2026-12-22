@@ -151,7 +151,7 @@ func requestFields(params any) (map[string]any, error) {
 		return nil, fmt.Errorf("sessionhost: request fields must be a JSON object: %w", err)
 	}
 	for name, value := range raw {
-		if name == "id" || name == "op" || name == "error" {
+		if name == "id" || name == "op" || name == "error" || name == "event" {
 			return nil, fmt.Errorf("sessionhost: %q is a reserved field name", name)
 		}
 		fields[name] = value
