@@ -6,9 +6,9 @@
 
 # Admiral
 
-Admiral runs coding agents (Claude Code, Codex CLI, GitHub Copilot CLI) in the background on your Mac and gives you one dashboard to supervise them. Each running agent is a ship. You launch one, leave it working, and come back when it needs you: to answer a question, review a pull request or read what it did. It works from your Mac, iPad or phone.
+Admiral runs coding agents (Claude Code, Codex CLI, GitHub Copilot CLI) in the background on your Mac or Linux machine and gives you one dashboard to supervise them. Each running agent is a ship. You launch one, leave it working, and come back when it needs you: to answer a question, review a pull request or read what it did. It works from that machine, an iPad or a phone.
 
-Most agent tools stop at one agent in one window. Admiral is built for many at once: agent teams that pair a lead with a crew, orders you launch by hand, on a routine or through AdmiralBot, and a place where every question lands. Admiral itself runs on your Mac, next to your repos and your harness sign-ins.
+Most agent tools stop at one agent in one window. Admiral is built for many at once: agent teams that pair a lead with a crew, orders you launch by hand, on a routine or through AdmiralBot, and a place where every question lands. Admiral itself runs on your machine, next to your repos and your harness sign-ins.
 
 ## What you can do
 
