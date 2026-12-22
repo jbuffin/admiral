@@ -132,8 +132,14 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 // pluginCommand is what a plugin runs on goos: the executable and its arguments.
 func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
 	command, args := m.Command, m.Args
-	if goos == "windows" && m.Windows != nil {
-		command, args = m.Windows.Command, m.Windows.Args
+	if goos == "windows" {
+		w, err := m.windowsBlock()
+		if err != nil {
+			return "", nil, err
+		}
+		if w != nil {
+			command, args = w.Command, w.Args
+		}
 	}
 	exe, err := resolveCommand(goos, dir, command)
 	return exe, args, err
@@ -142,6 +148,10 @@ func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
 // resolveCommand finds the executable: a command that is a path is relative to
 // the plugin's folder, a bare name is looked up on Admiral's PATH.
 func resolveCommand(goos, dir, command string) (string, error) {
+	// Such a path starts in that drive's current directory, and LookPath would skip PATH for it.
+	if goos == "windows" && len(command) > 1 && command[1] == ':' && (len(command) == 2 || !strings.ContainsRune(`\/`, rune(command[2]))) {
+		return "", fmt.Errorf("command %q names a drive but no folder on it: write the full path", command)
+	}
 	if strings.Contains(command, "/") || goos == "windows" && strings.Contains(command, `\`) {
 		if !filepath.IsAbs(command) {
 			command = filepath.Join(dir, command)

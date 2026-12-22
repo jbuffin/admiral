@@ -3,6 +3,7 @@ package sources
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,9 +111,11 @@ func TestPluginCommandWithABackslashIsStillAPATHLookupOffWindows(t *testing.T) {
 }
 
 func TestPluginCommandMissingFromTheWindowsBlockIsAnInvalidPlugin(t *testing.T) {
+	t.Cleanup(computer.SetGOOS("windows"))
 	for name, block := range map[string]string{
-		"blank":     `{"command":"  ","args":[]}`,
-		"args only": `{"args":["--windows"]}`,
+		"blank":         `{"command":"  ","args":[]}`,
+		"args only":     `{"args":["--windows"]}`,
+		"wrongly typed": `{"command":["run.exe"]}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
@@ -128,6 +131,27 @@ func TestPluginCommandMissingFromTheWindowsBlockIsAnInvalidPlugin(t *testing.T) 
 				t.Errorf("LoadManifest accepted the windows block %s", block)
 			}
 		})
+	}
+}
+
+func TestPluginCommandWithAnOddWindowsValueStillRunsTheBaseCommandOffWindows(t *testing.T) {
+	for _, value := range []any{true, "foo", []any{}, map[string]any{}, map[string]any{"command": []string{"x"}}, map[string]any{"min_version": "11"}} {
+		for _, goos := range []string{"darwin", "linux"} {
+			t.Run(fmt.Sprintf("%s %v", goos, value), func(t *testing.T) {
+				t.Cleanup(computer.SetGOOS(goos))
+				m, dir := loadPlugin(t, map[string]any{"name": "board", "command": "./run.sh", "windows": value})
+				checkPluginCommand(t, goos, dir, m, "run.sh", nil)
+			})
+		}
+	}
+}
+
+func TestPluginCommandWithADriveButNoFolderIsRefusedOnWindows(t *testing.T) {
+	for _, command := range []string{`C:foo.exe`, `C:bin\foo.exe`} {
+		m, dir := loadPlugin(t, map[string]any{"name": "board", "command": command})
+		if _, _, err := pluginCommand("windows", dir, m); err == nil || !strings.Contains(err.Error(), "full path") {
+			t.Errorf("pluginCommand(windows) for %q: error %v, want one asking for the full path", command, err)
+		}
 	}
 }
 
