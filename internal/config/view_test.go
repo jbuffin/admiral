@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -289,13 +288,10 @@ func TestOnlyAFleetWithSearchRootsCanLaunch(t *testing.T) {
 }
 
 func TestViewNeverCarriesEnvOrArgs(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("two spellings of one Windows identity folder aren't matched yet")
-	}
 	testexe.SetHome(t, t.TempDir())
-	m, _ := openView(t, withFleets(`"work":{"name":"Work","search_roots":["/tmp"],
+	m, _ := openView(t, withFleets(testexe.Abs(`"work":{"name":"Work","search_roots":["/srv/x"],
 	  "claude":{"args":["--api-key","arg-secret-123"],"env":{"CLAUDE_CONFIG_DIR":"~/identity-secret-789","API_TOKEN":"env-secret-456"}}},
-	  "home":{"name":"Home","claude":{"env":{"CLAUDE_CONFIG_DIR":"~/identity-secret-789"}}}`))
+	  "home":{"name":"Home","claude":{"env":{"CLAUDE_CONFIG_DIR":"~/identity-secret-789"}}}`)))
 	v := m.View()
 	if len(dockOf(fleetOf(v, "work"), "claude").Warnings) == 0 {
 		t.Fatal("the shared identity must warn, or this test never reaches the warning text")
