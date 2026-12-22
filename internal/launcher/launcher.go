@@ -328,7 +328,8 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	goos   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	goos   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	isFile func(string) bool // whether the host has a file; nil asks the disk, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration

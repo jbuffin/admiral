@@ -16,6 +16,7 @@ var (
 	hostSnapRoot   = probes.SnapRoot
 	hostRun        = probes.RunHostCommand
 	hostReadFile   = os.ReadFile
+	hostIsFile     = func(path string) bool { st, err := os.Stat(path); return err == nil && !st.IsDir() }
 )
 
 // Doctor prints what is wrong with this machine for Admiral, as warnings; it never fails on one.
