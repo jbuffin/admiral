@@ -295,6 +295,12 @@ func admiralPath(p string, at place) admiralPlace {
 		return admiralOther
 	}
 	head, tail := splitGlob(p)
+	if tail != "" {
+		// A glob above the home can match into it.
+		if over, err := pathid.Inside(home, head); err != nil || over {
+			return admiralOther
+		}
+	}
 	inside, err := pathid.Inside(head, home)
 	if err != nil {
 		return admiralOther

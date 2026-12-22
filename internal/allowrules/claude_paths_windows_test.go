@@ -158,6 +158,12 @@ func TestWindowsANativePathRuleIsJudgedAsAnAbsolutePath(t *testing.T) {
 	}
 }
 
+func TestWindowsAGlobAboveTheHomeInACommandIsRefused(t *testing.T) {
+	dir, adm := admiralDirs(t)
+	p := copilotShell("alpha", "1", "mytool "+posix(t, dir)+"/ad?/reports/beta.json")
+	refusedIn(t, adm, p, "never list ("+NeverWiring+")")
+}
+
 func TestWindowsAGitBashPathInACommandIsSeenInTheHome(t *testing.T) {
 	_, adm := admiralDirs(t)
 	for _, p := range []string{
