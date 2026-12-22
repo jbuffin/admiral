@@ -111,11 +111,7 @@ func rawTCPTable(family, class uintptr) ([]byte, error) {
 	var table []byte
 	// The table can grow between the call that sizes it and the one that fills it.
 	for range 8 {
-		var first uintptr
-		if len(table) > 0 {
-			first = uintptr(unsafe.Pointer(&table[0]))
-		}
-		status, _, _ := getExtendedTCPTable.Call(first, uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
+		status, _, _ := getExtendedTCPTable.Call(uintptr(unsafe.Pointer(unsafe.SliceData(table))), uintptr(unsafe.Pointer(&size)), 0, family, class, 0)
 		switch windows.Errno(status) {
 		case windows.ERROR_SUCCESS:
 			return table, nil

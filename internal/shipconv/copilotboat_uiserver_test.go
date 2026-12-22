@@ -252,6 +252,9 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 }
 
 func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake host's panes are not real processes, so Windows can't tell who owns the server and dials it either way")
+	}
 	for _, c := range []struct {
 		name             string
 		boatPID, shipPID int
@@ -262,8 +265,6 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 		{"only the ship's pane process listens", noProcess, os.Getpid(), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			// This host gives no creation time, so Windows can't tell whose server it is and dials it to read.
-			dialed := c.dialed || runtime.GOOS == "windows"
 			f := newFixture(t)
 			f.svc.owns = nil // the real check, over the pids the host gives
 			h := f.boatHost()
@@ -276,7 +277,7 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 
 			sub.sendOpenBoat("mate")
 			sub.opened("pilot")
-			if dialed {
+			if c.dialed {
 				if _, ok := srv.accepted(5 * time.Second); !ok {
 					t.Fatal("the boat's own --ui-server was never dialed")
 				}
@@ -296,6 +297,9 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 }
 
 func TestCopilotShipUIServerIsStillCheckedAgainstTheShipsPane(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("without a creation time Windows dials either way; TestWindowsAnswersAShipOnlyWithThePanesCreationTime covers it")
+	}
 	f := newFixture(t)
 	f.svc.owns = nil
 	h := f.boatHost()

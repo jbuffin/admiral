@@ -322,7 +322,7 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 		}
 	}
 	r.openHandle(kind, d)
-	if kind == HandlePermission {
+	if kind == HandlePermission && !r.unjudged {
 		if len(r.asked) >= maxPending {
 			r.asked = nil
 		}
@@ -356,7 +356,7 @@ func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
 	r.handlesMoved = true
 	if h, ok := r.handles[d.RequestID]; ok {
 		// Only a prompt that was open can have been answered in the terminal: a completion for one never seen settles nothing here.
-		if kind == HandlePermission {
+		if kind == HandlePermission && !r.unjudged {
 			if len(r.closed) >= maxPending {
 				r.closed = nil
 			}

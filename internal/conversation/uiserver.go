@@ -10,7 +10,6 @@ import (
 	"io"
 	"net"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -115,14 +114,15 @@ func (r *ServerReader) feed(session string, msg []byte) {
 		// Text that never got its final message is not held; the tab keeps what it showed.
 		clear(r.live)
 	}
+	// Nobody can judge the server, so it adds only the assistant's words: cards, turn bounds and the rest come from the file.
+	if r.unjudged && ev.Type != "assistant.message" {
+		return
+	}
 	line, err := json.Marshal(copilotLine{Type: ev.Type, ID: ev.ID, Timestamp: ev.Timestamp, Data: ev.Data})
 	if err != nil {
 		return
 	}
 	if out, ok := r.dec.line(line); ok {
-		if r.unjudged {
-			out = slices.DeleteFunc(out, answerable)
-		}
 		r.h.emit(out)
 	}
 }
@@ -176,7 +176,8 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 
 	_ = conn.SetDeadline(time.Now().Add(wait))
 	// The server accepts connect with no token and ignores a wrong one, so none is sent.
-	if err := c.call(br, "connect", map[string]any{}, r, wait); err != nil {
+	// Nothing the server says is kept until the check has judged it.
+	if err := c.call(br, "connect", map[string]any{}, nil, wait); err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
 	owner := proctree.OwnerPane
@@ -239,10 +240,6 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 		r.frameApplied()
 	}
 }
-
-// answerable is a tool call or a question: its card is one the engineer answers, so only the file may word it
-// when nobody can judge the server.
-func answerable(e emission) bool { return e.Item.Tool != nil || e.Item.Question != nil }
 
 func (r *ServerReader) judge(unjudged bool) {
 	r.mu.Lock()
@@ -353,7 +350,7 @@ func (c *uiConn) send(id int, method string, params map[string]any, within time.
 }
 
 // call sends one request and reads until its response, feeding the events that arrive meanwhile. It is for
-// the handshake, before the read loop runs.
+// the handshake, before the read loop runs. A nil r discards those events.
 func (c *uiConn) call(br *bufio.Reader, method string, params map[string]any, r *ServerReader, wait time.Duration) error {
 	id := c.id()
 	if err := c.send(id, method, params, wait); err != nil {
@@ -374,8 +371,10 @@ func (c *uiConn) call(br *bufio.Reader, method string, params map[string]any, r 
 			}
 			return nil
 		}
-		r.feed(c.session, body)
-		r.frameApplied()
+		if r != nil {
+			r.feed(c.session, body)
+			r.frameApplied()
+		}
 	}
 }
 

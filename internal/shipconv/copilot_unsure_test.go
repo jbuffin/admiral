@@ -5,6 +5,7 @@ package shipconv
 import (
 	"net"
 	"net/netip"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -52,7 +53,13 @@ func TestCopilotUIServerNobodyCanJudgeIsReadAndGivesNoAnswerHandle(t *testing.T)
 
 func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
 	r := newRuledShip(t, "shell(go test)")
-	r.f.svc.owns = ownedBy(proctree.OwnerUnknown)
+	var judged atomic.Bool
+	r.f.svc.owns = func(string, int, netip.AddrPort) proctree.Owner {
+		if judged.Load() {
+			return proctree.OwnerPane
+		}
+		return proctree.OwnerUnknown
+	}
 	r.start(t)
 	peer := r.dialed(t)
 	sub := dial(t, serve(t, r.f))
@@ -67,10 +74,7 @@ func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
 			t.Errorf("item %s of a server nobody can judge gave an answer handle: %+v", it.ID, h)
 		}
 	}
-	// The terminal's answer is reported by the goroutine that applies rules, after anything it sent for this prompt.
 	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
-	wantTerminalCall(t, r.terminal)
-
 	// The client reads this end of file after its own writes, so what is left to read is all it sent.
 	if err := peer.c.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
@@ -80,6 +84,13 @@ func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
 			t.Errorf("a rule answered a server nobody can judge: %v", m)
 		}
 	}
+	// The next dial can be judged. Its denial must be the first thing the terminal is told: the hooks, not the
+	// unjudged server, say what became of the approval above.
+	judged.Store(true)
+	next := r.dialed(t)
+	next.asks("req-2", nil, "rm file")
+	next.permissionEventWith("permission.completed", "req-2", callOf("req-2"), "denied-interactively-by-user")
+	wantTerminalCallAs(t, r.terminal, "pilot:denied")
 	select {
 	case card := <-r.cards:
 		t.Errorf("a card says the prompt was answered: %+v", card)
