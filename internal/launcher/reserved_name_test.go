@@ -24,7 +24,7 @@ func nulMemberLaunch(t *testing.T, goos string) (*Launched, func() []string, err
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(dir, "nul.md"),"---\nname: nul\nrole: triager\npick-me-when: Old nul.\n---\n\nWork as nul.\n")
+	writeFile(t, filepath.Join(dir, "nul.md"), "---\nname: nul\nrole: triager\npick-me-when: Old nul.\n---\n\nWork as nul.\n")
 	got, err := l.Launch(Request{Fleet: "work", Harness: "claude", Dir: work, Skill: Skill{Kind: "none"}, Member: "nul", Text: "go"})
 	return got, argv, err
 }
@@ -34,6 +34,19 @@ func TestLaunchOfAnExistingDeviceNameMemberOnWindowsSaysToRenameIt(t *testing.T)
 	_, _, err := nulMemberLaunch(t, "windows")
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "rename this member") {
 		t.Errorf("launch as nul on Windows = %v, want an error saying to rename this member", err)
+	}
+}
+
+func TestABoatOfAnExistingDeviceNameMemberOnWindowsSaysToRenameIt(t *testing.T) {
+	t.Parallel()
+	p := newPinRig(t, nil)
+	member(t, p.fleet(), "nul", "triager", "", "Work as nul.")
+	ship := p.ship(t)
+	p.l.goos = "windows"
+
+	err := p.l.LaunchCrew(p.boat(ship.Session, "nul", ""))
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "rename this member") {
+		t.Errorf("boat launched as nul on Windows = %v, want an error saying to rename this member", err)
 	}
 }
 

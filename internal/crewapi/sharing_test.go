@@ -654,6 +654,11 @@ func TestCheckPublishRefusesTheWindowsSpellingsOfTheHomeFolder(t *testing.T) {
 		`see $Env:UserProfile/notes`,
 		`see ~\notes`,
 		`see $HOME\notes`,
+		`cd %USERPROFILE%`,
+		`cd %HOMEDRIVE%%HOMEPATH%`,
+		`dir %APPDATA%`,
+		`dir %LOCALAPPDATA%`,
+		`cd $env:USERPROFILE`,
 	)
 }
 
