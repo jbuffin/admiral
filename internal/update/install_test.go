@@ -185,3 +185,57 @@ func TestALinuxRestartQuotesAPathThatNeedsIt(t *testing.T) {
 		t.Errorf("commands %q, want %q last", got, want)
 	}
 }
+
+// noUnixSteps fails on a command that only a Mac or Linux can run.
+func noUnixSteps(t *testing.T, in Install) {
+	t.Helper()
+	for _, c := range commandLines(in) {
+		if regexp.MustCompile(`launchctl|systemctl|\$UID|\bcurl\b|\| sh\b`).MatchString(c) {
+			t.Errorf("a Windows install shows %q", c)
+		}
+	}
+	if in.RestartNote == "" {
+		t.Error("no note on restarting Admiral")
+	}
+}
+
+const windowsScriptExe = `C:\Users\sam\AppData\Local\Programs\Admiral\bin\admiral.exe`
+
+func TestAWinGetInstallStopsUpgradesWithWinGetAndStarts(t *testing.T) {
+	in := InstallForOS("windows", "0.9.1", `C:\Users\sam\AppData\Local\Microsoft\WinGet\Packages\jbuffin.Admiral_Microsoft.Winget.Source_8wekyb3d8bbwe\admiral-0.9.1-windows-amd64\admiral.exe`)
+	want := []string{"admiral service stop", "winget upgrade jbuffin.Admiral", "admiral service start"}
+	if in.Method != "winget" || !equal(commandLines(in), want) {
+		t.Errorf("method %q commands %q, want winget and %q", in.Method, commandLines(in), want)
+	}
+	noUnixSteps(t, in)
+}
+
+func TestAWindowsScriptInstallRunsInstallPs1AgainForTheSameDirectory(t *testing.T) {
+	in := InstallForOS("windows", "0.9.1", windowsScriptExe)
+	if in.Method != "script" || len(in.Commands) == 0 {
+		t.Fatalf("method %q commands %q, want script", in.Method, commandLines(in))
+	}
+	got := in.Commands[0].Command
+	for _, want := range []string{`irm https://`, `install.ps1`, `| iex`, `$env:PREFIX`, `'C:\Users\sam\AppData\Local\Programs\Admiral'`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("command %q lacks %q", got, want)
+		}
+	}
+	// The newest release may be a Mac-only one, which has no install.ps1.
+	if strings.Contains(got, "releases/latest/download") {
+		t.Errorf("command %q fetches from the latest release", got)
+	}
+	noUnixSteps(t, in)
+}
+
+func TestAWindowsSourceBuildPullsAndRebuilds(t *testing.T) {
+	in := InstallForOS("windows", "dev", `C:\Users\o'neil\src\admiral\bin\admiral.exe`)
+	got := commandLines(in)
+	// PowerShell doubles a quote inside single quotes.
+	root := `'C:\Users\o''neil\src\admiral'`
+	want := []string{"git -C " + root + " pull", "make -C " + root + " release"}
+	if in.Method != "source" || len(got) < 2 || !equal(got[:2], want) {
+		t.Errorf("method %q commands %q, want source and %q first", in.Method, got, want)
+	}
+	noUnixSteps(t, in)
+}

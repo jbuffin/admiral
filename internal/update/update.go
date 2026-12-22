@@ -31,6 +31,8 @@ type Options struct {
 	Clock   Clock        // default is the real one
 	Version string       // the running version
 	Exe     string       // the resolved executable path
+	GOOS    string       // the platform whose release files count; default this one's
+	GOARCH  string
 	// Enabled is read at every tick; Changed (may be nil) says the answer may have changed.
 	Enabled func() bool
 	Changed <-chan struct{}
