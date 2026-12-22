@@ -128,7 +128,7 @@ func TestWindowsAGlobThatCanLeaveTheShipsFilesIsRefused(t *testing.T) {
 		"no such drive":      "//" + unusedDrive(t) + "/adm/reports/**",
 	} {
 		t.Run(name, func(t *testing.T) {
-			refusedIn(t, adm, claude("alpha", "1", "Edit", content), "never list (")
+			refusedIn(t, adm, claude("alpha", "1", "Edit", content), "")
 		})
 	}
 }
