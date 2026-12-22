@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 
+	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/probes"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // One reason for every scout rule, so a refusal never repeats text the ship wrote.
@@ -32,14 +34,14 @@ const (
 
 func isScoutRule(rule string) bool { return strings.HasPrefix(rule, "scout_") }
 
-// scoutRoot is the checkout the ship may not change: absolute, clean, not /, and
+// scoutRoot is the checkout the ship may not change: absolute, clean, not a root, and
 // resolved through symlinks so a path under /var and one under /private/var compare equal.
 func scoutRoot(env string) (string, bool) {
-	if env == "" || !filepath.IsAbs(env) || filepath.Clean(env) != env || env == "/" {
+	if env == "" || !filepath.IsAbs(env) || filepath.Clean(env) != env || filepath.Dir(env) == env {
 		return "", false
 	}
 	root, ok := resolvePath(env)
-	return root, ok && root != "/"
+	return root, ok && filepath.Dir(root) != root
 }
 
 // resolvePath follows symlinks component by component, so a ".." after a link climbs
@@ -48,8 +50,9 @@ func resolvePath(p string) (string, bool) {
 	if !filepath.IsAbs(p) {
 		return "", false
 	}
-	queue := strings.Split(p, "/")
-	cur, links := "/", 0
+	vol := filepath.VolumeName(p)
+	queue := strings.Split(filepath.ToSlash(p[len(vol):]), "/")
+	cur, links := vol+string(filepath.Separator), 0
 	for len(queue) > 0 {
 		comp := queue[0]
 		queue = queue[1:]
@@ -67,18 +70,27 @@ func resolvePath(p string) (string, bool) {
 			cur = next
 		case err != nil:
 			return "", false
-		case fi.Mode()&fs.ModeSymlink != 0:
+		case fsguard.IsLink(fi):
 			if links++; links > 40 {
 				return "", false
 			}
 			dest, err := os.Readlink(next)
 			if err != nil {
+				// A reparse point that is no link (a cloud placeholder) is the folder or file itself.
+				if fi.Mode()&fs.ModeSymlink == 0 {
+					cur = next
+					continue
+				}
 				return "", false
 			}
-			if filepath.IsAbs(dest) {
-				cur = "/"
+			v := filepath.VolumeName(dest)
+			switch {
+			case filepath.IsAbs(dest):
+				cur, dest = v+string(filepath.Separator), dest[len(v):]
+			case dest != "" && os.IsPathSeparator(dest[0]):
+				cur = filepath.VolumeName(cur) + string(filepath.Separator)
 			}
-			queue = append(strings.Split(dest, "/"), queue...)
+			queue = append(strings.Split(filepath.ToSlash(dest), "/"), queue...)
 		default:
 			cur = next
 		}

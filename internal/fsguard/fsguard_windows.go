@@ -37,6 +37,12 @@ func refuseLink(f *os.File, err error, name string) (*os.File, error) {
 	return f, nil
 }
 
+// IsLink reports whether fi, from an Lstat, is any reparse point: a junction has no ModeSymlink.
+func IsLink(fi os.FileInfo) bool {
+	d, ok := fi.Sys().(*syscall.Win32FileAttributeData)
+	return fi.Mode()&os.ModeSymlink != 0 || ok && d.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
 // OwnedBy is false: the owner check on Windows is not built yet.
 func OwnedBy(os.FileInfo, int) bool { return false }
 

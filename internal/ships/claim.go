@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // ClaimKey normalizes a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
@@ -537,7 +538,10 @@ func (s *Service) rememberedClone(req launcher.Request, repo, text string) strin
 	}
 	_, want, ok := launcher.CloneTarget(s.Launcher.Config(), fleet, repo, text)
 	dir := strings.TrimSpace(string(b))
-	if !ok || dir != want {
+	if !ok {
+		return ""
+	}
+	if same, err := pathid.Same(dir, want); err != nil || !same {
 		return ""
 	}
 	if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {

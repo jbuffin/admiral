@@ -9,6 +9,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 const (
@@ -26,12 +28,18 @@ type Entry struct {
 // List reads the disk on every call and runs no git.
 func List(roots []string) []Entry {
 	out := []Entry{}
-	seen := map[string]bool{}
+	var seen []os.FileInfo // parallel to out
 	add := func(p, kind string) {
-		if seen[p+"\x00"+kind] {
+		fi, err := os.Stat(p)
+		if err != nil {
 			return
 		}
-		seen[p+"\x00"+kind] = true
+		for i, other := range seen {
+			if out[i].Kind == kind && sameFolder(out[i].Path, other, p, fi) {
+				return
+			}
+		}
+		seen = append(seen, fi)
 		out = append(out, Entry{Path: p, Name: filepath.Base(p), Kind: kind, Remotes: Remotes(p)})
 	}
 	for _, root := range roots {
@@ -59,14 +67,38 @@ func List(roots []string) []Entry {
 	return out
 }
 
+// Contains answers with the listed entry's path when dir names the same folder, however it is spelled.
 func Contains(entries []Entry, dir string) (string, bool) {
-	dir = filepath.Clean(dir)
+	clean := filepath.Clean(dir)
 	for _, e := range entries {
-		if e.Path == dir {
-			return dir, true
+		if e.Path == clean {
+			return e.Path, true
 		}
 	}
-	return dir, false
+	// dir as given: cleaning would drop a ".." before the link it follows is resolved.
+	real, err := pathid.Resolve(dir)
+	if err != nil {
+		return clean, false
+	}
+	fi, err := os.Stat(real)
+	if err != nil {
+		return clean, false
+	}
+	for _, e := range entries {
+		if ei, err := os.Stat(e.Path); err == nil && sameFolder(e.Path, ei, real, fi) {
+			return e.Path, true
+		}
+	}
+	return clean, false
+}
+
+// sameFolder rules out most pairs with the cheap comparison before asking the path identity.
+func sameFolder(a string, ai os.FileInfo, b string, bi os.FileInfo) bool {
+	if !os.SameFile(ai, bi) {
+		return false
+	}
+	same, err := pathid.Same(a, b)
+	return err == nil && same
 }
 
 func isDir(p string) bool {
@@ -313,7 +345,10 @@ func CloneRoot(cloneRoot string, searchRoots []string, home string) string {
 func FleetRoots(searchRoots []string, cloneRoot string) []string {
 	home, _ := os.UserHomeDir()
 	roots := slices.Clone(searchRoots)
-	if c := CloneRoot(cloneRoot, nil, home); c != "" && !slices.ContainsFunc(roots, func(r string) bool { return filepath.Clean(r) == c }) {
+	if c := CloneRoot(cloneRoot, nil, home); c != "" && !slices.ContainsFunc(roots, func(r string) bool {
+		same, err := pathid.Same(r, c)
+		return filepath.Clean(r) == c || err == nil && same
+	}) {
 		roots = append(roots, c)
 	}
 	return roots

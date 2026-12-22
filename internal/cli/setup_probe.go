@@ -107,7 +107,7 @@ func loginHint(h config.Harness, lines []probes.Line) string {
 		dir := config.IdentityDir("claude", h.Env)
 		shown := dir
 		// The engineer's shell expands ~ under its own HOME, so a dock's HOME is spelled out.
-		if rel, err := filepath.Rel(home, dir); !dockHome && home != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, "../") {
+		if rel, err := filepath.Rel(home, dir); !dockHome && home != "" && err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			shown = filepath.Join("~", rel)
 		}
 		cmd = append(cmd, "CLAUDE_CONFIG_DIR="+shown)

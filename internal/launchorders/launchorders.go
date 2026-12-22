@@ -113,8 +113,8 @@ func (s *Service) serveDirs(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "This fleet has no search roots")
 		return
 	}
-	entries, live := s.list(fleet)
-	selected, reason := s.preselect(&entries, fleet, req, live)
+	entries, live, u := s.list(fleet)
+	selected, reason := s.preselect(&entries, fleet, req, u)
 	// A hinted repo with no checkout is cloned: the clone is the preselection.
 	var clone map[string]any
 	if reason != "repo" && reason != "text" {
@@ -132,7 +132,7 @@ func (s *Service) serveDirs(w http.ResponseWriter, r *http.Request) {
 	for i, e := range entries {
 		out[i] = dirEntry{Entry: e}
 		for _, sh := range live {
-			if sh.Dir == e.Path && ships.IsLive(sh.Status) {
+			if ships.IsLive(sh.Status) && u.listed(sh.Dir) == e.Path {
 				out[i].ShipsHere++
 			}
 		}
@@ -146,17 +146,54 @@ func (s *Service) serveDirs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"entries": out, "selected": sel, "reason": why, "clone": clone})
 }
 
-func (s *Service) list(fleet config.Fleet) ([]repofinder.Entry, []ships.Ship) {
+// uses is where and when launches happened, by listed path: a stored or a ship's directory may spell it otherwise.
+type uses struct {
+	listed func(dir string) string // the entry's path for dir, or dir itself when none is that folder
+	at     map[string]time.Time
+}
+
+func (s *Service) usesOf(entries []repofinder.Entry, live []ships.Ship) uses {
+	entries = slices.Clone(entries) // the caller reorders its own
+	memo := map[string]string{"": ""}
+	u := uses{at: map[string]time.Time{}, listed: func(dir string) string {
+		if p, ok := memo[dir]; ok {
+			return p
+		}
+		p, listed := repofinder.Contains(entries, dir)
+		if !listed {
+			p = dir
+		}
+		memo[dir] = p
+		return p
+	}}
+	mark := func(dir string, t time.Time) {
+		if p := u.listed(dir); t.After(u.at[p]) {
+			u.at[p] = t
+		}
+	}
+	for dir, t := range s.State.DirsUsed() {
+		mark(dir, t)
+	}
+	for _, sh := range live {
+		if t, err := time.Parse(time.RFC3339, sh.Launched); err == nil {
+			mark(sh.Dir, t)
+		}
+	}
+	return u
+}
+
+func (s *Service) list(fleet config.Fleet) ([]repofinder.Entry, []ships.Ship, uses) {
 	entries := repofinder.List(repofinder.FleetRoots(fleet.SearchRoots, fleet.CloneRoot))
 	live := s.Ships()
 	checkouts := slices.IndexFunc(entries, func(e repofinder.Entry) bool { return e.Kind != repofinder.KindCheckout })
 	if checkouts < 0 {
 		checkouts = len(entries)
 	}
+	u := s.usesOf(entries, live)
 	slices.SortStableFunc(entries[:checkouts], func(a, b repofinder.Entry) int {
-		return lastUsed(s.State, b.Path, live).Compare(lastUsed(s.State, a.Path, live))
+		return u.at[b.Path].Compare(u.at[a.Path])
 	})
-	return entries, live
+	return entries, live, u
 }
 
 // Dir never falls back to the dock's last directory (ADR 0009 rules 1 and 2).
@@ -168,8 +205,8 @@ func (s *Service) Dir(fleet config.Fleet, harness string, o sources.Order) (stri
 	if text == "" {
 		text = o.Title
 	}
-	entries, live := s.list(fleet)
-	dir, reason := s.preselect(&entries, fleet, dirsRequest{Fleet: fleet.Key, Harness: harness, Repo: o.Repo, Text: text}, live)
+	entries, _, u := s.list(fleet)
+	dir, reason := s.preselect(&entries, fleet, dirsRequest{Fleet: fleet.Key, Harness: harness, Repo: o.Repo, Text: text}, u)
 	if reason != "repo" && reason != "text" || !slices.ContainsFunc(entries, func(e repofinder.Entry) bool {
 		return e.Path == dir && e.Kind == repofinder.KindCheckout
 	}) {
@@ -179,12 +216,14 @@ func (s *Service) Dir(fleet config.Fleet, harness string, o sources.Order) (stri
 }
 
 func (s *Service) Checkout(fleet config.Fleet, dir string) bool {
-	return slices.ContainsFunc(repofinder.List(repofinder.FleetRoots(fleet.SearchRoots, fleet.CloneRoot)), func(e repofinder.Entry) bool {
+	entries := repofinder.List(repofinder.FleetRoots(fleet.SearchRoots, fleet.CloneRoot))
+	dir, listed := repofinder.Contains(entries, dir)
+	return listed && slices.ContainsFunc(entries, func(e repofinder.Entry) bool {
 		return e.Path == dir && e.Kind == repofinder.KindCheckout
 	})
 }
 
-func (s *Service) preselect(entries *[]repofinder.Entry, fleet config.Fleet, req dirsRequest, live []ships.Ship) (string, string) {
+func (s *Service) preselect(entries *[]repofinder.Entry, fleet config.Fleet, req dirsRequest, u uses) (string, string) {
 	matching := func(id string) []int {
 		var at []int
 		for i, e := range *entries {
@@ -210,7 +249,7 @@ func (s *Service) preselect(entries *[]repofinder.Entry, fleet config.Fleet, req
 		}
 	}
 	if reason == "" {
-		last := s.State.LastDir(fleet.Key, req.Harness)
+		last := u.listed(s.State.LastDir(fleet.Key, req.Harness))
 		if last == "" {
 			return "", ""
 		}
@@ -224,7 +263,7 @@ func (s *Service) preselect(entries *[]repofinder.Entry, fleet config.Fleet, req
 	if len(at) == 1 {
 		return (*entries)[at[0]].Path, reason
 	}
-	rank := s.recency(fleet, req.Harness, live)
+	rank := s.recency(fleet, req.Harness, u)
 	slices.SortStableFunc(at, func(a, b int) int { return rank((*entries)[a].Path).compare(rank((*entries)[b].Path)) })
 	best := (*entries)[at[0]].Path
 	var top, rest []repofinder.Entry
@@ -262,27 +301,18 @@ func (a use) compare(b use) int {
 	return 0
 }
 
-func lastUsed(st *state.Store, dir string, live []ships.Ship) time.Time {
-	latest := st.DirUsed(dir)
-	for _, sh := range live {
-		if t, err := time.Parse(time.RFC3339, sh.Launched); err == nil && sh.Dir == dir && t.After(latest) {
-			latest = t
-		}
-	}
-	return latest
-}
-
-func (s *Service) recency(fleet config.Fleet, harness string, live []ships.Ship) func(string) use {
+func (s *Service) recency(fleet config.Fleet, harness string, u uses) func(string) use {
+	last := func(h string) string { return u.listed(s.State.LastDir(fleet.Key, h)) }
 	return func(dir string) use {
-		latest := lastUsed(s.State, dir, live)
+		latest := u.at[dir]
 		switch {
 		case !latest.IsZero():
 			return use{0, latest}
-		case s.State.LastDir(fleet.Key, harness) == dir:
+		case last(harness) == dir:
 			return use{1, time.Time{}}
 		}
 		for _, h := range fleet.Harnesses {
-			if h.Name != harness && s.State.LastDir(fleet.Key, h.Name) == dir {
+			if h.Name != harness && last(h.Name) == dir {
 				return use{2, time.Time{}}
 			}
 		}

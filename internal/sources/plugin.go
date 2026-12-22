@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 type Manifest struct {
@@ -74,12 +75,11 @@ func iconPath(m Manifest, dir string) string {
 	if m.Icon == "" || !validIconName(m.Icon) {
 		return ""
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	p, err := pathid.Resolve(filepath.Join(dir, m.Icon))
 	if err != nil {
 		return ""
 	}
-	p, err := filepath.EvalSymlinks(filepath.Join(dir, m.Icon))
-	if err != nil || !strings.HasPrefix(p, root+string(filepath.Separator)) {
+	if in, err := pathid.Inside(p, dir); err != nil || !in {
 		return ""
 	}
 	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 // ChatCopilotHome is a fleet's Copilot chat's own COPILOT_HOME: what Copilot writes, and nothing of the engineer's config.
@@ -112,7 +113,7 @@ func copilotHomeRefusal(root *os.Root, home string) string {
 		switch {
 		case err != nil:
 			return name + " (" + err.Error() + ")"
-		case fi.Mode()&os.ModeSymlink != 0:
+		case fsguard.IsLink(fi):
 			return name + " (a symlink)"
 		case !copilotHomeAllowed[name] && !slices.ContainsFunc(copilotHomeAllowedPrefix, func(p string) bool { return strings.HasPrefix(name, p) }):
 			return name

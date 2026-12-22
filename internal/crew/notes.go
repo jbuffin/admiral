@@ -52,7 +52,7 @@ func look(path, rel string) (fs.FileInfo, *memoryProblem) {
 		}
 		return nil, &memoryProblem{"memory-unreadable", "can't be read: " + strerror(err)}
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
+	if fsguard.IsLink(info) {
 		return nil, &memoryProblem{"memory-refused", describe(rel) + " is a symlink, skipped"}
 	}
 	return info, nil

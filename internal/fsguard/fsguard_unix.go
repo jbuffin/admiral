@@ -23,6 +23,9 @@ func OwnedBy(fi os.FileInfo, uid int) bool {
 	return ok && int(st.Uid) == uid
 }
 
+// IsLink reports whether fi, from an Lstat, is a link.
+func IsLink(fi os.FileInfo) bool { return fi.Mode()&os.ModeSymlink != 0 }
+
 // Lock holds f exclusively against other processes until unlock or f is closed.
 func Lock(f *os.File) (unlock func(), err error) {
 	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX); err != nil {

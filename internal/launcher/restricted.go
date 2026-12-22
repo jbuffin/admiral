@@ -15,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/neutralgit"
 	"github.com/jbuffin/admiral/internal/promote"
 	"github.com/jbuffin/admiral/internal/standing"
@@ -468,7 +469,7 @@ func writeEventFile(checkout, text string) error {
 	}
 	defer root.Close()
 	for _, rel := range []string{".admiral", filepath.Join(".admiral", "untrusted")} {
-		if fi, err := root.Lstat(rel); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if fi, err := root.Lstat(rel); err == nil && fsguard.IsLink(fi) {
 			return fmt.Errorf("%s in the checkout is a link", rel)
 		}
 	}
@@ -526,7 +527,7 @@ func resetClonedGit(checkout string, objectDirs []string, goos string) error {
 	}
 	defer root.Close()
 	for _, rel := range []string{".git", filepath.Join(".git", "info"), filepath.Join(".git", "objects"), filepath.Join(".git", "objects", "info"), filepath.Join(".git", "config"), filepath.Join(".git", "commondir")} {
-		if fi, err := root.Lstat(rel); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if fi, err := root.Lstat(rel); err == nil && fsguard.IsLink(fi) {
 			return fmt.Errorf("%s in the kept clone is a link", rel)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/neutralgit"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 var (
@@ -154,15 +155,15 @@ func checkAlternates(clone, objects string) error {
 	if err != nil {
 		return ErrAlternates
 	}
-	want, err := filepath.EvalSymlinks(objects)
-	if err != nil {
-		return err
-	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
 	if len(lines) != 1 {
 		return ErrAlternates
 	}
-	if got, err := filepath.EvalSymlinks(lines[0]); err != nil || got != want {
+	// git writes the folder under its own spelling; both must exist, or nothing is promoted.
+	if _, err := os.Stat(objects); err != nil {
+		return err
+	}
+	if same, err := pathid.Same(lines[0], objects); err != nil || !same {
 		return ErrAlternates
 	}
 	return nil

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // ErrNeedsMigration: only the server migrates; commands never do.
@@ -464,15 +466,11 @@ func pendingOrders(dir, key string) (texts []string, unreadable bool) {
 	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil, false
 	}
-	root, err := filepath.EvalSymlinks(dir)
+	real, err := pathid.Resolve(path)
 	if err != nil {
 		return nil, true
 	}
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return nil, true
-	}
-	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	if in, err := pathid.Inside(real, dir); err != nil || !in {
 		return nil, true
 	}
 	f, err := os.Open(real)

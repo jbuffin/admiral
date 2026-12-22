@@ -3,10 +3,12 @@ package crew
 import (
 	"bytes"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 func adHocWarning(code, file, field, message string) Diagnostic {
@@ -14,11 +16,15 @@ func adHocWarning(code, file, field, message string) Diagnostic {
 }
 
 func adHocProblem(dir string) string {
-	if info, err := os.Lstat(dir); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+	if info, err := os.Lstat(dir); err == nil && fsguard.IsLink(info) {
 		return dir + " is a symlink"
 	}
-	for _, part := range strings.Split(realPath(dir), string(filepath.Separator)) {
-		if part == ".commodore" {
+	real, err := pathid.Resolve(dir)
+	if err != nil {
+		return dir + " cannot be resolved"
+	}
+	for _, part := range strings.Split(real, string(filepath.Separator)) {
+		if strings.EqualFold(part, ".commodore") {
 			return dir + " is inside a .commodore directory"
 		}
 	}

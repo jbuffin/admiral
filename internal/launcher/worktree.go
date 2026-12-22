@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/crew"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // Worktrees makes the git worktree a ship launched with no skill works in.
@@ -254,7 +255,12 @@ func RemoveWorktree(home, session, checkout string) {
 	admin := filepath.Join(common, "worktrees")
 	ents, _ := os.ReadDir(admin)
 	for _, e := range ents {
-		if b, err := os.ReadFile(filepath.Join(admin, e.Name(), "gitdir")); err == nil && strings.TrimSpace(string(b)) == filepath.Join(real, ".git") {
+		b, err := os.ReadFile(filepath.Join(admin, e.Name(), "gitdir"))
+		if err != nil {
+			continue
+		}
+		// A registration whose folder can't be resolved is left alone.
+		if same, err := pathid.Same(strings.TrimSpace(string(b)), filepath.Join(real, ".git")); err == nil && same {
 			_ = os.RemoveAll(filepath.Join(admin, e.Name()))
 		}
 	}

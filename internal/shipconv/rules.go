@@ -80,9 +80,10 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 		if !seen || r.launched != sh.Launched {
 			r = ruleRead{launched: sh.Launched, repo: s.repoKeyOf(sh), keyed: time.Now()}
 		}
-		ruled := func(rule allowrules.Rule) bool { return rule.Repo == r.repo }
+		// An empty key is a checkout that could not be resolved, which no rule names.
+		ruled := func(rule allowrules.Rule) bool { return r.repo != "" && rule.Repo == r.repo }
 		// A failed git call leaves the checkout's path as the key, so a path that no rule names is read again.
-		if filepath.IsAbs(r.repo) && !slices.ContainsFunc(rules, ruled) && time.Since(r.keyed) >= s.readEvery() {
+		if (r.repo == "" || filepath.IsAbs(r.repo)) && !slices.ContainsFunc(rules, ruled) && time.Since(r.keyed) >= s.readEvery() {
 			r.repo, r.keyed = s.repoKeyOf(sh), time.Now()
 		}
 		if slices.ContainsFunc(rules, ruled) {

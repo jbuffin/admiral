@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -107,9 +108,8 @@ func SameDir(a, b string) bool {
 	if a == b {
 		return true
 	}
-	ra, errA := filepath.EvalSymlinks(a)
-	rb, errB := filepath.EvalSymlinks(b)
-	return errA == nil && errB == nil && ra == rb
+	same, err := pathid.Same(a, b)
+	return err == nil && same
 }
 
 // search is the one top-level thread started in the ship's directory since its launch; two are no answer.

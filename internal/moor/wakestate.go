@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 func wakeDir(home string) string { return filepath.Join(dir(home), "wake") }
@@ -18,7 +20,7 @@ func refuseLink(path string) error {
 	if err != nil {
 		return err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
+	if fsguard.IsLink(fi) {
 		return errors.New("moor: " + path + " is a symlink")
 	}
 	return nil
