@@ -17,11 +17,19 @@ import (
 // minHostProtocol is the oldest host the server can still launch and watch ships through.
 const minHostProtocol = 1
 
+// outgoing is one request's frame.
+type outgoing struct {
+	id    uint64
+	frame []byte
+}
+
 // pipeClient is one control connection to a session host.
 type pipeClient struct {
 	conn net.Conn
 	// Unbuffered, so a canceled call gives up without cutting a frame in two.
-	frames chan []byte
+	frames chan outgoing
+	// cancel wakes the writer for abandoned.
+	cancel chan struct{}
 	done   chan struct{} // closed once the connection is lost or closed
 	once   sync.Once
 	cause  error // why done closed; read only after it has
@@ -29,6 +37,8 @@ type pipeClient struct {
 	mu      sync.Mutex
 	nextID  uint64
 	pending map[uint64]chan map[string]json.RawMessage
+	// abandoned are the requests the host has yet to be told the caller gave up on.
+	abandoned []uint64
 	// events takes each pushed message, on the reader goroutine, so all of them are applied before a later synced completes its call.
 	events func(map[string]json.RawMessage)
 }
@@ -46,7 +56,8 @@ func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeCli
 	}
 	c := &pipeClient{
 		conn:    conn,
-		frames:  make(chan []byte),
+		frames:  make(chan outgoing),
+		cancel:  make(chan struct{}, 1),
 		done:    make(chan struct{}),
 		pending: map[uint64]chan map[string]json.RawMessage{},
 	}
@@ -115,7 +126,7 @@ func (c *pipeClient) call(ctx context.Context, op string, params, result any) er
 		return err
 	}
 	select {
-	case c.frames <- frame:
+	case c.frames <- outgoing{id, frame}:
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-c.done:
@@ -125,6 +136,7 @@ func (c *pipeClient) call(ctx context.Context, op string, params, result any) er
 	case reply := <-replies:
 		return decodeReply(reply, result)
 	case <-ctx.Done():
+		c.abandon(id)
 		return ctx.Err()
 	case <-c.done:
 		// A reply read just before the hang-up still counts.
@@ -223,18 +235,58 @@ func cleanMessage(s string) string {
 	}, s)
 }
 
+// abandon has the writer tell the host, without making the caller wait.
+func (c *pipeClient) abandon(id uint64) {
+	c.mu.Lock()
+	c.abandoned = append(c.abandoned, id)
+	c.mu.Unlock()
+	select {
+	case c.cancel <- struct{}{}:
+	default:
+	}
+}
+
 func (c *pipeClient) write() {
 	for {
+		var next outgoing
 		select {
-		case frame := <-c.frames:
-			if _, err := c.conn.Write(frame); err != nil {
-				c.lose(err)
-				return
-			}
+		case next = <-c.frames:
+		case <-c.cancel:
 		case <-c.done:
 			return
 		}
+		// The cancels go first, so the host hears of one before any later call.
+		unsent, err := c.cancels(next.id)
+		if err == nil && next.frame != nil && !unsent {
+			_, err = c.conn.Write(next.frame)
+		}
+		if err != nil {
+			c.lose(err)
+			return
+		}
 	}
+}
+
+// cancels sends the waiting ones; unsent is true when next was given up before it left, so it never does.
+func (c *pipeClient) cancels(next uint64) (unsent bool, err error) {
+	c.mu.Lock()
+	ids := c.abandoned
+	c.abandoned = nil
+	c.mu.Unlock()
+	for _, id := range ids {
+		if id == next {
+			unsent = true
+			continue
+		}
+		body, err := json.Marshal(map[string]any{"op": pipeproto.OpCancel, "request": id})
+		if err != nil {
+			return unsent, err
+		}
+		if err := pipeproto.WriteFrame(c.conn, pipeproto.KindJSON, body); err != nil {
+			return unsent, err
+		}
+	}
+	return unsent, nil
 }
 
 func (c *pipeClient) read() {

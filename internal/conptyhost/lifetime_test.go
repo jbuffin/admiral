@@ -16,7 +16,8 @@ import (
 )
 
 func TestASessionNamingAFleetStartsOnTheOneServer(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := running(t, ctx, client(t, newServing(t).dial))
 	_, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "ship", Fleet: "alpha", Dir: t.TempDir(), Argv: []string{bot, filepath.Join(t.TempDir(), "gate")}})
 	if err != nil {
@@ -31,7 +32,8 @@ func TestASessionNamingAFleetStartsOnTheOneServer(t *testing.T) {
 }
 
 func TestAPaneGetsNoVariableFromTheHostsEnvironment(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	t.Setenv("ADMIRAL_PANE", "the-hosts-own")
 	h := running(t, ctx, client(t, newServing(t).dial))
 	events, cancel := h.Subscribe()
@@ -50,13 +52,15 @@ func TestAPaneGetsNoVariableFromTheHostsEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.TrimSpace(string(got)) != "" {
+	// Its socket, then its pane id: the pane's own, never the host's.
+	if string(got) != "\n%1\n" {
 		t.Errorf("the pane read %q from an environment it was not given", got)
 	}
 }
 
 func TestClosingTheHostEndsEveryProgramItStarted(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	dir := t.TempDir()
 	host := conptyhost.NewPlain("host-version")
 	t.Cleanup(host.Close)
@@ -91,7 +95,8 @@ func TestClosingTheHostEndsEveryProgramItStarted(t *testing.T) {
 }
 
 func TestASessionBiggerThanAFrameReachesTheWatcher(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s := newServing(t)
 	watcher := running(t, ctx, client(t, s.dial))
 	writer := client(t, s.dial)

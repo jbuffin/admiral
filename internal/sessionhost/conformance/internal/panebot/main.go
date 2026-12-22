@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strconv"
 	"strings"
@@ -16,8 +17,13 @@ func main() {
 		terminal(os.Args[2], os.Args[3])
 		return
 	}
+	// Whatever follows the file is an argument a start command has to carry.
+	if len(os.Args) >= 3 && os.Args[1] == "-stdin" {
+		keep(os.Args[2])
+		return
+	}
 	if len(os.Args) != 2 && len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>] | -tty <command file> <report file>")
+		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>] | -stdin <file> [...] | -tty <command file> <report file>")
 		os.Exit(2)
 	}
 	gate := os.Args[1]
@@ -45,6 +51,18 @@ func main() {
 			os.Exit(2)
 		}
 		os.Exit(status)
+	}
+}
+
+// keep appends what arrives on stdin to path until stdin closes.
+func keep(path string) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err == nil {
+		_, err = io.Copy(f, os.Stdin)
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "panebot:", err)
+		os.Exit(2)
 	}
 }
 

@@ -74,7 +74,8 @@ func TestInputReachesThePanesProgramByteForByte(t *testing.T) {
 }
 
 func TestEndingAHarnessNotesWhyBeforeItsDeathAndKeepsThePane(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := running(t, ctx, client(t, newServing(t).dial))
 	if _, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{bot, filepath.Join(t.TempDir(), "gate")}}); err != nil {
 		t.Fatalf("StartSession: %v", err)

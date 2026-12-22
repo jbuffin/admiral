@@ -24,6 +24,8 @@ type Subject struct {
 	Missing func(live sessionhost.PaneID) sessionhost.PaneID
 	// NoProgram says why a pane runs no program that reads and prints, "" if it does.
 	NoProgram string
+	// Typed is what has been typed at a pane, for a host that runs no program to read it.
+	Typed func(pane sessionhost.PaneID) string
 
 	// The rest is for a host with more than one server: a case skips when what it needs is nil.
 

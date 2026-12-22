@@ -11,10 +11,13 @@ import (
 // op sends one request. An error from a canceled or lost call does not say the host did nothing.
 func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (pipeproto.Reply, error) {
 	var reply pipeproto.Reply
-	c, err := h.connection(ctx)
-	if err == nil {
-		err = c.call(ctx, name, req, &reply)
-	}
+	err := h.bounded(ctx, func(ctx context.Context) error {
+		c, err := h.connection(ctx)
+		if err != nil {
+			return err
+		}
+		return c.call(ctx, name, req, &reply)
+	})
 	return reply, err
 }
 

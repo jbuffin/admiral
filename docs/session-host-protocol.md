@@ -92,12 +92,23 @@ A host is one server: every pane id is `%N@host`, `N` counts up and is never reu
 | `send_key` | `pane`, `key` | |
 | `capture` | `pane` | `value` |
 | `subscribe`, `sync` | | |
+| `cancel` | `request`; no `id` | none |
 
 An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral-` prefix. The nested shapes are the types in `pipeproto/wire.go`.
 
-`start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`: nothing is taken from the host's own.
+`start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`, and `ADMIRAL_PANE`: nothing is taken from the host's own. `ADMIRAL_PANE` is the new pane's `%N`, with no `@host`, over any value the request carried; the session's stored `env` does not hold it. Options given to `start_session` or `start_pane` are checked as `set_options` checks them, before anything starts.
 
-`end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first. A client that cares for the order of its input waits for each reply before it sends the next. A connection may have 64 such requests waiting; the next is refused with `failed`.
+`read_pane_start_command`, and a live pane's start command, give the arguments as one line: an argument that is empty or holds anything but ASCII letters, digits and `-_./:=@%+,` is single-quoted, and `'` is written `'"'"'`, so splitting the line as a shell does gives the same arguments back, a Windows path included.
+
+A paste carries no control character but newline and tab (U+0080 to U+009F are dropped too), so its text cannot end it early. `paste_message` keeps newlines; `paste` turns each into a carriage return unless `keep_lf`.
+
+### Input
+
+`end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first.
+
+Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing.
+
+`{"op": "cancel", "request": 7}` says the client no longer waits for request 7. It has no `id` and no reply of its own. Input still waiting leaves the queue and is never written; input whose bytes have started goes on. Request 7 is still answered once. A `cancel` for an id the host does not hold is ignored. Losing the connection cancels its waiting input the same way.
 
 ## Events
 
@@ -142,6 +153,8 @@ A request the host cannot give an id to is refused without one.
 A client treats a code it does not know as a plain error with its message. It strips control and format characters from a message and caps its length.
 
 A lost connection, during the handshake or after it, is `ErrHostUnavailable`.
+
+The client always bounds the handshake, and bounds a call whose context has no deadline (10 seconds). A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
 
 ## Adding to the protocol
 

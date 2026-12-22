@@ -2,8 +2,10 @@ package pipeproto
 
 // The operations a request names.
 const (
-	OpSubscribe            = "subscribe"
-	OpSync                 = "sync"
+	OpSubscribe = "subscribe"
+	OpSync      = "sync"
+	// OpCancel names an earlier request the client has given up on; it has no id and no reply.
+	OpCancel               = "cancel"
 	OpSetOptions           = "set_options"
 	OpSetPaneBatches       = "set_pane_batches"
 	OpReadOption           = "read_option"

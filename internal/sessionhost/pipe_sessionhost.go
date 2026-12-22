@@ -20,16 +20,27 @@ const (
 	lastRedial  = 5 * time.Second
 )
 
+// pipeNoAnswer is ErrNoAnswer in the pipe host's own words.
+type pipeNoAnswer struct{}
+
+func (pipeNoAnswer) Error() string { return "the session host did not answer" }
+
+func (pipeNoAnswer) Is(target error) bool {
+	return target == ErrNoAnswer || target == context.DeadlineExceeded
+}
+
 // pipeHost is the SessionHost over one control connection, shared by its calls and by Run.
 type pipeHost struct {
 	dial    func(context.Context) (net.Conn, error)
 	version string
 	// dialing lets one caller dial while the others wait on their own contexts.
 	dialing chan struct{}
+	// bound ends the wait for a host that does not answer; a test ends it on a signal.
+	bound func(context.Context) (context.Context, context.CancelFunc)
 
 	mu   sync.Mutex
 	conn *pipeClient
-	// source is the connection Run takes events from, and watched is source once subscribed.
+	// source is the connection Run takes events from, and watched is source once it has given a snapshot.
 	source, watched *pipeClient
 	// mirror is the host's sessions; incoming collects a snapshot until it is whole.
 	mirror, incoming map[string]pipeproto.Session
@@ -49,7 +60,24 @@ func NewPipeHost(dial func(context.Context) (net.Conn, error), version string) (
 	}
 	return &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
-		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{}}, nil
+		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{},
+		bound: func(parent context.Context) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(parent, answerWithin)
+		}}, nil
+}
+
+// bounded runs a call under the caller's own deadline when it has one, else under bound.
+func (h *pipeHost) bounded(ctx context.Context, call func(context.Context) error) error {
+	limited, cancel := ctx, context.CancelFunc(func() {})
+	if _, ok := ctx.Deadline(); !ok {
+		limited, cancel = h.bound(ctx)
+	}
+	defer cancel()
+	err := call(limited)
+	if err != nil && limited.Err() != nil && ctx.Err() == nil {
+		return pipeNoAnswer{}
+	}
+	return err
 }
 
 // connection is the live control connection, dialed if there is none.
@@ -66,11 +94,19 @@ func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
 	if c != nil && !c.lost() {
 		return c, nil
 	}
-	conn, err := h.dial(ctx)
+	// Bounded whatever the caller's deadline: a host that accepts and says nothing holds up every caller.
+	greeting, cancel := h.bound(ctx)
+	defer cancel()
+	conn, err := h.dial(greeting)
 	if err != nil {
-		return nil, unavailable(err)
+		err = unavailable(err)
+	} else {
+		c, err = newPipeClient(greeting, conn, h.version)
 	}
-	if c, err = newPipeClient(ctx, conn, h.version); err != nil {
+	if err != nil {
+		if greeting.Err() != nil && ctx.Err() == nil {
+			err = unavailable(pipeNoAnswer{})
+		}
 		return nil, err
 	}
 	h.mu.Lock()
@@ -108,10 +144,8 @@ func (h *pipeHost) watch(ctx context.Context, c *pipeClient) bool {
 	h.mu.Lock()
 	h.source, h.incoming, h.parts = c, nil, nil
 	h.mu.Unlock()
-	if c.call(ctx, pipeproto.OpSubscribe, nil, nil) == nil {
-		h.mu.Lock()
-		h.watched = c
-		h.mu.Unlock()
+	subscribe := func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSubscribe, nil, nil) }
+	if h.bounded(ctx, subscribe) == nil {
 		select {
 		case <-c.done:
 		case <-ctx.Done():
@@ -171,6 +205,8 @@ func (h *pipeHost) receive(msg map[string]json.RawMessage) bool {
 		}
 		names := slices.Concat(slices.Collect(maps.Keys(h.listed)), slices.Collect(maps.Keys(h.incoming)))
 		h.mirror, h.incoming = h.incoming, nil
+		// Set before anyone can learn of the snapshot, so Sync works from then on.
+		h.watched = h.source
 		var first []Event
 		if h.isLost {
 			h.isLost = false
@@ -337,7 +373,7 @@ func (h *pipeHost) Sync(ctx context.Context) error {
 	if c == nil {
 		return unavailable(errors.New("the host is not being watched"))
 	}
-	return c.call(ctx, pipeproto.OpSync, nil, nil)
+	return h.bounded(ctx, func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSync, nil, nil) })
 }
 
 func (h *pipeHost) SyncSocket(ctx context.Context, _ string) error { return h.Sync(ctx) }

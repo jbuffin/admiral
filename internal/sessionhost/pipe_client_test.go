@@ -66,6 +66,16 @@ func hello(protocol int) wireMsg {
 	return wireMsg{"op": "hello", "protocol": protocol, "version": "host-version", "pid": 4242}
 }
 
+// readRequest is the next message that is not a cancel notice.
+func readRequest(c io.Reader) (wireMsg, error) {
+	for {
+		m, err := readMsg(c)
+		if err != nil || m["op"] != "cancel" {
+			return m, err
+		}
+	}
+}
+
 // connected is a client past the handshake, with serve playing the host after it.
 func connected(t *testing.T, serve func(host net.Conn)) *pipeClient {
 	t.Helper()
@@ -226,7 +236,7 @@ func TestPipeClientCanceledRequestLeavesTheConnectionWorking(t *testing.T) {
 			return
 		}
 		asked <- struct{}{}
-		second, err := readMsg(host)
+		second, err := readRequest(host)
 		if err != nil {
 			return
 		}
@@ -272,7 +282,7 @@ func TestPipeClientRequestCanceledMidWriteDoesNotCutItsFrame(t *testing.T) {
 			_ = host.Close()
 			return
 		}
-		if m, err := readMsg(host); err == nil {
+		if m, err := readRequest(host); err == nil {
 			_ = writeMsg(host, wireMsg{"id": m["id"], "value": "second"})
 		}
 	})

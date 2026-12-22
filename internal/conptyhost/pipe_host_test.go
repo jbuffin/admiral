@@ -155,7 +155,8 @@ func (g *gather) dial(t *testing.T, s *serving) func(context.Context) (net.Conn,
 }
 
 func TestSyncReturnsOnlyAfterTheEventsOfAnotherConnectionsWrites(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s, g := newServing(t), &gather{}
 	watcher := running(t, ctx, client(t, g.dial(t, s)))
 	writer := client(t, s.dial)
@@ -189,7 +190,8 @@ func TestSyncReturnsOnlyAfterTheEventsOfAnotherConnectionsWrites(t *testing.T) {
 }
 
 func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s := newServing(t)
 	writer := client(t, s.dial)
 	start(t, ctx, writer, bot, "ship")
@@ -198,25 +200,11 @@ func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	frames := make(chan []byte, 1024)
-	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer close(frames)
-		for {
-			frame, err := rawFrame(conn)
-			if err != nil {
-				return
-			}
-			select {
-			case frames <- frame[5:]:
-			case <-ctx.Done():
-				return
-			}
-		}
-	}()
-	t.Cleanup(func() { _ = conn.Close(); wg.Wait() })
+	end, _ := ctx.Deadline()
+	if err := conn.SetDeadline(end); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
 	send := func(body string) {
 		t.Helper()
 		frame := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
@@ -226,16 +214,11 @@ func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
 	}
 	next := func() []byte {
 		t.Helper()
-		select {
-		case body, ok := <-frames:
-			if !ok {
-				t.Fatal("the host hung up")
-			}
-			return body
-		case <-ctx.Done():
-			t.Fatal("no frame by the deadline")
+		frame, err := rawFrame(conn)
+		if err != nil {
+			t.Fatalf("no frame: %v", err)
 		}
-		return nil
+		return frame[5:]
 	}
 	send(`{"op":"hello","protocol":1,"version":"server-version"}`)
 	next()
@@ -245,7 +228,9 @@ func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
 	for i := range 20 {
 		setOption(t, ctx, writer, "ship", "title", fmt.Sprintf("fake-mark-%d", i))
 	}
+	// Nothing is read until the host has taken sync, so every event is still waiting when it answers.
 	send(`{"id":2,"op":"sync"}`)
+	send(`{"id":3,"op":"no_such_op"}`)
 	seen := false
 	for {
 		body := next()
@@ -256,7 +241,7 @@ func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
 		if err := json.Unmarshal(body, &m); err != nil {
 			t.Fatalf("a frame is not JSON: %v: %s", err, body)
 		}
-		if m.Error != nil {
+		if m.Error != nil && (m.ID == nil || *m.ID != 3) {
 			t.Fatalf("the host refused: %s", body)
 		}
 		seen = seen || bytes.Contains(body, []byte("fake-mark-19"))
@@ -270,7 +255,8 @@ func TestTheHostPutsSyncedAfterEveryEventCausedSoFar(t *testing.T) {
 }
 
 func TestADroppedConnectionIsResetThenResumedWithTheSessionsStillThere(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s := newServing(t)
 	h := running(t, ctx, client(t, s.dial))
 	start(t, ctx, h, bot, "ship")
@@ -325,7 +311,8 @@ func (c stalledConn) Read(p []byte) (int, error) {
 }
 
 func TestASubscriberThatStopsReadingBlocksNoWriterAndCatchesUp(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s, gate := newServing(t), &stall{}
 	watcher := client(t, func(ctx context.Context) (net.Conn, error) {
 		c, err := s.dial(ctx)
@@ -365,7 +352,8 @@ func TestASubscriberThatStopsReadingBlocksNoWriterAndCatchesUp(t *testing.T) {
 }
 
 func TestStartingATakenNameIsErrSessionExists(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := client(t, newServing(t).dial)
 	start(t, ctx, h, bot, "ship")
 	_, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{bot, filepath.Join(t.TempDir(), "gate")}})
@@ -375,7 +363,8 @@ func TestStartingATakenNameIsErrSessionExists(t *testing.T) {
 }
 
 func TestARequestOverAFrameIsALimitErrorAndStartsNothing(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := running(t, ctx, client(t, newServing(t).dial))
 	spec := sessionhost.SessionSpec{Name: "huge", Dir: t.TempDir(), Argv: []string{bot, filepath.Join(t.TempDir(), "gate")}}
 	for i := range 100 {
@@ -395,7 +384,8 @@ func TestARequestOverAFrameIsALimitErrorAndStartsNothing(t *testing.T) {
 const wideValue = 11500
 
 func TestAReplyOverAFrameFailsOnlyItsOwnCall(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := client(t, newServing(t).dial)
 	start(t, ctx, h, bot, "ship")
 	var names []string
@@ -413,7 +403,8 @@ func TestAReplyOverAFrameFailsOnlyItsOwnCall(t *testing.T) {
 }
 
 func TestASnapshotOverAFrameStillReachesANewServer(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	s := newServing(t)
 	writer := client(t, s.dial)
 	// Options the snapshot carries, over 1 MiB of them in all.
@@ -435,7 +426,8 @@ func TestASnapshotOverAFrameStillReachesANewServer(t *testing.T) {
 }
 
 func TestAOneServerHostAnswersForEveryFleet(t *testing.T) {
-	ctx, bot := within(t), conformance.PaneBot(t)
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
 	h := client(t, newServing(t).dial)
 	if h.Known() || h.StationKnown() || h.ReadAll() || h.ReadFor("alpha") {
 		t.Error("a host that has not read claims to know its sessions")

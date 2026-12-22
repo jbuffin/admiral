@@ -15,8 +15,10 @@ import (
 
 type operation struct {
 	do func(*Host, *pipeproto.Request) (pipeproto.Reply, error)
-	// waits marks an operation that can block on a program: it runs off the connection's read loop and takes the lock itself. The others run with the lock held.
+	// waits marks an operation that lasts as long as a program takes to end: it runs off the connection's read loop and takes the lock itself. The others run with the lock held.
 	waits bool
+	// types gives the bytes an input operation puts in its pane's queue.
+	types func(*pipeproto.Request) []byte
 }
 
 var none pipeproto.Reply
@@ -32,7 +34,7 @@ var operations = map[string]operation{
 	pipeproto.OpReadPaneSession:   {do: (*Host).readPaneSession},
 	pipeproto.OpReadLivePanes:     {do: (*Host).readLivePanes},
 	pipeproto.OpReadPaneStartCommand: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
-		return pipeproto.Reply{Value: strings.Join(p.command, " ")}
+		return pipeproto.Reply{Value: sessionhost.CommandLine(p.command)}
 	}),
 	pipeproto.OpReadPanePID: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
 		return pipeproto.Reply{PID: p.proc.PID()}
@@ -72,7 +74,7 @@ var operations = map[string]operation{
 	}),
 	pipeproto.OpPaste: input(func(r *pipeproto.Request) []byte { return pasted(r.Text, r.KeepLF) }),
 	pipeproto.OpPasteMessage: input(func(r *pipeproto.Request) []byte {
-		return append(pasted(r.Text, false), '\r')
+		return append(pasted(r.Text, true), '\r')
 	}),
 	pipeproto.OpSendBytes: input(func(r *pipeproto.Request) []byte { return r.Bytes }),
 	pipeproto.OpSendText:  input(func(r *pipeproto.Request) []byte { return []byte(r.Text) }),
@@ -102,33 +104,10 @@ func (p *pane) resize(size sessionhost.Size) {
 func sized(p *pane) pipeproto.Reply { return pipeproto.Reply{Cols: p.size.Cols, Rows: p.size.Rows} }
 
 func pasted(text string, keepLF bool) []byte {
-	if !keepLF {
-		text = strings.ReplaceAll(text, "\n", "\r")
-	}
-	return []byte("\x1b[200~" + text + "\x1b[201~")
+	return []byte("\x1b[200~" + sessionhost.PastedText(text, keepLF) + "\x1b[201~")
 }
 
-// input writes to a pane's program off the lock, since a program that reads nothing blocks the write.
-func input(data func(*pipeproto.Request) []byte) operation {
-	return operation{waits: true, do: func(h *Host, r *pipeproto.Request) (pipeproto.Reply, error) {
-		h.mu.Lock()
-		_, p, err := h.find(r.Pane)
-		h.mu.Unlock()
-		if err != nil {
-			return none, err
-		}
-		p.input.Lock()
-		defer p.input.Unlock()
-		if _, err := p.proc.Write(data(r)); err != nil {
-			select {
-			case <-p.done: // a dead pane takes what is typed at it and does nothing
-			default:
-				return none, fmt.Errorf("sessionhost: the pane took no input: %w", err)
-			}
-		}
-		return none, nil
-	}}
-}
+func input(data func(*pipeproto.Request) []byte) operation { return operation{types: data} }
 
 func (h *Host) setOptions(r *pipeproto.Request) (pipeproto.Reply, error) {
 	if len(r.Options) == 0 {
@@ -281,7 +260,7 @@ func (h *Host) readLivePanes(*pipeproto.Request) (pipeproto.Reply, error) {
 				continue
 			}
 			out = append(out, pipeproto.LivePane{Session: name, Harness: clean(s.value(p, "harness")), Transcript: clean(transcript),
-				StartCmd: clean(strings.Join(p.command, " ")), Statusline: clean(status[:min(len(status), sessionhost.MaxStatuslineRead+1)])})
+				StartCmd: clean(sessionhost.CommandLine(p.command)), Statusline: clean(status[:min(len(status), sessionhost.MaxStatuslineRead+1)])})
 		}
 	}
 	return pipeproto.Reply{LivePanes: out}, nil
@@ -317,6 +296,12 @@ func (h *Host) startSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 			return none, tooLong(k, n)
 		}
 	}
+	if err := checkStartOptions(sessionhost.SessionTarget(spec.Name), spec.Options); err != nil {
+		return none, err
+	}
+	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
+		return none, err
+	}
 	env := maps.Clone(spec.Env)
 	for _, k := range spec.Unset {
 		delete(env, k)
@@ -338,6 +323,21 @@ func (h *Host) startSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 	return pipeproto.Reply{Pane: p.ID}, nil
 }
 
+// unborn stands for a pane not yet started, so its options are checked before it is.
+var unborn = sessionhost.PaneTarget("%0")
+
+// checkStartOptions refuses at a start what SetOptions would refuse later.
+func checkStartOptions(t sessionhost.Target, opts [][2]string) error {
+	if len(opts) == 0 {
+		return nil
+	}
+	list := make([]sessionhost.Option, len(opts))
+	for i, o := range opts {
+		list[i] = sessionhost.Option{Name: o[0], Value: o[1]}
+	}
+	return sessionhost.CheckOptions(t, list)
+}
+
 func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 	s, err := h.named(r.Session)
 	if err != nil {
@@ -354,6 +354,9 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 			return none, tooLong(k, n)
 		}
 		env[k] = v
+	}
+	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
+		return none, err
 	}
 	p, err := h.newPane(spec.Dir, spec.Command, env)
 	if err != nil {

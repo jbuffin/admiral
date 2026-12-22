@@ -16,8 +16,7 @@ const (
 	// queuedEvents and queuedBytes bound what one subscriber may leave unread before it is lagged.
 	queuedEvents = 256
 	queuedBytes  = 8 << 20
-	// slowOps bounds the calls of one connection that wait on a program, and queuedIDs the calls that wait in the event stream.
-	slowOps   = 64
+	// queuedIDs bounds the calls that wait in the event stream.
 	queuedIDs = 1024
 	// partBytes leaves room for base64 and the part's own fields within a frame.
 	partBytes = 700_000
@@ -31,8 +30,11 @@ type peer struct {
 	wake    chan struct{}
 	gone    chan struct{}
 	once    sync.Once
-	slow    chan struct{}
 	running sync.WaitGroup
+
+	mu sync.Mutex
+	// typing is closed, per request, to give up an input call that is still waiting.
+	typing map[uint64]chan struct{}
 
 	// Guarded by host.mu.
 	subscribed bool
@@ -53,7 +55,7 @@ type event struct {
 
 func newPeer(h *Host, conn net.Conn) *peer {
 	return &peer{host: h, conn: conn, replies: make(chan []byte, queuedReplies), wake: make(chan struct{}, 1),
-		gone: make(chan struct{}), slow: make(chan struct{}, slowOps)}
+		gone: make(chan struct{}), typing: map[uint64]chan struct{}{}}
 }
 
 func (p *peer) hangUp() {
@@ -234,6 +236,12 @@ func (p *peer) reply(msg any) {
 func (p *peer) handle(msg map[string]json.RawMessage) {
 	op, id := head(msg)
 	switch {
+	case op == pipeproto.OpCancel:
+		// A notice about an earlier request, with no reply of its own.
+		var request uint64
+		if json.Unmarshal(msg["request"], &request) == nil {
+			p.cancel(request)
+		}
 	case id == nil:
 		p.reply(refusal(nil, pipeproto.CodeBadRequest, "a request needs a numeric id"))
 	case op == "" || op == pipeproto.OpHello:
@@ -273,6 +281,10 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		p.reply(refusal(&id, pipeproto.CodeBadRequest, "the request's fields cannot be read"))
 		return
 	}
+	if handler.types != nil {
+		p.typeInto(id, req.Pane, handler.types(&req))
+		return
+	}
 	if !handler.waits {
 		p.host.mu.Lock()
 		result, err := handler.do(p.host, &req)
@@ -280,20 +292,68 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		p.answer(id, result, err)
 		return
 	}
-	// The read loop never waits on a program: a later request may be the kill that frees it.
-	select {
-	case p.slow <- struct{}{}:
-	default:
-		p.reply(refusal(&id, pipeproto.CodeFailed, "too many calls are still waiting on a program"))
-		return
-	}
+	// Not limited: ending a harness is how a pane that takes no input is freed.
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		defer func() { <-p.slow }()
 		result, err := handler.do(p.host, &req)
 		p.answer(id, result, err)
 	}()
+}
+
+// typeInto puts an input call in its pane's queue on the read loop, so one connection's calls are typed in the order it made them.
+func (p *peer) typeInto(id uint64, pane string, data []byte) {
+	p.host.mu.Lock()
+	_, target, err := p.host.find(pane)
+	p.host.mu.Unlock()
+	if err != nil {
+		p.answer(id, none, err)
+		return
+	}
+	select {
+	case <-target.done: // a dead pane takes what is typed at it and does nothing
+		p.answer(id, none, nil)
+		return
+	default:
+	}
+	e := target.input.push(data)
+	if e == nil {
+		p.reply(refusal(&id, pipeproto.CodeFailed, "too much input is already waiting on this pane"))
+		return
+	}
+	canceled := make(chan struct{})
+	p.mu.Lock()
+	p.typing[id] = canceled
+	p.mu.Unlock()
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		select {
+		case <-e.done:
+		case <-target.done:
+		case <-canceled:
+			target.input.drop(e)
+		case <-p.gone:
+			target.input.drop(e)
+			return
+		}
+		p.mu.Lock()
+		if p.typing[id] == canceled {
+			delete(p.typing, id)
+		}
+		p.mu.Unlock()
+		p.answer(id, none, nil)
+	}()
+}
+
+// cancel gives up one call that waits to be typed; the request is still answered.
+func (p *peer) cancel(id uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if canceled, waiting := p.typing[id]; waiting {
+		delete(p.typing, id)
+		close(canceled)
+	}
 }
 
 func (p *peer) answer(id uint64, result pipeproto.Reply, err error) {

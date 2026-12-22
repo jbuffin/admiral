@@ -7,7 +7,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -32,7 +31,7 @@ type pane struct {
 	ownSize string // the window's window-size option
 	keep    bool   // set once its harness is ended on purpose
 	done    chan struct{}
-	input   sync.Mutex
+	input   *inputQueue
 }
 
 var defaultSize = sessionhost.Size{Cols: 80, Rows: 24}
@@ -146,20 +145,33 @@ func (h *Host) newPane(dir string, argv []string, env map[string]string) (*pane,
 	if h.spawn == nil {
 		return nil, errors.New("sessionhost: this host has no way to start a pane")
 	}
-	proc, err := h.spawn(Command{Argv: argv, Dir: dir, Env: env, Size: defaultSize})
+	// A spawn that fails spends the id, which nothing has seen.
+	h.lastPane++
+	proc, err := h.spawn(Command{Argv: argv, Dir: dir, Env: told(env, h.lastPane), Size: defaultSize})
 	if err != nil {
 		return nil, err
 	}
-	h.lastPane++
 	return &pane{
 		Pane:    pipeproto.Pane{ID: fmt.Sprintf("%%%d@%s", h.lastPane, pipeproto.Socket), Num: h.lastPane, Dir: dir, Options: map[string]string{}},
-		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}),
+		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}), input: newInputQueue(),
 	}, nil
 }
 
-// reap waits for the pane's program; it starts once the pane is in its session.
+// told is env with the pane's own id, over any the request carried; Windows reads names in any case.
+func told(env map[string]string, num int) map[string]string {
+	out := map[string]string{sessionhost.PaneEnv: fmt.Sprintf("%%%d", num)}
+	for k, v := range env {
+		if !strings.EqualFold(k, sessionhost.PaneEnv) {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// reap waits for the pane's program and feeds it; it starts once the pane is in its session.
 func (h *Host) reap(p *pane) {
-	h.wg.Add(1)
+	h.wg.Add(2)
+	go func() { defer h.wg.Done(); p.write() }()
 	go func() {
 		defer h.wg.Done()
 		defer close(p.done)

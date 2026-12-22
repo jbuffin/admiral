@@ -326,6 +326,14 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		if got := s.received(); got != want {
 			t.Errorf("the pane received %q, want %q", got, want)
 		}
+		if err := r.h.PasteMessage(r.ctx, s.pane, "one\ntwo"); err != nil {
+			t.Fatalf("PasteMessage: %v", err)
+		}
+		want += "\x1b[200~one\ntwo\x1b[201~\r"
+		s.await("the two lines and their Enter", func() bool { return strings.Count(s.received(), "\r") == 2 })
+		if got := s.received(); got != want {
+			t.Errorf("the pane received %q, want %q", got, want)
+		}
 	})
 
 	sub(t, "typed text that starts with a dash arrives literally", factory, bot, func(t *testing.T, r *rig) {
