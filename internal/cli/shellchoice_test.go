@@ -179,8 +179,8 @@ func TestStatuslineOnWindowsWithoutGitBashKeepsItsPartAndSaysWhy(t *testing.T) {
 				}
 				return
 			}
-			if !strings.Contains(errOut, want) || strings.Count(strings.TrimSuffix(errOut, "\n"), "\n") != 0 {
-				t.Errorf("stderr = %q, want one line saying %q", errOut, want)
+			if errOut != want+"\n" {
+				t.Errorf("stderr = %q, want the one line %q", errOut, want)
 			}
 		})
 	}
