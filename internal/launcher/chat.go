@@ -206,6 +206,15 @@ var chatOwned = []string{"ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_FINDINGS", "
 // fleet's env or Admiral's can set them for ships, and the chat never gets them.
 var chatDropped = []string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"}
 
+// keepSet takes back from unset every name env sets, in any spelling.
+func keepSet(unset map[string]bool, env map[string]string) {
+	for k := range unset {
+		if childenv.Has(env, k) {
+			delete(unset, k)
+		}
+	}
+}
+
 var chatVar = regexp.MustCompile(`^ADMIRAL_[A-Za-z0-9_]+$`)
 
 // chatEnv turns a ship's environment into the chat's, and returns the names to unset on its session.
@@ -232,11 +241,7 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 	if port != "" {
 		env["ADMIRAL_PORT"] = port
 	}
-	for k := range unset {
-		if childenv.Has(env, k) {
-			delete(unset, k)
-		}
-	}
+	keepSet(unset, env)
 	return unset
 }
 
@@ -367,8 +372,7 @@ func (l *Launcher) StartChat(key string) error {
 		}
 		env["COPILOT_HOME"] = ChatCopilotHome(home, fleet.Key)
 		env["COPILOT_PLUGIN_DIR_ONLY"] = "true"
-		delete(unset, "COPILOT_HOME")
-		delete(unset, "COPILOT_PLUGIN_DIR_ONLY")
+		keepSet(unset, env)
 		argv = copilotChatArgv(exe, chat.Model, chat.Effort, sid, home, copilotMCPConfig(self, serverEnv))
 		if paned {
 			argv = append([]string{AdmiralBinary(runtime.GOOS, home), "copilot-pane", "--home", engineerHome, "--"}, argv...)

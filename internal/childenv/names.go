@@ -23,6 +23,16 @@ func Listed(names []string, name string) bool {
 	return slices.ContainsFunc(names, func(n string) bool { return SameName(n, name) })
 }
 
+// Lookup finds name in an environment block, where the last entry wins.
+func Lookup(env []string, name string) (string, bool) {
+	for _, kv := range slices.Backward(env) {
+		if k, v, ok := strings.Cut(kv, "="); ok && SameName(k, name) {
+			return v, true
+		}
+	}
+	return "", false
+}
+
 // Has reports whether env holds name in any spelling.
 func Has(env map[string]string, name string) bool {
 	for k := range env {

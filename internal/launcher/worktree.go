@@ -52,10 +52,10 @@ func runGit(timeout time.Duration, read func(*exec.Cmd) ([]byte, error), dir str
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
 	cmd.Env = childenv.Base()
-	if _, ok := os.LookupEnv("GIT_TERMINAL_PROMPT"); !ok {
+	if _, ok := childenv.Lookup(cmd.Env, "GIT_TERMINAL_PROMPT"); !ok {
 		cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	}
-	if _, ok := os.LookupEnv("GIT_SSH_COMMAND"); !ok {
+	if _, ok := childenv.Lookup(cmd.Env, "GIT_SSH_COMMAND"); !ok {
 		cmd.Env = append(cmd.Env, "GIT_SSH_COMMAND=ssh -o BatchMode=yes")
 	}
 	cmd.WaitDelay = time.Second

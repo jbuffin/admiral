@@ -38,6 +38,9 @@ type CrewRequest struct {
 // A teammate writes neither the ship's report nor its inbox, so it gets none of these.
 var shipEnvNames = []string{"ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_FINDINGS", "ADMIRAL_CONTEXT", "ADMIRAL_INBOX"}
 
+// boatKeeps are the variables a crew boat keeps from its ship, whatever the docks set.
+var boatKeeps = []string{"PATH", "ADMIRAL_CREW_DIR", "ADMIRAL_MISSIONS_DIR", "ADMIRAL_RUN_CREW", SearchRootsEnv, CloneRootEnv, ScoutEnv}
+
 // LaunchCrew keeps the ship as the current and first window. Unlike Launch, it never touches
 // the ship's report or inbox, and the directory is any existing one.
 func (l *Launcher) LaunchCrew(req CrewRequest) error {
@@ -178,7 +181,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	clear := append([]string(nil), shipEnvNames...)
 	if shipDock, ok := fleet.Harness(shipHarness); ok {
 		for k := range shipDock.Env {
-			if _, set := dock.Env[k]; !set && k != "PATH" && k != "ADMIRAL_CREW_DIR" && k != "ADMIRAL_MISSIONS_DIR" && k != "ADMIRAL_RUN_CREW" && k != SearchRootsEnv && k != CloneRootEnv && k != ScoutEnv && !slices.Contains(clear, k) {
+			if !childenv.Has(dock.Env, k) && !childenv.Listed(boatKeeps, k) && !childenv.Listed(clear, k) {
 				clear = append(clear, k)
 			}
 		}
@@ -265,7 +268,7 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 	env := map[string]string{}
 	maps.Copy(env, dock.Env)
 	for _, k := range []string{"HOME", "COPILOT_HOME"} {
-		if _, own := env[k]; own || slices.Contains(cleared, k) {
+		if _, own := env[k]; own || childenv.Listed(cleared, k) {
 			continue
 		}
 		v, err := ops.ReadSessionEnv(ctx, session, k)
@@ -274,7 +277,7 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 		}
 		env[k] = v
 	}
-	// config.IdentityDir takes an empty value from this process's environment.
+	// config.IdentityDir takes an empty value from what a child of this process starts with.
 	if env["COPILOT_HOME"] == "" {
 		env["COPILOT_HOME"] = "~/.copilot"
 	}
