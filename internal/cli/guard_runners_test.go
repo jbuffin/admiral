@@ -279,6 +279,7 @@ func TestGuardReadsTheCommandOfAScriptWrapper(t *testing.T) {
 		{"-c after another flag after the file", `script out -q -c 'gh pr merge 5'`, wantRuleGhPrMerge},
 		{"-t as Linux reads it", `script -t out gh pr merge 5`, wantRuleGhPrMerge},
 		{"a long flag with a value", `script --echo never out gh pr merge 5`, wantRuleGhPrMerge},
+		{"a short Linux flag with a value", `script -E never out gh pr merge 5`, wantRuleGhPrMerge},
 		{"-- between file and command", `script out -- gh pr merge 5`, wantRuleGhPrMerge},
 		{"-- with no file", `script -- gh pr merge 5`, wantRuleGhPrMerge},
 		{"one word after --", `script -- 'gh pr merge 5'`, wantRuleGhPrMerge},
