@@ -12,7 +12,6 @@ import (
 	"github.com/jbuffin/admiral/internal/computer"
 )
 
-// The folder is deliberately not named after the plugin, so a path in an error can't stand in for the name.
 func loadPlugin(t *testing.T, manifest map[string]any) (Manifest, string) {
 	t.Helper()
 	home := t.TempDir()
@@ -70,6 +69,16 @@ func TestPluginCommandTakesTheWindowsBlockOnlyOnWindows(t *testing.T) {
 	}
 }
 
+func TestPluginCommandWindowsBlockWithoutArgsDropsTheBaseArgs(t *testing.T) {
+	m, dir := loadPlugin(t, map[string]any{
+		"name":    "board",
+		"command": "./run.sh",
+		"args":    []string{"--unix"},
+		"windows": map[string]any{"command": "./run.exe"},
+	})
+	checkPluginCommand(t, "windows", dir, m, "run.exe", nil)
+}
+
 func TestPluginCommandWithoutAWindowsBlockRunsTheBaseCommandEverywhere(t *testing.T) {
 	m, dir := loadPlugin(t, map[string]any{"name": "board", "command": "./run.sh", "args": []string{"--one"}})
 	for _, goos := range []string{"windows", "darwin", "linux"} {
@@ -89,18 +98,36 @@ func TestPluginCommandWithABackslashIsInThePluginFolderOnWindows(t *testing.T) {
 	}
 }
 
-func TestPluginCommandBlankInTheWindowsBlockIsAnInvalidPlugin(t *testing.T) {
-	home := t.TempDir()
-	dir := filepath.Join(home, "plugins", "board")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+func TestPluginCommandWithABackslashIsStillAPATHLookupOffWindows(t *testing.T) {
+	m, dir := loadPlugin(t, map[string]any{"name": "board", "command": `bin\run.exe`})
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			if exe, _, err := pluginCommand(goos, dir, m); err == nil {
+				t.Errorf("pluginCommand(%s) runs %q, want it not found on PATH", goos, exe)
+			}
+		})
 	}
-	manifest := `{"name":"board","command":"./run.sh","windows":{"command":"  ","args":[]}}`
-	if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, _, err := LoadManifest(home, "board"); err == nil {
-		t.Error("LoadManifest accepted a blank windows command")
+}
+
+func TestPluginCommandMissingFromTheWindowsBlockIsAnInvalidPlugin(t *testing.T) {
+	for name, block := range map[string]string{
+		"blank":     `{"command":"  ","args":[]}`,
+		"args only": `{"args":["--windows"]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			dir := filepath.Join(home, "plugins", "board")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			manifest := `{"name":"board","command":"./run.sh","windows":` + block + `}`
+			if err := os.WriteFile(filepath.Join(dir, "plugin.json"), []byte(manifest), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := LoadManifest(home, "board"); err == nil {
+				t.Errorf("LoadManifest accepted the windows block %s", block)
+			}
+		})
 	}
 }
 
@@ -111,6 +138,7 @@ func TestPluginCommandMissingOnWindowsNamesThePluginAndTheCommand(t *testing.T) 
 		"in the plugin folder": "./absent-tool.exe",
 	} {
 		t.Run(name, func(t *testing.T) {
+			// Not named after the plugin, so a path in the error can't stand in for the name.
 			dir := t.TempDir()
 			p, err := startProc("work-source", Manifest{Name: "kanban-plugin", Command: command}, dir, os.Environ(), nil)
 			if err == nil {
