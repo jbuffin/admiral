@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
-import { activeFleet, fleetGone, fleetPaint, fleetSearch } from './fleets';
+import { activeFleet, canOpenSettings, configRead, fleetGone, fleetPaint, fleetSearch } from './fleets';
 import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
@@ -82,7 +82,7 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
           {item.card.ship}
         </Button>
       ) : null}
-      {v.settingsHref ? (
+      {v.settingsHref && canOpenSettings(fleet) ? (
         <Button
           label="Review in Preferences"
           href={v.settingsHref + fleetSearch.value}
@@ -93,7 +93,7 @@ function CommitmentCard({ item, fleet }: { item: Extract<ThreadItem, { kind: 'co
           }}
         />
       ) : null}
-      {item.card.outcome === 'aged' && fleet.station ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
+      {item.card.outcome === 'aged' && fleet.station && !canOpenSettings(fleet) ? <OnlyThere label="Review in Preferences" station={fleet.station} /> : null}
     </div>
   );
 }
@@ -601,18 +601,19 @@ function ChatRail({ fleet }: { fleet: Fleet }) {
 }
 
 function Off({ fleet }: { fleet: Fleet }) {
-  const href = chatSettingsPath(fleet.key) + fleetSearch.value;
+  const ref = refOf(fleet);
+  const href = chatSettingsPath(ref) + fleetSearch.value;
   return (
     <div class="chat-off">
       {fleet.chat.off_reason ? <p class="line">{fleet.chat.off_reason}</p> : null}
-      {isLocalFleet(fleetAddress(fleet)) ? (
+      {canOpenSettings(fleetAddress(fleet)) && configRead(fleetAddress(fleet)) ? (
         <Button
           label="AdmiralBot settings"
           href={href}
           onClick={(e) => {
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            go(chatSettingsPath(fleet.key), fleetSearch.value);
+            go(chatSettingsPath(ref), fleetSearch.value);
           }}
         />
       ) : (

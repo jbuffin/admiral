@@ -5,17 +5,17 @@ import { checkErrors, checkKey } from './capabilities';
 import { usePrimaryPaste } from './hooks/primaryPaste';
 import { MissingCapability } from './MissingCapability';
 import { Choice } from './Choice';
-import { fleets } from './fleets';
+import { adoptFleets } from './fleets';
 import { ships } from './shipsLink';
 import { safeHref } from './campaign';
 import { campaignList } from './campaignsLink';
 import { CHAT_THRESHOLDS, INSTRUCTIONS_MAX, canSaveInstructions, chatErrorMessage, actionWords, cancelErrorMessage, commitmentMarks, chatSaveBody, effortLabel, harnessLabel, instructionsCount, memoryNotRead, modelLabel, noteAge, readsMemory, switchHarness, thresholdLabel, triggerWords, type ChatSettings } from './chatSettings';
-import { fleetAddress, localFleet } from './fleetAddress';
+import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 
 const settingsOf = (f: Fleet): ChatSettings => ({ harness: f.chat.harness, model: f.chat.model, effort: f.chat.effort, context_threshold: f.chat.context_threshold });
 
 // The engineer's instructions and the notes AdmiralBot saved. Each acts at once and never rides on the settings Save.
-function Knows({ fleet, harness }: { fleet: string; harness: string }) {
+function Knows({ fleet, harness }: { fleet: FleetAddress; harness: string }) {
   const [saved, setSaved] = useState('');
   const [text, setText] = useState('');
   const [notes, setNotes] = useState<ChatNote[]>([]);
@@ -30,7 +30,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
   shown.current = { saved, text };
 
   const load = async () => {
-    const [i, n, c] = await Promise.all([getInstructions({ key: fleet }), getNotes({ key: fleet }), getCommitments({ key: fleet })]);
+    const [i, n, c] = await Promise.all([getInstructions(fleet), getNotes(fleet), getCommitments(fleet)]);
     if (i.ok) {
       if (shown.current.text.trim() === shown.current.saved.trim()) setText(i.data.text);
       setSaved(i.data.text);
@@ -41,7 +41,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
   };
   useEffect(() => {
     void load();
-  }, [fleet]);
+  }, [fleet.key, fleet.station]);
 
   const act = async (run: () => Promise<{ ok: true } | { ok: false; error: string }>) => {
     setBusy(true);
@@ -60,7 +60,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
     setBusy(true);
     setError('');
     setCancelError('');
-    const r = await cancelCommitment({ key: fleet }, id);
+    const r = await cancelCommitment(fleet, id);
     // A commitment can close before Cancel lands, so reload either way to drop it.
     await load();
     if (!r.ok) setCancelError(cancelErrorMessage(r.status, r.error));
@@ -91,7 +91,7 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
           </div>
         </div>
         <div class="set actions">
-          <Button label="Save instructions" variant="primary" disabled={busy || !canSaveInstructions(saved, text)} pending={['fleet', fleet, 'save-instructions']} onClick={() => act(() => saveInstructions({ key: fleet }, text))} />
+          <Button label="Save instructions" variant="primary" disabled={busy || !canSaveInstructions(saved, text)} pending={['fleet', fleetRef(fleet), 'save-instructions']} onClick={() => act(() => saveInstructions(fleet, text))} />
         </div>
         <div class="set">
           <div class="t">
@@ -114,8 +114,8 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
                   <span>{noteAge(n.ts, now)}</span>
                 </div>
                 <div class="note-actions">
-                  <Button label="Move to instructions" disabled={busy || dirty} pending={['note', n.id, 'promote']} onClick={() => act(() => promoteNote({ key: fleet }, n.id))} />
-                  <Button label="Delete" disabled={busy} pending={['note', n.id, 'delete']} onClick={() => act(() => deleteNote({ key: fleet }, n.id))} />
+                  <Button label="Move to instructions" disabled={busy || dirty} pending={['note', n.id, 'promote']} onClick={() => act(() => promoteNote(fleet, n.id))} />
+                  <Button label="Delete" disabled={busy} pending={['note', n.id, 'delete']} onClick={() => act(() => deleteNote(fleet, n.id))} />
                 </div>
               </li>
             ))}
@@ -178,11 +178,11 @@ function Knows({ fleet, harness }: { fleet: string; harness: string }) {
 }
 
 // Restarting acts at once and never rides on the settings Save.
-function Restart({ fleet }: { fleet: string }) {
+function Restart({ fleet }: { fleet: FleetAddress }) {
   const [result, setResult] = useState({ done: '', error: '' });
   const restart = async () => {
     setResult({ done: '', error: '' });
-    const r = await restartChat({ key: fleet });
+    const r = await restartChat(fleet);
     if (r.ok) setResult({ done: r.data.deferred ? 'AdmiralBot restarts once its reports are done.' : 'AdmiralBot is restarting.', error: '' });
     else setResult({ done: '', error: r.error });
   };
@@ -193,7 +193,7 @@ function Restart({ fleet }: { fleet: string }) {
           <span class="label">Restart</span>
           <span>Ends the running chat session and starts a new one. Your chat history stays.</span>
         </div>
-        <Button label="Restart AdmiralBot" pending={['fleet', fleet, 'restart-chat']} onClick={restart} />
+        <Button label="Restart AdmiralBot" pending={['fleet', fleetRef(fleet), 'restart-chat']} onClick={restart} />
       </div>
       {result.done ? (
         <p class="note" role="status">
@@ -219,13 +219,13 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
   const set = (patch: Partial<ChatSettings>) => setEdited({ ...edited, ...patch });
 
   const save = async () => {
-    const local = localFleet(fleetAddress(fleet));
-    if (!body || !local) return;
+    const at = fleetAddress(fleet);
+    if (!body) return;
     setBusy(true);
     setError('');
-    const r = await saveFleet(local, body);
+    const r = await saveFleet(at, body);
     if (r.ok) {
-      fleets.value = r.data;
+      adoptFleets(at, r.data);
       const f = r.data.find((x) => x.key === fleet.key);
       if (f) {
         const next = settingsOf(f);
@@ -312,11 +312,11 @@ export function ChatSettingsPage({ fleet }: { fleet: Fleet }) {
           />
         ) : null}
         <div class="set actions">
-          <Button label="Save" variant="primary" disabled={!body} pending={['fleet', fleet.key, 'save-chat']} onClick={save} />
+          <Button label="Save" variant="primary" disabled={!body} pending={['fleet', fleetRef(fleetAddress(fleet)), 'save-chat']} onClick={save} />
         </div>
       </div>
-      <Restart fleet={fleet.key} />
-      <Knows fleet={fleet.key} harness={edited.harness} />
+      <Restart fleet={fleetAddress(fleet)} />
+      <Knows fleet={fleetAddress(fleet)} harness={edited.harness} />
     </>
   );
 }

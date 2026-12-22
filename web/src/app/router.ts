@@ -81,18 +81,19 @@ export const sourcesPath = (fleetKey: string) => `/app/preferences/${encodeURICo
 
 export const githubPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/github`;
 
-export const fleetPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/fleet`;
+/** The Preferences paths of a fleet take its ref: the bare key on this station, `station:key` on another. */
+export const fleetPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/fleet`;
 
 export const usagePath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/usage`;
 
-export const chatSettingsPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/admiralbot`;
+export const chatSettingsPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/admiralbot`;
 
 export const capabilitiesPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/capabilities`;
 
 /** True for the bare Preferences path, which a phone answers with the list of pages. */
 export const preferencesBare = (path: string) => segments(path).join('/') === 'preferences';
 
-/** The fleet key a Preferences path names, if any. */
+/** The fleet ref a Preferences path names, if any. */
 export function preferencesFleet(path: string): string | null {
   const [id, key] = segments(path);
   if (id !== 'preferences' || !key || globalPage(path)) return null;
@@ -162,7 +163,7 @@ export const standingOrdersPath = '/app/routines/standing-orders';
 export const standingOrdersTab = (path: string): boolean => path.replace(/\/$/, '') === standingOrdersPath;
 
 /** A fleet's Limits page, landing on one field when named. */
-export const limitsPath = (fleetKey: string, field?: string): string => `/app/preferences/${encodeURIComponent(fleetKey)}/limits${field ? `?field=${encodeURIComponent(field)}` : ''}`;
+export const limitsPath = (ref: string, field?: string): string => `/app/preferences/${encodeURIComponent(ref)}/limits${field ? `?field=${encodeURIComponent(field)}` : ''}`;
 
 /** A fleet's allow rules and skipped proposals. */
 export const allowRulesPath = (fleetKey: string): string => `/app/preferences/${encodeURIComponent(fleetKey)}/allow-rules`;

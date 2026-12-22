@@ -1,7 +1,7 @@
 // The fleet switcher with other stations' fleets: order, color, station chip, and what is disabled.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ATTIC, AWAY, boot, GONE, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
+import { ATTIC, AWAY, boot, STUDIO, GONE, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -123,13 +123,24 @@ test('reads the station list again when it is opened', async () => {
   await vi.waitFor(() => expect(page.server.count('GET /api/v1/stations')).toBeGreaterThan(before));
 });
 
-test("disables fleet settings on another station's fleet and goes nowhere", async () => {
+test("opens another station's fleet settings on that fleet", async () => {
   const page = await open(`/app/ships?fleet=${AWAY}`);
   const settings = await screen.findByRole('menuitem', { name: /Far harbor fleet settings/ });
-  expect(isDisabled(settings)).toBe(true);
+  await vi.waitFor(() => expect(isDisabled(settings)).toBe(false));
   fireEvent.click(settings);
-  await vi.waitFor(() => expect(screen.getByText(/Only on Studio itself/)).toBeTruthy());
-  expect(page.router.loc.value.path).toBe('/app/ships');
+  expect(page.router.loc.value.path).toMatch(/^\/app\/preferences\//);
+  expect(page.router.loc.value.path).toContain(STUDIO);
+  expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+});
+
+test("says why another station's fleet settings are off when that station is offline or needs an update", async () => {
+  const page = await open(`/app/ships?fleet=${AWAY}`);
+  const settings = await screen.findByRole('menuitem', { name: /Far harbor fleet settings/ });
+  page.link.offline.value = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+  await vi.waitFor(() => expect(isDisabled(settings)).toBe(true));
+  fireEvent.click(settings);
+  await vi.waitFor(() => expect(screen.getAllByText(/Studio is offline/).length).toBeGreaterThan(0));
+  expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
 });
 
 describe('on this station', () => {

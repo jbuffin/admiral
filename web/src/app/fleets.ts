@@ -92,6 +92,8 @@ const summaryFleet = (station: string, f: ListedStation['fleets'][number], place
 
 // Each station's full fleet config, once its fleet has been opened.
 export const remoteConfigs = signal<Record<string, Fleet[]>>({});
+/** Each station's default fleet, as its config answered. */
+export const remoteDefaults = signal<Record<string, { key: string; fallback: boolean }>>({});
 
 /** Other stations' fleets, grouped by station name. */
 export const remoteFleets = computed<ShownFleet[]>(() =>
@@ -107,6 +109,16 @@ export const remoteFleets = computed<ShownFleet[]>(() =>
         }),
     ),
 );
+
+/** Whether the fleet's Preferences can open: this station's, or another's that is online, paired and current. */
+export function canOpenSettings(at: FleetAddress): boolean {
+  if (isLocal(at)) return true;
+  const station = at.station!;
+  return !offlineStation(station) && !needsUpdate(station, 'openFleet') && pairedStations.value.some((s) => s.id === station);
+}
+
+/** Whether the fleet's station has sent its config, which AdmiralBot's own off screen needs before it links to settings. */
+export const configRead = (at: FleetAddress): boolean => isLocal(at) || !!remoteConfigs.value[at.station!]?.some((f) => f.key === at.key);
 
 /** Every station's fleets, as the switcher lists them. */
 export const listedFleets = computed(() => [...fleets.value, ...remoteFleets.value]);
@@ -183,22 +195,61 @@ function sourcesOn(there: FleetAddress | null) {
 export const shownSources = computed(() => (fleetPending.value || (shownStation.value && !activeStation.value) ? { list: [], loaded: false } : sourcesOn(activeFleetAddress.value)));
 export const fleetSources = computed(() => shownSources.value.list);
 
-let configSeq = 0;
+// One sequence per station, so a newer load drops only an older answer for the same station.
+const configSeq: Record<string, number> = {};
+const bumpConfigSeq = (station: string) => (configSeq[station] = (configSeq[station] ?? 0) + 1);
 
-/** Reads another station's config again, after a change made through it. */
-export async function loadRemoteConfig(station: string) {
-  const mine = ++configSeq;
-  let answered: Fleet[] | null = null;
+/** Reads another station's config again, after a change made through it; `any` reads a station that is not the shown fleet's, for a Preferences page. Answers why it could not read, or null. */
+export async function loadRemoteConfig(station: string, any = false): Promise<string | null> {
+  const mine = bumpConfigSeq(station);
+  let answered: FleetsView | null = null;
+  let failed: string | null = null;
   try {
-    answered = (await fetchFleetsView(station)).fleets;
-  } catch {
-    /* offline or unreadable: the summary stands */
+    answered = await fetchFleetsView(station);
+  } catch (e) {
+    failed = e instanceof Error ? e.message : 'unreadable';
   }
-  if (mine !== configSeq || reachableStation.peek() !== station) return;
+  if (mine !== configSeq[station] || (!any && reachableStation.peek() !== station)) return null;
+  // A page's own read keeps what is held on a failure and reports it; the shown fleet's load falls back to the summary.
+  if (answered || !any) keepRemoteConfig(station, answered);
+  return failed;
+}
+
+function keepRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean } | null) {
   const next = { ...remoteConfigs.peek() };
-  if (answered) next[station] = answered;
-  else delete next[station];
+  const defaults = { ...remoteDefaults.peek() };
+  if (view) {
+    next[station] = view.fleets;
+    // A save's answer without the default leaves the one held.
+    if (view.default_fleet !== undefined) defaults[station] = { key: view.default_fleet, fallback: !!view.default_fleet_fallback };
+  } else {
+    delete next[station];
+    delete defaults[station];
+  }
   remoteConfigs.value = next;
+  remoteDefaults.value = defaults;
+}
+
+/** The one writer for another station's config the page already holds, such as a save's answer; it also drops any older load still in flight. */
+export function setRemoteConfig(station: string, view: { fleets: Fleet[]; default_fleet?: string; default_fleet_fallback?: boolean }) {
+  bumpConfigSeq(station);
+  keepRemoteConfig(station, view);
+}
+
+/** Writes a save's answer where the fleet lives: this station's list, or its own station's config. */
+export function adoptFleets(at: FleetAddress, list: Fleet[]) {
+  if (isLocal(at)) fleets.value = list;
+  else setRemoteConfig(at.station!, { fleets: list });
+}
+
+/** Reads the fleet's station's config again and answers its fleets. */
+export async function reloadFleets(at: FleetAddress): Promise<Fleet[]> {
+  if (isLocal(at)) {
+    await loadFleets();
+    return fleets.value;
+  }
+  await loadRemoteConfig(at.station!, true);
+  return remoteConfigs.peek()[at.station!] ?? [];
 }
 
 /** Loads another station's config as its fleet opens, and tells the socket which one fleet is open. */

@@ -1,5 +1,7 @@
-import { useEffect } from 'preact/hooks';
-import { activeFleet, fleetPaint, fleetSearch, fleets, loaded } from './fleets';
+import { useEffect, useState } from 'preact/hooks';
+import { usePollUntil } from './hooks/poll';
+import { activeFleet, fleetPaint, fleetSearch, fleets, loaded, loadRemoteConfig, remoteConfigs, remoteFleets } from './fleets';
+import { Button } from './Button';
 import { InstallPage } from './InstallPrompts';
 import { allowRulesPath, capabilitiesPath, chatSettingsPath, fleetPath, githubPath, go, installPath, limitsPath, loc, notificationsPath, preferencesBare, preferencesFleet, preferencesPath, preferencesPage, remotePath, shipsSettingsPath, sourcesPath, stationsSettingsPath, usageAllPath, usagePath, type PreferencesPage } from './router';
 import { ShipsPage } from './ShipsPage';
@@ -16,7 +18,8 @@ import { OrderSources } from './OrderSources';
 import { GitHubPage, githubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 import type { Fleet } from './api';
-import { fleetAddress, localFleet, type LocalFleet } from './fleetAddress';
+import { fleetAddress, fleetAddressOf, localFleet, refOf, type LocalFleet } from './fleetAddress';
+import { onlyOn, stationName, stationsSettled } from './stations';
 
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
@@ -40,6 +43,29 @@ function NavLink({ path, current, children, dot }: { path: string; current: bool
       {dot ? <span class="dot err" role="img" aria-label={dot.label} /> : null}
     </a>
   );
+}
+
+// A page of another station's fleet that this build cannot open yet: shown, and says why on a tap.
+function NavOnlyThere({ station, children }: { station: string; children: string }) {
+  const [asked, setAsked] = useState(false);
+  return (
+    <>
+      <a class="nav-link" role="link" tabIndex={0} aria-disabled="true" onClick={() => setAsked(true)} onKeyDown={(e) => (e.key === 'Enter' ? setAsked(true) : undefined)}>
+        {children}
+      </a>
+      {asked ? (
+        <span role="tooltip" class="menu-tip">
+          {onlyOn(station)}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+// The fleet groups the nav lists: this station's, then the other station's fleet being shown.
+function navFleets(ref: string | null): Fleet[] {
+  const away = [activeFleet.value, remoteFleets.value.find((f) => refOf(f) === ref)].filter((f): f is NonNullable<typeof f> => !!f && !!f.station && !isOwn(f));
+  return [...fleets.value.filter(isOwn), ...away.filter((f, i) => away.findIndex((x) => refOf(x) === refOf(f)) === i)];
 }
 
 function PreferencesNav({ current, page }: { current: string; page: PreferencesPage }) {
@@ -68,61 +94,98 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
           Install app
         </NavLink>
       </div>
-      {fleets.value.filter(isOwn).map((f) => (
-        <div key={f.key} role="group" aria-labelledby={`prefs-${f.key}`}>
-          <div class="sec" id={`prefs-${f.key}`}>
-            <span class="dot" style={{ background: fleetPaint(f).fill }} aria-hidden="true" />
-            {f.name} fleet
+      {navFleets(current).map((f) => {
+        const ref = refOf(f);
+        const own = isOwn(f);
+        const here = ref === current;
+        return (
+          <div key={ref} role="group" aria-labelledby={`prefs-${ref}`}>
+            <div class="sec" id={`prefs-${ref}`}>
+              <span class="dot" style={{ background: fleetPaint(f).fill }} aria-hidden="true" />
+              {f.name} fleet
+            </div>
+            <NavLink path={fleetPath(ref)} current={here && page === 'fleet'}>
+              Fleet
+            </NavLink>
+            <NavLink path={chatSettingsPath(ref)} current={here && page === 'admiralbot'}>
+              AdmiralBot
+            </NavLink>
+            {own ? (
+              <>
+                <NavLink path={githubPath(f.key)} current={here && page === 'github'} dot={needsSignIn(githubSource(f.key)) ? { label: 'not signed in' } : undefined}>
+                  GitHub
+                </NavLink>
+                <NavLink path={sourcesPath(f.key)} current={here && page === 'sources'}>
+                  Plugin sources
+                </NavLink>
+                <NavLink path={capabilitiesPath(f.key)} current={here && page === 'capabilities'}>
+                  Harness capabilities
+                </NavLink>
+                <NavLink path={usagePath(f.key)} current={here && page === 'usage'}>
+                  Usage
+                </NavLink>
+              </>
+            ) : (
+              ['GitHub', 'Plugin sources', 'Harness capabilities', 'Usage'].map((label) => (
+                <NavOnlyThere key={label} station={f.station!}>
+                  {label}
+                </NavOnlyThere>
+              ))
+            )}
+            <NavLink path={limitsPath(ref)} current={here && page === 'limits'}>
+              Limits and quiet hours
+            </NavLink>
+            {own ? (
+              <NavLink path={allowRulesPath(f.key)} current={here && page === 'allow-rules'}>
+                Allow rules
+              </NavLink>
+            ) : (
+              <NavOnlyThere station={f.station!}>Allow rules</NavOnlyThere>
+            )}
           </div>
-          <NavLink path={fleetPath(f.key)} current={f.key === current && page === 'fleet'}>
-            Fleet
-          </NavLink>
-          <NavLink path={chatSettingsPath(f.key)} current={f.key === current && page === 'admiralbot'}>
-            AdmiralBot
-          </NavLink>
-          <NavLink path={githubPath(f.key)} current={f.key === current && page === 'github'} dot={needsSignIn(githubSource(f.key)) ? { label: 'not signed in' } : undefined}>
-            GitHub
-          </NavLink>
-          <NavLink path={sourcesPath(f.key)} current={f.key === current && page === 'sources'}>
-            Plugin sources
-          </NavLink>
-          <NavLink path={capabilitiesPath(f.key)} current={f.key === current && page === 'capabilities'}>
-            Harness capabilities
-          </NavLink>
-          <NavLink path={usagePath(f.key)} current={f.key === current && page === 'usage'}>
-            Usage
-          </NavLink>
-          <NavLink path={limitsPath(f.key)} current={f.key === current && page === 'limits'}>
-            Limits and quiet hours
-          </NavLink>
-          <NavLink path={allowRulesPath(f.key)} current={f.key === current && page === 'allow-rules'}>
-            Allow rules
-          </NavLink>
-        </div>
-      ))}
+        );
+      })}
     </nav>
   );
 }
 
 export function Preferences({ phone }: { phone: boolean }) {
-  const key = preferencesFleet(loc.value.path);
-  const fleet = fleets.value.filter(isOwn).find((f) => f.key === key);
+  const ref = preferencesFleet(loc.value.path);
+  const address = ref ? fleetAddressOf(ref) : null;
+  const station = address?.station;
   const page = preferencesPage(loc.value.path);
+  // Another station's fleet shows only once that station has sent its config, so a Save never writes the listing's blanks over it.
+  const away = station ? remoteFleets.value.find((f) => refOf(f) === ref) : undefined;
+  const awayRead = !!station && !!remoteConfigs.value[station]?.some((f) => f.key === address!.key);
+  const fleet = station ? (awayRead ? away : undefined) : fleets.value.filter(isOwn).find((f) => refOf(f) === ref);
+
+  const awayListed = !!away;
+  const [failure, setFailure] = useState<{ ref: string; text: string } | null>(null);
+  const failed = failure?.ref === ref ? failure.text : null;
+  usePollUntil(
+    async () => {
+      const why = await loadRemoteConfig(station!, true);
+      if (why) setFailure({ ref: ref!, text: `Could not read ${stationName(station!)}'s settings (${why}).` });
+      return true;
+    },
+    [station, ref],
+    { everyMs: 0, active: !!station && awayListed && !awayRead && !failed },
+  );
 
   // On a phone the bare path is the list; otherwise bare and unknown paths open the active fleet's sources, else Remote access; signals are read at run time because a render can see the config half-loaded.
   useEffect(() => {
     const open = activeFleet.value;
-    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'ships' || page === 'remote' || page === 'stations' || page === 'all-usage' || page === 'install' || page === 'notifications' || fleets.value.filter(isOwn).some((f) => f.key === key)) return;
+    if (!loaded.value || (phone && preferencesBare(loc.value.path)) || page === 'ships' || page === 'remote' || page === 'stations' || page === 'all-usage' || page === 'install' || page === 'notifications' || (address && (station ? !stationsSettled.value || away : fleets.value.filter(isOwn).some((f) => refOf(f) === ref)))) return;
     // Settings are this station's, so another station's active fleet opens this one's first.
     const own = open && isOwn(open) ? open : fleets.value.find(isOwn);
     go(own ? sourcesPath(own.key) : remotePath, fleetSearch.value, true);
-  }, [loaded.value, fleets.value, key, page]);
+  }, [loaded.value, fleets.value, ref, page, stationsSettled.value, awayListed]);
 
   const list = phone && preferencesBare(loc.value.path);
   const Title = phone ? 'h2' : 'h1';
   return (
     <main class={`panel prefs${phone ? (list ? ' prefs-list' : ' prefs-open') : ''}`}>
-      {!(phone && !list) && <PreferencesNav current={fleet?.key ?? ''} page={page} />}
+      {!(phone && !list) && <PreferencesNav current={fleet ? refOf(fleet) : (away ? refOf(away) : '')} page={page} />}
       {!list && (
         <div class="prefs-page">
           {phone && (
@@ -180,7 +243,30 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
                 {fleet.name} fleet
               </p>
-              {page === 'fleet' ? <FleetPage key={fleet.key} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={fleet.key} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={fleet.key} fleet={fleet} phone={phone} /> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={fleet.key} fleet={fleet} /> : page === 'allow-rules' ? <AllowRulesPage key={fleet.key} fleet={fleet} /> : page === 'github' ? <GitHubPage key={fleet.key} fleet={fleet} /> : <OrderSources key={fleet.key} fleet={fleet} />}
+              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'usage' ? <FleetUsagePage key={fleet.key} fleet={fleet} phone={phone} /> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : page === 'allow-rules' ? <AllowRulesPage key={fleet.key} fleet={fleet} /> : page === 'github' ? <GitHubPage key={fleet.key} fleet={fleet} /> : <OrderSources key={fleet.key} fleet={fleet} />}
+            </>
+          ) : away ? (
+            <>
+              <Title>{TITLES[page]}</Title>
+              <p class="fleet-label">
+                <span class="dot" style={{ background: fleetPaint(away).fill }} aria-hidden="true" />
+                {away.name} fleet
+              </p>
+              {failed ? (
+                <>
+                  <p class="note error" role="alert">
+                    {failed}
+                  </p>
+                  <Button
+                    label="Retry"
+                    onClick={() => setFailure(null)}
+                  />
+                </>
+              ) : (
+                <p class="line" role="status">
+                  Loading {away.name}…
+                </p>
+              )}
             </>
           ) : null}
         </div>
