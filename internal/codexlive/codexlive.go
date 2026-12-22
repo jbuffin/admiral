@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -379,7 +380,7 @@ func (c *Conn) Close() {
 // dialTarget is the socket to dial, after the checks that stand between the pane's options and a connect: the
 // start command names the same socket, and what it resolves to is a socket of this user's in Codex's own directory.
 func dialTarget(cfg Config) (string, error) {
-	if cfg.Socket == "" || !namesSocket(cfg.StartCmd, cfg.Socket) {
+	if cfg.Socket == "" || !namesSocket(runtime.GOOS, cfg.StartCmd, cfg.Socket) {
 		return "", errors.New("the pane's start command does not name the recorded socket")
 	}
 	target, err := filepath.EvalSymlinks(cfg.Socket)
@@ -405,7 +406,7 @@ func dialTarget(cfg Config) (string, error) {
 
 // namesSocket is whether the start command's argument after --socket is sock; the launcher single-quotes each
 // argument.
-func namesSocket(startCmd, sock string) bool {
+func namesSocket(_, startCmd, sock string) bool {
 	words := shellWords(startCmd)
 	for i := 0; i+1 < len(words); i++ {
 		if words[i] == "--" {

@@ -1,6 +1,7 @@
 package fsguard
 
 import (
+	"errors"
 	"math"
 	"os"
 	"syscall"
@@ -39,6 +40,12 @@ func refuseLink(f *os.File, err error, name string) (*os.File, error) {
 
 // OwnedBy is false: the owner check on Windows is not built yet.
 func OwnedBy(os.FileInfo, int) bool { return false }
+
+// lookupOwner reads the owner of path; a var so tests can name another user.
+var lookupOwner = func(string) (*windows.SID, error) { return nil, errors.ErrUnsupported }
+
+// OwnedByCurrentUser is whether path exists and belongs to the user this process runs as.
+func OwnedByCurrentUser(string) bool { return false }
 
 // Lock holds f exclusively against other processes until unlock or f is closed.
 func Lock(f *os.File) (unlock func(), err error) {

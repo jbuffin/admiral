@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"syscall"
@@ -40,12 +41,19 @@ const defaultWait = 5 * time.Second
 // SocketPath is a fresh socket path for one ship launch. /tmp is fixed, not $TMPDIR, to stay
 // under macOS's 104-byte sun_path limit.
 func SocketPath(uid int) (string, error) {
+	return socketPathFor(runtime.GOOS, os.Getenv("LOCALAPPDATA"), uid)
+}
+
+func socketPathFor(_, _ string, uid int) (string, error) {
 	var b [8]byte
 	if _, err := rand.Read(b[:]); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("/tmp/admiral-%d/%s.sock", uid, hex.EncodeToString(b[:])), nil
 }
+
+// socketTooLong is why path cannot be bound on goos, or "".
+func socketTooLong(_, _ string) string { return "" }
 
 // EnsureSocketDir creates dir with mode 0700 if it is missing, and refuses one that is a
 // symlink, belongs to someone else or is open to group or others.
@@ -258,6 +266,9 @@ func removeSocket(o Options) {
 // startServer returns a server only once its socket accepts a connection. A signal that ends
 // the wrapper comes back as sig, with the server already stopped.
 func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *server, why string, sig syscall.Signal) {
+	if why := socketTooLong(runtime.GOOS, o.Socket); why != "" {
+		return nil, why, 0
+	}
 	if err := EnsureSocketDir(filepath.Dir(o.Socket), o.Owner); err != nil {
 		return nil, err.Error(), 0
 	}

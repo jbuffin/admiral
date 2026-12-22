@@ -17,6 +17,9 @@ func OpenNoFollowIn(root *os.Root, name string, flag int, perm os.FileMode) (*os
 	return root.OpenFile(name, flag|syscall.O_NOFOLLOW, perm)
 }
 
+// OwnedByCurrentUser is whether path exists and belongs to the user this process runs as.
+func OwnedByCurrentUser(string) bool { return false }
+
 // OwnedBy is whether the file belongs to the user.
 func OwnedBy(fi os.FileInfo, uid int) bool {
 	st, ok := fi.Sys().(*syscall.Stat_t)

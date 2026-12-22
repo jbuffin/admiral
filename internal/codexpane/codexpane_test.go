@@ -87,6 +87,21 @@ func fakeServer(dir string, args []string) int {
 	writeFile(dir, "server.env", strings.Join(os.Environ(), "\n"))
 	writeFile(dir, "server.pid", strconv.Itoa(os.Getpid()))
 	mode := os.Getenv("FAKE_SERVER")
+	if mode == "refuse" || mode == "refuse-leaving-a-child" {
+		for i := range 2000 {
+			fmt.Fprintf(os.Stderr, "startup detail %04d: nothing of interest to anyone\n", i)
+		}
+		fmt.Fprintln(os.Stderr, refusal)
+		if mode == "refuse-leaving-a-child" {
+			held := exec.Command(os.Args[0])
+			held.Env = append(os.Environ(), "CODEXPANE_ROLE=sleeper")
+			held.Stdout, held.Stderr = os.Stdout, os.Stderr
+			if err := held.Start(); err == nil {
+				writeFile(dir, "server.child.pid", strconv.Itoa(held.Process.Pid))
+			}
+		}
+		return 1
+	}
 	if mode == "exit-early" {
 		fmt.Fprintln(os.Stderr, "error: unrecognized subcommand 'app-server'")
 		return 2
@@ -496,6 +511,30 @@ func TestServerThatExitsEarlyFallsBackAtOnce(t *testing.T) {
 		t.Errorf("stderr = %q, want a line saying why the ship fell back", r.errb.String())
 	}
 	r.expectNoSocket()
+}
+
+const refusal = "Error: socket directory is not private to the current user"
+
+func TestTheReasonForAFallbackCarriesWhatTheServerSaid(t *testing.T) {
+	for name, server := range map[string]string{
+		"it exits":                             "refuse",
+		"it leaves a child holding its output": "refuse-leaving-a-child",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := start(t, setup{server: server, tui: "exit:4", wait: 20 * time.Second})
+			if code := r.exit(); code != 4 {
+				t.Errorf("the wrapper exited %d, want the plain run's 4", code)
+			}
+			expectPlain(t, r, false)
+			got := r.errb.String()
+			if !strings.Contains(got, refusal) {
+				t.Errorf("stderr = %.300q, want the server's own %q in the reason", got, refusal)
+			}
+			if strings.Contains(got, "startup detail 0000") || len(got) > 16<<10 {
+				t.Errorf("stderr is %d bytes, want only the last lines of what the server said", len(got))
+			}
+		})
+	}
 }
 
 // expectPlain: the exe ran with the ship's args and no --remote, and with --no-daemon first
