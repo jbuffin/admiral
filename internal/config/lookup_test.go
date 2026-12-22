@@ -57,6 +57,54 @@ func TestWindowsLookupFindsAHarnessThroughPATHEXT(t *testing.T) {
 	}
 }
 
+// Compared exactly: a configured path keeps its separators, one built from PATH gets Windows'.
+func TestWindowsLookupKeepsTheConfiguredSpelling(t *testing.T) {
+	files := map[string]error{`C:\bin\claude.exe`: nil}
+	for _, c := range []struct{ exe, path, want string }{
+		{"C:/bin/claude.exe", "", "C:/bin/claude.exe"},
+		{"C:/bin/claude", "", "C:/bin/claude.exe"},
+		{"claude", "C:/bin", `C:\bin\claude.exe`},
+	} {
+		got, err := lookHarness("windows", c.exe, c.path, winPathExt, disk(files))
+		if err != nil || got != c.want {
+			t.Errorf("%s on %q: got %q, %v; want %s", c.exe, c.path, got, err, c.want)
+		}
+	}
+}
+
+func TestWindowsLookupTakesAnUnusualPATHEXT(t *testing.T) {
+	files := map[string]error{`C:\bin\claude.exe`: nil}
+	for _, c := range []struct{ name, exe, pathext string }{
+		{"an absolute .exe PATHEXT leaves out", `C:\bin\claude.exe`, ".COM"},
+		{"a named .exe PATHEXT leaves out", "claude.exe", ".COM"},
+		{"an entry without its dot", "claude", "EXE"},
+	} {
+		got, err := lookHarness("windows", c.exe, `C:\bin`, c.pathext, disk(files))
+		if err != nil || got != `C:\bin\claude.exe` {
+			t.Errorf("%s: got %q, %v", c.name, got, err)
+		}
+	}
+}
+
+// An app-execution alias, which Windows starts, stats as irregular.
+func TestOnlyWindowsRunsAnIrregularFile(t *testing.T) {
+	for _, c := range []struct {
+		goos string
+		mode fs.FileMode
+		want bool
+	}{
+		{"windows", fs.ModeIrregular, true},
+		{"windows", 0, true},
+		{"windows", fs.ModeDir, false},
+		{"darwin", fs.ModeIrregular, false},
+		{"darwin", 0, true},
+	} {
+		if got := programMode(c.goos, c.mode); got != c.want {
+			t.Errorf("%s %v: got %v, want %v", c.goos, c.mode, got, c.want)
+		}
+	}
+}
+
 // Go quotes a batch file's arguments for CommandLineToArgvW, which cmd.exe does not follow.
 func TestWindowsLookupRefusesABatchShim(t *testing.T) {
 	for _, shim := range []string{`C:\npm\claude.cmd`, `C:\npm\claude.bat`} {
@@ -73,8 +121,8 @@ func TestWindowsLookupNeverPicksAScriptOrAnyOtherFile(t *testing.T) {
 	files := map[string]error{`C:\npm\claude`: nil, `C:\npm\claude.ps1`: nil, `C:\npm\claude.json`: nil}
 	for _, exe := range []string{"claude", `C:\npm\claude`, `C:\npm\claude.ps1`, `C:\npm\claude.json`} {
 		got, err := lookHarness("windows", exe, `C:\npm`, winPathExt+";.PS1", disk(files))
-		if err == nil || strings.HasSuffix(slashed(got), "/npm/claude.ps1") {
-			t.Errorf("%s: got %q, %v; want a reason and no script", exe, got, err)
+		if err == nil || !strings.Contains(err.Error(), "native .exe") || strings.HasSuffix(slashed(got), "/npm/claude.ps1") {
+			t.Errorf("%s: got %q, %v; want no script, and to be told to install the native .exe", exe, got, err)
 		}
 	}
 }
@@ -110,6 +158,20 @@ func TestWindowsFleetEnvNamesMatchWithoutCase(t *testing.T) {
 		slices.Sort(got)
 		if !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
+		}
+	}
+	// A fleet's PathExt is the one the lookup reads, in any casing.
+	if got := mergeEnv("windows", []string{"PATHEXT=.COM"}, map[string]string{"PathExt": ".EXE"}); !slices.Equal(got, []string{"PATHEXT=.EXE"}) {
+		t.Errorf("PathExt: got %q", got)
+	}
+	for _, c := range []struct{ goos, key, want string }{
+		{"windows", "PathExt", "PATHEXT"},
+		{"windows", "Path", "PATH"},
+		{"windows", "Home", "Home"},
+		{"linux", "PathExt", "PathExt"},
+	} {
+		if got := envName(c.goos, c.key); got != c.want {
+			t.Errorf("envName(%s, %s) = %s, want %s", c.goos, c.key, got, c.want)
 		}
 	}
 	got := mergeEnv("linux", []string{"Path=a", "PATH=b"}, nil)

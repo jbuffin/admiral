@@ -567,12 +567,12 @@ func envMap(path string, raw json.RawMessage) (map[string]string, error) {
 			return nil, err
 		}
 		key := m.key
-		if runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
-			// One variable in any spelling; PATH itself wins over the others.
-			if _, set := env["PATH"]; set && key != "PATH" {
+		if name := envName(runtime.GOOS, key); name != key {
+			// One variable in any spelling; the usual one wins over the others.
+			if _, set := env[name]; set {
 				continue
 			}
-			key = "PATH"
+			key = name
 		}
 		env[key] = expandEnvValue(key, v)
 	}

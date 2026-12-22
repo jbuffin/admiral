@@ -103,12 +103,12 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 			continue
 		}
 		for _, e := range entries {
-			stem, ext := d.stem(e.Name())
+			stem := d.stem(e.Name())
 			if slices.Contains(harnessNames, stem) || !hasHarnessPrefix(stem) {
 				continue
 			}
 			// Executable would answer for a sibling with one of PATHEXT's extensions.
-			if d.goos == "windows" && !slices.Contains(childproc.RunnableExts(os.Getenv("PATHEXT")), ext) {
+			if d.goos == "windows" && !childproc.IsProgramName(e.Name()) {
 				continue
 			}
 			p := filepath.Join(dir, e.Name())
@@ -155,12 +155,11 @@ func (d Detection) Lookup(name string) (string, bool) {
 }
 
 // stem is a command's name as typed: on Windows without its extension, in lower case.
-func (d Detection) stem(name string) (stem, ext string) {
+func (d Detection) stem(name string) string {
 	if d.goos != "windows" {
-		return name, ""
+		return name
 	}
-	ext = filepath.Ext(name)
-	return strings.ToLower(strings.TrimSuffix(name, ext)), strings.ToLower(ext)
+	return strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
 }
 
 // suggestRoots skips every dot-directory, so identity directories are never entered.
@@ -225,7 +224,7 @@ func (d Detection) Report(w io.Writer) {
 func (d Detection) WrappersOf(harness string) []string {
 	var out []string
 	for _, w := range d.Wrappers {
-		if stem, _ := d.stem(filepath.Base(w)); strings.HasPrefix(stem, harness+"-") {
+		if stem := d.stem(filepath.Base(w)); strings.HasPrefix(stem, harness+"-") {
 			out = append(out, w)
 		}
 	}
@@ -234,7 +233,7 @@ func (d Detection) WrappersOf(harness string) []string {
 
 func (d Detection) WrapperFor(harness, key string) (string, bool) {
 	for _, w := range d.WrappersOf(harness) {
-		stem, _ := d.stem(filepath.Base(w))
+		stem := d.stem(filepath.Base(w))
 		if stem == harness+"-"+key || d.goos == "windows" && strings.EqualFold(stem, harness+"-"+key) {
 			return w, true
 		}

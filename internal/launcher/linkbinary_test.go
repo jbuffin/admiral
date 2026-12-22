@@ -1,13 +1,12 @@
 package launcher
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
-
-	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestAdmiralBinaryIsNamedForThePlatform(t *testing.T) {
@@ -70,9 +69,13 @@ func TestWindowsStartCopiesAdmiralExeAcrossVolumes(t *testing.T) {
 }
 
 func TestStartKeepsASymlinkOffWindows(t *testing.T) {
-	testexe.NeedPOSIXShell(t) // a symlink needs a privilege on Windows
 	home, exe := t.TempDir(), fakeAdmiral(t, "one")
-	if err := linkBinary("linux", home, exe, os.Link); err != nil {
+	err := linkBinary("linux", home, exe, os.Link)
+	// 1314 is ERROR_PRIVILEGE_NOT_HELD.
+	if errors.Is(err, syscall.Errno(1314)) {
+		t.Skip("needs the right to make a symlink")
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if got, err := os.Readlink(filepath.Join(home, "bin", "admiral")); err != nil || got != exe {
@@ -82,14 +85,19 @@ func TestStartKeepsASymlinkOffWindows(t *testing.T) {
 
 func TestWindowsStartLeavesTheRunningAdmiralExeAndNamesWhatItCannotInstall(t *testing.T) {
 	home := t.TempDir()
-	if err := linkBinary("windows", home, fakeAdmiral(t, "one"), os.Link); err != nil {
+	first := fakeAdmiral(t, "one")
+	if err := linkBinary("windows", home, first, os.Link); err != nil {
 		t.Fatal(err)
 	}
 	never := func(string, string) error { return syscall.Errno(17) }
 	if err := linkBinary("windows", home, filepath.Join(home, "bin", "admiral.exe"), never); err != nil {
 		t.Errorf("start from bin/admiral.exe itself: %v", err)
 	}
-	installed(t, home, "one")
+	a, errA := os.Stat(first)
+	b, errB := os.Stat(filepath.Join(home, "bin", "admiral.exe"))
+	if errA != nil || errB != nil || !os.SameFile(a, b) {
+		t.Errorf("a start from bin/admiral.exe replaced it (%v, %v)", errA, errB)
+	}
 	err := linkBinary("windows", home, filepath.Join(home, "gone.exe"), never)
 	if err == nil || !strings.Contains(err.Error(), "admiral.exe") || !strings.Contains(err.Error(), "gone.exe") {
 		t.Errorf("err = %v; want the file and the reason", err)
@@ -97,28 +105,65 @@ func TestWindowsStartLeavesTheRunningAdmiralExeAndNamesWhatItCannotInstall(t *te
 	installed(t, home, "one")
 }
 
-func TestWindowsStartRemovesOnlyItsOwnReplacedBinaries(t *testing.T) {
+func TestWindowsStartRemovesOnlyItsOwnLeftovers(t *testing.T) {
 	home := t.TempDir()
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ours := "admiral.exe.old-0123456789abcdef"
-	others := []string{"admiral.exe.old", "admiral.exe.old-mine", ours + ".bak"}
-	for _, name := range append([]string{ours}, others...) {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0o600); err != nil {
-			t.Fatal(err)
+	ours := []string{"admiral.exe.old-0123456789abcdef", "admiral.exe.new-0123456789abcdef"}
+	others := []string{"admiral.exe.old", "admiral.exe.new", "admiral.exe.old-mine", ours[0] + ".bak"}
+	plant := func(names ...string) {
+		t.Helper()
+		for _, name := range names {
+			if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0o600); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
+	there := func(name string) bool {
+		_, err := os.Stat(filepath.Join(bin, name))
+		return err == nil
+	}
+	plant(ours...)
+	plant(others...)
+	never := func(string, string) error { return syscall.Errno(17) }
+	if err := linkBinary("windows", home, filepath.Join(home, "gone.exe"), never); err == nil {
+		t.Fatal("a missing executable was installed")
+	}
+	for _, name := range ours {
+		if !there(name) {
+			t.Errorf("%s was removed before a new binary was in place", name)
+		}
+	}
+	exe := fakeAdmiral(t, "one")
+	for _, start := range []string{"a new binary", "the same binary again"} {
+		plant(ours...)
+		if err := linkBinary("windows", home, exe, os.Link); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range ours {
+			if there(name) {
+				t.Errorf("%s: %s is still there", start, name)
+			}
+		}
+	}
+	for _, name := range others {
+		if !there(name) {
+			t.Errorf("%s was removed", name)
+		}
+	}
+}
+
+func TestAFailedReplacementPutsTheOldBinaryBack(t *testing.T) {
+	home := t.TempDir()
 	if err := linkBinary("windows", home, fakeAdmiral(t, "one"), os.Link); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(bin, ours)); !os.IsNotExist(err) {
-		t.Errorf("%s is still there: %v", ours, err)
+	target := AdmiralBinary("windows", home)
+	// With nothing to rename in, the old one is moved aside and then has to come back.
+	if err := replaceRunning(filepath.Join(home, "bin", "missing"), target); err == nil {
+		t.Fatal("replacing with a missing file succeeded")
 	}
-	for _, name := range others {
-		if _, err := os.Stat(filepath.Join(bin, name)); err != nil {
-			t.Errorf("%s was removed: %v", name, err)
-		}
-	}
+	installed(t, home, "one")
 }

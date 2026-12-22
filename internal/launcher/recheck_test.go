@@ -1,10 +1,10 @@
 package launcher
 
 import (
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -82,14 +82,15 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 		{"copilot", "COPILOT_HOME", "/", func(id string) {
 			cache := filepath.Join(id, "installed-plugins", "jbuffinskills", "jasonbuffin")
 			plugin(cache)
+			quoted, err := json.Marshal(cache)
+			if err != nil {
+				t.Fatal(err)
+			}
 			put(filepath.Join(id, "config.json"), "// User settings belong in settings.json.\n// This file is managed automatically.\n"+
-				`{"installedPlugins":[{"name":"jasonbuffin","marketplace":"jbuffinskills","version":"3.5.0","cache_path":"`+cache+`","enabled":true}]}`)
+				`{"installedPlugins":[{"name":"jasonbuffin","marketplace":"jbuffinskills","version":"3.5.0","cache_path":`+string(quoted)+`,"enabled":true}]}`)
 		}},
 	} {
 		t.Run(c.harness, func(t *testing.T) {
-			if c.harness == "copilot" && runtime.GOOS == "windows" {
-				t.Skip("Commodore isn't detected for Copilot on Windows yet")
-			}
 			root, _ := filepath.EvalSymlinks(t.TempDir())
 			work, id := filepath.Join(root, "work"), filepath.Join(root, "id")
 			repo := filepath.Join(work, "a")

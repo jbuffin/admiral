@@ -7,7 +7,6 @@ import (
 	"os"
 	"path"
 	"runtime"
-	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -36,7 +35,7 @@ func lookDirs(goos, exe string, dirs []string, pathext string, check func(string
 		check = fileCheck(goos)
 	}
 	if goos == "windows" {
-		return lookWindows(exe, dirs, childproc.RunnableExts(pathext), check)
+		return lookWindows(exe, dirs, pathext, check)
 	}
 	if path.IsAbs(exe) {
 		if err := check(exe); err != nil {
@@ -68,7 +67,7 @@ func lookDirs(goos, exe string, dirs []string, pathext string, check func(string
 }
 
 // lookWindows never picks a batch file, but returns the one it refused beside the reason.
-func lookWindows(exe string, dirs, exts []string, check func(string) error) (string, error) {
+func lookWindows(exe string, dirs []string, pathext string, check func(string) error) (string, error) {
 	var bases []string
 	switch {
 	case windowsAbs(exe):
@@ -78,23 +77,14 @@ func lookWindows(exe string, dirs, exts []string, check func(string) error) (str
 	default:
 		for _, dir := range dirs {
 			if windowsAbs(dir) {
-				bases = append(bases, strings.TrimRight(dir, `\/`)+`\`+exe)
+				bases = append(bases, strings.ReplaceAll(strings.TrimRight(dir, `\/`)+`\`+exe, "/", `\`))
 			}
 		}
 	}
 	var shim string
 	var unusable, other error
 	for _, base := range bases {
-		base = strings.ReplaceAll(base, "/", `\`)
-		runnable := slices.Contains(exts, windowsExt(base))
-		names := []string{base}
-		if !runnable {
-			names = names[:0]
-			for _, ext := range exts {
-				names = append(names, base+ext)
-			}
-		}
-		for _, name := range names {
+		for _, name := range childproc.WindowsNames(base, pathext) {
 			switch err := check(name); {
 			case err == nil && BatchError(name) == nil:
 				return name, nil
@@ -106,7 +96,7 @@ func lookWindows(exe string, dirs, exts []string, check func(string) error) (str
 				unusable = fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		if other == nil && !runnable && check(base) == nil {
+		if other == nil && !childproc.IsProgramName(base) && check(base) == nil {
 			other = fmt.Errorf("%s is not a program Windows can start: install the harness's native .exe", base)
 		}
 	}
@@ -123,18 +113,11 @@ func lookWindows(exe string, dirs, exts []string, check func(string) error) (str
 
 // BatchError says why Windows must not start the batch file at p, and is nil for any other file.
 func BatchError(p string) error {
-	if ext := windowsExt(p); ext != ".cmd" && ext != ".bat" {
+	if !childproc.IsBatch(p) {
 		return nil
 	}
 	// Go quotes arguments for a program's own parser, which cmd.exe does not use.
 	return fmt.Errorf("%s is a batch file, and cmd.exe would read Admiral's arguments again as commands: install the harness's native .exe, or set executable to one", p)
-}
-
-func windowsExt(p string) string {
-	if i := strings.LastIndexAny(p, `.\/`); i >= 0 && p[i] == '.' {
-		return strings.ToLower(p[i:])
-	}
-	return ""
 }
 
 func windowsAbs(p string) bool {
@@ -165,6 +148,14 @@ func notThere(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
+// programMode allows Windows any non-directory: an app-execution alias is irregular and still starts.
+func programMode(goos string, m fs.FileMode) bool {
+	if goos == "windows" {
+		return !m.IsDir()
+	}
+	return m.IsRegular()
+}
+
 // fileCheck's errors leave the path out, which the caller adds.
 func fileCheck(goos string) func(string) error {
 	return func(p string) error {
@@ -172,7 +163,7 @@ func fileCheck(goos string) func(string) error {
 		if err != nil {
 			return withoutPath(err)
 		}
-		if !st.Mode().IsRegular() {
+		if !programMode(goos, st.Mode()) {
 			return errors.New("not a regular file")
 		}
 		if goos != "windows" {
@@ -201,16 +192,25 @@ func withoutPath(err error) error {
 	return err
 }
 
-// mergeEnv lays own over base; Windows matches names without case and spells the search path PATH.
+// envName is goos's spelling of a variable Admiral reads by name, in whatever case it was written.
+func envName(goos, key string) string {
+	if goos == "windows" {
+		for _, name := range []string{"PATH", "PATHEXT"} {
+			if strings.EqualFold(key, name) {
+				return name
+			}
+		}
+	}
+	return key
+}
+
+// mergeEnv lays own over base; Windows matches names without case.
 func mergeEnv(goos string, base []string, own map[string]string) []string {
 	env := map[string][2]string{}
 	set := func(k, v string) {
 		id := k
 		if goos == "windows" {
-			id = strings.ToUpper(k)
-			if id == "PATH" {
-				k = id
-			}
+			id, k = strings.ToUpper(k), envName(goos, k)
 		}
 		env[id] = [2]string{k, v}
 	}

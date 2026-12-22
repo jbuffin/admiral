@@ -350,6 +350,8 @@ func (s *session) mergeDock(dock, given *config.Object, harness string) error {
 	if _, ok := dock.Get("executable"); !ok {
 		if p, found := s.det.Harness[harness]; found {
 			dock.Set("executable", mustRaw(p))
+		} else if why, refused := s.det.Refused[harness]; refused {
+			fmt.Fprintf(s.io.Err, "setup: %s cannot be launched: %s\n", harness, why)
 		} else {
 			fmt.Fprintf(s.io.Err, "setup: %s was not found; the fleet will look it up when it launches\n", harness)
 		}

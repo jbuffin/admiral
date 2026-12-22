@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -729,17 +731,45 @@ func FindGh(env []string) (string, error) {
 		if !ok {
 			continue
 		}
-		for _, dir := range filepath.SplitList(path) {
-			if dir == "" {
-				continue
-			}
-			if p, ok := childproc.Executable(filepath.Join(dir, "gh")); ok {
-				return p, nil
-			}
+		if p, ok := ghOn(path); ok {
+			return p, nil
 		}
 		break
 	}
-	return exec.LookPath("gh")
+	if runtime.GOOS != "windows" {
+		return exec.LookPath("gh")
+	}
+	// LookPath would take a batch file.
+	if p, ok := ghOn(os.Getenv("PATH")); ok {
+		return p, nil
+	}
+	return "", &exec.Error{Name: "gh", Err: exec.ErrNotFound}
+}
+
+// ghOn skips relative entries, which would resolve against whatever the cwd is.
+func ghOn(path string) (string, bool) {
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		base := filepath.Join(dir, "gh")
+		if runtime.GOOS != "windows" {
+			if p, ok := childproc.Executable(base); ok {
+				return p, true
+			}
+			continue
+		}
+		// Never a batch file: cmd.exe would read a branch name in the arguments as commands.
+		for _, name := range childproc.WindowsNames(base, os.Getenv("PATHEXT")) {
+			if childproc.IsBatch(name) {
+				continue
+			}
+			if p, ok := childproc.Executable(name); ok {
+				return p, true
+			}
+		}
+	}
+	return "", false
 }
 
 // environ drops every inherited GitHub token variable, which could override the fleet's account.

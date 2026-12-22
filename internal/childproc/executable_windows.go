@@ -2,8 +2,6 @@ package childproc
 
 import (
 	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -14,15 +12,7 @@ func Executable(path string) (string, bool) {
 	if !strings.ContainsAny(path, `:\/`) {
 		return path, false
 	}
-	exts := RunnableExts(os.Getenv("PATHEXT"))
-	names := []string{path}
-	if !slices.Contains(exts, strings.ToLower(filepath.Ext(path))) {
-		names = names[:0]
-		for _, ext := range exts {
-			names = append(names, path+ext)
-		}
-	}
-	for _, name := range names {
+	for _, name := range WindowsNames(path, os.Getenv("PATHEXT")) {
 		if st, err := os.Stat(name); err == nil && !st.IsDir() {
 			return name, true
 		}

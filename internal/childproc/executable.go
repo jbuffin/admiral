@@ -5,17 +5,51 @@ import (
 	"strings"
 )
 
+// programExts are the extensions Windows starts a process from.
+var programExts = []string{".com", ".exe", ".bat", ".cmd"}
+
 // RunnableExts are the extensions of pathext a process can be started from, in its order; all four when it is empty.
 func RunnableExts(pathext string) []string {
-	all := []string{".com", ".exe", ".bat", ".cmd"}
 	if pathext == "" {
-		return all
+		return slices.Clone(programExts)
 	}
 	var out []string
 	for _, e := range strings.Split(strings.ToLower(pathext), ";") {
-		if slices.Contains(all, e) {
+		if !strings.HasPrefix(e, ".") {
+			e = "." + e
+		}
+		if slices.Contains(programExts, e) {
 			out = append(out, e)
 		}
+	}
+	return out
+}
+
+// windowsExt reads either separator on any host, which filepath.Ext does not.
+func windowsExt(p string) string {
+	if i := strings.LastIndexAny(p, `.\/`); i >= 0 && p[i] == '.' {
+		return strings.ToLower(p[i:])
+	}
+	return ""
+}
+
+// IsProgramName reports whether p already has an extension Windows starts, whatever PATHEXT lists.
+func IsProgramName(p string) bool { return slices.Contains(programExts, windowsExt(p)) }
+
+// IsBatch reports whether Windows would hand p to cmd.exe.
+func IsBatch(p string) bool {
+	ext := windowsExt(p)
+	return ext == ".cmd" || ext == ".bat"
+}
+
+// WindowsNames are the files p may name on Windows: p itself, else p with each of pathext's extensions.
+func WindowsNames(p, pathext string) []string {
+	if IsProgramName(p) {
+		return []string{p}
+	}
+	var out []string
+	for _, ext := range RunnableExts(pathext) {
+		out = append(out, p+ext)
 	}
 	return out
 }

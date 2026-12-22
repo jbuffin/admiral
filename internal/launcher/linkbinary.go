@@ -32,33 +32,50 @@ func linkBinary(goos, dir, exe string, hardlink func(oldname, newname string) er
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
 		return err
 	}
-	tmp := target + ".new"
 	if goos != "windows" {
+		tmp := target + ".new"
 		_ = os.Remove(tmp)
 		if err := os.Symlink(exe, tmp); err != nil {
 			return err
 		}
 		return os.Rename(tmp, target)
 	}
-	removeAside(filepath.Dir(target))
 	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = resolved
 	}
 	if sameFile(exe, target) {
+		removeLeftovers(filepath.Dir(target))
 		return nil
 	}
-	_ = os.Remove(tmp)
+	// A new name each time, so a leftover nothing can delete never blocks a start.
+	tmp, err := besideName(target, "new")
+	if err != nil {
+		return err
+	}
 	if linkErr := hardlink(exe, tmp); linkErr != nil {
 		if err := copyFile(exe, tmp); err != nil {
 			_ = os.Remove(tmp)
 			return fmt.Errorf("could not put Admiral at %s: hard link: %v; copy: %w", target, linkErr, err)
 		}
 	}
-	return replaceRunning(tmp, target)
+	if err := replaceRunning(tmp, target); err != nil {
+		return err
+	}
+	// Only now: until the new one is in place, a moved-aside copy may be the only one.
+	removeLeftovers(filepath.Dir(target))
+	return nil
 }
 
-// asideName is what a replaced admiral.exe that may still be running is renamed to.
-var asideName = regexp.MustCompile(`^admiral\.exe\.old-[0-9a-f]{16}$`)
+// leftoverName is a replaced admiral.exe moved aside, or a new one a start never put in place.
+var leftoverName = regexp.MustCompile(`^admiral\.exe\.(old|new)-[0-9a-f]{16}$`)
+
+func besideName(target, kind string) (string, error) {
+	random := make([]byte, 8)
+	if _, err := rand.Read(random); err != nil {
+		return "", err
+	}
+	return target + "." + kind + "-" + hex.EncodeToString(random), nil
+}
 
 // replaceRunning renames tmp onto target; a running program cannot be renamed onto, only moved aside.
 func replaceRunning(tmp, target string) error {
@@ -66,11 +83,10 @@ func replaceRunning(tmp, target string) error {
 	if err == nil {
 		return nil
 	}
-	random := make([]byte, 8)
-	if _, rerr := rand.Read(random); rerr != nil {
-		return rerr
+	aside, nerr := besideName(target, "old")
+	if nerr != nil {
+		return nerr
 	}
-	aside := target + ".old-" + hex.EncodeToString(random)
 	if merr := os.Rename(target, aside); merr != nil {
 		_ = os.Remove(tmp)
 		return fmt.Errorf("could not replace %s: %w", target, errors.Join(err, merr))
@@ -83,14 +99,14 @@ func replaceRunning(tmp, target string) error {
 	return nil
 }
 
-// removeAside drops the replaced binaries that are no longer running.
-func removeAside(bin string) {
+// removeLeftovers drops those that nothing is running.
+func removeLeftovers(bin string) {
 	entries, err := os.ReadDir(bin)
 	if err != nil {
 		return
 	}
 	for _, e := range entries {
-		if asideName.MatchString(e.Name()) {
+		if leftoverName.MatchString(e.Name()) {
 			_ = os.Remove(filepath.Join(bin, e.Name()))
 		}
 	}
