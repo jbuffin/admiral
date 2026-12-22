@@ -280,7 +280,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 			if script != "" {
 				judge := func() string { return g.command(script, depth+1) }
 				if w == "flock" {
-					judge = func() string { return g.script(c, script, line, depth) }
+					judge = func() string { return h.text(script) }
 				}
 				if r := judge(); r != "" {
 					return r

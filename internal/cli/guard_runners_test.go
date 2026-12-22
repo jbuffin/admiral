@@ -69,6 +69,8 @@ func TestGuardReadsACommandHandedToSystemdRun(t *testing.T) {
 		{"a relative script in another directory", `systemd-run --user bash scripts/x.sh`, wantRuleShellScript},
 		{"a scope with a working directory", `systemd-run --scope --working-directory=/tmp bash scripts/x.sh`, wantRuleShellScript},
 		{"same-dir with a root directory", `systemd-run -d --root-directory=/tmp bash scripts/x.sh`, wantRuleShellScript},
+		{"-d with a WorkingDirectory property", `systemd-run -d -p WorkingDirectory=/tmp bash scripts/x.sh`, wantRuleShellScript},
+		{"a scope with a RootDirectory property", `systemd-run --scope -p RootDirectory=/tmp bash scripts/x.sh`, wantRuleShellScript},
 
 		{"a scope keeps the directory", `systemd-run --user --scope -p MemoryMax=4G bash scripts/x.sh`, wantAllowed},
 		{"--same-dir keeps the directory", `systemd-run --user --same-dir bash scripts/x.sh`, wantAllowed},
@@ -151,6 +153,8 @@ func TestGuardReadsACommandTmuxRunsInAShell(t *testing.T) {
 		{"a format job in an option", `tmux set -g status-right '#(gh pr merge 5)'`, wantRuleGhPrMerge},
 		{"a format job in a message", `tmux display -p '#(gh auth token)'`, wantRuleTokenRead},
 		{"a format job in -F", `tmux ls -F '#(gh pr merge 5)'`, wantRuleGhPrMerge},
+		{"a format job in a copy-pipe", `tmux send-keys -X copy-pipe '#(gh pr merge 5)'`, wantRuleGhPrMerge},
+		{"a format job in typed formats", `tmux send-keys -F '#(gh pr merge 5)' Enter`, wantRuleGhPrMerge},
 
 		{"a startup variable with no command", `tmux new -d -e BASH_ENV=m.sh`, wantRuleShellScript},
 		{"a startup variable with a one-word command", `tmux neww -d -e ZDOTDIR=d true`, wantRuleShellScript},
@@ -161,6 +165,11 @@ func TestGuardReadsACommandTmuxRunsInAShell(t *testing.T) {
 		{"source-file from stdin", `tmux source-file -`, wantRuleShellScript},
 		{"source from stdin", `echo 'kill-server' | tmux source -`, wantRuleShellScript},
 		{"the command from stdin", `echo make | xargs tmux run-shell`, wantRuleShellScript},
+		{"typed text from stdin", `echo x | xargs -I{} tmux send-keys {} Enter`, wantRuleShellScript},
+		{"a key with text from stdin appended", `echo x | xargs tmux send-keys Enter`, wantRuleShellScript},
+		{"a shell line from stdin", `echo x | xargs -I{} tmux run-shell '{}'`, wantRuleShellScript},
+		{"a lone shell under xargs", `echo x | xargs tmux new -d bash`, wantRuleShellScript},
+		{"a default shell under xargs", `echo x | xargs tmux set -g default-shell /bin/zsh`, wantRuleShellScript},
 
 		{"a relative script after -c", `tmux new -d -c /tmp 'bash scripts/x.sh'`, wantRuleShellScript},
 		{"a relative script in a new window", `tmux new-window 'bash scripts/x.sh'`, wantRuleShellScript},
@@ -205,6 +214,8 @@ func TestGuardReadsATmuxCommandGivenAsAnArgument(t *testing.T) {
 		{"menu's second item", `tmux menu List l ls Merge m 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
 		{"a menu item after a separator", `tmux menu List l ls "" Merge m 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
 		{"choose-tree", `tmux choose-tree 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
+		{"choose-window", `tmux choose-window 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
+		{"choose-session", `tmux choose-session 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
 		{"choose-client", `tmux choose-client 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
 		{"choose-buffer", `tmux choose-buffer 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
 		{"customize-mode", `tmux customize-mode 'run-shell "gh pr merge 5"'`, wantRuleGhPrMerge},
@@ -286,11 +297,13 @@ func TestGuardReadsTheCommandOfAScriptWrapper(t *testing.T) {
 		{"--command=", `script out --command='gh pr merge 5'`, wantRuleGhPrMerge},
 		{"-c after another flag after the file", `script out -q -c 'gh pr merge 5'`, wantRuleGhPrMerge},
 		{"-t as Linux reads it", `script -t out gh pr merge 5`, wantRuleGhPrMerge},
+		{"-F with a value", `script -F pipe out gh pr merge 5`, wantRuleGhPrMerge},
 		{"a long flag with a value", `script --echo never out gh pr merge 5`, wantRuleGhPrMerge},
 		{"a short Linux flag with a value", `script -E never out gh pr merge 5`, wantRuleGhPrMerge},
 		{"-- between file and command", `script out -- gh pr merge 5`, wantRuleGhPrMerge},
 		{"-- with no file", `script -- gh pr merge 5`, wantRuleGhPrMerge},
 		{"one word after --", `script -- 'gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a command line from stdin", `echo x | xargs -I{} script -c '{}' out`, wantRuleShellScript},
 		{"the words after -- are one line", `script -- echo ok ';' gh pr merge 5`, wantRuleGhPrMerge},
 		{"a lone script under xargs", `echo make | xargs script -q out`, wantRuleShellScript},
 
@@ -310,6 +323,7 @@ func TestGuardReadsTheCommandOfAFlockWrapper(t *testing.T) {
 		{"--start", `flock --start 0 /tmp/l gh pr merge 5`, wantRuleGhPrMerge},
 		{"--length", `flock --length 1 /tmp/l gh pr merge 5`, wantRuleGhPrMerge},
 		{"--fd= has no file word", `flock --fd=9 gh pr merge 5`, wantRuleGhPrMerge},
+		{"a command line from stdin", `echo x | xargs -I{} flock /tmp/l -c '{}'`, wantRuleShellScript},
 
 		{"an ordinary lock", `flock /tmp/l make`, wantAllowed},
 		{"a lock on a descriptor", `flock --fd 9`, wantAllowed},
@@ -348,6 +362,7 @@ func TestGuardReadsTheCommandOfAParallelWrapper(t *testing.T) {
 		{"an unknown flag", `parallel --frobnicate x make`, wantRuleShellScript},
 		{"--arg-sep", `parallel --arg-sep ,, make ,, a`, wantRuleShellScript},
 		{"--arg-file-sep", `parallel --arg-file-sep ,, make ,, a`, wantRuleShellScript},
+		{"a short flag it does not have", `parallel -c x make ::: a`, wantRuleShellScript},
 
 		{"--version", `parallel --version`, wantAllowed},
 		{"--help", `parallel --help`, wantAllowed},

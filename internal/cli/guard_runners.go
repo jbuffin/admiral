@@ -55,10 +55,12 @@ func (h handed) argv(words []string) string {
 
 // text judges a line that a shell reads.
 func (h handed) text(text string) string {
-	if strings.TrimSpace(text) == "" {
-		return h.nothing()
+	if strings.TrimSpace(text) != "" {
+		if r := h.g.script(h.c, text, h.line, h.depth); r != "" {
+			return r
+		}
 	}
-	return h.g.script(h.c, text, h.line, h.depth)
+	return h.nothing() // xargs may put stdin into the line
 }
 
 // nothing is a runner with no command of its own: under xargs, stdin supplies one.
@@ -202,12 +204,15 @@ func (h handed) systemdRun(args []string) string {
 		return ruleShellScript
 	}
 	startup := slices.ContainsFunc(flags.values("E", "setenv"), startupWord)
+	chdir := flags.has("working-directory", "root-directory")
 	for _, p := range flags.values("p", "property", "timer-property", "path-property", "socket-property") {
 		name, value, _ := strings.Cut(p, "=")
 		if hasPlaceholder(p) || strings.HasPrefix(name, "Exec") {
 			return ruleShellScript // the property is a command of its own
 		}
 		switch name {
+		case "WorkingDirectory", "RootDirectory":
+			chdir = true
 		case "EnvironmentFile":
 			startup = true
 		case "Environment", "PassEnvironment":
@@ -217,7 +222,7 @@ func (h handed) systemdRun(args []string) string {
 	expands := !slices.ContainsFunc(flags.values("expand-environment"), func(v string) bool {
 		return slices.Contains([]string{"no", "false", "0", "off", "n", "f"}, strings.ToLower(v))
 	})
-	sameDir := flags.has("scope", "same-dir", "d") && !flags.has("working-directory", "root-directory")
+	sameDir := flags.has("scope", "same-dir", "d") && !chdir
 	r := h.elsewhere(!sameDir, startup, func() string { return h.argv(cmd) })
 	if r == "" && expands && slices.ContainsFunc(cmd, func(w string) bool { return strings.Contains(w, "$") }) {
 		return ruleShellScript // systemd expands it after the guard has read it
@@ -257,6 +262,7 @@ func (h handed) launchctl(args []string) string {
 
 // macOS and util-linux read script's flags differently: -t takes the next word only on macOS.
 var scriptReadings = []flagTable{
+	{short: "tF", bare: "adefkpqr"}, // some BSD releases give -F a pipe name
 	{short: "tT", bare: "adeFfkpqr"},
 	{short: "EIOBTmoc", bare: "aefqthV",
 		long:     []string{"echo", "log-in", "log-out", "log-io", "log-timing", "logging-format", "output-limit", "command"},
@@ -318,7 +324,7 @@ func isNumber(s string) bool {
 // they are refused: they change which words are the command.
 var parallelFlags = flagTable{
 	short: "DIUjJSPdsanNCLEBWH",
-	bare:  "mXvgku0qMhVxrpcTtY",
+	bare:  "mXvgku0qMhVxrpTtY",
 	long: []string{"debug", "sql", "sqlmaster", "sqlworker", "sqlandworker", "joblog", "jl", "results", "result", "res", "parens", "rpl",
 		"extensionreplace", "er", "basenamereplace", "bnr", "dirnamereplace", "dnr", "basenameextensionreplace", "bner", "seqreplace",
 		"slotreplace", "jobs", "delay", "sshdelay", "load", "nice", "tagstring", "tag-string", "ctagstring", "ctag-string", "sshlogin",
@@ -423,26 +429,29 @@ var tmuxCommands map[string]tmuxCommand
 // commands that are judged: tmux 3.8's, with split-pane from older releases.
 func allTmuxCommands() map[string]tmuxCommand {
 	return map[string]tmuxCommand{
-		"new-session":       {"new", flagTable{short: "ceFfnstxy", bare: "AdDEPX"}, handed.tmuxSession},
-		"new-window":        {"neww", flagTable{short: "ceFnt", bare: "abdEkPS"}, handed.tmuxProgram},
-		"new-pane":          {"newp", flagTable{short: "BceFlmpsSRTxyXYt", bare: "AbCDdfhIkKLMOPvWZ"}, handed.tmuxProgram},
-		"split-window":      {"splitw", flagTable{short: "BceFlmpsSRTt", bare: "bdefhIklPvWZ"}, handed.tmuxProgram},
-		"split-pane":        {"splitp", flagTable{short: "BceFlmpsSRTt", bare: "bdfhIklPvWZ"}, handed.tmuxProgram},
-		"respawn-pane":      {"respawnp", flagTable{short: "cet", bare: "Ek"}, handed.tmuxProgram},
-		"respawn-window":    {"respawnw", flagTable{short: "cet", bare: "Ek"}, handed.tmuxProgram},
-		"display-popup":     {"popup", flagTable{short: "bcdehsStTwxy", bare: "BCEkN"}, handed.tmuxProgram},
-		"run-shell":         {"run", flagTable{short: "cdt", bare: "bCE"}, handed.tmuxRunShell},
-		"if-shell":          {"if", flagTable{short: "t", bare: "bF"}, handed.tmuxIfShell},
-		"pipe-pane":         {"pipep", flagTable{short: "t", bare: "IOo"}, handed.tmuxPipePane},
-		"detach-client":     {"detach", flagTable{short: "Est", bare: "aP"}, handed.tmuxDetach},
-		"bind-key":          {"bind", flagTable{short: "TN", bare: "nr"}, handed.tmuxBind},
-		"set-hook":          {"", flagTable{short: "Bt", bare: "agpERTuw"}, handed.tmuxHook},
-		"confirm-before":    {"confirm", flagTable{short: "cpt", bare: "by"}, handed.tmuxTemplate},
-		"command-prompt":    {"", flagTable{short: "IptT", bare: "1CbeFiklNP"}, handed.tmuxTemplate},
-		"display-menu":      {"menu", flagTable{short: "bcCHsStTxy", bare: "MO"}, handed.tmuxMenu},
-		"choose-buffer":     {"", flagTable{short: "FfKOt", bare: "kNrZ"}, handed.tmuxTemplate},
-		"choose-client":     {"", flagTable{short: "FfKOt", bare: "hikNrZ"}, handed.tmuxTemplate},
-		"choose-tree":       {"", flagTable{short: "FfKOt", bare: "GhkNrswZ"}, handed.tmuxTemplate},
+		"new-session":    {"new", flagTable{short: "ceFfnstxy", bare: "AdDEPX"}, handed.tmuxSession},
+		"new-window":     {"neww", flagTable{short: "ceFnt", bare: "abdEkPS"}, handed.tmuxProgram},
+		"new-pane":       {"newp", flagTable{short: "BceFlmpsSRTxyXYt", bare: "AbCDdfhIkKLMOPvWZ"}, handed.tmuxProgram},
+		"split-window":   {"splitw", flagTable{short: "BceFlmpsSRTt", bare: "bdefhIklPvWZ"}, handed.tmuxProgram},
+		"split-pane":     {"splitp", flagTable{short: "BceFlmpsSRTt", bare: "bdfhIklPvWZ"}, handed.tmuxProgram},
+		"respawn-pane":   {"respawnp", flagTable{short: "cet", bare: "Ek"}, handed.tmuxProgram},
+		"respawn-window": {"respawnw", flagTable{short: "cet", bare: "Ek"}, handed.tmuxProgram},
+		"display-popup":  {"popup", flagTable{short: "bcdehsStTwxy", bare: "BCEkN"}, handed.tmuxProgram},
+		"run-shell":      {"run", flagTable{short: "cdt", bare: "bCE"}, handed.tmuxRunShell},
+		"if-shell":       {"if", flagTable{short: "t", bare: "bF"}, handed.tmuxIfShell},
+		"pipe-pane":      {"pipep", flagTable{short: "t", bare: "IOo"}, handed.tmuxPipePane},
+		"detach-client":  {"detach", flagTable{short: "Est", bare: "aP"}, handed.tmuxDetach},
+		"bind-key":       {"bind", flagTable{short: "TN", bare: "nr"}, handed.tmuxBind},
+		"set-hook":       {"", flagTable{short: "Bt", bare: "agpERTuw"}, handed.tmuxHook},
+		"confirm-before": {"confirm", flagTable{short: "cpt", bare: "by"}, handed.tmuxTemplate},
+		"command-prompt": {"", flagTable{short: "IptT", bare: "1CbeFiklNP"}, handed.tmuxTemplate},
+		"display-menu":   {"menu", flagTable{short: "bcCHsStTxy", bare: "MO"}, handed.tmuxMenu},
+		"choose-buffer":  {"", flagTable{short: "FfKOt", bare: "kNrZ"}, handed.tmuxTemplate},
+		"choose-client":  {"", flagTable{short: "FfKOt", bare: "hikNrZ"}, handed.tmuxTemplate},
+		"choose-tree":    {"", flagTable{short: "FfKOt", bare: "GhkNrswZ"}, handed.tmuxTemplate},
+		// tmux's default command-alias entries for choose-tree.
+		"choose-window":     {"", flagTable{short: "FfKOt", bare: "GhkNrswZ"}, handed.tmuxTemplate},
+		"choose-session":    {"", flagTable{short: "FfKOt", bare: "GhkNrswZ"}, handed.tmuxTemplate},
 		"customize-mode":    {"", flagTable{short: "Fft", bare: "kNZ"}, handed.tmuxTemplate},
 		"display-panes":     {"displayp", flagTable{short: "dst", bare: "bkNZ"}, handed.tmuxTemplate},
 		"switch-mode":       {"", flagTable{short: "Ft", bare: "kswZ"}, handed.tmuxTemplate},
@@ -546,17 +555,17 @@ func (h handed) tmuxCommand(words []string) string {
 		return ruleShellScript
 	}
 	for _, name := range tmuxNames(words[0]) {
-		// These two only type or keep their text, so tmux runs no format job in it.
-		if name != "send-keys" && name != "set-buffer" {
+		command := tmuxCommands[name]
+		flags, rest, unknown := readFlags(command.flags, words[1:])
+		// These two type or keep their text as it is, unless a flag says to expand it.
+		if name != "send-keys" && name != "set-buffer" || flags.has("F", "X") {
 			if r := h.tmuxJobs(words[1:]); r != "" {
 				return r
 			}
 		}
-		command := tmuxCommands[name]
 		if command.judge == nil {
 			continue
 		}
-		flags, rest, unknown := readFlags(command.flags, words[1:])
 		if unknown {
 			return ruleShellScript
 		}
@@ -631,9 +640,14 @@ func expandFormats(s string) (string, bool) {
 	return b.String(), true
 }
 
-// tmuxShell judges a line tmux hands to a shell. A shell by itself only opens a pane to type in.
+// opensAShell is a shell by itself, which only opens a pane to type in.
+func (h handed) opensAShell(line string) bool {
+	return !h.g.st.startup && !h.viaXargs && slices.Contains(shells, filepath.Base(strings.TrimSpace(line)))
+}
+
+// tmuxShell judges a line tmux hands to a shell.
 func (h handed) tmuxShell(line string) string {
-	if !h.g.st.startup && slices.Contains(shells, filepath.Base(strings.TrimSpace(line))) {
+	if h.opensAShell(line) {
 		return ""
 	}
 	return h.text(line)
@@ -832,7 +846,7 @@ func (h handed) tmuxSetOption(_ flagValues, rest []string) string {
 		return h.elsewhere(true, false, func() string { return h.tmuxFormatted(value) })
 	case begins("default-shell"):
 		return h.elsewhere(true, false, func() string {
-			if !h.g.st.startup && slices.Contains(shells, filepath.Base(value)) {
+			if h.opensAShell(value) {
 				return ""
 			}
 			return h.argv([]string{value})
@@ -867,7 +881,7 @@ func (h handed) tmuxSendKeys(flags flagValues, keys []string) string {
 		if len(keys) > 1 && (strings.HasPrefix(keys[0], "copy-pipe") || strings.HasPrefix(keys[0], "pipe")) {
 			return h.elsewhere(true, false, func() string { return h.tmuxFormatted(keys[1]) })
 		}
-		return ""
+		return h.nothing()
 	}
 	// Two readings: another key name ends the line, or types nothing.
 	var broken, joined strings.Builder
@@ -921,7 +935,7 @@ func (h handed) tmuxTyped(texts ...string) string {
 				return r
 			}
 		}
-		return ""
+		return h.nothing() // xargs appends to what is typed
 	})
 }
 
