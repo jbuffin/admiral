@@ -39,6 +39,9 @@ func (c *Client) ItemStates(ctx context.Context, urls []string) (map[string]stri
 		return out, nil
 	}
 	token, err := c.Token(ctx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		return nil, c.callFailed(errTimeout)
+	}
 	if err != nil {
 		return nil, err
 	}

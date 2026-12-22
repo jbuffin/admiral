@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/testexe"
 )
@@ -130,6 +131,7 @@ func TestItemStatesFailsWhenGitHubGivesNoData(t *testing.T) {
 	cases := []struct{ name, stdout, stderr string }{
 		{"no output", "", "gh: API rate limit exceeded"},
 		{"errors and no data", `{"data":null,"errors":[{"type":"RATE_LIMITED","message":"API rate limit exceeded"}]}`, "gh: API rate limit exceeded"},
+		{"an error with no path beside a null item", `{"data":{"u0":null},"errors":[{"type":"RATE_LIMITED"}]}`, "gh: API rate limit exceeded"},
 	}
 	for _, c := range cases {
 		cl := cannedGH(t, c.stdout, 1, c.stderr)
@@ -141,5 +143,16 @@ func TestItemStatesFailsWhenGitHubGivesNoData(t *testing.T) {
 		if !strings.Contains(err.Error(), "rate limit") || strings.Contains(err.Error(), "fake-token-work-2") {
 			t.Errorf("%s: error %q, want it to say why without the token", c.name, err)
 		}
+	}
+}
+
+func TestItemStatesSaysGitHubIsSlowWhenTimeRunsOutBeforeTheQuery(t *testing.T) {
+	cl, _, _ := itemGH(t)
+	ctx, cancel := context.WithDeadline(context.Background(), time.Time{})
+	defer cancel()
+
+	_, err := cl.ItemStates(ctx, []string{acmeItem("widgets", "pull", 7)})
+	if !IsSlow(err) {
+		t.Errorf("ItemStates = %v, want the answer for a call that took too long", err)
 	}
 }
