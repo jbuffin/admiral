@@ -37,9 +37,16 @@ func FindGitBash(goos string, getenv func(string) string, isFile func(string) bo
 			continue
 		}
 		dir = strings.TrimRight(dir, `\/`)
-		if i := strings.LastIndexAny(dir, `\/`); i > 0 {
-			candidates = append(candidates, under(dir[:i], "bin", "bash.exe"))
+		i := strings.LastIndexAny(dir, `\/`)
+		if i <= 0 {
+			continue
 		}
+		root := strings.TrimRight(dir[:i], `\/`)
+		// Any local user can make a folder at a drive root, so the parent has to look like Git for Windows.
+		if len(root) == 2 && root[1] == ':' || !isFile(under(root, "cmd", "git.exe")) && !isFile(under(root, "git-bash.exe")) {
+			continue
+		}
+		candidates = append(candidates, under(root, "bin", "bash.exe"))
 	}
 	for _, p := range candidates {
 		if isGitBash(p, isFile) {

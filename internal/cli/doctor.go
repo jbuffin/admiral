@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/probes"
 )
 
@@ -29,10 +31,6 @@ func Doctor(args []string, std IO) error {
 	if fs.NArg() > 0 {
 		return usagef("%s", Usage("doctor"))
 	}
-	dir, err := admiralHome()
-	if err != nil {
-		return err
-	}
 	warned := false
 	if w := probes.BubblewrapWarningFor(hostGOOS, doctorLookPath); w != "" {
 		fmt.Fprintln(std.Out, "warning: "+w)
@@ -46,21 +44,47 @@ func Doctor(args []string, std IO) error {
 		fmt.Fprintln(std.Out, "warning: "+w)
 		warned = true
 	}
-	// A config.json that cannot be read is reported by the commands that need it.
-	if data, err := config.ReadConfig(dir); err == nil {
-		if cfg, err := config.Parse(data); err == nil {
-			for _, f := range cfg.Fleets {
-				if err := missingGitBash(f); err != nil {
-					fmt.Fprintf(std.Out, "warning: fleet %s: %v\n", f.Key, err)
-					warned = true
-				}
-			}
-		}
+	for _, w := range gitBashWarnings() {
+		fmt.Fprintln(std.Out, "warning: "+w)
+		warned = true
 	}
 	if !warned {
 		fmt.Fprintln(std.Out, "no problems found")
 	}
 	return nil
+}
+
+// gitBashWarnings only reads: it never makes a home, and leaves a config.json it cannot read to the commands that need it.
+func gitBashWarnings() []string {
+	if hostGOOS != "windows" {
+		return nil
+	}
+	dir, err := home.Path()
+	if err != nil {
+		return nil
+	}
+	// With no config.json yet, setup still needs Git Bash for a Claude dock.
+	if _, err := os.Stat(filepath.Join(dir, config.FileName)); err != nil {
+		if err := missingGitBash(config.Fleet{Harnesses: []config.Harness{{Name: "claude"}}}); err != nil {
+			return []string{err.Error()}
+		}
+		return nil
+	}
+	data, err := config.ReadConfig(dir)
+	if err != nil {
+		return nil
+	}
+	cfg, err := config.Parse(data)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, f := range cfg.Fleets {
+		if err := missingGitBash(f); err != nil {
+			out = append(out, fmt.Sprintf("fleet %s: %v", f.Key, err))
+		}
+	}
+	return out
 }
 
 // missingGitBash is why f's Claude boats cannot launch on a Windows host, nil when they can.

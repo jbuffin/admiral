@@ -100,6 +100,46 @@ func TestDoctorOnWindowsNeverFails(t *testing.T) {
 	}
 }
 
+// A person may run doctor before setup, and it only reports.
+func TestDoctorMakesNoHomeAndNeverFailsOnOne(t *testing.T) {
+	const installed = `C:\Program Files\Git\bin\bash.exe`
+	for _, c := range []struct {
+		name, goos, gitBash string
+		uncreatable         bool
+		warns               bool
+	}{
+		{name: "Windows with no home and no Git Bash", goos: "windows", warns: true},
+		{name: "Windows with no home and Git Bash", goos: "windows", gitBash: installed},
+		{name: "a Mac with no home", goos: "darwin"},
+		{name: "Windows with a home that cannot be made", goos: "windows", uncreatable: true, warns: true},
+		{name: "a Mac with a home that cannot be made", goos: "darwin", uncreatable: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := filepath.Join(windowsStation(t, c.goos, c.gitBash), "missing")
+			if c.uncreatable {
+				file := filepath.Join(t.TempDir(), "file")
+				writeFile(t, file, "")
+				dir = filepath.Join(file, "home")
+			}
+			t.Setenv("ADMIRAL_HOME", dir)
+			var out bytes.Buffer
+			if err := Doctor(nil, IO{Out: &out, Err: &out}); err != nil {
+				t.Fatalf("Doctor: %v\n%s", err, out.String())
+			}
+			if _, err := os.Stat(dir); err == nil {
+				t.Errorf("Doctor made %s", dir)
+			}
+			got := out.String()
+			if warned := strings.Contains(got, installGit); warned != c.warns || strings.Contains(got, "fleet") {
+				t.Errorf("output %q: warns to %s = %v, want %v and no fleet named", got, installGit, warned, c.warns)
+			}
+			if !c.warns && got != "no problems found\n" {
+				t.Errorf("output %q, want only \"no problems found\"", got)
+			}
+		})
+	}
+}
+
 func TestSetupOnWindowsRefusesAClaudeFleetWithoutGitBash(t *testing.T) {
 	answers := `{"fleets":{"work":` + claudeFleet + `}}`
 	// Already what setup would write, so a rerun has nothing to change.
@@ -136,6 +176,37 @@ func TestSetupOnWindowsRefusesAClaudeFleetWithoutGitBash(t *testing.T) {
 				t.Errorf("a refused setup changed config.json: %s", got)
 			}
 		})
+	}
+}
+
+// promptEdit is someone at the prompt who says yes, and changes the machine before the first answer.
+type promptEdit struct{ edit func() }
+
+func (r *promptEdit) Read(p []byte) (int, error) {
+	if r.edit != nil {
+		r.edit()
+		r.edit = nil
+	}
+	return copy(p, "y\n"), nil
+}
+
+func TestSetupChecksGitBashAgainWhenItPlansAgain(t *testing.T) {
+	const theirs = `{"version":1,"fleets":{"side":{"name":"Side","codex":{"executable":"/nonexistent/codex"}}}}`
+	dir := windowsStation(t, "windows", `C:\Program Files\Git\bin\bash.exe`)
+	path := filepath.Join(dir, config.FileName)
+	file := filepath.Join(t.TempDir(), "answers.json")
+	writeFile(t, file, `{"fleets":{"work":`+claudeFleet+`}}`)
+	in := &promptEdit{edit: func() {
+		writeFile(t, path, theirs)
+		hostIsFile = func(string) bool { return false }
+	}}
+	var out bytes.Buffer
+	err := Setup([]string{"--answers", file}, IO{In: in, Out: &out, Err: &out})
+	if err == nil || !strings.Contains(err.Error(), installGit) {
+		t.Errorf("Setup = %v, output %q; want a refusal saying %s", err, out.String(), installGit)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != theirs {
+		t.Errorf("config.json = %s (%v), want it as the other writer left it", got, err)
 	}
 }
 

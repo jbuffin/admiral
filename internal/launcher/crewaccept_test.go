@@ -67,6 +67,8 @@ func newGateRig(t *testing.T, shipHarness string) *gateRig {
 	cfg := &config.Config{Fleets: []config.Fleet{fleet}}
 	r.ops = &shipOps{options: map[string]string{"fleet": "harbor", "harness": shipHarness, "dir": r.work}}
 	r.l = &launcher.Launcher{Tmux: "tmux", Ops: r.ops, Home: r.home, Config: func() *config.Config { return cfg }}
+	// A Windows host need not have Git for these rows to launch Claude.
+	launcher.SetHost(r.l, "", func(p string) bool { return strings.HasSuffix(strings.ReplaceAll(p, "/", `\`), `\Git\bin\bash.exe`) })
 	return r
 }
 

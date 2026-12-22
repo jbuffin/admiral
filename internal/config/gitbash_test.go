@@ -46,6 +46,7 @@ func TestFindGitBashOnWindows(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		set   string // CLAUDE_CODE_GIT_BASH_PATH
+		path  string // replaces the machine's PATH
 		files []string
 		want  string
 	}{
@@ -56,6 +57,11 @@ func TestFindGitBashOnWindows(t *testing.T) {
 		{name: "the 32-bit install", files: []string{x86}, want: x86},
 		{name: "the per-user install", files: []string{user}, want: user},
 		{name: "an install found by its git.exe on PATH", files: []string{gitExe, custom}, want: custom},
+		{name: "a PATH entry at Git's bin", path: `D:\tools\Git\bin`, files: []string{`D:\tools\Git\bin\git.exe`, gitExe, custom}, want: custom},
+		{name: "a portable Git", path: `E:\PortableGit\bin\`, files: []string{`E:\PortableGit\bin\git.exe`, `E:\PortableGit\git-bash.exe`, `E:\PortableGit\bin\bash.exe`}, want: `E:\PortableGit\bin\bash.exe`},
+		// Any local user can make C:\bin, so a git.exe one folder down does not name it.
+		{name: "a drive root is never taken for Git", path: `C:\tools`, files: []string{`C:\tools\git.exe`, `C:\cmd\git.exe`, `C:\git-bash.exe`, `C:\bin\bash.exe`}},
+		{name: "a folder that is not a Git install", path: `D:\stuff\tools`, files: []string{`D:\stuff\tools\git.exe`, `D:\stuff\bin\bash.exe`}},
 		{name: "no Git for Windows"},
 		{name: "WSL's bash on PATH is not Git Bash", files: []string{wsl}},
 	} {
@@ -64,6 +70,9 @@ func TestFindGitBashOnWindows(t *testing.T) {
 			env := map[string]string{"CLAUDE_CODE_GIT_BASH_PATH": c.set}
 			for k, v := range base {
 				env[k] = v
+			}
+			if c.path != "" {
+				env["Path"] = c.path
 			}
 			getenv, isFile := windowsMachine(env, c.files...)
 			got, ok := FindGitBash("windows", getenv, isFile)

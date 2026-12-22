@@ -2,7 +2,9 @@
 package launcher_test
 
 import (
+	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -28,6 +30,13 @@ func TestAWindowsClaudeLaunchWithoutGitBashMakesNothing(t *testing.T) {
 			r.l.Config().Fleets[0].Chat.Harness = "claude"
 			return r.l.StartChat("harbor")
 		}},
+		{"a clone", func(r *gateRig) error {
+			// No gh, so a clone that starts anyway reaches no network.
+			t.Setenv("PATH", "")
+			r.l.Config().Fleets[0].CloneRoot = filepath.Join(r.work, "clones")
+			_, err := r.l.Clone(context.Background(), launcher.Request{Fleet: "harbor", Harness: "claude", Clone: true}, "https://github.com/acme/widget", "")
+			return err
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r, ops := newPaneRig(t)
@@ -41,6 +50,9 @@ func TestAWindowsClaudeLaunchWithoutGitBashMakesNothing(t *testing.T) {
 			}
 			if made, err := os.ReadDir(r.home); err != nil || len(made) != 0 {
 				t.Errorf("a refused launch made %v (%v) in the Admiral home", made, err)
+			}
+			if made, err := os.ReadDir(r.work); err != nil || len(made) != 0 {
+				t.Errorf("a refused launch made %v (%v) in the search root", made, err)
 			}
 		})
 	}

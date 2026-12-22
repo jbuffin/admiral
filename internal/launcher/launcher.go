@@ -554,6 +554,14 @@ func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
 	return name, ok && skillindex.SafeInvocation(name)
 }
 
+// CheckGitBash refuses a Claude launch a Windows host has no shell for; a caller runs it before it makes or records anything.
+func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *Error {
+	if _, err := dock.GitBash(goos, isFile); err != nil {
+		return refuse(http.StatusBadRequest, "%v", err)
+	}
+	return nil
+}
+
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
@@ -566,8 +574,8 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	req, fleet, dock, skill, opts := chk.Req, chk.Fleet, chk.Dock, chk.Skill, chk.Opts
 	mflags, _ := modelFlags(req.Harness, req.Model, req.Effort)
 	pins, memberArgs, memberPrompt, exe := chk.Pins, chk.MemberArgs, chk.MemberPrompt, chk.Exe
-	if _, err := dock.GitBash(l.hostOS(), l.isFile); err != nil {
-		return nil, refuse(http.StatusBadRequest, "%v", err)
+	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
+		return nil, lerr
 	}
 	l.warn(chk.Warnings)
 	argv := append([]string{exe}, dock.Args...)

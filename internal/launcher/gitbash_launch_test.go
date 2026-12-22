@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/standing"
 )
 
 type settingsFile struct {
@@ -40,6 +42,9 @@ func readSettings(t *testing.T, path string) settingsFile {
 	return s
 }
 
+// oddHome holds what a Windows user name can: a space, a quote and an ampersand.
+const oddHome = `C:\Users\Jo O'Neil & co\.admiral`
+
 // claudeSettingsFiles is every settings file an unrestricted Claude launch on goos can be given.
 func claudeSettingsFiles(t *testing.T, goos string) map[string]settingsFile {
 	t.Helper()
@@ -54,23 +59,25 @@ func claudeSettingsFiles(t *testing.T, goos string) map[string]settingsFile {
 	}
 }
 
+// slashes levels the separator filepath.Join adds, which is this host's.
+func slashes(p string) string { return strings.ReplaceAll(p, `\`, "/") }
+
 // hookCalls is what each hook of s runs; a Mac command line and a Windows exec form come out alike.
-func hookCalls(t *testing.T, s settingsFile, exec bool) []string {
+func hookCalls(t *testing.T, s settingsFile, binary string) []string {
 	t.Helper()
 	var out []string
 	for event, groups := range s.Hooks {
 		for _, g := range groups {
 			for _, h := range g.Hooks {
 				argv := strings.Fields(h.Command)
-				if exec {
+				if binary != "" {
 					if len(h.Args) == 0 {
 						t.Errorf("%s hook %q has no args, so it is not exec form", event, h.Command)
 						continue
 					}
-					name := h.Command[strings.LastIndexAny(h.Command, `/\`)+1:]
 					// Exec form takes a real executable on Windows, so the suffix is spelled out.
-					if name != "admiral.exe" {
-						t.Errorf("%s hook command = %q, want admiral.exe", event, h.Command)
+					if got := slashes(h.Command); got != binary {
+						t.Errorf("%s hook command = %q, want %q", event, got, binary)
 					}
 					argv = append([]string{"admiral"}, h.Args...)
 				}
@@ -97,30 +104,88 @@ func TestWindowsClaudeSettingsTurnOffThePowerShellTool(t *testing.T) {
 
 func TestWindowsClaudeHooksRunAdmiralInExecForm(t *testing.T) {
 	t.Parallel()
-	mac := claudeSettingsFiles(t, "darwin")
-	for name, s := range claudeSettingsFiles(t, "windows") {
+	const binary = `C:/Users/Jo O'Neil & co/.admiral/bin/admiral.exe`
+	// The two bundles are built without a disk, so their home can be a Windows one on any host.
+	built := func(goos string) map[string]settingsFile {
+		out := map[string]settingsFile{}
+		for name, m := range map[string]map[string]any{"ship and crew": claudeSettings(goos, oddHome), "chat": claudeChatSettings(goos, oddHome)} {
+			raw, err := json.Marshal(m)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var s settingsFile
+			if err := json.Unmarshal(raw, &s); err != nil {
+				t.Fatal(err)
+			}
+			out[name] = s
+		}
+		return out
+	}
+	ruledHome := filepath.Join(t.TempDir(), "Jo O'Neil & co")
+	mac, windows := built("darwin"), built("windows")
+	mac["with allow rules"] = readSettings(t, ruledSettings(t, "darwin", ruledHome))
+	windows["with allow rules"] = readSettings(t, ruledSettings(t, "windows", ruledHome))
+	for name, s := range windows {
 		t.Run(name, func(t *testing.T) {
-			want := hookCalls(t, mac[name], false)
+			want := hookCalls(t, mac[name], "")
 			for i := range want {
 				want[i] = strings.Replace(want[i], "[Bash|Monitor]", "[Bash|PowerShell|Monitor]", 1)
 			}
 			slices.Sort(want)
-			if got := hookCalls(t, s, true); !slices.Equal(got, want) {
+			full := binary
+			if name == "with allow rules" {
+				full = slashes(ruledHome) + "/bin/admiral.exe"
+			}
+			if got := hookCalls(t, s, full); !slices.Equal(got, want) {
 				t.Errorf("hooks =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 			}
 		})
 	}
 }
 
-// statusLine takes a command line alone, which Git Bash runs on Windows.
-func TestAWindowsClaudeChatStatusLineSurvivesGitBash(t *testing.T) {
+func TestWindowsRestrictedShipsKeepThePinAndTheExecFormHooks(t *testing.T) {
 	t.Parallel()
-	line := claudeSettingsFiles(t, "windows")["chat"].StatusLine
-	if line.Type != "command" || !strings.Contains(line.Command, "statusline") || !strings.HasSuffix(line.Command, "--chat") {
-		t.Errorf("statusLine = %+v, want the chat status line as a command", line)
+	const binary = `C:/Users/Jo O'Neil & co/.admiral/bin/admiral.exe`
+	for _, level := range []standing.Restricted{standing.DraftFix, standing.Investigate} {
+		built := func(goos string) settingsFile {
+			raw := settingsJSON(t, restrictedSettings(goos, level, nestCheckout, oddHome, nestTemp, nil))
+			var s settingsFile
+			if err := json.Unmarshal(raw, &s); err != nil {
+				t.Fatal(err)
+			}
+			return s
+		}
+		got := built("windows")
+		if got.Env["CLAUDE_CODE_USE_POWERSHELL_TOOL"] != "0" {
+			t.Errorf("%v: env = %v, want the PowerShell tool off", level, got.Env)
+		}
+		want := hookCalls(t, built("darwin"), "")
+		for i := range want {
+			want[i] = strings.Replace(want[i], "[Bash|Monitor]", "[Bash|PowerShell|Monitor]", 1)
+		}
+		slices.Sort(want)
+		if calls := hookCalls(t, got, binary); !slices.Equal(calls, want) {
+			t.Errorf("%v: hooks =\n%s\nwant\n%s", level, strings.Join(calls, "\n"), strings.Join(want, "\n"))
+		}
 	}
-	if strings.Contains(line.Command, `\`) {
-		t.Errorf("statusLine command %q has a backslash, which Git Bash eats", line.Command)
+}
+
+// statusLine takes a command line alone, which Git Bash runs on Windows: it eats a bare backslash.
+func TestAWindowsClaudeStatusLineSurvivesGitBash(t *testing.T) {
+	t.Parallel()
+	const program = `'C:/Users/Jo O'\''Neil & co/.admiral/bin/admiral.exe'`
+	for name, c := range map[string]struct {
+		settings map[string]any
+		want     string
+	}{
+		"ship": {claudeSettings("windows", oddHome), program + " statusline"},
+		"chat": {claudeChatSettings("windows", oddHome), program + " statusline --chat"},
+	} {
+		// filepath.Join leaves a backslash home as it is off Windows, so only the conversion can turn it.
+		line, _ := c.settings["statusLine"].(map[string]any)
+		if line["type"] != "command" || line["command"] != c.want {
+			t.Errorf("%s statusLine = %v, want the command %q", name, line, c.want)
+		}
 	}
 }
 
