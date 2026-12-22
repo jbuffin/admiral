@@ -2,14 +2,14 @@ import { useEffect, useId, useState } from 'preact/hooks';
 import { Button } from './Button';
 import { call } from './api';
 import { crewApi, type CrewMember } from './crew';
-import type { LocalFleet } from './fleetAddress';
+import type { FleetAddress } from './fleetAddress';
 import { filterSkills, isChosen, pickSkill, rankSkills, skillWarning, typeSkill, type SkillEntry } from './crewSkills';
 import { Flag } from './Flag';
 
 type Listing = { state: 'loading' } | { state: 'ready'; skills: SkillEntry[]; noDock: boolean } | { state: 'failed'; message: string };
 
 /** The installed skills for the form's harness, or every dock's when none is chosen; a change of harness fetches again. */
-function useInstalled(fleet: LocalFleet, harness: string): Listing {
+function useInstalled(fleet: FleetAddress, harness: string): Listing {
   const [listing, setListing] = useState<Listing>({ state: 'loading' });
   useEffect(() => {
     let live = true;
@@ -28,7 +28,7 @@ function useInstalled(fleet: LocalFleet, harness: string): Listing {
 }
 
 interface Props {
-  fleet: LocalFleet;
+  fleet: FleetAddress;
   harness: string;
   skills: string[];
   onChange: (skills: string[]) => void;

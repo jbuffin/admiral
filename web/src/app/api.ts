@@ -392,7 +392,7 @@ export interface CallOptions {
 }
 
 /** The wait for a ship's Wake, Stop, Return to port or answer; `local` is what this station's ship gets. */
-export const relayBudget = (a: { station?: string }, local?: CallOptions): CallOptions | undefined => (otherStation(a) ? { timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : local);
+export const relayBudget = (a: { station?: string }, local?: CallOptions): CallOptions | undefined => (otherStation(a) ? { ...local, timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : local);
 
 export async function call<T>(method: string, path: string, body?: unknown, headers?: Record<string, string>, opts: CallOptions = {}): Promise<Result<T>> {
   const limit = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;

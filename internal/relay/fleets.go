@@ -51,6 +51,18 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "fleets/{key}/routines/{id}/runs/{trigger}/undo", slow: true},
 	{method: http.MethodGet, name: "fleets/{key}/routine-drafts/{id}"},
 
+	{method: http.MethodGet, name: "fleets/{key}/crew", maxAnswer: maxTree},
+	{method: http.MethodGet, name: "fleets/{key}/crew/skills"},
+	{method: http.MethodPost, name: "fleets/{key}/crew/draft", slow: true},
+	{method: http.MethodPost, name: "fleets/{key}/crew/members"},
+	{method: http.MethodPut, name: "fleets/{key}/crew/members/{name}"},
+	{method: http.MethodDelete, name: "fleets/{key}/crew/members/{name}"},
+	{method: http.MethodPost, name: "fleets/{key}/crew/members/{name}/customize"},
+	{method: http.MethodPost, name: "fleets/{key}/crew/members/{name}/rename"},
+	{method: http.MethodPost, name: "fleets/{key}/crew/members/{name}/make-mine"},
+	{method: http.MethodPost, name: "fleets/{key}/crew/notes"},
+	{method: http.MethodPost, name: "fleets/{fleet}/crew/notes/consolidate"},
+
 	{method: http.MethodGet, name: "fleets/{key}/hold-fire"},
 	{method: http.MethodPost, name: "fleets/{key}/hold-fire/on"},
 	{method: http.MethodPost, name: "fleets/{key}/hold-fire/off"},

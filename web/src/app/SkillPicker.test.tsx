@@ -109,3 +109,16 @@ test('a skill that is already added is refused with a message and not added twic
   expect(screen.getByText('tdd is already added.')).toBeTruthy();
   expect(names()).toEqual(['tdd']);
 });
+
+test("another station's fleet lists the skills installed on that station", async () => {
+  const urls: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      urls.push(path);
+      return new Response(JSON.stringify({ skills: [skill('far-skill', 'Installed there.', ['claude'])] }));
+    }),
+  );
+  render(<SkillPicker fleet={{ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }} harness="" skills={[]} onChange={() => undefined} role="scribe" pickMeWhen="Pick for notes." members={[] as CrewMember[]} />);
+  await waitFor(() => expect(urls).toEqual(['/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew/skills']));
+});

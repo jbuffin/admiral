@@ -9,6 +9,7 @@ const answer = (status: number, body: unknown) =>
   });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   fetched.length = 0;
 });
@@ -28,6 +29,30 @@ describe('draftCrew', () => {
     expect(JSON.parse(String(fetched[0].init.body))).toEqual({ description: 'A quartermaster.' });
   });
 
+  it("posts another station's draft through that station and waits past the relay's three minutes for it", async () => {
+    vi.useFakeTimers();
+    let aborted = false;
+    vi.stubGlobal(
+      'fetch',
+      (url: string, init: RequestInit) => {
+        fetched.push({ url, init });
+        return new Promise((_, reject) =>
+          init.signal?.addEventListener('abort', () => {
+            aborted = true;
+            reject(new DOMException('aborted', 'AbortError'));
+          }),
+        );
+      },
+    );
+    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }, 'A quartermaster.');
+    expect(fetched[0].url).toBe('/api/v1/stations/b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2/fleets/zulu/crew/draft');
+    await vi.advanceTimersByTimeAsync(3 * 60_000 + 1000);
+    expect(aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await pending).toMatchObject({ ok: false, timedOut: true });
+    vi.useRealTimers();
+  });
+
   it('stops the request when the caller aborts', async () => {
     vi.stubGlobal(
       'fetch',
@@ -36,6 +61,18 @@ describe('draftCrew', () => {
     );
     const ctl = new AbortController();
     const pending = draftCrew({ key: 'zulu' }, 'A quartermaster.', ctl.signal);
+    ctl.abort();
+    expect(await pending).toMatchObject({ ok: false, aborted: true });
+  });
+
+  it("stops another station's request when the caller aborts", async () => {
+    vi.stubGlobal(
+      'fetch',
+      (_url: string, init: RequestInit) =>
+        new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')))),
+    );
+    const ctl = new AbortController();
+    const pending = draftCrew({ station: 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2', key: 'zulu' }, 'A quartermaster.', ctl.signal);
     ctl.abort();
     expect(await pending).toMatchObject({ ok: false, aborted: true });
   });
