@@ -32,14 +32,14 @@ func uiServerPort(startCmd string) (int, bool) {
 
 // observe follows the pane's server until ctx ends. A missing or refusing server is the ordinary case, so it
 // retries slowly and the file serves meanwhile.
-func (s *Service) observe(ctx context.Context, w *watch, port int) {
+func (s *Service) observe(ctx context.Context, pane, sessionID string, port int, r *conversation.ServerReader) {
 	first, most := orDefault(s.uiRetry, time.Second), 15*time.Second
 	wait := first
 	for ctx.Err() == nil {
-		if s.ownsPort(w.loc.pane, port) {
+		if s.ownsPort(pane, port) {
 			began := time.Now()
 			// The listener is checked again after connect, before the session id goes out.
-			_ = conversation.ObserveUIServerChecked(ctx, port, w.loc.id, w.server, func() bool { return s.ownsPort(w.loc.pane, port) })
+			_ = conversation.ObserveUIServerChecked(ctx, port, sessionID, r, func() bool { return s.ownsPort(pane, port) })
 			if time.Since(began) > 10*time.Second {
 				wait = first
 			}
@@ -53,7 +53,8 @@ func (s *Service) observe(ctx context.Context, w *watch, port int) {
 	}
 }
 
-// OpenHandle is the open answer handle for a ship's tool call. A ship has one only while its conversation is open.
+// OpenHandle is the open answer handle for a ship's tool call. A ship has one while its conversation is open, or while an
+// allow rule could answer its prompts.
 func (s *Service) OpenHandle(session, toolCallID string) (conversation.AnswerHandle, bool) {
 	r := s.serverOf(session)
 	if r == nil {
@@ -93,12 +94,7 @@ func (s *Service) Answer(ctx context.Context, session, requestID string, a conve
 }
 
 func (s *Service) serverOf(session string) *conversation.ServerReader {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if w := s.watches[key(session, "")]; w != nil {
-		return w.server
-	}
-	return nil
+	return s.readerOf(key(session, ""))
 }
 
 func (s *Service) panePID(pane string) (int, bool) {

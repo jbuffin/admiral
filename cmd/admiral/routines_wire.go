@@ -100,7 +100,7 @@ func listedShips(list func() []ships.Ship, station string) func() []routines.Lis
 // eventShip answers from the fleet's trigger log whether a listed ship was launched from an outside event, and whether
 // that launch was restricted, and its trigger's tier. The record must still match the ship, as session names are reused. A log that cannot be
 // read is an error, so the caller can refuse rather than guess, and so is a session that is not listed at all: without
-// the ship's own launch there is no telling an event ship from another.
+// the ship's own launch there is no telling an event ship from another. So is a routine's ship with no record.
 func eventShip(store *routines.Store, listed func() []routines.ListedShip) func(fleet, session string) (restricted, fromEvent bool, tier string, err error) {
 	return func(fleet, session string) (bool, bool, string, error) {
 		recs, err := store.Records(fleet)
@@ -108,8 +108,12 @@ func eventShip(store *routines.Store, listed func() []routines.ListedShip) func(
 			return false, false, "", err
 		}
 		all := listed()
-		if !slices.ContainsFunc(all, func(sh routines.ListedShip) bool { return sh.Session == session && sh.Fleet == fleet }) {
+		i := slices.IndexFunc(all, func(sh routines.ListedShip) bool { return sh.Session == session && sh.Fleet == fleet })
+		if i < 0 {
 			return false, false, "", fmt.Errorf("ship %s is not listed in fleet %s", session, fleet)
+		}
+		if all[i].Routine != "" && !routines.HasLaunchRecord(recs, all[i]) {
+			return false, false, "", fmt.Errorf("the trigger record of ship %s is missing", session)
 		}
 		for _, sh := range routines.EventLaunchedShips(fleet, recs, all) {
 			if sh.Session != session {

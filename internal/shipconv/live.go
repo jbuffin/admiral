@@ -105,14 +105,16 @@ func (s *Service) socketOf(sh ships.Ship, crew string) (sock, startCmd string) {
 	return sock, startCmd
 }
 
-// StartLive keeps an observer on each running Codex ship and crew boat until ctx ends.
+// StartLive keeps an observer on each running Codex ship and crew boat, and a connection to each Copilot ship an
+// allow rule could answer, until ctx ends.
 func (s *Service) StartLive(ctx context.Context) {
 	go func() {
 		t := time.NewTicker(orDefault(s.reconcileEvery, reconcileEvery))
 		defer t.Stop()
-		reads := map[string]liveRead{}
+		reads, rules := map[string]liveRead{}, map[string]ruleRead{}
 		for {
 			s.reconcile(ctx, reads)
+			s.reconcileRules(rules)
 			select {
 			case <-ctx.Done():
 				s.mu.Lock()
@@ -121,6 +123,7 @@ func (s *Service) StartLive(ctx context.Context) {
 					delete(s.observers, k)
 				}
 				s.mu.Unlock()
+				s.releaseRules()
 				return
 			case <-t.C:
 			}

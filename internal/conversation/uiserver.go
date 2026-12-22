@@ -35,6 +35,8 @@ type ServerReader struct {
 	answering    map[string]bool     // requests Answer is sending now
 	ours         map[string]bool     // requests Answer got the server to take
 	closed       []string            // permission requests closed since TerminalClosed last looked
+	asked        []string            // permission requests asked since Asked last looked
+	moved        chan struct{}
 }
 
 type liveText struct {
@@ -44,7 +46,7 @@ type liveText struct {
 
 func NewServerReader(o Options) *ServerReader {
 	o.Harness = "copilot"
-	return &ServerReader{h: newHeld(o, true), dec: newCopilotDecoder(o.MaxOutput), live: map[string]*liveText{}}
+	return &ServerReader{h: newHeld(o, true), dec: newCopilotDecoder(o.MaxOutput), live: map[string]*liveText{}, moved: make(chan struct{}, 1)}
 }
 
 // Feed takes one JSON-RPC message from the server. Anything that is not a session event is ignored.

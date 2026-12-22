@@ -48,6 +48,7 @@ const (
 	Unattended By = "unattended"
 	// Unknown is an answer whose answerer the harness's data does not say: a Codex crew boat's hooks fire before its reviewer.
 	Unknown By = "unknown"
+	Rule    By = "rule"
 )
 
 // Via is where a person's answer came from.
@@ -88,6 +89,7 @@ type Record struct {
 	Via      Via    `json:"via,omitempty"`
 	Answered string `json:"answered,omitempty"`
 	Sent     string `json:"sent,omitempty"` // server or keys, for an answer made through the card
+	Rule     string `json:"rule,omitempty"` // the allow rule that answered
 }
 
 // Event is one line of the file.
@@ -107,6 +109,7 @@ type Event struct {
 	By     By     `json:"by,omitempty"`
 	// card: how the card's answer reached the harness, server or keys
 	Sent string `json:"sent,omitempty"`
+	Rule string `json:"rule,omitempty"`
 }
 
 // Path is the ship's log, or false for a name that would reach outside the folder.
@@ -306,6 +309,14 @@ func Fold(ship string, evs []Event) []Record {
 		// A card that names its request is that prompt's, whoever the log says answered it.
 		if k := slices.IndexFunc(cards, func(c Event) bool { return c.ID == r.ID }); k >= 0 {
 			c := cards[k]
+			// A rule answered, so no card did, whatever the harness's own completion line says.
+			if c.Rule != "" {
+				r.By, r.Rule, r.Answer, r.Via, r.Sent = Rule, c.Rule, Allow, "", c.Sent
+				if r.Answered == "" {
+					r.Answered = c.At
+				}
+				continue
+			}
 			r.Via, r.Sent = Card, c.Sent
 			if r.Answer == Open && c.Answer == Deny {
 				r.Answer, r.Answered = Deny, c.At

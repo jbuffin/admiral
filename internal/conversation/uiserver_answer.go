@@ -28,7 +28,8 @@ type AnswerHandle struct {
 	// A recovered permission has a PromptRequest only.
 	PermissionRequest json.RawMessage
 	PromptRequest     json.RawMessage
-	Question          string // a user input's, as are the two below
+	ApprovalPolicy    json.RawMessage // whether the server lets a host approve it unasked
+	Question          string          // a user input's, as are the two below
 	Choices           []string
 	AllowFreeform     bool
 }
@@ -128,6 +129,7 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 		}
 		r.ours[requestID] = true
 	}
+	r.signal()
 	return out
 }
 
@@ -255,6 +257,7 @@ type promptData struct {
 	ResolvedByHook    bool            `json:"resolvedByHook"`
 	PermissionRequest json.RawMessage `json:"permissionRequest"`
 	PromptRequest     json.RawMessage `json:"promptRequest"`
+	ApprovalPolicy    json.RawMessage `json:"approvalPolicy"`
 	Question          string          `json:"question"`
 	Choices           []string        `json:"choices"`
 	AllowFreeform     bool            `json:"allowFreeform"`
@@ -291,6 +294,7 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 	}
 	if closes {
 		r.closeHandle(kind, d)
+		r.signal()
 		return
 	}
 	if d.ResolvedByHook {
@@ -308,6 +312,13 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 		}
 	}
 	r.openHandle(kind, d)
+	if kind == HandlePermission {
+		if len(r.asked) >= maxPending {
+			r.asked = nil
+		}
+		r.asked = append(r.asked, d.RequestID)
+		r.signal()
+	}
 }
 
 func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
@@ -324,7 +335,7 @@ func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 	r.handlesMoved = true
 	r.handles[d.RequestID] = AnswerHandle{Kind: kind, RequestID: d.RequestID, ToolCallID: d.ToolCallID,
 		Message: d.Message, RequestedSchema: d.RequestedSchema,
-		PermissionRequest: d.PermissionRequest, PromptRequest: d.PromptRequest,
+		PermissionRequest: d.PermissionRequest, PromptRequest: d.PromptRequest, ApprovalPolicy: d.ApprovalPolicy,
 		Question: d.Question, Choices: d.Choices, AllowFreeform: d.AllowFreeform}
 	if d.ToolCallID != "" {
 		r.handleCalls[d.ToolCallID] = d.RequestID

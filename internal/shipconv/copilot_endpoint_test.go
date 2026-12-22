@@ -5,6 +5,7 @@ package shipconv
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -42,13 +43,6 @@ type endpointShip struct {
 
 func openEndpointShip(t *testing.T) *endpointShip {
 	t.Helper()
-	if testing.Short() {
-		t.Skip("needs tmux: skipped under -short")
-	}
-	tmux, err := exec.LookPath("tmux")
-	if err != nil {
-		t.Fatal("tmux is required:", err)
-	}
 	f := newFixture(t)
 	path := f.seedCopilot()
 	appendTo(t, path, toolStartLine("ev-1", "tc-1"))
@@ -58,6 +52,21 @@ func openEndpointShip(t *testing.T) *endpointShip {
 	ship.peer.permissionEvent("permission.requested", "req-1", "tc-1")
 	item := ship.sub.answerableID()
 
+	e := endpointPane(t, f)
+	e.permissionShip, e.path, e.item = ship, path, item
+	return e
+}
+
+// endpointPane is the ships service main wires to f, over a real pane stopped on a permission prompt.
+func endpointPane(t *testing.T, f *fixture) *endpointShip {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	tmux, err := exec.LookPath("tmux")
+	if err != nil {
+		t.Fatal("tmux is required:", err)
+	}
 	dir := tmuxtest.Dir(t, "ce")
 	sock := filepath.Join(dir, "tmux.sock")
 	h, _ := sessionhost.StartAt(tmux, sock)
@@ -100,7 +109,7 @@ func openEndpointShip(t *testing.T) *endpointShip {
 		ServerAnswerWait:     5 * time.Second}
 	mux := http.NewServeMux()
 	svc.Routes(mux)
-	e := &endpointShip{permissionShip: ship, mux: mux, svc: svc, path: path, tmux: tmux, sock: sock, stdin: stdin, pane: strings.TrimSpace(string(paneOut)), item: item, tt: t}
+	e := &endpointShip{mux: mux, svc: svc, tmux: tmux, sock: sock, stdin: stdin, pane: strings.TrimSpace(string(paneOut)), tt: t}
 	for _, o := range [][2]string{{"state", "needs_you"}, {"reason", permissionReason}} {
 		e.setOption(o[0], o[1])
 	}
@@ -475,5 +484,94 @@ func TestAnAnswerForAPromptThatEndsBetweenTheCheckAndTheLookupTypesNothing(t *te
 	wantEndpoint(t, e.reply(e.post("allow")), map[string]any{"answered": false, "outcome": "answered_in_terminal"})
 	if keys := e.keysRead(); keys != "" {
 		t.Errorf("the pane read %q, want no keys", keys)
+	}
+}
+
+func TestACardTapRepeatingARuleAnsweredItemTypesNothing(t *testing.T) {
+	r := newRuledShip(t, "shell(go test)")
+	e := endpointPane(t, r.f)
+	r.f.svc.RuleSettled = e.svc.RuleSettled
+	r.start(t)
+	peer := r.dialed(t)
+	sub := dial(t, serve(t, r.f))
+	sub.send("conversation_open", "pilot")
+	sub.opened("pilot")
+
+	peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid,
+		"event": json.RawMessage(toolStartLine("ev-1", callOf("req-1")))}})
+	peer.asks("req-1", nil, "go test")
+	peer.decided("req-1", "approve-once", true)
+	received(t, r.ruled, "the rule's answer")
+	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
+	done := fmt.Sprintf(`{"type":"tool.execution_complete","id":"ev-1-done","parentId":null,"timestamp":"2026-01-02T03:04:09.000Z","data":{"toolCallId":%q,"success":true,"result":{"content":"ok"}}}`, callOf("req-1"))
+	appendTo(t, r.path, done+"\n")
+	for seen := false; !seen; {
+		items, _ := sub.next("the call pushed as done")["items"].([]any)
+		for _, it := range items {
+			o := it.(map[string]any)
+			tool, _ := o["tool"].(map[string]any)
+			seen = seen || o["id"] == "ev-1" && tool != nil && tool["done"] == true
+		}
+	}
+	// The pane stops on a prompt no rule covers, so keys would answer it.
+	peer.asks("req-2", nil, "rm")
+
+	got := <-e.postFor("allow", "ev-1", "")
+	if got.body["answered"] != false || got.body["outcome"] != "answered_in_terminal" {
+		t.Errorf("the tap replied %d %v, want it already answered", got.code, got.body)
+	}
+	if keys := e.keysRead(); keys != "" {
+		t.Errorf("the tap typed %q into the pane", keys)
+	}
+}
+
+func TestACardTapInALaterRoundRepeatingAnUnwatchedRuleAnswerTypesNothing(t *testing.T) {
+	r := newRuledShip(t, "shell(go test)")
+	e := endpointPane(t, r.f)
+	r.f.svc.RuleSettled = e.svc.RuleSettled
+	r.f.svc.liveRound = func(ships.Ship) int { return 1 }
+	r.start(t)
+	peer := r.dialed(t)
+
+	peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid,
+		"event": json.RawMessage(toolStartLine("ev-1", callOf("req-1")))}})
+	peer.asks("req-1", nil, "go test")
+	peer.decided("req-1", "approve-once", true)
+	received(t, r.ruled, "the rule's answer")
+	peer.asks("req-2", nil, "rm")
+
+	got := <-e.postFor("allow", "r1:ev-1", "")
+	if got.body["answered"] != false || got.body["outcome"] != "answered_in_terminal" {
+		t.Errorf("the tap replied %d %v, want it already answered", got.code, got.body)
+	}
+	if keys := e.keysRead(); keys != "" {
+		t.Errorf("the tap typed %q into the pane", keys)
+	}
+}
+
+func TestACardTapAfterARuleAnswerThatMayHaveLandedTypesNothing(t *testing.T) {
+	r := newRuledShip(t, "shell(go test)")
+	e := endpointPane(t, r.f)
+	settled := make(chan struct{}, 1)
+	r.f.svc.RuleSettled = func(session, item, request string, outcome conversation.AnswerOutcome) {
+		e.svc.RuleSettled(session, item, request, outcome)
+		settled <- struct{}{}
+	}
+	r.start(t)
+	peer := r.dialed(t)
+
+	peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid,
+		"event": json.RawMessage(toolStartLine("ev-1", callOf("req-1")))}})
+	peer.asks("req-1", nil, "go test")
+	peer.nextCall(permissionCall)
+	peer.c.Close() // no reply, and no server route left for the tap
+	received(t, settled, "the rule's answer")
+
+	got := <-e.postFor("allow", "ev-1", "")
+	if got.body["answered"] != false || got.body["outcome"] != "unconfirmed" {
+		t.Errorf("the tap replied %d %v, want unconfirmed", got.code, got.body)
+	}
+	if keys := e.keysRead(); keys != "" {
+		t.Errorf("the tap typed %q into the pane", keys)
 	}
 }

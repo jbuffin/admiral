@@ -153,6 +153,39 @@ func refuseShell(r shellRule, at place) string {
 	return ""
 }
 
+// refuseCommandText is the never list's reason to leave one command as it would run, or "". A rule names only the
+// identifier, which leaves out the options.
+func refuseCommandText(identifier, text string) string {
+	words, ok := splitWords(text)
+	if !ok {
+		return "Admiral can't read the command"
+	}
+	if strings.Contains(words[0], "=") {
+		return refusal(NeverInterpreter, "sets the environment for the command")
+	}
+	lower := make([]string, len(words))
+	for i, w := range words {
+		lower[i] = strings.ToLower(w)
+	}
+	lower[0] = path.Base(lower[0])
+	// A wrapper runs a command the never list would not see, and another path may be another binary.
+	if program, _, _ := strings.Cut(identifier, " "); !strings.EqualFold(program, words[0]) {
+		return "the command does not start with the program the rule names"
+	}
+	optionFirst := len(words) > 1 && strings.ContainsAny(words[1][:min(1, len(words[1]))], "-+")
+	for _, n := range neverList {
+		switch {
+		case n.prefix[0] != lower[0]:
+		case optionFirst && len(n.prefix) > 1:
+			return refusal(n.group, "an option before the subcommand hides what it runs")
+		case len(n.args) > 0 && hasPrefix(lower, n.prefix) &&
+			slices.ContainsFunc(words[len(n.prefix):], func(w string) bool { return carries(w, n.args) }):
+			return refusal(n.group, strings.Join(n.args, " "))
+		}
+	}
+	return ""
+}
+
 // writesOutput is whether a git command names --output, which writes a file wherever it points.
 func writesOutput(words []string) bool {
 	return strings.EqualFold(path.Base(words[0]), "git") &&

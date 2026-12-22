@@ -61,10 +61,12 @@ type Service struct {
 
 	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
 	Asking func(session, crew string, asking bool)
-	hooks  sync.WaitGroup // the TerminalAnswered calls in flight, which tests wait on
-
 	// TerminalAnswered is told when a permission prompt closes that Admiral did not answer.
 	TerminalAnswered func(session string, denied bool)
+	// RuleAnswered is told when an allow rule answered a permission prompt and no other is open.
+	RuleAnswered func(session string)
+	// RuleSettled records what a rule's answer to an item came to.
+	RuleSettled func(session, itemID, requestID string, outcome conversation.AnswerOutcome)
 
 	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
 	LiveFrame func(key string, frame []byte)
@@ -88,6 +90,7 @@ type Service struct {
 	// liveReadEvery is how often a running Codex ship's or boat's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+	repoKey       func(dir string) string // tests replace launcher.RepoKey
 
 	threads  codexThreads                     // where each Codex ship's thread is recorded
 	rollouts func(ships.Ship) (string, error) // tests replace the pane's rollouts list, which needs a live tmux
@@ -103,6 +106,7 @@ type Service struct {
 	clients map[*server.Client][]string
 	outbox  map[*server.Client]chan map[string]any // one sender per client, so a stalled one holds up no other
 	watches map[string]*watch
+	links   map[string]*uiLink
 	opens   map[*opening]struct{} // the opens in flight, so End can refuse one that looked before it
 	running bool
 }
@@ -619,8 +623,6 @@ type watch struct {
 	loc      where
 	svc      *Service
 	reader   *conversation.Reader
-	server   *conversation.ServerReader // the live items of a ship with a --ui-server
-	stop     context.CancelFunc
 	path     string // where the file was found
 	lastFind time.Time
 	// lastLocate and reset follow a Codex ship's recorded rollout: reset is set when the file switched and the client has not been told.
@@ -670,7 +672,7 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 	if !ok || none && !s.liveUp(k) {
 		return // an unknown ship or boat, or one with no conversation, is ignored
 	}
-	w := &watch{session: m.Ship, crew: m.Crew, launched: loc.ship.Launched + "|" + loc.boatLaunched, loc: loc, svc: s, reader: conversation.NewReader(conversation.Options{Harness: loc.harness}),
+	w := &watch{session: m.Ship, crew: m.Crew, launched: launchedOf(loc), loc: loc, svc: s, reader: conversation.NewReader(conversation.Options{Harness: loc.harness}),
 		subs: map[*server.Client]struct{}{}}
 	if m.Crew == "" {
 		w.round = s.liveRoundOf(loc.ship)
@@ -706,10 +708,9 @@ func (s *Service) handleOpen(ctx context.Context, c *server.Client, raw json.Raw
 		}
 		s.watches[k] = w
 		if loc.port > 0 {
-			var obs context.Context
-			w.server = conversation.NewServerReader(conversation.Options{Harness: "copilot"})
-			obs, w.stop = context.WithCancel(context.Background())
-			go s.observe(obs, w, loc.port)
+			l := s.linkLocked(k, loc)
+			l.watched = true
+			l.reader.Rejoin()
 		}
 	}
 	w.subs[c] = struct{}{}
@@ -873,22 +874,13 @@ func (s *Service) poll(w *watch) {
 		w.reset, w.path = true, ""
 		w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
 	}
-	if w.server != nil && w.crew == "" && s.TerminalAnswered != nil {
-		// Off the poll goroutine: the hook waits for the pane's answer lock, and every ship's pushes share this loop.
-		if terminal, denied := w.server.TerminalClosed(); terminal {
-			s.hooks.Add(1)
-			go func() {
-				defer s.hooks.Done()
-				s.TerminalAnswered(w.session, denied)
-			}()
-		}
-	}
 	items, reset := w.fileItems()
-	if w.server != nil {
-		items = mergeLive(w.server.Changed(), items)
+	server := s.readerOf(w.key())
+	if server != nil {
+		items = mergeLive(server.Changed(), items)
 	}
-	if w.server != nil {
-		if calls := w.server.FormCalls(); calls != w.formCalls {
+	if server != nil {
+		if calls := server.FormCalls(); calls != w.formCalls {
 			w.formCalls = calls
 			items = mergeLive(s.pendingQuestions(w.session, w.crew), items)
 		}
@@ -899,9 +891,9 @@ func (s *Service) poll(w *watch) {
 		reset, items, w.reset = true, []conversation.Item{}, false
 	}
 	wire := prefixed(w.round, items)
-	if w.server != nil && w.crew == "" {
-		wire = w.server.Annotate(wire, true)
-		wire = append(wire, w.server.Restated(prefixed(w.round, append(w.reader.Items(), items...)))...)
+	if server != nil && w.crew == "" {
+		wire = server.Annotate(wire, true)
+		wire = append(wire, server.Restated(prefixed(w.round, append(w.reader.Items(), items...)))...)
 	}
 	if len(wire) == 0 && !reset {
 		return
@@ -993,6 +985,11 @@ func (s *Service) End(session, crew string) {
 			s.endLocked(w)
 		}
 	}
+	for k, l := range s.links {
+		if ends(l.session, l.crew) {
+			s.releaseLocked(k, unrule)
+		}
+	}
 }
 
 func (s *Service) endWatch(w *watch) {
@@ -1011,12 +1008,8 @@ func (s *Service) endLocked(w *watch) {
 	delete(s.watches, w.key())
 }
 
-// close ends the watch's observer, which detaches from the server.
-func (w *watch) close() {
-	if w.stop != nil {
-		w.stop()
-	}
-}
+// close gives up the watch's hold on the server's connection. The service's mu is held.
+func (w *watch) close() { w.svc.releaseLocked(w.key(), unwatch) }
 
 func (w *watch) key() string { return key(w.session, w.crew) }
 

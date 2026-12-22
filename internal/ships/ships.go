@@ -201,8 +201,10 @@ type Service struct {
 	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
-	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; written under the pane's answer lock.
+	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; a card answer is written under the pane's answer lock, a rule's answer without it.
 	sentAnswers sentAnswers
+	// ruled holds, by pane a rule answered, until when a permission stop there is taken for that answer's.
+	ruled sync.Map
 	// returning holds the ships a Return to port step is running for.
 	returning sync.Map
 	// handing holds the ships a Hand to Commodore step is running for; hands holds each hand's entry.
@@ -280,6 +282,8 @@ type Service struct {
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
 	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
+	// PermissionOpen is whether a permission prompt is open on a ship's server.
+	PermissionOpen func(session string) bool
 	// ServerHandle is the open permission answer handle for a ship's conversation item, as the client received its id.
 	ServerHandle func(session, itemID string) (conversation.AnswerHandle, bool)
 	// ServerItemSettled says whether an item's prompt ended, as the ship's server reader saw it.
@@ -732,6 +736,7 @@ func (s *Service) Run(ctx context.Context) {
 		if resumed {
 			s.baselineAll()
 		}
+		s.clearLateRuleStops()
 		s.observe(ctx)
 		s.advanceReturns()
 		s.advanceScouts()
