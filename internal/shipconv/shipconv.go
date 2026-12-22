@@ -49,6 +49,8 @@ type codexThreads interface {
 }
 
 type Service struct {
+	goos string // the station's OS; empty is this process's
+
 	Ships  *ships.Service
 	Config func() *config.Config
 

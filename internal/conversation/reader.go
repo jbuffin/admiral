@@ -33,6 +33,9 @@ type Options struct {
 	Harness string
 }
 
+// SandboxApplied reports whether the harness's command sandbox is on, as far as the transcript says.
+func (r *Reader) SandboxApplied() bool { return false }
+
 // TextView is the chat's view: user and assistant text and notices, the last 200 within 256 KB.
 func TextView() Options { return Options{Keep: TextOnly, MaxBytes: ChatMaxBytes} }
 

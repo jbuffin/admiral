@@ -36,8 +36,16 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 )
 
+// Sandbox is the warning a ship carries while its harness's command sandbox is on.
+type Sandbox struct {
+	Platform string `json:"platform"` // the GOOS of the station that runs the ship
+	Cause    string `json:"cause"`    // "saved" for the engineer's own setting, "policy" for an organization's
+}
+
 // Ship's ExitCode and ExitSignal are set only on an anchored ship.
 type Ship struct {
+	Sandbox *Sandbox `json:"sandbox,omitempty"`
+
 	Session    string `json:"session"`
 	Name       string `json:"name"`
 	Fleet      string `json:"fleet"`
@@ -272,7 +280,8 @@ type Service struct {
 	// ("T0" to "T3"); nil means it never was.
 	EventShip func(fleet, session string) (restricted, fromEvent bool, tier string, err error)
 	// Tail gives a ship's conversation tail from a cache; it must not block.
-	Tail func(session string) string
+	Tail    func(session string) string
+	Sandbox func(session string) *Sandbox // nil: no ship carries the warning
 	// Candidates gives the PR URLs a ship and its crew boats printed in tool results, in order of first appearance.
 	// It must not be called under mooredMu: it re-enters Get.
 	Candidates func(session string) []string

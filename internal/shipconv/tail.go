@@ -60,6 +60,9 @@ func (t *Tails) Tail(session string) string {
 	return t.tails[session]
 }
 
+// Sandbox is the warning the ship carries while its command sandbox is on, or nil.
+func (t *Tails) Sandbox(session string) *ships.Sandbox { return nil }
+
 // Seed is what a ship's transcript says to title it by.
 type Seed struct {
 	FirstPrompt string // "" until read, and when the reading began past the start
