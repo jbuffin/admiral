@@ -241,7 +241,10 @@ func TestACapitalizedCommodoreDirectoryIsOnlyCommodoresWhereCaseIsIgnored(t *tes
 	got := resolveJSON(t, Input{Layers: map[string]string{"repo": repo, "ad-hoc": adHoc}, Run: "run-1"})
 	wantExit(t, got, 0)
 	if runtime.GOOS == "linux" {
-		wantDiags(t, got, "warnings", nil)
+		wantDiags(t, got, "warnings", []diag{})
+		if !reflect.DeepEqual(members(t, got), []string{"base", "mine"}) {
+			t.Errorf("members = %v", members(t, got))
+		}
 		return
 	}
 	wantDiags(t, got, "warnings", []diag{d("ad-hoc", nil, "ad-hoc-dir-refused", nil)})
