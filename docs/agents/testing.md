@@ -118,6 +118,8 @@ A lost station tmux server is reconnected after a second. In a `-tags e2e` build
 
 Tests sit at two seams. `e2e/` (Go) starts `bin/admiral` and drives it over HTTP and WebSocket. Its packaging checks (the release tarball, the install script, the formula and the service) carry the `packaging` build tag: `make e2e` leaves them out, and `make e2e-critical` runs them on pull requests and in the release (see [releasing](releasing.md)). `web/e2e/` (Playwright, WebKit, touch) loads the new shell at `/app/` in two projects: `ipad-landscape` (1194x834) runs every spec but the `*-phone.spec.ts` ones, and `phone` (402x874) runs only those. Vitest covers the new shell's pure UI state logic and, in `*.test.tsx` under happy-dom, its components; the frozen old UI has one vitest, `web/src/ships.test.ts`, which checks that its ship feed drops a moored ship.
 
+The packaging checks fake `systemctl`. What needs a real Linux machine (Linuxbrew, the systemd user manager) is `packaging/smoke-linux.sh`, run by the `linux-package` job in `linux.yml`.
+
 - A fresh git worktree has no `web/node_modules`: run `npm --prefix web ci` before `make build`, or the build fails with `vite: command not found` and an e2e run then fails on `bin/admiral not found`.
 - Run `make` and `evidence.sh` from the repo root: `evidence.sh` runs in the shell's current directory, and from `web/` `make e2e` finds the `e2e` directory and does nothing, while `make build` fails with "No rule to make target".
 - `make e2e` runs the Go e2e (`go test ./e2e/...`) and then `npm --prefix web run e2e`. It is not a step before a push: pull request checks run both (see "The merge gate" in [`AGENTS.md`](../../AGENTS.md)).
