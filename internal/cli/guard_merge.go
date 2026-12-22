@@ -28,6 +28,11 @@ type guardState struct {
 	stdin   string
 	stdinOK bool
 	feeders map[*syntax.Stmt]string
+	// fed reports that the call being checked has a pipe or a redirect for stdin.
+	fed      bool
+	fedStmts map[*syntax.Stmt]bool
+	repl     []string // the strings an xargs replaces with its stdin
+	appends  bool     // an xargs also adds stdin after the words
 }
 
 // mcpMergeTool matches the MCP tools whose name has merge or enqueue in it: the

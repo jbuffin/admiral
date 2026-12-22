@@ -38,6 +38,9 @@ var tmuxAliases = map[string]bool{
 	"neww": true, "splitw": true, "lsw": true, "ls": true, "killw": true, "if": true,
 }
 
+// tmuxNamesFile names tmux commands to read them, so its literals pass; it may import nothing that could run them.
+const tmuxNamesFile = "internal/cli/guard_tmux.go"
+
 var tmuxFlags = map[string]bool{"-t": true, "-p": true, "-g": true, "-w": true, "-u": true, "-S": true}
 
 var execProgramArg = map[string]int{
@@ -84,8 +87,13 @@ func callName(c *ast.CallExpr) string {
 	return pkg.Name + "." + sel.Sel.Name
 }
 
+func runsPrograms(importPath string) bool {
+	return importPath == "os" || importPath == "os/exec" || importPath == "syscall" ||
+		strings.HasPrefix(importPath+"/", "golang.org/x/sys/") || strings.Contains(importPath+"/", "/internal/sessionhost/")
+}
+
 // Comments are not parsed, so they never count.
-func scanFile(path string) (map[int]string, error) {
+func scanFile(path string, namesOnly bool) (map[int]string, error) {
 	fset := token.NewFileSet()
 	f, err := goparser.ParseFile(fset, path, nil, 0)
 	if err != nil {
@@ -98,6 +106,13 @@ func scanFile(path string) (map[int]string, error) {
 			found[line] = reason
 		}
 	}
+	if namesOnly {
+		for _, i := range f.Imports {
+			if s, ok := stringLit(i.Path); ok && runsPrograms(s) {
+				add(i.Pos(), "names tmux commands yet imports "+strconv.Quote(s))
+			}
+		}
+	}
 	// ast.Inspect visits a call before its arguments, so the call's reason
 	// wins over the literals inside it.
 	ast.Inspect(f, func(n ast.Node) bool {
@@ -107,7 +122,7 @@ func scanFile(path string) (map[int]string, error) {
 				add(v.Pos(), "runs tmux via "+callName(v))
 				return true
 			}
-			if len(v.Args) > 1 {
+			if len(v.Args) > 1 && !namesOnly {
 				if first, ok := stringLit(v.Args[0]); ok && tmuxAliases[first] {
 					for _, a := range v.Args[1:] {
 						if s, ok := stringLit(a); ok && tmuxFlags[s] {
@@ -118,7 +133,7 @@ func scanFile(path string) (map[int]string, error) {
 				}
 			}
 		case *ast.CompositeLit:
-			if at, ok := v.Type.(*ast.ArrayType); ok && len(v.Elts) > 0 {
+			if at, ok := v.Type.(*ast.ArrayType); ok && len(v.Elts) > 0 && !namesOnly {
 				if id, ok := at.Elt.(*ast.Ident); ok && id.Name == "string" && at.Len == nil {
 					if first, ok := stringLit(v.Elts[0]); ok && tmuxAliases[first] {
 						add(v.Pos(), "tmux alias "+strconv.Quote(first)+" opens a []string")
@@ -133,6 +148,7 @@ func scanFile(path string) (map[int]string, error) {
 			switch {
 			case strings.HasPrefix(s, "@admiral-"):
 				add(v.Pos(), "tmux option name "+strconv.Quote(s))
+			case namesOnly:
 			case strings.Contains(s, "#{"):
 				add(v.Pos(), "tmux format "+strconv.Quote(s))
 			default:
@@ -150,9 +166,10 @@ func scanFile(path string) (map[int]string, error) {
 	return found, nil
 }
 
-func scanTmuxViolations(t *testing.T, root string) []string {
+func scanTmuxViolations(t *testing.T, root, exempt string) []string {
 	t.Helper()
 	var out []string
+	sawExempt := false
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -177,7 +194,8 @@ func scanTmuxViolations(t *testing.T, root string) []string {
 		if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		lines, err := scanFile(path)
+		sawExempt = sawExempt || rel == exempt
+		lines, err := scanFile(path, rel == exempt)
 		if err != nil {
 			return err
 		}
@@ -188,6 +206,9 @@ func scanTmuxViolations(t *testing.T, root string) []string {
 	})
 	if err != nil {
 		t.Fatalf("scan %s: %v", root, err)
+	}
+	if exempt != "" && !sawExempt {
+		out = append(out, exempt+":0: the exempted file doesn't exist")
 	}
 	sort.Strings(out)
 	return out
@@ -212,7 +233,7 @@ func moduleRoot(t *testing.T) string {
 }
 
 func TestNoTmuxOutsideSessionhost(t *testing.T) {
-	violations := scanTmuxViolations(t, moduleRoot(t))
+	violations := scanTmuxViolations(t, moduleRoot(t), tmuxNamesFile)
 	if len(violations) > 0 {
 		t.Errorf("tmux belongs behind internal/sessionhost; %d call sites run it or build its arguments:\n%s",
 			len(violations), strings.Join(violations, "\n"))
@@ -220,7 +241,7 @@ func TestNoTmuxOutsideSessionhost(t *testing.T) {
 }
 
 func TestTmuxGuardCatchesPlantedCall(t *testing.T) {
-	got := scanTmuxViolations(t, filepath.Join("testdata", "guard"))
+	got := scanTmuxViolations(t, filepath.Join("testdata", "guard"), "")
 	var files []string
 	for _, v := range got {
 		files = append(files, v[:strings.Index(v, ": ")])
@@ -234,6 +255,61 @@ func TestTmuxGuardCatchesPlantedCall(t *testing.T) {
 	if strings.Join(files, "\n") != strings.Join(wantLines, "\n") {
 		t.Errorf("planted violations:\n got  %v\n want %v\nfull report:\n%s",
 			files, wantLines, strings.Join(got, "\n"))
+	}
+}
+
+func TestTmuxGuardExemptionIsNarrow(t *testing.T) {
+	const exempt = "cmd/app/names.go"
+	names := `package app
+
+var (
+	a = "send-keys"
+	b = "#{pane_id}"
+	c = []string{"set", "x"}
+	d = "ls -t"
+)
+
+func f() { g("send", "-t") }
+`
+	imports := func(spec string) string { return "package app\n\nimport " + spec + "\n" }
+	for name, c := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"names only":        {map[string]string{exempt: names}, nil},
+		"os/exec":           {map[string]string{exempt: imports(`"os/exec"`)}, []string{exempt + ":3"}},
+		"renamed":           {map[string]string{exempt: imports(`run "os/exec"`)}, []string{exempt + ":3"}},
+		"blank":             {map[string]string{exempt: imports(`_ "os"`)}, []string{exempt + ":3"}},
+		"dot":               {map[string]string{exempt: imports(`. "syscall"`)}, []string{exempt + ":3"}},
+		"x/sys":             {map[string]string{exempt: imports(`"golang.org/x/sys/unix"`)}, []string{exempt + ":3"}},
+		"sessionhost":       {map[string]string{exempt: imports(`h "example.com/m/internal/sessionhost"`)}, []string{exempt + ":3"}},
+		"under sessionhost": {map[string]string{exempt: imports(`"example.com/m/internal/sessionhost/fakehost"`)}, []string{exempt + ":3"}},
+		"runs tmux":         {map[string]string{exempt: "package app\n\nfunc f() { exec.Command(\"tmux\") }\n"}, []string{exempt + ":3"}},
+		"option name":       {map[string]string{exempt: "package app\n\nvar a = \"@admiral-x\"\n"}, []string{exempt + ":3"}},
+		"the file beside it": {map[string]string{exempt: "package app\n", "cmd/app/other.go": "package app\n\nvar a = \"send-keys\"\n"},
+			[]string{"cmd/app/other.go:3"}},
+		"no such file": {map[string]string{"cmd/app/renamed.go": "package app\n"}, []string{exempt + ":0"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			for path, src := range c.files {
+				full := filepath.Join(root, filepath.FromSlash(path))
+				if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(full, []byte(src), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := scanTmuxViolations(t, root, exempt)
+			var at []string
+			for _, v := range got {
+				at = append(at, v[:strings.Index(v, ": ")])
+			}
+			if !slices.Equal(at, c.want) {
+				t.Errorf("violations at %v, want %v\n%s", at, c.want, strings.Join(got, "\n"))
+			}
+		})
 	}
 }
 
