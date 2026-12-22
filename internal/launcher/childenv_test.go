@@ -1,0 +1,79 @@
+package launcher
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/childenv/childenvtest"
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/testexe"
+)
+
+func environ(env map[string]string) []string {
+	var out []string
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	return out
+}
+
+func TestAShipStartsFromTheBaseEnvironment(t *testing.T) {
+	childenvtest.Fresh(t)
+	env := environ((&Launcher{Home: t.TempDir(), Tmux: "tmux"}).shipEnv(config.Harness{Env: map[string]string{"A": "1"}}))
+	childenvtest.Check(t, "a ship", env)
+	if !slices.Contains(env, "A=1") {
+		t.Error("the dock's own variable is gone")
+	}
+}
+
+func TestARestrictedShipLosesItsCredentialsWhateverTheirCaseOnWindows(t *testing.T) {
+	childenvtest.Scrubs(t, func(base []string) []string {
+		env := map[string]string{}
+		for _, kv := range base {
+			k, v, _ := strings.Cut(kv, "=")
+			env[k] = v
+		}
+		ScrubRestrictedEnv(env)
+		return environ(env)
+	}, "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS", "SSH_ASKPASS",
+		"SSH_AUTH_SOCK", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
+}
+
+func TestSafeGitDropsGitsVariablesWhateverTheirCaseOnWindows(t *testing.T) {
+	read := fakeGit(t)
+	childenvtest.Scrubs(t, func(env []string) []string {
+		return read(t, env, func(dir string) { _, _ = safeGit(dir, "status") })
+	}, "GIT_DIR", "GIT_EXEC_PATH")
+}
+
+func TestSafeGitStartsFromTheBaseEnvironment(t *testing.T) {
+	read := fakeGit(t)
+	childenvtest.Fresh(t)
+	childenvtest.Check(t, "git", read(t, nil, func(dir string) { _, _ = safeGit(dir, "status") }))
+}
+
+// fakeGit puts a git on PATH that records its environment; read runs start with env set and returns the record.
+func fakeGit(t *testing.T) func(t *testing.T, env []string, start func(dir string)) []string {
+	t.Helper()
+	testexe.NeedPOSIXShell(t)
+	bin := t.TempDir()
+	out := filepath.Join(bin, "env")
+	testexe.Write(t, filepath.Join(bin, "git"), "#!/bin/sh\n/usr/bin/env >'"+out+"'\n")
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return func(t *testing.T, env []string, start func(string)) []string {
+		t.Helper()
+		for _, kv := range env {
+			k, v, _ := strings.Cut(kv, "=")
+			t.Setenv(k, v)
+		}
+		start(bin)
+		data, err := os.ReadFile(out)
+		if err != nil {
+			t.Fatalf("git never ran: %v", err)
+		}
+		return strings.Split(string(data), "\n")
+	}
+}

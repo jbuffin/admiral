@@ -1,0 +1,158 @@
+package childenv_test
+
+import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// Directories, files and functions whose children are not the Windows server's.
+var notTheServers = []string{
+	"internal/childenv/",    // reads the process's environment for everyone else
+	"internal/cli/",         // a person's terminal or a pane, which keep theirs
+	"internal/sessionhost/", // tmux, which Windows has none of
+	"internal/testexe/",
+	"internal/proctree/parent.go",                 // ps, on Unix
+	"internal/shipconv/uiserver.go",               // lsof, on Unix
+	"internal/editors/editors.go",                 // mdfind, on a Mac
+	"internal/codexpane/codexpane.go:startServer", // the pane's own
+	"internal/codexpane/codexpane.go:runTUI",
+	"cmd/admiral/update_args.go", // brew, on Unix
+	"cmd/admiral/update_exec.go", // the server starting itself again, on Unix
+}
+
+func eachSource(t *testing.T, visit func(path string, fset *token.FileSet, file *ast.File)) {
+	t.Helper()
+	root := filepath.Join("..", "..")
+	for _, top := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, top), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() && d.Name() == "testdata" {
+				return filepath.SkipDir
+			}
+			if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			fset := token.NewFileSet()
+			file, err := parser.ParseFile(fset, path, nil, 0)
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(root, path)
+			if err != nil {
+				return err
+			}
+			visit(filepath.ToSlash(rel), fset, file)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func exempt(path, function string) bool {
+	return slices.ContainsFunc(notTheServers, func(e string) bool {
+		return e == path || e == path+":"+function || strings.HasSuffix(e, "/") && strings.HasPrefix(path, e)
+	})
+}
+
+// A command with no Env inherits the server's, and no test of one path sees the next one added.
+func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
+	t.Parallel()
+	eachSource(t, func(path string, fset *token.FileSet, file *ast.File) {
+		for _, decl := range file.Decls {
+			function := ""
+			if f, ok := decl.(*ast.FuncDecl); ok {
+				function = f.Name.Name
+			}
+			if exempt(path, function) {
+				continue
+			}
+			var starts []*ast.CallExpr
+			assigned := map[*ast.CallExpr]string{}
+			set := map[string]bool{}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.SelectorExpr:
+					switch types.ExprString(n) {
+					case "os.Environ", "syscall.Environ":
+						t.Errorf("%s:%d: %s: start from childenv.Base()", path, fset.Position(n.Pos()).Line, types.ExprString(n))
+					}
+				case *ast.CallExpr:
+					if s := types.ExprString(n.Fun); s == "exec.Command" || s == "exec.CommandContext" {
+						starts = append(starts, n)
+					}
+				case *ast.AssignStmt:
+					for i, rhs := range n.Rhs {
+						if call, ok := rhs.(*ast.CallExpr); ok && i < len(n.Lhs) {
+							assigned[call] = types.ExprString(n.Lhs[i])
+						}
+					}
+					for _, lhs := range n.Lhs {
+						if s, ok := lhs.(*ast.SelectorExpr); ok && s.Sel.Name == "Env" {
+							set[types.ExprString(s.X)] = true
+						}
+					}
+				}
+				return true
+			})
+			for _, call := range starts {
+				if !set[assigned[call]] {
+					t.Errorf("%s:%d: %s: set its Env, or it inherits the server's environment",
+						path, fset.Position(call.Pos()).Line, types.ExprString(call.Args[min(1, len(call.Args)-1)]))
+				}
+			}
+		}
+	})
+}
+
+// Starting the real server to see this would need tmux, which the Windows runner has none of.
+func TestServeAloneSwitchesToTheFreshBlockBeforeItStartsAnything(t *testing.T) {
+	t.Parallel()
+	var switched, firstStart token.Pos
+	eachSource(t, func(path string, fset *token.FileSet, file *ast.File) {
+		for _, decl := range file.Decls {
+			f, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			isServe := path == "cmd/admiral/main.go" && f.Name.Name == "serve"
+			ast.Inspect(f, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				switch types.ExprString(call.Fun) {
+				case "childenv.Serve":
+					if !isServe {
+						t.Errorf("%s:%d: only serve may switch to the fresh block", path, fset.Position(call.Pos()).Line)
+					}
+					switched = call.Pos()
+				case "station.Load":
+					if isServe {
+						firstStart = call.Pos()
+					}
+				}
+				return true
+			})
+		}
+	})
+	if !firstStart.IsValid() {
+		t.Fatal("serve no longer calls station.Load: name the first call that can start a child")
+	}
+	switch {
+	case !switched.IsValid():
+		t.Error("serve never calls childenv.Serve")
+	case switched > firstStart:
+		t.Error("serve switches after station.Load, which starts children")
+	}
+}
