@@ -21,7 +21,7 @@ To upgrade, run the script again with the same `PREFIX`, then restart the servic
 
 ```sh
 launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS
-systemctl --user restart admiral                          # Linux
+admiral service restart                                   # Linux
 ```
 
 ## Linux
@@ -34,7 +34,7 @@ Admiral runs on Linux on amd64 and arm64, with `tmux` installed. CI tests it on 
 2. Run `admiral setup`, then `admiral service install`. That writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
 3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux, AppArmor stopping Claude's sandbox, and a Copilot installed as a snap) and `no problems found` otherwise.
 
-To upgrade, `brew upgrade admiral` or run the script again, then `systemctl --user restart admiral`.
+To upgrade, `brew upgrade admiral` or run the script again, then `admiral service restart`.
 
 ### What the installer warns about
 

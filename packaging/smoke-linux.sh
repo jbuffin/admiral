@@ -108,7 +108,8 @@ new_main_pid() {
 }
 read_tmux_pid() { tmux_now=$("$tmux_bin" -S "$sock" display-message -p '#{pid}' 2>/dev/null) && [ -n "$tmux_now" ]; }
 
-# Ships live in this tmux server (ADR 0012); a failure is recorded so the later steps still run.
+# This is the station's tmux server, standing in for the per-fleet ones ships run on (ADR 0070):
+# KillMode covers both. A failure is recorded so the later steps still run.
 check_tmux_survived() {
 	await "the tmux server after $1" read_tmux_pid
 	if [ "$tmux_now" = "$tmux_pid" ] && kill -0 "$tmux_pid" 2>/dev/null; then
@@ -159,10 +160,30 @@ await "systemd to restart Admiral after kill -9" new_main_pid "$old"
 await "/api/version after the crash" answers
 check_tmux_survived "a crash"
 
+echo "=== service restart repairs a unit from before KillMode"
+kill_mode() { systemctl --user show -p KillMode --value admiral; }
+sed -i -e "/^# Admiral's tmux server/d" -e '/^KillMode=/d' "$unit"
+systemctl --user daemon-reload
+[ "$(kill_mode)" = control-group ] || fail "the old unit's KillMode is $(kill_mode), not control-group"
+# systemd allows 5 starts in 10 seconds, and the steps above used 4.
+systemctl --user reset-failed admiral
+old=$(main_pid)
+"$BREW_ADMIRAL" service restart
+new_main_pid "$old" || fail "service restart kept MainPID $old"
+[ "$(kill_mode)" = process ] || fail "service restart left KillMode=$(kill_mode)"
+await "/api/version after restarting the old unit" answers
+check_tmux_survived "service restart of an old unit"
+
 echo "=== service uninstall"
+old=$(main_pid)
+[ "$old" != 0 ] || fail "no MainPID before uninstall"
 "$BREW_ADMIRAL" service uninstall
 status_is "not installed"
 [ ! -e "$unit" ] || fail "$unit is still there"
+gone() { ! kill -0 "$1" 2>/dev/null; }
+silent() { ! answers; }
+await "Admiral (pid $old) to exit after uninstall" gone "$old"
+await "/api/version to stop answering after uninstall" silent
 
 [ -z "$failed" ] || fail "the tmux server did not survive every step"
 echo "=== Smoke passed"

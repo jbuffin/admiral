@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -12,6 +14,13 @@ import (
 var serviceOS = runtimeGOOS()
 
 const systemdUnit = "admiral.service"
+
+const killMode = "# Admiral's tmux servers, and the ships in them, must outlive the service.\nKillMode=process\n"
+
+var (
+	serviceLine  = regexp.MustCompile(`(?m)^[ \t]*\[Service\][ \t]*\r?\n`)
+	killModeLine = regexp.MustCompile(`(?m)^[ \t]*KillMode[ \t]*=`)
+)
 
 func systemdUnitPath() (string, error) {
 	if dir := os.Getenv("XDG_CONFIG_HOME"); filepath.IsAbs(dir) {
@@ -72,9 +81,7 @@ After=network-online.target
 ExecStart=` + unitQuote(s.Program, true) + `
 Restart=on-failure
 RestartSec=2
-# Admiral's tmux server, and the ships in it, must outlive the service.
-KillMode=process
-` + env.String() + `StandardOutput=append:` + s.Log + `
+` + killMode + env.String() + `StandardOutput=append:` + s.Log + `
 StandardError=append:` + s.Log + `
 
 [Install]
@@ -154,9 +161,46 @@ func systemdStatus(std IO) error {
 }
 
 func systemdControl(verb string, std IO) error {
+	if verb == "stop" || verb == "restart" {
+		if err := repairUnit(); err != nil {
+			return err
+		}
+	}
 	if err := systemctlMust(verb, systemdUnit); err != nil {
 		return err
 	}
 	fmt.Fprintf(std.Out, "Admiral: %s done.\n", verb)
+	return nil
+}
+
+// repairUnit adds KillMode to a unit written before we set it, without touching the rest, and
+// reloads it. A unit that isn't there is left to systemctl to report.
+func repairUnit() error {
+	path, err := systemdUnitPath()
+	if err != nil {
+		return err
+	}
+	old, err := os.ReadFile(path)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if killModeLine.Match(old) {
+		return nil
+	}
+	at := serviceLine.FindIndex(old)
+	if at == nil {
+		return fmt.Errorf("%s has no [Service] section; run admiral service install", path)
+	}
+	fixed := string(old[:at[1]]) + killMode + string(old[at[1]:])
+	if err := os.WriteFile(path, []byte(fixed), 0o644); err != nil {
+		return err
+	}
+	if err := systemctlMust("daemon-reload"); err != nil {
+		// Put it back, or the next run would see KillMode and skip the reload systemd still needs.
+		return errors.Join(err, os.WriteFile(path, old, 0o644))
+	}
 	return nil
 }

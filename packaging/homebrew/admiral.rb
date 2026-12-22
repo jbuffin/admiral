@@ -41,7 +41,7 @@ class Admiral < Formula
     restart = if OS.mac?
       "launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral"
     else
-      "systemctl --user restart admiral"
+      "admiral service restart"
     end
 
     <<~EOS
