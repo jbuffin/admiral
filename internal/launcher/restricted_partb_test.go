@@ -1,7 +1,7 @@
 package launcher
 
 import (
-	"bytes"
+	"context"
 	"crypto/sha256"
 	"errors"
 	"io/fs"
@@ -9,11 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/promote"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 
@@ -100,9 +100,6 @@ func TestTheRealCheckoutIsASharedCloneOnItsOwnBranchThatNeverTouchesTheDirsGit(t
 		t.Errorf("checkout HEAD = %s, want Dir's committed HEAD %s", got, want)
 	}
 	b, err := os.ReadFile(filepath.Join(path, "a.txt"))
-	if runtime.GOOS == "windows" {
-		b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
-	}
 	if err != nil || string(b) != "committed\n" {
 		t.Errorf("a.txt in the checkout = %q (%v), want the committed file", b, err)
 	}
@@ -114,6 +111,23 @@ func TestTheRealCheckoutIsASharedCloneOnItsOwnBranchThatNeverTouchesTheDirsGit(t
 	}
 	if err := exec.Command("git", "-C", dir, "check-ignore", "-q", ".admiral/x").Run(); err == nil {
 		t.Errorf(".admiral/x is ignored in Dir, which the checkout must not change")
+	}
+}
+
+func TestAnUntouchedCheckoutHasNothingToPromoteWhereTheUsersGitTurnsAutocrlfOn(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\tautocrlf = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	dir, home := t.TempDir(), t.TempDir()
+	commitRepo(t, dir)
+	path, err := GitCheckouts{}.Make(home, "kelp-1", dir)
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if _, err := promote.Read(context.Background(), dir, path, "admiral/kelp-1"); !errors.Is(err, promote.ErrNothing) {
+		t.Errorf("Read of an untouched checkout = %v, want ErrNothing", err)
 	}
 }
 
