@@ -247,6 +247,10 @@
 #   ask <message>|<option>|...
 #                  Copilot only, needs jq: appends a pending ask_user call to events.jsonl, one
 #                  single-choice property in the oneOf shape Copilot records.
+#   form <one-line JSON>
+#                  Copilot only, needs jq: a pending ask_user call holding {toolCallId, message, requestedSchema}. It appends its
+#                  tool.execution_start to events.jsonl and renames the JSON into the recording directory as form.json, which the
+#                  --ui-server under FAKE_UI_SERVER=protocol takes up and holds until answered (see fake-servers.md).
 #   prompted <text>
 #                  Copilot only, needs jq: appends one user.message line holding <text>, the echo of a message
 #                  sent to the pane.
@@ -1411,6 +1415,27 @@ EOF5
 			     data: {toolCallId: "fake-ask-call", toolName: "ask_user", turnId: "0",
 			            arguments: {message: $p[0], requestedSchema: {type: "object", required: ["answer"],
 			              properties: {answer: {type: "string", title: "Answer", oneOf: ($p[1:] | map({const: ascii_downcase, title: .}))}}}}}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			;;
+		form)
+			# Copilot only: the ask_user call and the ui-server's pending form of one call id, so they cannot drift apart.
+			sid=""
+			prev=""
+			for a in "$@"; do
+				[ "$prev" = "--session-id" ] && sid=$a
+				prev=$a
+			done
+			case "$sid" in
+			"" | */*) echo "form cue: no usable --session-id in argv" | tee "$d/events-error" >&2; exit 1 ;;
+			esac
+			[ -n "$COPILOT_HOME" ] || { echo "form cue: COPILOT_HOME is unset" | tee "$d/events-error" >&2; exit 1; }
+			mkdir -p "$COPILOT_HOME/session-state/$sid"
+			printf '%s' "$arg" | jq -e '.toolCallId and .message and .requestedSchema' >/dev/null || { echo "form cue: not {toolCallId, message, requestedSchema} JSON" | tee "$d/events-error" >&2; exit 1; }
+			# Copilot's recorded copy of the schema has no top-level type, unlike the one its ui-server holds.
+			printf '%s' "$arg" | jq -c '
+			  {type: "tool.execution_start", id: ("fake-form-start-" + .toolCallId), parentId: null, timestamp: (now | todate),
+			   data: {toolCallId: .toolCallId, toolName: "ask_user", turnId: "0",
+			          arguments: {message: .message, requestedSchema: (.requestedSchema | del(.type))}}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			printf '%s' "$arg" >"$d/form.json.tmp" && mv "$d/form.json.tmp" "$d/form.json"
 			;;
 		prompted)
 			# Copilot only: the echo of a sent message, one user.message line holding <text>.
