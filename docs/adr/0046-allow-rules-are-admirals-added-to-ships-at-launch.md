@@ -1,6 +1,6 @@
 # 46. Allow rules are Admiral's, added to ships at launch
 
-Status: accepted
+Status: accepted, amended by [ADR 0072](0072-allow-rules-also-answer-prompts-on-running-ships.md) (rules also answer running ships), [ADR 0078](0078-admiral-adds-reviewer-instructions-to-copilots-settings-on-a-click.md) (Copilot's reviewer instructions), and 2026-12-22 (a Copilot rule can cover every repo in the fleet)
 
 ## Context
 
@@ -25,3 +25,5 @@ Near the end of a run, ships stop on permission prompts that need the engineer, 
 
 - Sessions the engineer starts outside Admiral don't get Admiral's allow rules.
 - Copilot's assisted judge must honor `--allow-tool` rules. Confirm that with a probe on the Copilot version in use before relying on it.
+
+Amended 2026-12-22 ([#1603](https://github.com/jbuffin/admiral/issues/1603)): **the engineer can add a Copilot rule for one repo or for every repo in the fleet.** A rule learned in one repo didn't help a ship in another, so the same prompt came back in each. The proposal offers both, with this repo as the main choice. The never list applies to both, and Skip still covers one repo. Claude rules stay per repo, since a Claude ship also has the engineer's own list. Carrying the engineer's Claude rules over to Copilot was rejected: they never passed the never list, most name paths from old runs, and they would have cleared few prompts.
