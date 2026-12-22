@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 func TestWindowsScoutRootTakesADriveLetterPath(t *testing.T) {
@@ -35,6 +37,41 @@ func TestWindowsScoutEditIsJudgedByWhereThePathLands(t *testing.T) {
 		{"outside", filepath.Join(out, "a.go"), ""},
 	} {
 		raw, err := json.Marshal(map[string]any{"tool_name": "Edit", "tool_input": map[string]any{"file_path": c.path}, "cwd": co})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, rule, _ := scoutDecision(raw, root); rule != c.want {
+			t.Errorf("%s: rule %q, want %q", c.name, rule, c.want)
+		}
+	}
+}
+
+func TestWindowsScoutShellWritesAreReadAsGitBashReadsThem(t *testing.T) {
+	// The runner's temp directory can be an 8.3 name, and the guard refuses any path with a ~.
+	long := func() string {
+		p, err := pathid.Resolve(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	co, out := long(), long()
+	root, ok := scoutRoot(co)
+	if !ok {
+		t.Fatal("scoutRoot refused the checkout")
+	}
+	bash := func(p string) string {
+		return "/" + strings.ToLower(p[:1]) + filepath.ToSlash(p[2:])
+	}
+	for _, c := range []struct{ name, command, want string }{
+		{"a Git Bash path into the checkout", "echo x > " + bash(co) + "/a.go", ruleScoutWrite},
+		{"a Git Bash path outside it", "echo x > " + bash(out) + "/a.go", ""},
+		{"a mount that can't be placed", "echo x > /tmp/a.go", ruleScoutWrite},
+		{"above the drive root", "echo x > /c/../d/a.go", ruleScoutWrite},
+		{"/dev/null", "echo x > /dev/null", ""},
+		{"git -C outside, clone into the checkout", "git -C " + bash(out) + " clone https://example.test/r " + bash(co) + "/r", ruleScoutGit},
+	} {
+		raw, err := json.Marshal(map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": c.command}, "cwd": co})
 		if err != nil {
 			t.Fatal(err)
 		}

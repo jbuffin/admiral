@@ -319,11 +319,17 @@ func (c scoutCheck) writes(path string) bool {
 	if path == "" || strings.ContainsAny(path, placeholder+splitMark+"*?[{~") {
 		return true
 	}
+	path, ok := shellPath(path)
+	if !ok {
+		return true
+	}
 	if !filepath.IsAbs(path) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return true
 		}
-		path = filepath.Join(c.cwd, path)
+		if path, ok = shellJoin(c.cwd, path); !ok {
+			return true
+		}
 	}
 	res, ok := resolvePath(path)
 	return !ok || inside(res, c.root)
@@ -727,10 +733,11 @@ func patchTargets(args []string, cwd string) []string {
 
 // patchFile is a file patch is told to patch, which -d puts under its directory.
 func patchFile(base, name string) string {
-	if filepath.IsAbs(name) {
-		return name
+	p, ok := shellJoin(base, name)
+	if !ok {
+		return "" // a write to no known file, which is refused
 	}
-	return filepath.Join(base, name)
+	return p
 }
 
 func (c scoutCheck) find(args []string, redirs []*syntax.Redirect, depth int) string {
@@ -832,11 +839,17 @@ func (c scoutCheck) scriptFile(name string, depth int) string {
 	if hasPlaceholder(name) {
 		return ruleScoutWrite
 	}
+	name, ok := shellPath(name)
+	if !ok {
+		return ruleScoutWrite
+	}
 	if !filepath.IsAbs(name) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return ruleScoutWrite
 		}
-		name = filepath.Join(c.cwd, name)
+		if name, ok = shellJoin(c.cwd, name); !ok {
+			return ruleScoutWrite
+		}
 	}
 	text, ok := guardCheck{cwd: c.cwd, st: &guardState{}}.readFile(name)
 	if !ok {
@@ -916,10 +929,12 @@ func (c scoutCheck) git(args []string, viaXargs bool) string {
 			i++
 			if i >= len(args) || hasPlaceholder(args[i]) {
 				dir = ""
-			} else if filepath.IsAbs(args[i]) {
-				dir = args[i]
+			} else if next, ok := shellPath(args[i]); !ok {
+				dir = ""
+			} else if filepath.IsAbs(next) {
+				dir = next
 			} else if dir != "" {
-				dir = filepath.Join(dir, args[i])
+				dir, _ = shellJoin(dir, next)
 			}
 		case a == "-c":
 			i++
@@ -1050,12 +1065,17 @@ func (c scoutCheck) gitClone(args []string, dir string) string {
 		}
 		return c.cloneInto(dir)
 	}
-	dest := pos[1]
+	dest, ok := shellPath(pos[1])
+	if !ok {
+		return ruleScoutGit
+	}
 	if !filepath.IsAbs(dest) {
 		if dir == "" || c.st.moved {
 			return ruleScoutGit
 		}
-		dest = filepath.Join(dir, dest)
+		if dest, ok = shellJoin(dir, dest); !ok {
+			return ruleScoutGit
+		}
 	}
 	return c.cloneInto(dest)
 }
