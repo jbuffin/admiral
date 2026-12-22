@@ -140,7 +140,10 @@ func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 		if !d.lastTools {
 			return d.endTurn(l, at), true
 		}
+	case "session.start", "session.resume":
+		clear(d.asking) // a prompt a killed Copilot left open is gone
 	case "session.shutdown":
+		clear(d.asking)
 		return d.endTurn(l, at), true
 	case "abort", "session.error":
 		return d.abort(l, at), true

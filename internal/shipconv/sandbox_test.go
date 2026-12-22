@@ -106,7 +106,12 @@ func TestACopilotPermissionPromptReadsAsAwaitingApprovalUntilItCompletes(t *test
 	line := func(kind, data string) string {
 		return `{"type":"permission.` + kind + `","id":"p-` + kind + `","timestamp":"2026-01-02T03:04:08.000Z","data":{"requestId":"r1",` + data + `}}` + "\n"
 	}
-	appendTo(t, path, line("requested", `"permissionRequest":{"toolCallId":"a-subagents-call"}`))
+	requested := line("requested", `"permissionRequest":{"toolCallId":"a-subagents-call"}`)
+	appendTo(t, path, requested+`{"type":"session.resume","id":"p-resume","timestamp":"2026-01-02T03:04:09.000Z","data":{}}`+"\n")
+	if f.svc.ApprovalPending("pilot", "") {
+		t.Error("ApprovalPending = true after a resume left the prompt behind, want false")
+	}
+	appendTo(t, path, requested)
 	if !f.svc.ApprovalPending("pilot", "") {
 		t.Error("ApprovalPending = false with a permission prompt open, want true")
 	}
