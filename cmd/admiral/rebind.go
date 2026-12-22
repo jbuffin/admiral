@@ -116,10 +116,12 @@ type openConn struct {
 }
 
 func (c *openConn) Close() error {
+	// Closed first, so whoever no longer finds it in open finds the port let go.
+	err := c.Conn.Close()
 	c.owner.mu.Lock()
 	delete(c.owner.open, c)
 	c.owner.mu.Unlock()
-	return c.Conn.Close()
+	return err
 }
 
 // CloseWrite keeps net/http's graceful close, which it finds by this method.

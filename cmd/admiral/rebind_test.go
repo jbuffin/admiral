@@ -226,9 +226,15 @@ func openLive(t *testing.T, port string) {
 	if _, err := io.WriteString(c, "GET /live HTTP/1.1\r\nHost: admiral\r\n\r\n"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := bufio.NewReader(c).ReadString('\n'); err != nil {
+	r := bufio.NewReader(c)
+	if _, err := r.ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}
+	// Close on the server's close, as a browser does: a half-closed connection still holds the port on Windows.
+	go func() {
+		_, _ = io.Copy(io.Discard, r)
+		_ = c.Close()
+	}()
 }
 
 // wantServed asks the port of addr over a new connection to loopback.
