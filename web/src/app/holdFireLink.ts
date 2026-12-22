@@ -3,7 +3,7 @@ import { call, fetchFleetHoldFire, setFleetHoldFire } from './api';
 import { activeFleetAddress } from './fleets';
 import type { HoldFireState } from './routines';
 import { offlineStation } from './shipsLink';
-import { fleetRef, type FleetAddress, type LocalFleet } from './fleetAddress';
+import { fleetApi, fleetRef, type FleetAddress } from './fleetAddress';
 
 export const holdFire = signal<{ fleet: string; state: HoldFireState } | null>(null);
 
@@ -15,9 +15,9 @@ export async function refreshHoldFire(address: FleetAddress | undefined): Promis
   if (mine === seq && r.ok) holdFire.value = { fleet: fleetRef(address), state: r.data };
 }
 
-/** Turns this fleet's switch, or the all-fleets one, on or off, then reads the state back; the error text when refused. */
+/** Turns this fleet's switch, or its station's all-fleets one, on or off, then reads the state back; the error text when refused. */
 export async function setHoldFire(address: FleetAddress, scope: 'fleet' | 'all', on: boolean): Promise<string> {
-  const r = scope === 'all' ? await call('POST', `/hold-fire/${on ? 'on' : 'off'}`) : await setFleetHoldFire(address, on);
+  const r = scope === 'all' ? await call('POST', fleetApi(address, `/hold-fire/${on ? 'on' : 'off'}`)) : await setFleetHoldFire(address, on);
   await refreshHoldFire(address);
   return r.ok ? '' : r.error;
 }
@@ -44,17 +44,16 @@ export function watchHoldFire() {
   };
 }
 
-/** What the last Stop all worker-launched stopped, as the page says it; a null fleet is this station's all-fleets stop. */
-export const stopResult = signal<{ fleet: string | null; text: string } | null>(null);
+/** What the last Stop all worker-launched stopped, as the page says it; a null fleet is an all-fleets stop, on `station` (this station when unset). */
+export const stopResult = signal<{ fleet: string | null; station?: string; text: string } | null>(null);
 
-/** Stops this fleet's live worker-launched ships, or every fleet's, then reads the state back; the error text when refused or a ship would not stop. */
-export async function stopWorkerShips(address: LocalFleet, scope: 'fleet' | 'all'): Promise<string> {
-  const fleet = address.key;
-  const base = scope === 'all' ? '' : `/fleets/${encodeURIComponent(fleet)}`;
-  const r = await call<{ stopped: string[]; failed: string[] }>('POST', `${base}/worker-ships/stop`);
+/** Stops this fleet's live worker-launched ships, or every fleet's on its station, then reads the state back; the error text when refused or a ship would not stop. */
+export async function stopWorkerShips(address: FleetAddress, scope: 'fleet' | 'all'): Promise<string> {
+  const base = scope === 'all' ? '' : `/fleets/${encodeURIComponent(address.key)}`;
+  const r = await call<{ stopped: string[]; failed: string[] }>('POST', fleetApi(address, `${base}/worker-ships/stop`));
   await refreshHoldFire(address);
   if (!r.ok) return r.error;
   const n = r.data.stopped.length;
-  stopResult.value = { fleet: scope === 'all' ? null : fleetRef(address), text: `Stopped ${n} ${n === 1 ? 'ship' : 'ships'}` };
+  stopResult.value = { fleet: scope === 'all' ? null : fleetRef(address), station: address.station, text: `Stopped ${n} ${n === 1 ? 'ship' : 'ships'}` };
   return r.data.failed.length ? `Could not stop ${r.data.failed.join(', ')}.` : '';
 }

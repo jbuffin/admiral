@@ -1,5 +1,4 @@
 import { Button } from './Button';
-import { OnlyThere } from './OnlyThere';
 import { unreadableSteps, type CommodoreOutcome } from './commodoreOutcome';
 import { commodoreAction, commodoreNote, type SkillsAnswer } from './launchForm';
 
@@ -17,12 +16,12 @@ interface Props {
   run: CommodoreRun | null;
   /** What the last good run came to. */
   note: CommodoreOutcome | null;
-  /** Set on another station's fleet, where only that station can install. */
-  station?: string;
   onRun: (action: 'install' | 'update') => void;
+  /** Why the dock's station can't be asked right now. */
+  reason?: string;
 }
 
-export function LaunchCommodoreOffer({ commodore, run, note: done, station, onRun }: Props) {
+export function LaunchCommodoreOffer({ commodore, run, note: done, onRun, reason }: Props) {
   const busy = run?.status === 'running' || run?.status === 'refreshing';
   const note = commodoreNote(commodore);
   const action = commodoreAction(commodore.state);
@@ -36,7 +35,7 @@ export function LaunchCommodoreOffer({ commodore, run, note: done, station, onRu
       ) : null}
       {action ? (
         <div>
-          {station ? <OnlyThere label={label} station={station} /> : <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} onClick={() => onRun(action)} />}
+          <Button label={label} busyLabel={action === 'install' ? 'Installing Commodore…' : 'Updating…'} busy={busy} reason={reason} onClick={() => onRun(action)} />
         </div>
       ) : null}
       <CommodoreRunNotes run={run} note={done} />

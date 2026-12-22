@@ -25,6 +25,8 @@ export interface CommodoreAsk {
   fleet: string;
   /** The label of the button the words send the engineer back to, where it is not the launch dialog's. */
   button?: string;
+  /** The name of the other station the dock is on; unset for this station's. */
+  station?: string;
 }
 
 /** The answer to a run that worked. */
@@ -137,6 +139,7 @@ export function commodoreSucceeded(ask: CommodoreAsk, done: CommodoreDone): Comm
 /** Words for a run that did not answer 200: refused, failed, or never reached Admiral. */
 export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, { ok: false }>): CommodoreOutcome {
   const { action, harness, fleet } = ask;
+  const machine = ask.station ?? 'this machine';
   const name = harnessName(harness);
   const again = `press ${ask.button ?? button(action)} again`;
   const byHand = r.commands?.length ? { commandsLabel: BY_HAND, commands: r.commands } : {};
@@ -259,7 +262,7 @@ export function commodoreFailed(ask: CommodoreAsk, r: Extract<Result<unknown>, {
     case 'no-executable':
       return {
         tone: 'problem',
-        what: `${name} isn't installed on this machine: Admiral found no ${harness} executable for this dock, so nothing was ${pastTense(action)}.`,
+        what: `${name} isn't installed on ${machine}: Admiral found no ${harness} executable for this dock, so nothing was ${pastTense(action)}.`,
         worry: `This is a real problem for this dock: it can't run ${name} at all until the executable is there.`,
         next: `Install ${name}, or point the dock at it with the command below, then ${again}.`,
         commandsLabel: 'To point the dock at it:',

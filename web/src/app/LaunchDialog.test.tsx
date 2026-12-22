@@ -34,6 +34,8 @@ const noCrew: CrewAnswer = { members: [], warnings: [], errors: [] };
 
 // The body of every install or update posted since the last serve().
 let commodorePosts: Record<string, unknown>[] = [];
+// Every install or update relayed to another station since the last serve().
+let relayedCommodorePosts: { station: string; body: Record<string, unknown> }[] = [];
 
 // The path of every launch posted, and every call relayed to another station, since the last serve().
 let launchPaths: string[] = [];
@@ -50,6 +52,7 @@ interface Remote {
   skills?: (harness: string) => Response | Promise<Response>;
   crew?: () => Response;
   ships?: () => Response;
+  commodore?: (body: Record<string, unknown>) => Response | Promise<Response>;
   load?: () => Response;
   hang?: boolean;
 }
@@ -75,6 +78,7 @@ const idle = () => json({ cpuPercent: 1, ramPercent: 2, memoryPressure: 1, ssdPe
 function serve(routes: Routes = {}) {
   const posts: Record<string, unknown>[] = [];
   commodorePosts = [];
+  relayedCommodorePosts = [];
   launchPaths = [];
   accepted = [];
   riskReads = 0;
@@ -90,6 +94,12 @@ function serve(routes: Routes = {}) {
       if (route === '/station/load') return (routes.load ?? idle)();
       const loadOf = route.match(/^\/stations\/([0-9a-f]{32})\/load$/)?.[1];
       if (loadOf) return ((loadOf === SELF ? routes.load : routes.remote?.[loadOf]?.load) ?? idle)();
+      const installAt = route.match(/^\/stations\/([0-9a-f]{32})\/launch-orders\/commodore$/)?.[1];
+      if (installAt && init.method === 'POST') {
+        const body = JSON.parse(init.body as string) as Record<string, unknown>;
+        relayedCommodorePosts.push({ station: installAt, body });
+        return (routes.remote?.[installAt]?.commodore ?? (() => json({ state: 'ok' })))(body);
+      }
       const across = route.match(/^\/stations\/([0-9a-f]{32})\/(?:(?:launch-orders|fleet-launch(?=\/dirs))\/(station|dirs|skills|crew)|(ships|fleet-launch|campaigns\/[^/]+\/launch))$/);
       if (across) {
         const [, station, list, ships] = across as unknown as [string, string, keyof Remote | undefined, string | undefined];
@@ -2360,16 +2370,67 @@ test("another station as home does not redirect a hand launch in another station
 });
 
 test.each([
-  ['missing', 'Install Commodore'],
-  ['outdated', 'Update'],
-] as const)("in another station's fleet a %s Commodore is offered off with its reason, and nothing is installed", async (state, name) => {
-  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state } }) }) } });
+  ['missing', 'Install Commodore', 'install'],
+  ['outdated', 'Update', 'update'],
+] as const)("in another station's fleet a %s Commodore is installed or updated on that station's dock", async (state, name, action) => {
+  let now: SkillsAnswer = { ...farSkills, commodore: { found: false, name: 'commodore', state } };
+  serve({
+    remote: {
+      [STUDIO]: studio({
+        skills: () => json(now),
+        commodore: () => {
+          now = { ...farSkills, commodore: { found: true, name: 'commodore', state: 'ok' } };
+          return json({ state: 'ok' });
+        },
+      }),
+    },
+  });
   open(undefined, studioFleet);
   const offer = await screen.findByRole('button', { name });
-  expect(offer.getAttribute('aria-disabled')).toBe('true');
+  expect(offer.getAttribute('aria-disabled')).not.toBe('true');
   fireEvent.click(offer);
-  await waitFor(() => expect(onlyThere().length).toBeGreaterThan(0));
+  await waitFor(() => expect(relayedCommodorePosts).toEqual([{ station: STUDIO, body: { fleet: 'zulu', harness: 'claude', action } }]));
+  await waitFor(() => expect(screen.queryByRole('button', { name })).toBeNull());
+  expect(onlyThere()).toEqual([]);
   expect(commodorePosts).toEqual([]);
+});
+
+test("a local install in flight is not this station's dock's: the same fleet key and harness on another station starts its own install there", async () => {
+  let finish!: () => void;
+  const held = new Promise<void>((r) => (finish = r));
+  serve({
+    skills: () => json(missing),
+    commodore: () => held.then(() => json(failedInstall, 502)),
+    remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } }) }) },
+  });
+  const { view } = open();
+  fireEvent.click(await screen.findByRole('button', { name: 'Install Commodore' }));
+  await screen.findByRole('button', { name: /Installing/ });
+  expect(commodorePosts).toHaveLength(1);
+
+  view.rerender(<LaunchForm fleet={studioFleet} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  const remote = await screen.findByRole('button', { name: 'Install Commodore' });
+  expect(remote.getAttribute('aria-busy')).not.toBe('true');
+  expect(screen.queryByRole('button', { name: /Installing/ })).toBeNull();
+  expect(dialogText()).not.toContain('claude plugin install failed');
+  fireEvent.click(remote);
+  await waitFor(() => expect(relayedCommodorePosts).toEqual([{ station: STUDIO, body: { fleet: 'zulu', harness: 'claude', action: 'install' } }]));
+
+  finish();
+});
+
+test("another station that drops after its skills were read is not asked to install", async () => {
+  serve({ remote: { [STUDIO]: studio({ skills: () => json({ ...farSkills, commodore: { found: false, name: 'commodore', state: 'missing' } }) }) } });
+  onTestFinished(() => {
+    offline.value = {};
+  });
+  open(undefined, studioFleet);
+  await screen.findByRole('button', { name: 'Install Commodore' });
+  offline.value = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Install Commodore' }).getAttribute('aria-disabled')).toBe('true'));
+  fireEvent.click(screen.getByRole('button', { name: 'Install Commodore' }));
+  expect(screen.getByRole('tooltip').textContent).toMatch(/ is offline$/);
+  expect(relayedCommodorePosts).toEqual([]);
 });
 
 test("in another station's fleet an unknown Commodore version keeps its note", async () => {

@@ -339,5 +339,5 @@ export function stopAllLabel(count: number | undefined, scope: 'fleet' | 'all'):
 }
 
 /** The confirm text for Stop all worker-launched. */
-export const stopAllConfirm = (scope: 'fleet' | 'all') =>
-  `Stops every ship an outside event started in ${scope === 'all' ? 'every fleet' : 'this fleet'}. Their clones stay, so Undo and Promote still work.`;
+export const stopAllConfirm = (scope: 'fleet' | 'all', station?: string) =>
+  `Stops every ship an outside event started in ${scope === 'all' ? `every fleet${station ? ` on ${station}` : ''}` : 'this fleet'}. Their clones stay, so Undo and Promote still work.`;

@@ -49,11 +49,12 @@ test("copies another station's standing orders to that station's other fleets, a
   expect(server.count(`GET /api/v1/stations/${STUDIO}/config`)).toBeGreaterThan(configReads);
 });
 
-test("offers only the fleet's Hold fire on another station's fleet", async () => {
+test("switches the fleet's and the all-fleets Hold fire on another station's fleet at that station", async () => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   const server = stubServer();
   server.answers[`${REMOTE}/hold-fire`] = { global: { on: false }, fleet: { on: false }, worker_ships: 0, all_worker_ships: 0 };
   server.answers[`${REMOTE}/hold-fire/on`] = {};
+  server.answers[`/api/v1/stations/${STUDIO}/hold-fire/on`] = {};
   await boot(`/app/routines?fleet=${AWAY}`);
   const { watchHoldFire } = await import('./holdFireLink');
   onTestFinished(watchHoldFire());
@@ -62,11 +63,31 @@ test("offers only the fleet's Hold fire on another station's fleet", async () =>
   const toggle = (name: string) => screen.getByRole('switch', { name }) as HTMLButtonElement;
   await vi.waitFor(() => expect(toggle('Hold fire').disabled).toBe(false));
 
-  expect(toggle('Hold fire, all fleets').disabled).toBe(true);
-  expect(screen.getAllByText('Only on Studio itself').length).toBeGreaterThan(0);
+  expect(toggle('Hold fire, all fleets').disabled).toBe(false);
+  expect(screen.queryByText('Only on Studio itself')).toBeNull();
   fireEvent.click(toggle('Hold fire, all fleets'));
+  await vi.waitFor(() => expect(server.count(`POST /api/v1/stations/${STUDIO}/hold-fire/on`)).toBe(1));
+  // Both switches share one busy flag, so the second waits for the first to settle.
+  await vi.waitFor(() => expect(toggle('Hold fire').disabled).toBe(false));
   fireEvent.click(toggle('Hold fire'));
   await vi.waitFor(() => expect(server.count(`POST ${REMOTE}/hold-fire/on`)).toBe(1));
+  expect(server.sent.filter((r) => r.startsWith('POST /api/v1/hold-fire'))).toEqual([]);
+});
+
+test("turns the all-fleets Hold fire off on another station's fleet at that station", async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.answers[`${REMOTE}/hold-fire`] = { on: true, global: { on: true }, fleet: { on: false }, worker_ships: 0, all_worker_ships: 0 };
+  server.answers[`/api/v1/stations/${STUDIO}/hold-fire/off`] = {};
+  await boot(`/app/routines?fleet=${AWAY}`);
+  const { watchHoldFire } = await import('./holdFireLink');
+  onTestFinished(watchHoldFire());
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  const all = () => screen.getByRole('switch', { name: 'Hold fire, all fleets' }) as HTMLButtonElement;
+  await vi.waitFor(() => expect(all().getAttribute('aria-checked')).toBe('true'));
+  fireEvent.click(all());
+  await vi.waitFor(() => expect(server.count(`POST /api/v1/stations/${STUDIO}/hold-fire/off`)).toBe(1));
   expect(server.sent.filter((r) => r.startsWith('POST /api/v1/hold-fire'))).toEqual([]);
 });
 
@@ -85,7 +106,7 @@ test.each([
   const all = () => screen.getByRole('switch', { name: 'Hold fire, all fleets' }) as HTMLButtonElement;
   await vi.waitFor(() => expect((screen.getByRole('switch', { name: 'Hold fire' }) as HTMLButtonElement).disabled).toBe(false));
 
-  expect(all().disabled).toBe(true);
+  expect(all().disabled).toBe(false);
   expect(all().getAttribute('aria-checked')).toBe(String(on));
   await vi.waitFor(() => expect(document.querySelector('.holdfire-banner span')?.textContent ?? null).toEqual(said && expect.stringContaining(said)));
 });

@@ -43,6 +43,8 @@ func fleetCalls() []fleetCall {
 		get("fleets/their-work/routine-drafts/d1"),
 
 		get("fleets/their-work/hold-fire"), act("fleets/their-work/hold-fire/on"), act("fleets/their-work/hold-fire/off"),
+		act("fleets/their-work/worker-ships/stop"), act("hold-fire/on"), act("hold-fire/off"), act("worker-ships/stop"),
+		post("launch-orders/commodore"),
 
 		get("fleets/their-work/standing-orders"), put("fleets/their-work/standing-orders"),
 		post("fleets/their-work/standing-orders/draft"), post("fleets/their-work/standing-orders/copy"),
@@ -249,7 +251,8 @@ func TestARouteOutsideTheFleetTableNeverReachesTheStation(t *testing.T) {
 		{http.MethodPost, "fleets/their-work/campaign-drafts", `{}`},
 		{http.MethodPost, "chat/questions", `{}`},
 		{http.MethodPost, "chat/notes", `{}`},
-		{http.MethodPost, "hold-fire/on", ""},
+		{http.MethodGet, "worker-ships/stop", ""},
+		{http.MethodPost, "hold-fire/pause", ""},
 	} {
 		rec := bd.send(t, c.method, fleetPath(bID, c.path), c.body)
 		if rec.Code != http.StatusNotFound && rec.Code != http.StatusMethodNotAllowed {
@@ -359,6 +362,9 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "fleets/w/crew/members/ada/share", `{}`},
 		{http.MethodGet, "fleets/w/crew/published/ada", ""},
 		{http.MethodDelete, "fleets/w/crew/published/ada", `{}`},
+		{http.MethodPost, "fleets/w/worker-ships/stop", ""},
+		{http.MethodPost, "worker-ships/stop", ""},
+		{http.MethodPost, "launch-orders/commodore", `{}`},
 	} {
 		t.Run(c.method+" "+c.path, func(t *testing.T) {
 			t.Parallel()
@@ -466,5 +472,38 @@ func TestAnOrderLaunchInAnotherStationsFleetReadsItsDirs(t *testing.T) {
 	got := calledWith(t, b)
 	if got == nil || got.method != http.MethodPost || got.path != "/api/v1/launch-orders/dirs" || got.body != body {
 		t.Errorf("the station got %+v, want the dirs read with the order", got)
+	}
+}
+
+// Setting a switch is a file write, so it gets the short timeout; only the stops, which end ships one by one, are slow.
+func TestAHoldFireSwitchOnAnotherStationUsesTheShortTimeout(t *testing.T) {
+	t.Parallel()
+	for _, path := range []string{"hold-fire/on", "hold-fire/off", "fleets/w/hold-fire/on"} {
+		t.Run(path, func(t *testing.T) {
+			t.Parallel()
+			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+			wantError(t, bd.send(t, http.MethodPost, fleetPath(bID, path), ""), http.StatusGatewayTimeout)
+		})
+	}
+}
+
+func TestTheHoldFireStopAndCommodoreRoutesAreNotRelayedForAStationCaller(t *testing.T) {
+	t.Parallel()
+	for _, c := range []fleetCall{
+		{http.MethodPost, "hold-fire/on", ""},
+		{http.MethodPost, "hold-fire/off", ""},
+		{http.MethodPost, "worker-ships/stop", ""},
+		{http.MethodPost, "fleets/w/worker-ships/stop", ""},
+		{http.MethodPost, "launch-orders/commodore", `{}`},
+	} {
+		t.Run(c.method+" "+c.path, func(t *testing.T) {
+			t.Parallel()
+			b := okStation(t)
+			bd := newBoard(t, b)
+			wantError(t, bd.send(t, c.method, fleetPath(bID, c.path), c.body, "X-Test-Station", aID), http.StatusForbidden)
+			b.none(t)
+			bd.bystander.none(t)
+			wantNoLocal(t, bd)
+		})
 	}
 }
