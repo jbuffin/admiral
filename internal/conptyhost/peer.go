@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -23,6 +24,12 @@ const (
 )
 
 // peer is one connection. One goroutine writes it, so frames never interleave and no pane waits on a slow reader.
+type typing struct {
+	queue    *inputQueue
+	entry    *entry
+	canceled chan struct{}
+}
+
 type peer struct {
 	host    *Host
 	conn    net.Conn
@@ -32,9 +39,12 @@ type peer struct {
 	once    sync.Once
 	running sync.WaitGroup
 
+	// unread counts the answers waiting for room, so a peer that reads none cannot pile them up.
+	unread atomic.Int32
+
 	mu sync.Mutex
-	// typing is closed, per request, to give up an input call that is still waiting.
-	typing map[uint64]chan struct{}
+	// typing holds, per request, the input call that is still waiting.
+	typing map[uint64]typing
 
 	// Guarded by host.mu.
 	subscribed bool
@@ -55,7 +65,7 @@ type event struct {
 
 func newPeer(h *Host, conn net.Conn) *peer {
 	return &peer{host: h, conn: conn, replies: make(chan []byte, queuedReplies), wake: make(chan struct{}, 1),
-		gone: make(chan struct{}), typing: map[uint64]chan struct{}{}}
+		gone: make(chan struct{}), typing: map[uint64]typing{}}
 }
 
 func (p *peer) hangUp() {
@@ -227,6 +237,10 @@ func (p *peer) reply(msg any) {
 		p.hangUp()
 		return
 	}
+	if p.unread.Add(1) > queuedIDs {
+		p.hangUp()
+	}
+	defer p.unread.Add(-1)
 	select {
 	case p.replies <- body:
 	case <-p.gone:
@@ -323,26 +337,27 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 	}
 	canceled := make(chan struct{})
 	p.mu.Lock()
-	p.typing[id] = canceled
+	p.typing[id] = typing{target.input, e, canceled}
 	p.mu.Unlock()
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
+		var failed error
 		select {
 		case <-e.done:
+			failed = e.err
 		case <-target.done:
 		case <-canceled:
-			target.input.drop(e)
 		case <-p.gone:
 			target.input.drop(e)
 			return
 		}
 		p.mu.Lock()
-		if p.typing[id] == canceled {
+		if p.typing[id].canceled == canceled {
 			delete(p.typing, id)
 		}
 		p.mu.Unlock()
-		p.answer(id, none, nil)
+		p.answer(id, none, failed)
 	}()
 }
 
@@ -350,9 +365,20 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 func (p *peer) cancel(id uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if canceled, waiting := p.typing[id]; waiting {
+	if call, waiting := p.typing[id]; waiting {
+		// Here, not in the call's goroutine: the next request must find its place free.
+		call.queue.drop(call.entry)
 		delete(p.typing, id)
-		close(canceled)
+		close(call.canceled)
+	}
+}
+
+// dropTyping takes out every call a connection that went away left unstarted.
+func (p *peer) dropTyping() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, call := range p.typing {
+		call.queue.drop(call.entry)
 	}
 }
 

@@ -1,8 +1,12 @@
 package conptyhost
 
 import (
+	"errors"
+	"fmt"
+	"os"
 	"slices"
 	"sync"
+	"syscall"
 )
 
 // What may wait for one pane's program, the call being written included.
@@ -16,6 +20,7 @@ type entry struct {
 	data    []byte
 	started bool
 	done    chan struct{} // closed once written, or once the program has turned it away
+	err     error         // why the program did not take it; read only after done
 }
 
 // inputQueue is what waits to be typed into one pane, in the order the host took it.
@@ -81,7 +86,9 @@ func (p *pane) write() {
 		}
 		for e := p.input.next(); e != nil; e = p.input.next() {
 			// A program that has closed its input takes nothing, as a dead one does.
-			_, _ = p.proc.Write(e.data)
+			if _, err := p.proc.Write(e.data); err != nil && !errors.Is(err, syscall.EPIPE) && !errors.Is(err, os.ErrClosed) {
+				e.err = fmt.Errorf("the pane did not take the input: %w", err)
+			}
 			p.input.mu.Lock()
 			p.input.remove(e)
 			p.input.mu.Unlock()

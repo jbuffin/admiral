@@ -80,6 +80,7 @@ func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 	defer h.wg.Done()
 	defer context.AfterFunc(ctx, p.hangUp)()
 	defer func() {
+		p.dropTyping()
 		p.hangUp()
 		p.running.Wait()
 		h.mu.Lock()
