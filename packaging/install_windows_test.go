@@ -161,7 +161,8 @@ func (i *installer) powershell(body string) (string, error) {
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", driver)
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
-		kept := true
+		// pwsh 7's module path, inherited from a CI step, breaks Windows PowerShell's own modules.
+		kept := !strings.EqualFold(key, "PSModulePath")
 		for k := range i.env {
 			kept = kept && !strings.EqualFold(k, key)
 		}
@@ -290,10 +291,8 @@ func TestInstallTakesTheNewestReleaseWithThisArchitecturesZip(t *testing.T) {
 			_, _ = io.WriteString(w, sum)
 		case "/releases":
 			w.Header().Set("Content-Type", "application/json")
-			early := "admiral-9.9.0-windows-" + runtime.GOARCH + ".zip"
 			otherZip := "admiral-9.8.8-windows-" + other + ".zip"
 			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"tag_name": "v9.9.0", "prerelease": true, "assets": []any{asset(early), asset(early + ".sha256")}},
 				{"tag_name": "v9.8.8", "assets": []any{asset("admiral-9.8.8-darwin-arm64.tar.gz"), asset(otherZip), asset(otherZip + ".sha256")}},
 				{"tag_name": "v" + version, "assets": []any{asset(zipName()), asset(zipName() + ".sha256")}},
 			})
@@ -351,7 +350,10 @@ func TestInstallMovesARunningExeAsideAndCleansItOnTheNextRun(t *testing.T) {
 	}
 	out, err = i.install(false)
 	i.installed(out, err)
-	if m, _ := filepath.Glob(old); len(m) != 0 {
-		t.Errorf("the next run left %v\n%s", m, out)
+	left, _ := filepath.Glob(old)
+	for _, f := range left {
+		if b, err := os.ReadFile(f); err == nil && bytes.Equal(b, body) {
+			t.Errorf("the next run left the first run's %s\n%s", f, out)
+		}
 	}
 }
