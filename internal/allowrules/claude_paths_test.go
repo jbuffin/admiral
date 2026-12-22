@@ -51,15 +51,12 @@ func TestEveryFileSpelledAnotherWayIsRefused(t *testing.T) {
 	}
 }
 
-// A glob that skips the top-level files may be proposed or refused, but not for a reason that is untrue of it.
-func TestAGlobThatSkipsTopLevelFilesIsNotSaidToAllowEveryFile(t *testing.T) {
+// A glob that skips the top-level files is not said to allow every file.
+func TestAGlobThatSkipsTopLevelFilesIsSaidToNameNothing(t *testing.T) {
 	for _, content := range []string{"*/*", "*/**"} {
-		_, refused := Candidates([]Prompt{claude("a", "1", "Edit", content)}, nil, home)
-		for _, r := range refused {
-			if r.Reason == "it would allow every file" {
-				t.Errorf("%s: refused as allowing every file", content)
-			}
-		}
+		t.Run(content, func(t *testing.T) {
+			refusedFor(t, claude("a", "1", "Edit", content), "it names no file or folder")
+		})
 	}
 }
 

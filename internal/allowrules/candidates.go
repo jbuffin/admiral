@@ -240,7 +240,7 @@ func copilotRules(rec permlog.Record, at place) ([]drawn, string) {
 		}
 		return out, ""
 	case "write":
-		if c.Prompt == "path" {
+		if c.PromptKind == "path" {
 			return nil, "Copilot asks for the folder first, and no write rule answers that"
 		}
 		// A relative write(name) would match that name in every directory. The never list speaks first.

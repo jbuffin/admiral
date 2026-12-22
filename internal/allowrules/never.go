@@ -90,9 +90,10 @@ var neverList = slices.Concat(
 	// PowerShell cmdlets with their default aliases, and Windows programs, judged on every platform.
 	nv(NeverDelete, "remove-item", "del", "erase", "rd", "ri"),
 	nv(NeverNetwork, "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "certutil", "bitsadmin", "winget"),
-	nv(NeverInterpreter, "invoke-expression", "iex", "start-process", "saps", "start", "cmd", "wsl"),
-	nv(NeverOutside, "set-content", "sc", "robocopy"),
-	nv(NeverSecret, "cmdkey"),
+	nv(NeverInterpreter, "invoke-expression", "iex", "invoke-command", "icm", "start-process", "saps", "start", "cmd", "wsl"),
+	nv(NeverOutside, "set-content", "sc", "robocopy", "copy-item", "cpi", "copy", "move-item", "mi", "move",
+		"rename-item", "rni", "new-item", "ni", "out-file", "add-content", "clear-content"),
+	nv(NeverSecret, "cmdkey", "get-content", "gc", "select-string", "sls"),
 	nv(NeverWiring, "set-executionpolicy", "reg", "schtasks", "icacls"),
 )
 
@@ -158,8 +159,13 @@ func refuseShell(r shellRule, at place) string {
 		if why := refusePathWord(w, at); why != "" {
 			return why
 		}
-		if strings.ContainsAny(w, `/\`) && respelled(w) {
-			return refusedSpelling + w
+		if !strings.ContainsAny(w, `/\`) {
+			continue
+		}
+		for _, s := range otherSpellings(w) {
+			if why := refusePathWord(s, at); why != "" {
+				return why
+			}
 		}
 	}
 	return ""
@@ -297,7 +303,17 @@ func admiralPath(p string, at place) admiralPlace {
 	if err != nil {
 		return admiralOther
 	}
-	head, tail := splitGlob(p)
+	got := placeOf(p, "*?[", home, at)
+	// A [ may be a folder's own name, a junction included, so the path is also read without it as a glob.
+	if got != admiralOther && strings.Contains(p, "[") {
+		got = max(got, placeOf(p, "*?", home, at))
+	}
+	return got
+}
+
+// placeOf is admiralPath for one reading of p: globs are the characters that make a segment a glob.
+func placeOf(p, globs, home string, at place) admiralPlace {
+	head, tail := splitGlob(p, globs)
 	if tail != "" {
 		// A UNC glob is refused before anything on the share is opened.
 		if len(filepath.VolumeName(p)) > 2 {

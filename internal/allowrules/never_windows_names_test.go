@@ -19,6 +19,8 @@ func TestPowerShellCmdletsAliasesAndWindowsProgramsAreRefused(t *testing.T) {
 		"Start-Process", "saps", "start",
 		"Set-Content", "sc",
 		"Set-ExecutionPolicy",
+		"Get-Content", "gc", "Select-String", "sls", "Copy-Item", "cpi", "copy", "Move-Item", "mi", "move",
+		"Out-File", "Add-Content", "Clear-Content", "New-Item", "ni", "Rename-Item", "rni", "Invoke-Command", "icm",
 		"cmd", "wsl", "certutil", "bitsadmin", "reg", "schtasks", "icacls", "robocopy", "winget", "cmdkey",
 		"REMOVE-ITEM", "reg.exe", "REG.EXE",
 	} {
