@@ -6,9 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
+	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 // minHostProtocol is the oldest host the server can still launch and watch ships through.
@@ -26,6 +29,8 @@ type pipeClient struct {
 	mu      sync.Mutex
 	nextID  uint64
 	pending map[uint64]chan map[string]json.RawMessage
+	// events takes each pushed message, on the reader goroutine, so all of them are applied before a later synced completes its call.
+	events func(map[string]json.RawMessage)
 }
 
 // newPipeClient says hello on conn; ctx bounds the handshake alone.
@@ -103,6 +108,9 @@ func (c *pipeClient) call(ctx context.Context, op string, params, result any) er
 		return err
 	}
 	frame, err := pipeproto.Frame(pipeproto.KindJSON, body)
+	if errors.Is(err, pipeproto.ErrTooLarge) {
+		return &LimitError{Msg: fmt.Sprintf("the request is too large to send to the session host: %d bytes and at most %d fit", len(body), pipeproto.MaxPayload)}
+	}
 	if err != nil {
 		return err
 	}
@@ -174,6 +182,7 @@ func replyError(reply map[string]json.RawMessage) error {
 	if err := json.Unmarshal(raw, &e); err != nil {
 		return fmt.Errorf("sessionhost: the host's error cannot be read: %w", err)
 	}
+	message := cleanMessage(e.Message)
 	var sentinel error
 	switch e.Code {
 	case pipeproto.CodeNoSession:
@@ -182,14 +191,36 @@ func replyError(reply map[string]json.RawMessage) error {
 		sentinel = ErrPaneGone
 	case pipeproto.CodePaneDead:
 		sentinel = ErrPaneDead
+	case pipeproto.CodeSessionExists:
+		sentinel = ErrSessionExists
 	case pipeproto.CodeUnknownOp:
 		sentinel = ErrHostOutdated
 	case pipeproto.CodeLimit:
-		return &LimitError{Msg: e.Message}
+		return &LimitError{Msg: message}
 	default:
-		return errors.New("sessionhost: " + e.Message)
+		return errors.New("sessionhost: " + message)
 	}
-	return fmt.Errorf("%w: %s", sentinel, e.Message)
+	if message == "" {
+		return sentinel
+	}
+	return fmt.Errorf("%w: %s", sentinel, message)
+}
+
+// maxMessage bounds how much of a host's words one error carries.
+const maxMessage = 4 << 10
+
+// cleanMessage keeps a host's words from steering a terminal or a log.
+func cleanMessage(s string) string {
+	s = strings.ToValidUTF8(s[:min(len(s), maxMessage)], "")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r):
+			return ' '
+		case textsafe.Hidden(r) || unicode.Is(unicode.Cf, r):
+			return -1
+		}
+		return r
+	}, s)
 }
 
 func (c *pipeClient) write() {
@@ -212,6 +243,15 @@ func (c *pipeClient) read() {
 		if err != nil {
 			c.lose(err)
 			return
+		}
+		if raw, pushed := reply["event"]; pushed && string(raw) != `"`+pipeproto.EventSynced+`"` {
+			c.mu.Lock()
+			events := c.events
+			c.mu.Unlock()
+			if events != nil {
+				events(reply)
+			}
+			continue
 		}
 		var id uint64
 		if json.Unmarshal(reply["id"], &id) != nil {
@@ -237,3 +277,18 @@ func (c *pipeClient) lose(cause error) {
 }
 
 func (c *pipeClient) close() { c.lose(net.ErrClosed) }
+
+func (c *pipeClient) onEvents(events func(map[string]json.RawMessage)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = events
+}
+
+func (c *pipeClient) lost() bool {
+	select {
+	case <-c.done:
+		return true
+	default:
+		return false
+	}
+}

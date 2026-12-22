@@ -26,6 +26,10 @@ const (
 	CodeLimit      = "limit"
 	CodeUnknownOp  = "unknown_op"
 	CodeBadRequest = "bad_request"
+
+	CodeSessionExists = "session_exists"
+	// CodeFailed is any other refusal; only the message says what it was.
+	CodeFailed = "failed"
 )
 
 // Error is the error field of a reply.
