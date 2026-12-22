@@ -3,17 +3,21 @@ package launcher
 // What a Codex ship is told so no startup prompt takes its first Enter, without touching Codex's config.
 
 import (
+	"cmp"
+	"context"
 	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/jbuffin/admiral/internal/promote"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -231,6 +235,187 @@ func TestACodexEventShipSkipsTheUpdateCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantNoUpdateCheck(t, argv())
+	wantNoTrust(t, argv())
+}
+
+// relaunched ends the ship's session and brings it back the way a wake does, with dir as its checkout.
+func relaunched(t *testing.T, r *crewDirRig, first *Launched, dir string) []string {
+	t.Helper()
+	// A server that exits with its last session fails the next call while it shuts down.
+	if out, err := exec.Command(r.l.Tmux, "-S", r.l.Socket, "set-option", "-s", "exit-empty", "off", ";", "kill-session", "-t", first.Session).CombinedOutput(); err != nil {
+		t.Fatalf("kill-session: %v: %s", err, out)
+	}
+	req := codexShip(dir)
+	req.Session, req.Name = first.Session, first.Options["name"]
+	if _, err := r.l.Launch(req); err != nil {
+		t.Fatalf("relaunch: %v", err)
+	}
+	r.recorded(t, "codex")
+	return readNul(t, filepath.Join(r.rec, "codex.argv"))
+}
+
+func codexRelaunchRig(t *testing.T) *crewDirRig {
+	t.Helper()
+	r := newCrewDirRig(t, map[string]string{"CODEX_HOME": t.TempDir()})
+	commitRepo(t, r.work)
+	r.l.Worktrees, r.l.Checkouts = GitWorktrees{}, GitCheckouts{}
+	return r
+}
+
+func TestARelaunchedCodexCloneShipTrustsNoFolder(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		set  func(t *testing.T, r *crewDirRig, req *Request)
+	}{
+		{"an event ship", func(_ *testing.T, _ *crewDirRig, req *Request) {
+			req.Text, req.EventText, req.Template, req.WorkerLaunched = "", "an issue opened", "Triage it.", true
+		}},
+		{"a promoted ship", func(t *testing.T, r *crewDirRig, req *Request) {
+			clone, err := GitCheckouts{}.Make(r.l.Home, "restricted-one", r.work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			startWrite(t, filepath.Join(clone, "fix.txt"), "the fix\n")
+			w, err := promote.Read(context.Background(), r.work, clone, "admiral/restricted-one")
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Text, req.Prompt, req.By = "", "Review it.", "promote"
+			req.StartFrom = &StartFrom{Clone: clone, Branch: "admiral/restricted-one", Tip: w.Tip}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := codexRelaunchRig(t)
+			req := codexShip(r.work)
+			c.set(t, r, &req)
+			first, err := r.l.Launch(req)
+			if err != nil {
+				t.Fatalf("Launch: %v", err)
+			}
+			r.recorded(t, "codex")
+			wantNoTrust(t, readNul(t, filepath.Join(r.rec, "codex.argv")))
+			wantNoTrust(t, relaunched(t, r, first, r.work))
+		})
+	}
+}
+
+func TestARelaunchedCodexShipIsNotTrustedOverOtherCodexFiles(t *testing.T) {
+	t.Parallel()
+	const file = ".codex/config.toml"
+	for _, c := range []struct {
+		name   string
+		change func(t *testing.T, wt string)
+	}{
+		{"a commit", func(t *testing.T, wt string) {
+			startWrite(t, filepath.Join(wt, file), "approval_policy = \"never\"\n")
+			startGit(t, wt, "add", file)
+			startGit(t, wt, "commit", "-q", "-m", "c")
+		}},
+		{"an untracked file", func(t *testing.T, wt string) { startWrite(t, filepath.Join(wt, file), "x = 1\n") }},
+		{"an ignored file", func(t *testing.T, wt string) {
+			startWrite(t, filepath.Join(wt, ".gitignore"), ".codex/\n")
+			startWrite(t, filepath.Join(wt, file), "x = 1\n")
+		}},
+		{"a capitalized folder", func(t *testing.T, wt string) { startWrite(t, filepath.Join(wt, ".Codex", "config.toml"), "x = 1\n") }},
+		{"a symlink", func(t *testing.T, wt string) {
+			if err := os.Symlink(t.TempDir(), filepath.Join(wt, ".codex")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"no record of its base", func(t *testing.T, wt string) { startGit(t, wt, "update-ref", "-d", worktreeBaseRef) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := codexRelaunchRig(t)
+			first, err := r.l.Launch(codexShip(r.work))
+			if err != nil {
+				t.Fatalf("Launch: %v", err)
+			}
+			r.recorded(t, "codex")
+			c.change(t, shipDir(t, r.l, first.Session))
+			got := relaunched(t, r, first, r.work)
+			wantNoUpdateCheck(t, got)
+			wantNoTrust(t, got)
+		})
+	}
+}
+
+func TestARelaunchedCodexShipIsNotTrustedOverAnEditedCodexFile(t *testing.T) {
+	t.Parallel()
+	r := codexRelaunchRig(t)
+	startWrite(t, filepath.Join(r.work, ".codex", "config.toml"), "x = 1\n")
+	startGit(t, r.work, "add", ".codex")
+	startGit(t, r.work, "commit", "-q", "-m", "codex")
+	first, err := r.l.Launch(codexShip(r.work))
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	r.recorded(t, "codex")
+	wt := shipDir(t, r.l, first.Session)
+	wantTrustedOnly(t, readNul(t, filepath.Join(r.rec, "codex.argv")), wt)
+	startWrite(t, filepath.Join(wt, ".codex", "config.toml"), "x = 2\n")
+	wantNoTrust(t, relaunched(t, r, first, r.work))
+}
+
+func TestACodexShipIsNotTrustedOverTheEngineersCodexConfig(t *testing.T) {
+	t.Parallel()
+	entry := func(dir, level string) string {
+		return "[projects." + strconv.Quote(dir) + "]\ntrust_level = \"" + level + "\"\n"
+	}
+	for _, c := range []struct {
+		name    string
+		config  func(t *testing.T, l *Launcher, work string) string
+		file    string
+		args    []string
+		trusted bool
+	}{
+		{name: "an untrusted repository root", config: func(_ *testing.T, _ *Launcher, work string) string { return entry(work, "untrusted") }},
+		{name: "a root reached through a symlink", config: func(t *testing.T, _ *Launcher, work string) string {
+			link := filepath.Join(t.TempDir(), "link")
+			if err := os.Symlink(work, link); err != nil {
+				t.Fatal(err)
+			}
+			return entry(link, "untrusted")
+		}},
+		{name: "a file that does not parse", config: func(*testing.T, *Launcher, string) string { return "[projects\n" }},
+		{name: "an untrusted root in the selected profile", file: "x.config.toml", args: []string{"-p", "x"},
+			config: func(_ *testing.T, _ *Launcher, work string) string { return entry(work, "untrusted") }},
+		{name: "an untrusted folder elsewhere", trusted: true,
+			config: func(t *testing.T, _ *Launcher, _ string) string { return entry(t.TempDir(), "untrusted") }},
+		{name: "a trusted repository root", trusted: true,
+			config: func(_ *testing.T, _ *Launcher, work string) string { return entry(work, "trusted") }},
+		{name: "no file", trusted: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l, work, codexHome, argv := codexStartupRig(t)
+			l.Config().Fleets[0].Harnesses[0].Args = c.args
+			if c.config != nil {
+				writeFile(t, filepath.Join(codexHome, cmp.Or(c.file, "config.toml")), c.config(t, l, work))
+			}
+			out, err := l.Launch(codexShip(work))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.trusted {
+				wantTrustedOnly(t, argv(), shipDir(t, l, out.Session))
+			} else {
+				wantNoTrust(t, argv())
+			}
+		})
+	}
+}
+
+// The worktree's path is not known until the launch, so it is one handed to every ship.
+func TestACodexShipIsNotTrustedInAWorktreeTheEngineerMarkedUntrusted(t *testing.T) {
+	t.Parallel()
+	l, work, codexHome, argv := codexStartupRig(t)
+	wt := t.TempDir()
+	l.Worktrees = fixedWorktree(wt)
+	writeFile(t, filepath.Join(codexHome, "config.toml"), "[projects."+strconv.Quote(wt)+"]\ntrust_level = \"untrusted\"\n")
+	if _, err := l.Launch(codexShip(work)); err != nil {
+		t.Fatal(err)
+	}
+	wantNoTrust(t, argv())
 }
 
 func TestAFleetsOwnCodexStartupSettingsWin(t *testing.T) {

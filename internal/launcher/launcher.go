@@ -731,8 +731,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			}
 		}()
 		if wt != "" {
+			checkout := req.Dir
 			req.Dir = wt
-			if req.Harness == "codex" && !codexSets(argv, "projects") {
+			if req.Harness == "codex" && !codexSets(argv, "projects") &&
+				codexMayTrust(env, argv, checkout, wt, req.Session != "") {
 				argv = append(argv, codexTrustFlags(wt)...)
 			}
 			if localOnly {
