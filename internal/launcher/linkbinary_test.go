@@ -21,7 +21,7 @@ func TestAdmiralBinaryIsNamedForThePlatform(t *testing.T) {
 func fakeAdmiral(t *testing.T, contents string) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "admiral.exe")
-	if err := os.WriteFile(path, []byte(contents), 0o700); err != nil {
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return path
