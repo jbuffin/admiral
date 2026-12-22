@@ -171,8 +171,14 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'
 func (i *installer) powershell(body string) (string, error) {
 	i.t.Helper()
 	driver := i.write("driver.ps1", "$ErrorActionPreference = 'Stop'\r\n"+body+"\r\n")
+	return i.run("-File", driver)
+}
+
+// run starts Windows PowerShell with args in the installer's environment.
+func (i *installer) run(args ...string) (string, error) {
+	i.t.Helper()
 	cmd := exec.CommandContext(context.Background(), filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
-		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", driver)
+		append([]string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"}, args...)...)
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
 		// pwsh 7's module path, inherited from a CI step, breaks Windows PowerShell's own modules.
@@ -253,6 +259,11 @@ func TestInstallPipedToIexRefusesAnElevatedShellAndLeavesItOpen(t *testing.T) {
 	out, err = i.powershell("try { & " + quote(i.script) + " } catch { Write-Output \"refused: $_\" }")
 	if err != nil || !strings.Contains(out, "refused: ") {
 		t.Fatalf("& install.ps1 elevated: %v, want a thrown refusal\n%s", err, out)
+	}
+	// -File is the other way to run it, and must not pass for dot-sourcing.
+	out, err = i.run("-File", i.script)
+	if err == nil || !strings.Contains(strings.ToLower(out), "administrator") {
+		t.Fatalf("powershell -File install.ps1 elevated: %v, want a refusal\n%s", err, out)
 	}
 	i.wroteNothing()
 }
@@ -364,7 +375,7 @@ func TestInstallTakesTheNewestReleaseWithThisArchitecturesZip(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			otherZip := "admiral-9.8.8-windows-" + other + ".zip"
 			_ = json.NewEncoder(w).Encode([]map[string]any{
-				{"tag_name": "v9.8.8", "assets": []any{asset("admiral-9.8.8-darwin-arm64.tar.gz"), asset(otherZip), asset(otherZip + ".sha256")}},
+				{"tag_name": "v9.8.8", "body": strings.Repeat("notes ", 1<<19), "assets": []any{asset("admiral-9.8.8-darwin-arm64.tar.gz"), asset(otherZip), asset(otherZip + ".sha256")}},
 				{"tag_name": "v" + version, "assets": []any{asset(zipName()), asset(zipName() + ".sha256")}},
 			})
 		default:

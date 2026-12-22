@@ -74,7 +74,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is in progress: releases don't carry Windows zips yet, and there is no Windows service. In a PowerShell that is not elevated:
+Windows support is in progress: releases don't carry Windows zips yet, ships don't run yet, and there is no Windows service. In a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
@@ -88,7 +88,7 @@ Set these first, as in `$env:PREFIX='D:\Admiral'`:
 - `ADMIRAL_VERSION`: picks a release.
 - `ADMIRAL_ZIP`: installs a zip you already have; its `.sha256` file goes beside it.
 
-Start Admiral with `admiral` in a terminal. To upgrade, run the script again with the same `PREFIX`, then restart Admiral. A running `admiral.exe` is renamed aside, and a later run deletes it.
+Start the server with `admiral` in a terminal. To upgrade, run the script again with the same `PREFIX`, then restart Admiral. A running `admiral.exe` is renamed aside, and a later run deletes it.
 
 ## Upgrade a Homebrew install from the app
 

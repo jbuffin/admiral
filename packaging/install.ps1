@@ -37,8 +37,12 @@ function Find-Zip($arch) {
     $list = $env:ADMIRAL_RELEASES_URL
     if (-not $list) { $list = 'https://api.github.com/repos/jbuffin/admiral/releases?per_page=100' }
     # Never releases/latest/download: the newest release may not carry Windows.
-    # Assigned first: 5.1 pipes the whole array as one object.
-    $releases = Invoke-RestMethod -Uri $list -UseBasicParsing -UserAgent 'Admiral-install.ps1'
+    $text = (Invoke-WebRequest -Uri $list -UseBasicParsing -UserAgent 'Admiral-install.ps1').Content
+    # Not Invoke-RestMethod: 5.1 leaves a list over 2 MB as one unparsed string.
+    Add-Type -AssemblyName System.Web.Extensions
+    $json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $json.MaxJsonLength = [int]::MaxValue
+    $releases = $json.DeserializeObject($text)
     foreach ($release in $releases) {
         if ($release.draft -or $release.prerelease) { continue }
         $name = "admiral-$($release.tag_name -replace '^v')-windows-$arch.zip"
