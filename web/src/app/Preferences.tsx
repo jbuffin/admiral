@@ -15,7 +15,7 @@ import { HarnessCapabilities } from './HarnessCapabilities';
 import { LimitsPage } from './LimitsPage';
 import { AllowRulesPage } from './AllowRulesPage';
 import { OrderSources } from './OrderSources';
-import { GitHubPage, githubSource } from './GitHubPage';
+import { GitHubPage, useGitHubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 import type { Fleet } from './api';
 import { fleetAddress, fleetAddressOf, localFleet, refOf, type LocalFleet } from './fleetAddress';
@@ -68,6 +68,15 @@ function navFleets(ref: string | null): Fleet[] {
   return [...fleets.value.filter(isOwn), ...away.filter((f, i) => away.findIndex((x) => refOf(x) === refOf(f)) === i)];
 }
 
+function GitHubNavLink({ fleet, current }: { fleet: Fleet; current: boolean }) {
+  const src = useGitHubSource(fleetAddress(fleet));
+  return (
+    <NavLink path={githubPath(refOf(fleet))} current={current} dot={needsSignIn(src) ? { label: 'not signed in' } : undefined}>
+      GitHub
+    </NavLink>
+  );
+}
+
 function PreferencesNav({ current, page }: { current: string; page: PreferencesPage }) {
   return (
     <nav class="prefs-nav" aria-label="Preferences">
@@ -110,13 +119,7 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
             <NavLink path={chatSettingsPath(ref)} current={here && page === 'admiralbot'}>
               AdmiralBot
             </NavLink>
-            {own ? (
-              <NavLink path={githubPath(f.key)} current={here && page === 'github'} dot={needsSignIn(githubSource(f.key)) ? { label: 'not signed in' } : undefined}>
-                GitHub
-              </NavLink>
-            ) : (
-              <NavOnlyThere station={f.station!}>GitHub</NavOnlyThere>
-            )}
+            <GitHubNavLink fleet={f} current={here && page === 'github'} />
             <NavLink path={sourcesPath(ref)} current={here && page === 'sources'}>
               Plugin sources
             </NavLink>
@@ -243,7 +246,7 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
                 {fleet.name} fleet
               </p>
-              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : <GitHubPage key={fleet.key} fleet={fleet} />}
+              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : page === 'github' ? <GitHubPage key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : <HarnessCapabilities key={fleet.key} fleet={fleet} />}
             </>
           ) : away ? (
             <>

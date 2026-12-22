@@ -20,14 +20,14 @@ const WHERES: { where: Where; label: string }[] = [
 const COUNT_DELAY_MS = 400;
 
 /** The match count of a search, asked once it has held still; an answer for an older search never shows. */
-function useCount(sourceKey: string, search: string, ask: boolean): Count | 'counting' | undefined {
+function useCount(station: string | undefined, sourceKey: string, search: string, ask: boolean): Count | 'counting' | undefined {
   const [count, setCount] = useState<Count | 'counting'>();
   useEffect(() => {
     if (!ask) return setCount(undefined);
     setCount('counting');
     const ctl = new AbortController();
     const timer = setTimeout(() => {
-      void countSearch({ key: sourceKey }, search, ctl.signal).then((r) => {
+      void countSearch({ station, key: sourceKey }, search, ctl.signal).then((r) => {
         const outcome = countOutcome(r);
         if (!ctl.signal.aborted && outcome) setCount(outcome);
       });
@@ -36,7 +36,7 @@ function useCount(sourceKey: string, search: string, ask: boolean): Count | 'cou
       ctl.abort();
       clearTimeout(timer);
     };
-  }, [sourceKey, search, ask]);
+  }, [station, sourceKey, search, ask]);
   return count;
 }
 
@@ -82,7 +82,7 @@ function LabelField({ name, addName, onCommit, autoFocus }: { name: string; addN
 }
 
 /** The card that makes a view, or with `view` edits that one: the same fields and checks, filled from the view. */
-export function ViewCard({ sourceKey, view, error, onSave, onCancel }: { sourceKey: string; view?: { title: string; query: string }; error?: string; onSave: (title: string, query: string) => Promise<boolean>; onCancel: () => void }) {
+export function ViewCard({ station, sourceKey, view, error, onSave, onCancel }: { station?: string; sourceKey: string; view?: { title: string; query: string }; error?: string; onSave: (title: string, query: string) => Promise<boolean>; onCancel: () => void }) {
   const [start] = useState(() => {
     if (!view) return { presetId: 'needs-my-review', draft: { state: viewPreset('needs-my-review').state } as Draft, name: viewPreset('needs-my-review').name };
     const d = draftOf(view.query);
@@ -104,7 +104,7 @@ export function ViewCard({ sourceKey, view, error, onSave, onCancel }: { sourceK
   const pr = state.show === 'pr';
   const search = shownSearch(draft).trim();
   const tooLong = searchBytes(search) > MAX_SEARCH_BYTES;
-  const count = useCount(sourceKey, search, completeSearch(draft, presetId));
+  const count = useCount(station, sourceKey, search, completeSearch(draft, presetId));
   const canAdd = canAddView(draft, presetId, name);
 
   const choose = (id: string, label?: string) => {

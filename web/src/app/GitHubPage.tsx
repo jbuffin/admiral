@@ -1,37 +1,76 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { checkConnection, countSearch, fetchRepos, fetchSettings, saveSource, type Connection, type Fleet, type Repos, type Source } from './api';
+import { checkConnection, countSearch, fetchRepos, fetchSettings, fetchSources, saveSource, type Connection, type Fleet, type Repos, type Source } from './api';
 import { Actions, Button } from './Button';
 import { addLabel, BUILTIN_VIEWS, checkedWords, countOutcome, type Count, editView, forSave, HOT_LABEL_DEFAULTS, inOrder, intervalLabel, intervalOptions, isBuiltin, isRemovable, needsSignIn, onKey, plainWords, removeLabel, removeView, renameView, searchOf, setHidden, titleOf, viewKey, type ViewEntry } from './githubViews';
 import { useFocusOnOpen } from './hooks/focus';
+import { usePollUntil } from './hooks/poll';
 import { arranged, gripKey, pressGrip } from './gripReorder';
 import { addView } from './newView';
+import { fleetAddress, fleetRef, refOf, type FleetAddress } from './fleetAddress';
+import { activeFleetRef, sourcesOn } from './fleets';
+import { offlineStation } from './shipsLink';
 import { fleetPath, go } from './router';
+import { otherStation } from './shipAddress';
+import { relayReason, stationName } from './stations';
 import { CopyCommand } from './CopyCommand';
-import { sources } from './shipsLink';
 import { ViewCard } from './ViewCard';
 import { installCommand, the } from './platform';
 
-const gitHubOf = (fleetKey: string): Source | undefined => sources.value.find((s) => s.fleet === fleetKey && s.plugin === 'github');
+// The live feed holds only the fleet open on a station, so another station's fleet that isn't the open one is read from the station.
+const readApart = (fleet: FleetAddress): string | undefined => {
+  const station = otherStation(fleet);
+  return station && !offlineStation(station) && activeFleetRef.value !== fleetRef(fleet) ? station : undefined;
+};
+const read = signal<Record<string, Source[]>>({});
+
+const gitHubOf = (fleet: FleetAddress): Source | undefined => {
+  const station = readApart(fleet);
+  const list = station ? (read.value[station] ?? []) : sourcesOn(fleet).list;
+  return list.find((s) => s.fleet === fleet.key && s.plugin === 'github');
+};
+
+/** `githubSource`, reading the station's sources first when the fleet isn't the open one. */
+export function useGitHubSource(fleet: FleetAddress) {
+  const station = readApart(fleet);
+  const held = !!relayReason(station);
+  usePollUntil(
+    async (isLive) => {
+      const r = await fetchSources(station!);
+      if (isLive() && r.ok) read.value = { ...read.value, [station!]: r.data };
+      return true;
+    },
+    [station],
+    { everyMs: 0, active: !!station && !held },
+  );
+  return githubSource(fleet);
+}
 
 // A check or a refused search answers with a newer connection than the stream's last push; the later one wins.
 const checked = signal<Record<string, Connection>>({});
 const stamp = (c?: Connection) => (c?.checked_at ? Date.parse(c.checked_at) : 0);
 
-export function connectionFor(src: Source | undefined): Connection | undefined {
+// Two stations can each have a source of the same key.
+const checkedKey = (station: string | undefined, key: string) => `${station ?? ''}/${key}`;
+
+export function connectionFor(src: Source | undefined, station?: string): Connection | undefined {
   if (!src) return undefined;
-  const mine = checked.value[src.key];
+  const mine = checked.value[checkedKey(station, src.key)];
   return mine && stamp(mine) > stamp(src.connection) ? mine : src.connection;
 }
 
 /** The source behind a fleet's GitHub page, its connection read through the newest answer. */
-export function githubSource(fleetKey: string): (Source & { connection?: Connection }) | undefined {
-  const src = gitHubOf(fleetKey);
-  return src ? { ...src, connection: connectionFor(src) } : undefined;
+export function githubSource(fleet: FleetAddress): (Source & { connection?: Connection }) | undefined {
+  const src = gitHubOf(fleet);
+  return src ? { ...src, connection: connectionFor(src, otherStation(fleet)) } : undefined;
 }
 
+// Another station chose these lines, so only a plain `gh auth` line becomes a command to copy.
+const PLAIN_GH_AUTH = /^gh auth [\w .:@=-]+$/;
+
 function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { fleet: Fleet; src: Source; settings: Record<string, unknown> | null; put: (patch: Record<string, unknown>) => Promise<boolean>; error?: string; onCheck: () => void }) {
-  const c = connectionFor(src);
+  const station = otherStation(fleet);
+  const c = connectionFor(src, station);
   const [switching, setSwitching] = useState(false);
   const [editing, setEditing] = useState(false);
   const [checkError, setCheckError] = useState('');
@@ -39,8 +78,8 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
   const accountField = useRef<HTMLInputElement>(null);
   const check = async () => {
     setCheckError('');
-    const r = await checkConnection({ key: src.key });
-    if (r.ok) checked.value = { ...checked.value, [src.key]: r.data };
+    const r = await checkConnection({ station, key: src.key });
+    if (r.ok) checked.value = { ...checked.value, [checkedKey(station, src.key)]: r.data };
     else setCheckError(r.error);
     onCheck();
   };
@@ -50,6 +89,10 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
   };
   const host = c?.host ?? 'github.com';
   const signedOut = c?.state === 'signed_out' || c?.state === 'gh_missing';
+  // The install command is for this machine's package manager, so another station's gets the link.
+  const installHere = station ? null : installCommand('gh');
+  // Another station's own fix already says how to install gh there.
+  const theirInstall = !!station && c?.state === 'gh_missing' && c.fix.some((cmd) => /\binstall\b/.test(cmd));
   return (
     <section class="gh-section" aria-labelledby="gh-connection">
       <h2 class="h2" id="gh-connection">
@@ -63,14 +106,20 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
               <span class="dot err" aria-hidden="true" /> Not signed in to {host}
             </p>
             <p class="note">Orders is empty for {fleet.name}.</p>
-            <p class="note">Run this in a terminal on {the()}, then check again.</p>
-            {c.fix.map((cmd) => (
-              <CopyCommand key={cmd} command={cmd} />
-            ))}
-            {c.state === 'signed_out' || !installCommand('gh') ? (
+            <p class="note">Run this in a terminal on {station ? stationName(station) : the()}, then check again.</p>
+            {c.fix.map((cmd) =>
+              station && !PLAIN_GH_AUTH.test(cmd) ? (
+                <p class="note" key={cmd}>
+                  {cmd}
+                </p>
+              ) : (
+                <CopyCommand key={cmd} command={cmd} />
+              ),
+            )}
+            {(c.state === 'signed_out' || !installHere) && !theirInstall ? (
               <>
                 <p class="note">No gh yet? Install it first.</p>
-                {installCommand('gh') ? <CopyCommand command={installCommand('gh')!} /> : <p class="note">See cli.github.com for how to install it.</p>}
+                {installHere ? <CopyCommand command={installHere} /> : <p class="note">See cli.github.com for how to install it.</p>}
               </>
             ) : null}
           </>
@@ -87,7 +136,12 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
             <p class="note">
               {host} · through the gh CLI · token checked {checkedWords(c.checked_at, Date.now())}
             </p>
-            {switching ? <CopyCommand command={`gh auth switch -h ${host}`} /> : null}
+            {switching ? (
+              <>
+                {station ? <p class="note">Run this in a terminal on {stationName(station)}.</p> : null}
+                <CopyCommand command={`gh auth switch -h ${host}`} />
+              </>
+            ) : null}
           </>
         ) : null}
         {c?.state === 'unreachable' ? (
@@ -133,12 +187,13 @@ function ConnectionSection({ fleet, src, settings, put, error, onCheck }: { flee
 }
 
 function ReposSection({ fleet, src }: { fleet: Fleet; src: Source }) {
+  const station = otherStation(fleet);
   const [repos, setRepos] = useState<Repos | null>(null);
   useEffect(() => {
     let live = true;
-    void fetchRepos({ key: src.key }).then((r) => live && r.ok && setRepos(r.data));
+    void fetchRepos({ station, key: src.key }).then((r) => live && r.ok && setRepos(r.data));
     return () => void (live = false);
-  }, [src.key]);
+  }, [station, src.key]);
   return (
     <section class="gh-section" aria-labelledby="gh-repos">
       <h2 class="h2" id="gh-repos">
@@ -169,11 +224,11 @@ function ReposSection({ fleet, src }: { fleet: Fleet; src: Source }) {
         )}
         <a
           class="gh-link"
-          href={fleetPath(fleet.key)}
+          href={fleetPath(refOf(fleet))}
           onClick={(e) => {
             if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
             e.preventDefault();
-            go(fleetPath(fleet.key), '');
+            go(fleetPath(refOf(fleet)), '');
           }}
         >
           Edit in Fleet
@@ -258,7 +313,7 @@ function ViewRow({ entry, k, keys, inert, count, error, editing, edit, reorder, 
   );
 }
 
-export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, reorder, onAdd, onEdit }: { sourceKey: string; views: ViewEntry[]; inert: boolean; counts: Record<string, Count>; errors: Record<string, string>; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void; onAdd: (title: string, query: string) => Promise<boolean>; onEdit: (key: string, title: string, query: string) => Promise<boolean> }) {
+export function ViewsSection({ station, sourceKey, views, inert, counts, errors, edit, reorder, onAdd, onEdit }: { station?: string; sourceKey: string; views: ViewEntry[]; inert: boolean; counts: Record<string, Count>; errors: Record<string, string>; edit: (key: string, change: (list: ViewEntry[], i: number) => ViewEntry[]) => void; reorder: (order: string[]) => void; onAdd: (title: string, query: string) => Promise<boolean>; onEdit: (key: string, title: string, query: string) => Promise<boolean> }) {
   const keys = views.map(viewKey);
   const shown = arranged('views', keys, (k) => k);
   // The open card: NEW_VIEW_AREA for New view, else the key of the view being edited.
@@ -307,6 +362,7 @@ export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, re
       {adding ? (
         <ViewCard
           key={NEW_VIEW_AREA}
+          station={station}
           sourceKey={sourceKey}
           error={errors[NEW_VIEW_AREA]}
           onSave={async (title, query) => {
@@ -320,6 +376,7 @@ export function ViewsSection({ sourceKey, views, inert, counts, errors, edit, re
       {editing && card ? (
         <ViewCard
           key={card}
+          station={station}
           sourceKey={sourceKey}
           view={{ title: titleOf(editing), query: searchOf(editing) ?? '' }}
           error={errors[card]}
@@ -406,8 +463,12 @@ type Snap = { settings: Record<string, unknown>; views: ViewEntry[] };
 type Op = { id: number; area: string; apply: (s: Snap) => Snap };
 
 export function GitHubPage({ fleet }: { fleet: Fleet }) {
-  const src = githubSource(fleet.key);
+  const address = fleetAddress(fleet);
+  const station = otherStation(fleet);
+  const src = useGitHubSource(address);
   const key = src?.key;
+  const why = relayReason(station);
+  const held = !!why;
   const [, redraw] = useState(0);
   const [counts, setCounts] = useState<Record<string, Count>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -426,15 +487,15 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
   const fail = (area: string, message: string) => setErrors((e) => ({ ...e, [area]: message }));
 
   useEffect(() => {
-    if (!key) return;
-    void fetchSettings({ key }).then((r) => {
+    if (!key || held) return;
+    void fetchSettings({ station, key }).then((r) => {
       if (!alive.current) return;
       if (!r.ok) return fail('page', r.error);
       const views = (r.data.settings.views as ViewEntry[] | undefined) ?? BUILTIN_VIEWS.map((b) => ({ id: b.id, builtin: true, hidden: false }));
       confirmed.current = { settings: r.data.settings, views };
       redraw((n) => n + 1);
     });
-  }, [key]);
+  }, [station, key, held]);
 
   const shown = confirmed.current ? pending.current.reduce((s, o) => o.apply(s), confirmed.current) : null;
 
@@ -450,7 +511,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
     const run = chain.current.then(async () => {
       if (!alive.current || !key || !confirmed.current) return false;
       const body = op.apply(confirmed.current);
-      const r = await saveSource({ key }, { settings: { ...body.settings, views: forSave(body.views) } });
+      const r = await saveSource({ station, key }, { settings: { ...body.settings, views: forSave(body.views) } });
       if (!alive.current) return false;
       pending.current = pending.current.filter((o) => o.id !== op.id);
       if (r.ok && confirmed.current) confirmed.current = op.apply(confirmed.current);
@@ -471,18 +532,18 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
     return enqueue(NEW_VIEW_AREA, (s) => ({ ...s, views: addView(s.views, title, query).map((e, i, all) => (i === all.length - 1 ? { ...e, fresh } : e)) }));
   };
 
-  const connected = connectionFor(src)?.state === 'connected';
-  const inert = needsSignIn(src && { connection: connectionFor(src) });
+  const connected = connectionFor(src, station)?.state === 'connected';
+  const inert = needsSignIn(src && { connection: connectionFor(src, station) });
   const views = shown?.views ?? [];
   const queries = [...new Set(views.filter((v) => !v.hidden).map(searchOf).filter((q): q is string => !!q))];
   const wanted = queries.join('\n');
   useEffect(() => {
-    if (!key || !connected) return;
+    if (!key || !connected || held) return;
     for (const q of queries) {
       const id = `${round}\n${q}`;
       if (asked.current.has(id)) continue;
       asked.current.add(id);
-      void countSearch({ key: key }, q).then((r) => {
+      void countSearch({ station, key }, q).then((r) => {
         if (!alive.current) return;
         const outcome = countOutcome(r);
         if (outcome && (r.ok || r.status === 422)) setCounts((c) => ({ ...c, [q]: outcome }));
@@ -497,11 +558,13 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
         }
       });
     }
-  }, [key, connected, wanted, round, retry, src?.views.length]);
+  }, [station, key, held, connected, wanted, round, retry, src?.views.length]);
 
   return (
     <>
-      {!src ? (
+      {why ? (
+        <p class="line">{why}.</p>
+      ) : !src ? (
         <p class="line">{fleet.name} has no GitHub source.</p>
       ) : (
         <>
@@ -515,7 +578,7 @@ export function GitHubPage({ fleet }: { fleet: Fleet }) {
           <ReposSection fleet={fleet} src={src} />
           {shown ? (
             <>
-              <ViewsSection sourceKey={src.key} views={views} inert={inert} counts={counts} errors={errors} edit={changeView} reorder={reorder} onAdd={addNewView} onEdit={editWhole} />
+              <ViewsSection station={station} sourceKey={src.key} views={views} inert={inert} counts={counts} errors={errors} edit={changeView} reorder={reorder} onAdd={addNewView} onEdit={editWhole} />
               {errors.views ? (
                 <p class="note error" role="alert">
                   {errors.views}

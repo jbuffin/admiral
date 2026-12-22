@@ -170,7 +170,7 @@ export function AddCampaign({ fleet, onClose }: { fleet: FleetAddress; onClose: 
             }}
           />
         ) : confirmed && local ? (
-          <ConfirmStep fleet={local.key} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(local, '') : undefined} />
+          <ConfirmStep fleet={local} start={confirmed} filed={filed} onFiled={setFiled} onClose={onClose} onBack={() => setStep('text')} onBusy={setBusy} onCreated={drafting?.known ? () => void saveDraftingSkill(local, '') : undefined} />
         ) : null}
       </div>
     </div>

@@ -190,7 +190,7 @@ export const fleetGone = computed(() => {
 // An offline station is neither read nor opened; its held config and sources stay for what the page still lists.
 const reachableStation = computed(() => (fleetGone.value ? null : activeStation.value));
 
-function sourcesOn(there: FleetAddress | null) {
+export function sourcesOn(there: FleetAddress | null) {
   const station = there?.station;
   if (!station || isLocal({ station })) return { list: sources.value, loaded: sourcesLoaded.value };
   // The live list is dropped on switching away and may be another fleet's, so offline reads what this fleet last sent.

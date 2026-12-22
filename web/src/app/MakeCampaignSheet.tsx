@@ -7,6 +7,7 @@ import { openCampaign } from './campaignsLink';
 import { Icon } from './Icon';
 import { accountForHost, campaignNote, createBody, createFailure, issuesHost, moveIssue, repoChoices, safeHref, type SheetIssue } from './makeCampaign';
 import { Sheet } from './Sheet';
+import { otherStation } from './shipAddress';
 
 interface Props {
   fleet: FleetAddress;
@@ -64,7 +65,7 @@ export function MakeCampaignSheet({ fleet, sourceKeys, issues: given, projects, 
 
   useEffect(() => {
     let live = true;
-    void Promise.all(sourceKeys.map(async (key) => ({ key, r: await fetchSettings({ key }) }))).then((all) => {
+    void Promise.all(sourceKeys.map(async (key) => ({ key, r: await fetchSettings({ station: otherStation(fleet), key }) }))).then((all) => {
       const found = accountForHost(
         all.flatMap(({ key, r }) => (r.ok ? [{ key, settings: r.data.settings }] : [])),
         host,

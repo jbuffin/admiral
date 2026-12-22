@@ -106,7 +106,7 @@ export function CampaignDraftBody({ entry, acting, fold, createWith }: { entry: 
   return (
     <div class="campaign-draft">
       <ConfirmStep
-        fleet={fleet}
+        fleet={{ station: entry.station, key: fleet }}
         start={{ title: d?.title ?? '', body: d?.body ?? '', drafted: { title: false, body: false }, note: '' }}
         filed={filed}
         onFiled={setFiled}

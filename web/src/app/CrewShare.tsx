@@ -2,7 +2,8 @@ import { useId, useRef, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
-import { type FleetAddress, type LocalFleet } from './fleetAddress';
+import { fleetRef, type FleetAddress } from './fleetAddress';
+import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
@@ -58,14 +59,15 @@ export function scanLine(scan: Scan, station?: string): string {
 }
 
 /** The link to the fleet's GitHub page, for a fleet that isn't connected. */
-export function ConnectGitHubLink({ fleet }: { fleet: LocalFleet }) {
+export function ConnectGitHubLink({ fleet }: { fleet: FleetAddress }) {
+  const path = githubPath(fleetRef(fleet));
   return (
     <a
-      href={githubPath(fleet.key)}
+      href={path + fleetSearch.value}
       onClick={(e) => {
         if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
         e.preventDefault();
-        go(githubPath(fleet.key), '');
+        go(path, fleetSearch.value);
       }}
     >
       Connect GitHub

@@ -6,7 +6,7 @@ import { CrewImport } from './CrewImport';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { Flag } from './Flag';
-import { fleetAddress, fleetRef, localFleet, type FleetAddress, type LocalFleet } from './fleetAddress';
+import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
@@ -604,7 +604,7 @@ function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member
   );
 }
 
-function Detail({ member, members, fleet, own, harness, docks, pageHarness, sharing, view, states, reload, afterUpdate, afterRename, afterDelete }: { member: CrewMember; members: CrewMember[]; fleet: FleetAddress; own: LocalFleet | null; harness: string; docks: Dock[]; pageHarness: string; sharing?: Fleet['crew_sharing']; view?: SharingView; states: UpdateStates | null; reload: () => Promise<void>; afterUpdate: () => Promise<void>; afterRename: (to: string) => Promise<void>; afterDelete: () => Promise<void> }) {
+function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, view, states, reload, afterUpdate, afterRename, afterDelete }: { member: CrewMember; members: CrewMember[]; fleet: FleetAddress; harness: string; docks: Dock[]; pageHarness: string; sharing?: Fleet['crew_sharing']; view?: SharingView; states: UpdateStates | null; reload: () => Promise<void>; afterUpdate: () => Promise<void>; afterRename: (to: string) => Promise<void>; afterDelete: () => Promise<void> }) {
   // The fleet prop is stale after a repo is created here, so the new repo is kept beside it.
   const [made, setMade] = useState('');
   const shareRepo = made || view?.crew_sharing.share_repo || sharing?.share_repo || '';
@@ -686,10 +686,10 @@ function Detail({ member, members, fleet, own, harness, docks, pageHarness, shar
           </>
         )}
       </Actions>
-      {own && sharing?.enabled && view && !view.connected && !builtIn ? (
+      {sharing?.enabled && view && !view.connected && !builtIn ? (
         <p class="note">
           Sharing needs GitHub.{' '}
-          <ConnectGitHubLink fleet={own} />
+          <ConnectGitHubLink fleet={fleet} />
         </p>
       ) : null}
       {unpublishing ? (
@@ -832,8 +832,6 @@ export function CrewPage(props: CrewProps) {
 }
 
 function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddress }) {
-  // Fleet GitHub Preferences are not relayed, so Connect GitHub shows only on this station's fleet.
-  const own = useMemo(() => localFleet(at), [at]);
   const [data, setData] = useState<CrewData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
@@ -1037,7 +1035,6 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 docks={fleet.docks}
                 pageHarness={pageHarness}
                 sharing={fleet.crew_sharing}
-                own={own}
                 view={view}
                 states={states}
                 reload={load}
