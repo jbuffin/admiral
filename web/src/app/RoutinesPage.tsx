@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, createRoutine, deleteRoutine, fetchRoutineDraft, fetchRoutineRuns, fetchRoutines, launchListsPath, saveRoutine, setRoutineOn, type DirsAnswer, type Fleet, type FleetCapabilities } from './api';
 import { Actions, Button } from './Button';
-import { capabilitiesFailed, capabilitiesOf, loadCapabilities } from './capabilities';
+import { capabilitiesFailedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import { describeCron } from './cron';
 import { fleetAddress, localFleet, refOf } from './fleetAddress';
 import { DescribeRoutine, openedDraft } from './FilingForms';
@@ -191,8 +191,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
   const [custom, setCustom] = useState(initial.launch.skill.kind === 'skill' ? initial.launch.skill.name : '');
   const hold = holdFire.value?.fleet === refOf(fleet) ? holdFire.value.state.on : false;
   const docks = autopilotDocks(caps, fleet.docks);
-  // Capabilities are read on this station only, so elsewhere there is nothing to wait for.
-  const noDocks = fleet.station ? onlyOn(fleet.station) : 'Loading docks…';
+  const noDocks = 'Loading docks…';
   const l = form.launch;
   const choices = eventChoices(fleetSources.value, fleetAddress(fleet));
   const groups = [...new Set(choices.map((c) => c.group))].map((g) => [g, choices.filter((c) => c.group === g)] as const);
@@ -499,7 +498,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
   const [drafted, setDrafted] = useState<{ form: RoutineForm; problem?: { field: RoutineField; message: string }; n: number } | null>(null);
   const caps: FleetCapabilities | undefined = capabilitiesOf(fleetAddress(fleet));
   const proposeNote = proposeOnlyNote(caps, normalizeLimits(fleet.limits));
-  const capsError = capabilitiesFailed.value && !caps && !fleetAddress(fleet).station ? "Could not load the fleet's capabilities." : '';
+  const capsError = capabilitiesFailedOf(fleet.station) && !caps ? "Could not load the fleet's capabilities." : '';
   const [runs, setRuns] = useState<RoutineRun[] | null>(null);
   const [version, setVersion] = useState(0);
   const [tripped, setTripped] = useState(false);
@@ -528,11 +527,11 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
     if (res.ok) stored(res.data);
     else setFailed(res.error);
   };
-  const loadCaps = () => void loadCapabilities();
+  const loadCaps = () => void loadCapabilities(fleet.station);
   useEffect(() => {
     void load();
     loadCaps();
-  }, [fleet.key]);
+  }, [fleet.key, fleet.station]);
   useEffect(() => {
     if (!creating) setDrafted(null);
   }, [creating]);
@@ -619,7 +618,7 @@ export function RoutinesPage({ fleet, id, creating, title, phone }: { fleet: Fle
               <>
                 {caps?.judge ? <JudgeLine judge={caps.judge} /> : null}
                 {fleet.docks.map((d) => (
-                  <MissingCapability key={d.harness} fleet={fleet.key} harness={d.harness} reason="Describing a routine needs a harness proven safe for judge calls." />
+                  <MissingCapability key={d.harness} fleet={fleetAddress(fleet)} harness={d.harness} reason="Describing a routine needs a harness proven safe for judge calls." />
                 ))}
               </>
             ) : (

@@ -41,9 +41,9 @@ beforeEach(() => {
   ordersFailures = 0;
   draft = undefined;
   copied = undefined;
-  capabilities.value = [];
-  capabilitiesLoaded.value = false;
-  capabilitiesFailed.value = false;
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
+  capabilitiesFailed.value = {};
   fleets.value = [zulu, alpha];
   history.replaceState(null, '', '/app/routines/standing-orders?fleet=zulu');
   vi.stubGlobal(

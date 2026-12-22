@@ -93,7 +93,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
     }
     if (r.status === 409) {
       setOffReason(r.reason ?? r.error);
-      void loadCapabilities();
+      void loadCapabilities(fleet.station);
       return;
     }
     setError(draftFailure(r));
@@ -425,7 +425,7 @@ export function DescribeRoutine({ fleet, onDrafted }: { fleet: Fleet; onDrafted:
     if (!live.current || key !== fleet.key) return;
     setBusy(false);
     if (!r.ok) {
-      if (r.status === 409) void loadCapabilities();
+      if (r.status === 409) void loadCapabilities(fleet.station);
       return setError(draftFailure(r));
     }
     const [form, problem] = openedDraft(r.data);

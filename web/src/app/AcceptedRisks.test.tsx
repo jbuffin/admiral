@@ -38,9 +38,9 @@ beforeEach(() => {
   unmount = putMergeToken();
   world = { platform: 'darwin', entries: [accepted()], withdraw: () => jsonOf(riskEntry()) };
   sent = [];
-  capabilities.value = [];
-  capabilitiesLoaded.value = false;
-  capabilitiesFailed.value = false;
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
+  capabilitiesFailed.value = {};
   checking.value = {};
   checkErrors.value = {};
   fleets.value = [{ key: 'zulu', name: 'Zulu', color: '#123456' }] as never;

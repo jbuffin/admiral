@@ -4,7 +4,7 @@ import { call, createCampaign, draftCampaign, fetchFleetRepos, fetchSettings, fe
 import { Button } from './Button';
 import type { Campaign } from './campaign';
 import { openCampaign } from './campaignsLink';
-import { capabilities, capabilitiesLoaded, loadCapabilities } from './capabilities';
+import { capabilitiesLoadedOf, capabilitiesOf, loadCapabilities } from './capabilities';
 import type { DraftingPick } from './draftingPick';
 import { draftingOff, MAX_PROSE_RUNES } from './filing';
 import type { LocalFleet } from './fleetAddress';
@@ -120,7 +120,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
       live.current = false;
     };
   }, []);
-  const judge = capabilities.value.find((f) => f.key === fleet.key)?.judge;
+  const judge = capabilitiesOf(fleet)?.judge;
   const plain = draftingOff(judge, refused);
   const size = runes(text);
   const tooLong = size > MAX_PROSE_RUNES;
@@ -198,7 +198,7 @@ export function TextStep({ fleet, text, onText, onBack, onConfirm, onBusy, pick,
             Launch drafting ship
           </Button>
         ) : (
-        <Button variant="primary" label={plain ? 'Next' : 'Draft'} busyLabel="Drafting" busy={busy} disabled={text.trim() === '' || tooLong || !capabilitiesLoaded.value || !!pick?.pending} onClick={() => void next()}>
+        <Button variant="primary" label={plain ? 'Next' : 'Draft'} busyLabel="Drafting" busy={busy} disabled={text.trim() === '' || tooLong || !capabilitiesLoadedOf() || !!pick?.pending} onClick={() => void next()}>
           {plain ? 'Next' : 'Draft'}
         </Button>
         )}

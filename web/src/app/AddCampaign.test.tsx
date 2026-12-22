@@ -11,7 +11,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { DirsAnswer, Fleet } from "./api";
 import { AddCampaign } from "./AddCampaign";
 import { TextStep } from "./NewCampaign";
-import { capabilities, capabilitiesLoaded } from "./capabilities";
+import { capabilities, capabilitiesLoaded, capabilitiesLoadedOf } from "./capabilities";
 import { campaignList } from "./campaignsLink";
 import { MAX_PROSE_RUNES } from "./filing";
 import { fleets } from "./fleets";
@@ -146,8 +146,8 @@ beforeEach(() => {
   ];
   sources = [github("github")];
   accounts = { github: { account: "octo-work" } };
-  capabilities.value = [];
-  capabilitiesLoaded.value = false;
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
   fleets.value = [];
   log = [];
   dirsBodies = [];
@@ -462,7 +462,7 @@ const choose = (sel: HTMLSelectElement, repo: string) => {
 };
 // The modal reads the judge's capabilities when the text step opens, so Draft or Next is settled by then.
 const settled = () =>
-  waitFor(() => expect(capabilitiesLoaded.value).toBe(true));
+  waitFor(() => expect(capabilitiesLoadedOf()).toBe(true));
 const toTextStep = async (typed = "pool work") => {
   await type(typed);
   await screen.findByRole("button", { name: /^Start a new campaign/ });

@@ -853,25 +853,21 @@ export interface FleetCapabilities {
 }
 export type CheckAnswer = HarnessCapabilities & { judge?: JudgeHarness };
 
-export async function fetchCapabilities(): Promise<FleetCapabilities[]> {
-  const res = await fetch(`${API}/harness-capabilities`);
-  if (!res.ok) throw new Error(`harness-capabilities: ${res.status}`);
-  const body = (await res.json()) as { fleets?: FleetCapabilities[] | null };
-  return (body.fleets ?? []).map((f) => ({ ...f, harnesses: f.harnesses ?? [] }));
+/** A station's harness capabilities, every fleet's; no station means this one. */
+export async function fetchCapabilities(station?: string): Promise<FleetCapabilities[]> {
+  const r = await call<{ fleets?: FleetCapabilities[] | null }>('GET', onStation(station, '/harness-capabilities'));
+  if (!r.ok) throw new Error(r.status ? `harness-capabilities: ${r.status}` : r.error);
+  return (r.data.fleets ?? []).map((f) => ({ ...f, harnesses: f.harnesses ?? [] }));
 }
 
+/** The longest a probe run can take on its station, which a browser wait must outlast. */
+const CHECK_TIMEOUT_MS = 35 * 60_000;
+
 /** Runs the probes and waits for them, which can take minutes. */
-export async function checkHarness(fleet: LocalFleet, harness: string): Promise<CheckAnswer> {
-  const res = await fetch(`${API}/harness-capabilities/check`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ fleet: fleet.key, harness }),
-  }).catch(() => {
-    throw new Error("Couldn't reach Admiral. Try again.");
-  });
-  const body = (await res.json().catch(() => ({}))) as CheckAnswer & { error?: string };
-  if (!res.ok) throw new Error(body.error || `check: ${res.status}`);
-  return body;
+export async function checkHarness(fleet: FleetAddress, harness: string): Promise<CheckAnswer> {
+  const r = await call<CheckAnswer>('POST', onStation(fleet.station, '/harness-capabilities/check'), { fleet: fleet.key, harness }, undefined, relayBudget(fleet, { timeoutMs: CHECK_TIMEOUT_MS }));
+  if (!r.ok) throw new Error(r.status ? r.error : "Couldn't reach Admiral. Try again.");
+  return r.data;
 }
 
 export interface UpdateStatus {

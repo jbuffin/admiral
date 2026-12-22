@@ -37,9 +37,9 @@ function NeedsJudge({ fleet }: { fleet: Fleet }) {
       {fleet.docks.map((d) => {
         const gap = judgeGap(current?.harnesses.find((h) => h.harness === d.harness));
         const name = harnessName(d.harness);
-        if (gap?.status === 'failed') return <MissingCapability key={d.harness} fleet={fleet.key} harness={d.harness} capability={gap.capability} />;
+        if (gap?.status === 'failed') return <MissingCapability key={d.harness} fleet={fleetAddress(fleet)} harness={d.harness} capability={gap.capability} />;
         const reason = gap ? `${gap.capability} has not been checked on ${name}.` : `Judge calls are not proven on ${name}.`;
-        return <MissingCapability key={d.harness} fleet={fleet.key} harness={d.harness} reason={reason} />;
+        return <MissingCapability key={d.harness} fleet={fleetAddress(fleet)} harness={d.harness} reason={reason} />;
       })}
     </section>
   );
@@ -158,8 +158,8 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   };
   useEffect(() => {
     void load();
-    void loadCapabilities();
-  }, [fleet.key]);
+    void loadCapabilities(fleet.station);
+  }, [fleet.key, fleet.station]);
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const save = async (only: 'checks' | 'guidance', nextChecks: string[], nextGuidance: string) => {
