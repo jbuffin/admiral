@@ -190,7 +190,7 @@ func TestARestartKeepsWhatWasViewedOfAStationNotYetConnected(t *testing.T) {
 	wantCounts(t, conn, 1, 0, "once it connects")
 }
 
-func TestAStationIsSentThisAdmiralsEntriesAloneAndTheClassicUIItsCount(t *testing.T) {
+func TestAStationIsSentThisAdmiralsEntriesIncludingItsOwnItemsAndTheClassicUIItsCount(t *testing.T) {
 	unpolled := ships.Ship{Session: "r", Status: "moored"}
 	boat := ships.Ship{Session: "c", Status: "underway", Crew: []ships.CrewBoat{{Name: "x", Status: "needs_you"}}}
 	admirals := question("2")
@@ -226,8 +226,8 @@ func TestAStationIsSentThisAdmiralsEntriesAloneAndTheClassicUIItsCount(t *testin
 	if err := json.Unmarshal([]byte(data), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Type != "attention" || m.Count != 3 || m.Badge != nil {
-		t.Errorf("a station was sent %s, want attention with count 3 and no badge", data)
+	if m.Type != "attention" || m.Count != 4 || m.Badge != nil {
+		t.Errorf("a station was sent %s, want attention with count 4 and no badge", data)
 	}
 	// One element per entry; the stop of unknown time has no key.
 	var entries []string
@@ -235,7 +235,7 @@ func TestAStationIsSentThisAdmiralsEntriesAloneAndTheClassicUIItsCount(t *testin
 		entries = append(entries, strings.Join(keys, ","))
 	}
 	slices.Sort(entries)
-	if want := []string{"", "crew:c/x", "item:q/1"}; !slices.Equal(entries, want) {
+	if want := []string{"", "crew:c/x", "item:_Admiral/2", "item:q/1"}; !slices.Equal(entries, want) {
 		t.Errorf("a station was sent entries %q, want %q", entries, want)
 	}
 	slices.Sort(m.Unread)

@@ -310,15 +310,7 @@ func (r *Relay) holdAttention(f *stationFeed, a *inbox.StationAttention) {
 	}
 }
 
-// admiralKey is whether a viewed key names an item Admiral made itself.
-func admiralKey(key string) bool {
-	rest, item := strings.CutPrefix(key, "item:")
-	session, _, _ := strings.Cut(rest, "/")
-	return item && strings.EqualFold(session, inbox.AdmiralSession)
-}
-
-// stationItems is an inbox message's items, each rewritten to name the station that sent it. Those Admiral made there
-// are left out, since no action on one is relayed.
+// stationItems is an inbox message's items, each rewritten to name the station that sent it.
 func (r *Relay) stationItems(data []byte, id string) ([]json.RawMessage, error) {
 	var m struct {
 		Items []map[string]json.RawMessage `json:"items"`
@@ -344,10 +336,6 @@ func (r *Relay) stationItems(data []byte, id string) ([]json.RawMessage, error) 
 	for _, item := range m.Items {
 		if item == nil {
 			return nil, errors.New("an item is not an object")
-		}
-		var session string
-		if json.Unmarshal(item["session"], &session) == nil && strings.EqualFold(session, inbox.AdmiralSession) {
-			continue
 		}
 		dropFoldedStation(item)
 		item["station"] = station
@@ -386,9 +374,7 @@ func (r *Relay) stationAttention(data []byte, id string) (*inbox.StationAttentio
 	if len(m.Entries) > items+ships || len(m.Unread) > 2*ships {
 		return nil, errors.New("it lists more than one station may have")
 	}
-	// Items left out of the Inbox are left out of the count.
-	entries := slices.DeleteFunc(m.Entries, func(keys []string) bool { return slices.ContainsFunc(keys, admiralKey) })
-	return &inbox.StationAttention{Station: id, Count: len(entries), Entries: entries, Unread: m.Unread}, nil
+	return &inbox.StationAttention{Station: id, Count: len(m.Entries), Entries: m.Entries, Unread: m.Unread}, nil
 }
 
 func (r *Relay) maxMessage() int64 { return cmp.Or(r.MaxMessage, defaultMaxMessage) }

@@ -6,10 +6,13 @@ import { REMOVED_FOLD } from './itemActions';
 import { type Acting, itemKey } from './PeekItem';
 import { pinnedPeek, useReleasePin } from './riskPin';
 import { RiskSheet, riskStation } from './RiskSheet';
+import { isLocal } from './shipAddress';
 import { inboxItems } from './shipsLink';
 
 // The inbox socket carries this Admiral's items and every paired station's; a local refetch replaces only the local ones.
-async function refetchInbox() {
+// Another station's item is updated by its push, and /inbox never lists it.
+async function refetchInbox(station?: string) {
+  if (!isLocal({ station })) return;
   const r = await call<{ items: InboxItem[] }>('GET', '/inbox');
   if (r.ok) inboxItems.value = [...(r.data.items ?? []), ...inboxItems.value.filter((i) => i.station)];
 }
@@ -24,7 +27,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
   // The item closes once the held launches are settled; the pin keeps this row mounted so the results stay up until the sheet closes.
   const onAccepted = async (held?: HeldResult[]) => {
     if (held?.length) stale.current = true;
-    else await refetchInbox();
+    else await refetchInbox(entry.station);
   };
   const openSheet = () => {
     pinnedPeek.value = entry.key;
@@ -35,7 +38,7 @@ export function RiskUnacceptedBody({ entry, acting }: { entry: Entry; acting: Ac
     setOpen(false);
     if (stale.current) {
       stale.current = false;
-      void refetchInbox();
+      void refetchInbox(entry.station);
     }
   };
   return (

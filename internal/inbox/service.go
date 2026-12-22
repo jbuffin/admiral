@@ -12,7 +12,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -292,8 +291,7 @@ func (o ownItem) MarshalJSON() ([]byte, error) {
 func (s *Service) stationMessage() server.Encoded {
 	const head, tail = `{"type":"inbox","items":[`, `]}`
 	out := []byte(head)
-	// A station drops Admiral's own items, so they take none of the budget.
-	items := slices.DeleteFunc(s.List(), func(it Item) bool { return strings.EqualFold(it.Session, AdmiralSession) })
+	items := s.List()
 	sent, unencodable := 0, 0
 	for _, it := range items {
 		b, err := server.Encode(it)

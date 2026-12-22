@@ -48,7 +48,7 @@ import {
   type RoutineRun,
 } from './routines';
 import { inboxItems, ships } from './shipsLink';
-import { shipPath, peekPath, shipAt } from './shipAddress';
+import { isLocal, shipPath, peekPath, shipAt } from './shipAddress';
 
 const BEFORE: { value: Before; label: string }[] = [
   { value: 'report_only', label: 'Report only' },
@@ -132,10 +132,10 @@ const slugName = (slug: string) => slug.split('-').map((w) => w.charAt(0).toUppe
 const shipTitle = (station: string | undefined, session: string, text: string) => text.replace(session, shipAt(ships.value, { station, session })?.name ?? slugName(session));
 
 // The proposal's Inbox item is named after the record; it links only while the Inbox still holds it.
-function ProposalLink({ id }: { id: string }) {
+function ProposalLink({ id, station }: { id: string; station?: string }) {
   const item = `event-${id}`;
-  if (!inboxItems.value.some((i) => i.id === item)) return null;
-  return <a href={peekPath({ session: '_admiral', item }) + fleetSearch.value}>Open the proposal</a>;
+  if (!inboxItems.value.some((i) => i.id === item && (isLocal(i) ? isLocal({ station }) : i.station === station))) return null;
+  return <a href={peekPath({ station, session: '_admiral', item }) + fleetSearch.value}>Open the proposal</a>;
 }
 
 function RecentRuns({ runs, station }: { runs: RoutineRun[] | null; station?: string }) {
@@ -158,7 +158,7 @@ function RecentRuns({ runs, station }: { runs: RoutineRun[] | null; station?: st
               {r.tier ? <span class="run-tier">{r.tier}</span> : null}
               {r.sender ? <span class="run-sender">{r.sender}</span> : null}
               {l.ship ? <a href={shipPath({ station, session: l.ship }) + fleetSearch.value}>{shipTitle(station, l.ship, l.text)}</a> : <span>{l.text}</span>}
-              {r.outcome === 'proposed' && r.tier ? <ProposalLink id={r.id} /> : null}
+              {r.outcome === 'proposed' && r.tier ? <ProposalLink id={r.id} station={station} /> : null}
               {r.via === 'proposal' && !l.text.includes('proposal') ? <span class="muted"> via proposal</span> : null}
               {eventHref(r.event) ? (
                 <a href={eventHref(r.event)!} target="_blank" rel="noopener noreferrer">

@@ -10,6 +10,8 @@ import { go } from './router';
 import { pinnedPeek } from './riskPin';
 import { ALL_IDS, jsonOf, putMergeToken, riskEntry } from './riskFixtures';
 import { inboxItems, inboxLoaded, ships } from './shipsLink';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 
 // The Inbox row of an unattended launch refused for unaccepted risks.
 const fleetOf = (key: string, name: string) => ({ key, name, color: '#336699', ink: '#fff', docks: [{ harness: 'claude' }] }) as unknown as Fleet;
@@ -29,6 +31,7 @@ beforeEach(() => {
   ships.value = [];
   fleets.value = [fleetOf('zulu', 'Zulu')] as never;
   go('/app/inbox', '?fleet=zulu');
+  thisStation.value = SELF;
   off = putMergeToken();
   vi.stubGlobal(
     'fetch',
@@ -36,8 +39,9 @@ beforeEach(() => {
       const method = init.method ?? 'GET';
       const route = new URL(path, 'http://admiral.test').pathname.replace('/api/v1', '');
       sent.push({ method, path: route, body: init.body ? JSON.parse(init.body as string) : undefined });
-      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(route)) return jsonOf({ platform: 'darwin', entries: [fetchEntry] });
-      if (method === 'POST' && route === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(accepted);
+      const own = route.replace(/^\/stations\/[^/]+/, '');
+      if (method === 'GET' && /\/risk-acceptance(\?|$)/.test(own)) return jsonOf({ platform: 'darwin', entries: [fetchEntry] });
+      if (method === 'POST' && own === '/fleets/zulu/risk-acceptance/copilot/darwin') return jsonOf(accepted);
       if (method === 'POST' && route.startsWith('/inbox/_admiral/')) return jsonOf({});
       if (method === 'GET' && route.startsWith('/inbox')) return jsonOf({ items: [] });
       throw new Error(`unstubbed ${method} ${path}`);
@@ -45,6 +49,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  thisStation.value = '';
   off();
   inboxItems.value = [];
   inboxLoaded.value = false;
@@ -107,6 +112,16 @@ test('an item with nothing held keeps plain Accept and records the ids with no l
   expect(posts()[0]).toMatchObject({ path: '/fleets/zulu/risk-acceptance/copilot/darwin', body: { ids: ALL_IDS } });
   expect(posts().map((p) => p.path).some((p) => p.endsWith('/launch'))).toBe(false);
   await waitFor(() => expect(sent.some((s) => s.method === 'GET' && s.path.startsWith('/inbox'))).toBe(true));
+});
+
+test("accepting the risks of another station's item reads no Inbox list of this station", async () => {
+  render(<Peek entry={{ ...entry({ waiting: ['Saltpaw'] }), station: STUDIO } as Entry} fold={vi.fn()} />);
+  const dialog = await open();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
+  await waitFor(() => expect(posts()).toHaveLength(1));
+  expect(posts()[0].path).toBe(`/stations/${STUDIO}/fleets/zulu/risk-acceptance/copilot/darwin`);
+  await within(await screen.findByRole('dialog')).findByRole('button', { name: /Done|Close/ });
+  expect(sent.filter((s) => s.method === 'GET' && s.path === '/inbox')).toEqual([]);
 });
 
 test('an item with one held launch offers "Accept and launch the held ship" and sends one request with launch_held, and no /launch call', async () => {

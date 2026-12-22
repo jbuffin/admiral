@@ -816,7 +816,7 @@ The items ships leave for you: a question, a review, findings, and Admiral's own
 
 Oldest `created` first. An item is its file's fields plus `session`, and `name`, `ship_title`, `harness`, `fleet`, `fleet_name` and `fleet_color` when the ship is known, live or from the record Admiral kept after it sailed off. Admiral sets those last, so a file cannot name another ship or fleet; `ship_title` is what the ship is about, beside its `title`, which is the item's own heading; it is omitted when the ship has no title, and for a ship that sailed off, whose kept record holds none. They are omitted for an unknown ship and on a notice (session `_admiral`, name `Admiral`). A fleet's waiting chat question is listed too, with session `_chat-<fleet>`, `name` `AdmiralBot` and the fleet from its directory (never from the file); it is not a ship, so Ships never counts it. It leaves the list when answered or withdrawn. The two crew kinds, `mission`, `allow_rules` and `consolidation` are the exception: session `_admiral`, name `Admiral`, and `fleet`, `fleet_name` and `fleet_color` from the object's `fleet` while that fleet is configured (left off otherwise). `kind` is `question`, `review`, `findings`, `notice`, `wake_proposal`, `crew_notes`, `crew_member`, `mission`, `drafting_ended`, `allow_rules` or `consolidation`, and the item holds only that kind's own object (`question`, `review`, `findings`, `notice`, `wake_proposal`, `crew_notes`, `crew_member`, `mission`, `drafting_ended`, `allow_rules` or `consolidation`). The WebSocket `inbox` message, `{"type": "inbox", "items": [...]}`, is sent to each new connection and on every change. On `/ws` it carries the same list as this route.
 
-**Other stations' items.** As with `ships`, on a socket opened on `/ws/v1` by anything but a paired station the `inbox` message is merged: this Admiral's items, then those of every connected paired station. Only there does each item carry `station`, the `station.id` of the Admiral that has it; act on another station's item through [its routes](#a-ships-routes-on-another-station-apiv1stationsidshipssession). A station's item is otherwise the object its station sent. Another station's Admiral-made items (`session` `_admiral`, in any case) are not included, nor counted in the attention count. A disconnected station contributes nothing. `GET /api/inbox` and `/ws` list local items only, with no `station`.
+**Other stations' items.** As with `ships`, on a socket opened on `/ws/v1` by anything but a paired station the `inbox` message is merged: this Admiral's items, then those of every connected paired station. Only there does each item carry `station`, the `station.id` of the Admiral that has it; act on another station's item through [its routes](#a-ships-routes-on-another-station-apiv1stationsidshipssession). A station's item is otherwise the object its station sent. Another station's Admiral-made items (`session` `_admiral`) are included and counted in the attention count like its other items; a station that has not been updated leaves them out, with no error. A disconnected station contributes nothing. `GET /api/inbox` and `/ws` list local items only, with no `station`.
 
 A station socket gets local items with no `station`, at most 2000 of them in a message of at most 4 MiB; the rest are left out and logged, and still counted. This Admiral keeps its last good list from a station that sends an `inbox` message over either bound or malformed, and the same for an `attention` message that is malformed, whose `count` is not its number of `entries`, or that has more than 4000 `entries` or 4000 `unread`.
 
@@ -1679,6 +1679,9 @@ A client acts on a ship that runs on a paired station through the station it ope
 | `POST` | `merge`, `update-branch`, `ready-for-review`, `stack` (merge-guarded) | no | 1 MiB | 64 KiB |
 | `PUT` | `auto-merge`, `merge-method` (merge-guarded) | no | 1 MiB | 64 KiB |
 | `POST` | `/api/v1/stations/<id>/inbox/<session>/<item>/<action>`: `answer`, `submit`, `discard`, `findings`, `remove` | no | 1 MiB | 64 KiB |
+| `POST` | `/api/v1/stations/<id>/inbox/_admiral/<item>/<action>`: `crew-notes`, `crew-notes/<note>/dismiss`, `consolidation`, `crew-member`, `mission`, `allow-rules`, `launch`, `dismiss`, `create` | no | 1 MiB | 64 KiB |
+| `GET` | `/api/v1/stations/<id>/inbox/_admiral/<item>/event` | no | no body | 64 KiB |
+| `GET` | `/api/v1/stations/<id>/inbox/_admiral/<item>/conversation` (takes `?before=`) | no | no body | 128 MiB |
 
 ```http
 GET /api/v1/stations/<id>/ships/saltpaw/conversation?before=<item id>
@@ -1692,11 +1695,11 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | Status | When |
 | --- | --- |
 | 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
-| 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` or `<item>` is `_admiral` in any case; or the route or method is not in the table |
+| 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` is `_admiral` on a ship route, or `<item>` is `_admiral` in any case; or the route or method is not in the table |
 | 413 | The body for a paired station is over the route's cap or could not be read |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap. A merge-guarded route the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve the route yet (the `error` says which) |
-| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview`, `commodore`, `wake`, `stop` and `return`, an item's `submit` and `discard`, and the merge-guarded routes |
+| 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview`, `commodore`, `wake`, `stop` and `return`, an item's `submit`, `discard`, `consolidation`, `launch` and `create`, and the merge-guarded routes |
 
 These are `{"error"}`. A call is made once: after a 502 or 504 on a `POST` or `PUT`, the station may still have acted, so read the ship before sending again.
 
@@ -1704,7 +1707,7 @@ A ship's or crew boat's terminal on another station is relayed too, as a WebSock
 
 A ship's or crew boat's live conversation on another station is relayed over the ships socket: see [A ship on another station](#a-ship-on-another-station).
 
-Still local-only: an Admiral notice (`_admiral`) and any path not listed here, under [launching a ship](#launching-on-another-station-post-apiv1stationsidships), [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) or [launching in its fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
+Still local-only: a ship route or terminal naming `_admiral`, and any path not listed here, under [launching a ship](#launching-on-another-station-post-apiv1stationsidships), [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) or [launching in its fleet](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch). The other routes under `/api/v1/stations/<id>` (`PATCH`, `DELETE`, `load`) are described with the stations.
 
 ### Launch orders' lists of another station: `/api/v1/stations/<id>/launch-orders/<route>`
 

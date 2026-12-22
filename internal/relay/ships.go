@@ -35,6 +35,7 @@ const (
 type stationRoute struct {
 	method, name string
 	boat         bool // a crew boat has it too
+	admiral      bool // an Admiral-made item has it, and no other item
 	maxBody      int64
 	maxAnswer    int64
 	slow         bool
@@ -85,6 +86,17 @@ var itemRoutes = []stationRoute{
 	{method: http.MethodPost, name: "discard", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "findings", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "remove", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "crew-notes", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "crew-notes/{note}/dismiss", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "consolidation", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "crew-member", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "mission", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "allow-rules", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "launch", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "dismiss", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "create", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodGet, name: "event", admiral: true, maxAnswer: maxAnswer},
+	{method: http.MethodGet, name: "conversation", admiral: true, maxAnswer: maxPage},
 }
 
 func (r *Relay) Routes(mux *http.ServeMux) {
@@ -104,7 +116,11 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 	r.fleetRoutes(mux)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	for _, route := range itemRoutes {
-		mux.HandleFunc(route.method+" /api/stations/{id}/inbox/{session}/{item}/"+route.name, r.serveItem(route))
+		session := "{session}"
+		if route.admiral {
+			session = inbox.AdmiralSession
+		}
+		mux.HandleFunc(route.method+" /api/stations/{id}/inbox/"+session+"/{item}/"+route.name, r.serveItem(route))
 	}
 	unlisted := func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
@@ -129,16 +145,23 @@ func (r *Relay) serveShip(route stationRoute) http.HandlerFunc {
 // serveItem answers an Inbox item's action from the station that holds the item.
 func (r *Relay) serveItem(route stationRoute) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		path, raw, ok := r.shipTarget(w, req)
-		if !ok {
+		if r.refuseStationCaller(w, req, "a station can't reach a ship through another station") {
 			return
 		}
-		item := req.PathValue("item")
-		if item == "." || item == ".." || strings.EqualFold(item, inbox.AdmiralSession) {
+		session, item, note := req.PathValue("session"), req.PathValue("item"), req.PathValue("note")
+		if route.admiral {
+			session = inbox.AdmiralSession
+		}
+		if session == "." || session == ".." || item == "." || item == ".." || note == "." || note == ".." || strings.EqualFold(item, inbox.AdmiralSession) {
 			writeError(w, http.StatusNotFound, "item not found")
 			return
 		}
-		r.serve(w, req, req.PathValue("id"), route, "/inbox"+path+"/"+item+"/"+route.name, "/inbox"+raw+"/"+url.PathEscape(item)+"/"+route.name,
+		name, rawName := route.name, route.name
+		if note != "" {
+			name = strings.Replace(name, "{note}", note, 1)
+			rawName = strings.Replace(rawName, "{note}", url.PathEscape(note), 1)
+		}
+		r.serve(w, req, req.PathValue("id"), route, "/inbox/"+session+"/"+item+"/"+name, "/inbox/"+url.PathEscape(session)+"/"+url.PathEscape(item)+"/"+rawName,
 			"this station can't act on its Inbox yet")
 	}
 }
@@ -222,7 +245,7 @@ func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw 
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}
-	// An Admiral notice belongs to the station that raised it; APFS folds case.
+	// An Admiral-made item is no ship's, and has its own routes; APFS folds case.
 	if strings.EqualFold(session, inbox.AdmiralSession) {
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false

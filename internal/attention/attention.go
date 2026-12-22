@@ -306,22 +306,12 @@ func (s *Service) keepRemote(kept map[string]bool) {
 	}
 }
 
-func isAdmiralItem(key string) bool {
-	rest, ok := strings.CutPrefix(key, "item:")
-	session, _, _ := strings.Cut(rest, "/")
-	return ok && strings.EqualFold(session, inbox.AdmiralSession)
-}
-
 // message is the group's count, with the badge count, the entries not yet viewed.
-// A station gets this Admiral's own entries, to count them itself; the classic UI gets this Admiral's count.
+// A station gets this Admiral's own entries, Admiral-made items included, to count them itself; the classic UI gets this Admiral's count.
 func (s *Service) message(c *server.Client) any {
 	shipList := s.Ships()
 	entries := counted(shipList, s.Items())
 	if _, station := c.Station(); station {
-		// A station drops Admiral's own items, so it is not sent them.
-		entries = slices.DeleteFunc(entries, func(keys []string) bool {
-			return slices.ContainsFunc(keys, isAdmiralItem)
-		})
 		for i := range entries {
 			if entries[i] == nil {
 				entries[i] = []string{}
