@@ -3,7 +3,7 @@ name: Release
 # Cuts a release from main: picks the next version, builds the macOS and Linux
 # tarballs and checks them, tags the commit, publishes the GitHub release and
 # pushes the formula to the tap. Nothing is tagged or published until the macOS
-# and Linux tests, the offline formula audit and the Linux arm64 smoke job pass.
+# and Linux tests, the offline formula audit and both Linux smoke jobs pass.
 # See docs/agents/releasing.md.
 
 on:
@@ -125,71 +125,33 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Both Linux tarballs are cross-built on the Mac runner, so none has run on its own CPU. This runs the arm64 one:
-  # unpack it, run install.sh and the formula against it, and start the systemd service it installs. Nothing is
-  # published until this passes.
-  smoke-linux-arm64:
+  # Both Linux tarballs are cross-built on the Mac runner, so this runs each on its own CPU before anything is published.
+  smoke-linux:
     needs: build
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
     env:
       VERSION: ${{ needs.build.outputs.version }}
     steps:
+      # Checkout first: it cleans the workspace, which would remove dist/.
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: dist
           path: dist
-
-      - name: Check the tarball and run it
-        run: |
-          cd dist
-          sha256sum -c "admiral-$VERSION-linux-arm64.tar.gz.sha256"
-          mkdir "$RUNNER_TEMP/unpacked"
-          tar -xzf "admiral-$VERSION-linux-arm64.tar.gz" -C "$RUNNER_TEMP/unpacked"
-          "$RUNNER_TEMP/unpacked/admiral-$VERSION-linux-arm64/admiral" --version | grep -q "^admiral $VERSION "
-
-      # The release isn't published yet, so install.sh reads a releases list that points at the built files.
-      - name: Install with install.sh
-        run: |
-          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-          sudo apt-get update
-          sudo apt-get install -y tmux python3 bubblewrap socat
-          printf '[{"assets":[{"browser_download_url":"file://%s/dist/admiral-%s-linux-arm64.tar.gz"}]}]\n' "$PWD" "$VERSION" > "$RUNNER_TEMP/releases.json"
-          ADMIRAL_RELEASES_URL="file://$RUNNER_TEMP/releases.json" PREFIX="$RUNNER_TEMP/script-install" sh dist/install.sh
-          "$RUNNER_TEMP/script-install/bin/admiral" --version | grep -q "^admiral $VERSION "
-
-      # The formula's download URLs point at the files built here, not the not-yet-published release.
-      - name: Install with Homebrew
-        run: |
-          if ! command -v brew >/dev/null; then
-            test -x /home/linuxbrew/.linuxbrew/bin/brew || NONINTERACTIVE=1 /bin/bash -c "$(curl --proto '=https' --tlsv1.2 -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-            eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          fi
-          export HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1
-          brew tap-new --no-git jbuffin/admiral-smoke
-          sed "s|https://github.com/jbuffin/admiral/releases/download/v$VERSION/|file://$PWD/dist/|" dist/admiral.rb \
-            > "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-smoke/Formula/admiral.rb"
-          brew trust --formula jbuffin/admiral-smoke/admiral
-          brew install jbuffin/admiral-smoke/admiral
-          "$(brew --prefix)/bin/admiral" --version | grep -q "^admiral $VERSION "
-          echo "BREW_ADMIRAL=$(brew --prefix)/bin/admiral" >> "$GITHUB_ENV"
-
-      # The runner user has no login session, so lingering gives it the systemd user manager that admiral service needs.
-      - name: Start the systemd service
-        run: |
-          sudo loginctl enable-linger "$USER"
-          uid=$(id -u)
-          sudo systemctl start "user@$uid.service"
-          export XDG_RUNTIME_DIR=/run/user/$uid
-          export ADMIRAL_HOME=$RUNNER_TEMP/admiral-home
-          "$BREW_ADMIRAL" service install
-          systemctl --user is-active admiral
-          curl --fail --silent --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:7420/api/version
-          "$BREW_ADMIRAL" service uninstall
+      - run: sh packaging/smoke-linux.sh "$VERSION" ${{ matrix.arch }}
 
   release:
-    needs: [build, smoke-linux-arm64]
+    needs: [build, smoke-linux]
     if: ${{ !inputs.dry_run }}
     runs-on: macos-latest
     env:
