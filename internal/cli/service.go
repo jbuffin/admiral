@@ -62,10 +62,13 @@ func Service(args []string, std IO) error {
 		}
 		return serviceStatus(std)
 	case "start", "stop", "restart":
-		if !linux {
-			return usagef("service %s controls the systemd service on Linux; on a Mac, launchd keeps Admiral running (restart it with: launchctl kickstart -k %s/%s)", args[0], serviceDomain(), ServiceLabel)
+		switch serviceOS {
+		case "linux":
+			return systemdControl(args[0], std)
+		case "darwin":
+			return launchdControl(args[0], std)
 		}
-		return systemdControl(args[0], std)
+		return usagef("service %s is not available on this platform", args[0])
 	}
 	return usagef("%s", Usage("service"))
 }
@@ -115,22 +118,86 @@ func serviceInstall(std IO) error {
 	}
 	// A job that isn't loaded makes bootout fail; that's the normal first install.
 	_, _ = launchctl("bootout", serviceDomain()+"/"+ServiceLabel)
+	if err := bootstrapAgent(plist); err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Admiral will start at login and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
+	return printURL(std)
+}
+
+// bootstrapAgent loads the LaunchAgent, which starts it.
+func bootstrapAgent(plist string) error {
 	// A job that was running may still be shutting down (Admiral drains for
 	// up to 2 s), and bootstrap fails until it is gone.
 	var msg string
+	var err error
 	for try := 0; try < 4; try++ {
 		if try > 0 {
 			serviceSleep(time.Second)
 		}
 		if msg, err = launchctl("bootstrap", serviceDomain(), plist); err == nil {
-			break
+			return nil
+		}
+	}
+	return fmt.Errorf("launchctl bootstrap: %v: %s", err, msg)
+}
+
+func launchdControl(verb string, std IO) error {
+	var err error
+	if verb == "stop" {
+		err = stopAgent()
+	} else {
+		err = startAgent(verb == "restart")
+	}
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Admiral: %s done.\n", verb)
+	return nil
+}
+
+// stopAgent unloads the job, since KeepAlive would bring back one that is only killed.
+func stopAgent() error {
+	target := serviceDomain() + "/" + ServiceLabel
+	msg, err := launchctl("bootout", target)
+	// bootout can return, or fail, while the job is still draining; a start then would act on a job about to vanish.
+	for try := 0; try < 5; try++ {
+		if try > 0 {
+			serviceSleep(time.Second)
+		}
+		if _, loaded := launchctl("print", target); loaded != nil {
+			return nil
 		}
 	}
 	if err != nil {
-		return fmt.Errorf("launchctl bootstrap: %v: %s", err, msg)
+		return fmt.Errorf("launchctl bootout: %v: %s", err, msg)
 	}
-	fmt.Fprintf(std.Out, "Admiral will start at login and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
-	return printURL(std)
+	return fmt.Errorf("launchctl bootout: %s is still loaded", target)
+}
+
+func startAgent(restart bool) error {
+	plist, err := servicePlistPath()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(plist); errors.Is(err, os.ErrNotExist) {
+		return errors.New("the service is not installed; run: admiral service install")
+	} else if err != nil {
+		return err
+	}
+	target := serviceDomain() + "/" + ServiceLabel
+	if _, err := launchctl("print", target); err != nil {
+		return bootstrapAgent(plist)
+	}
+	// A loaded job may have exited cleanly, which KeepAlive leaves stopped.
+	args := []string{"kickstart", target}
+	if restart {
+		args = []string{"kickstart", "-k", target}
+	}
+	if msg, err := launchctl(args...); err != nil {
+		return fmt.Errorf("launchctl kickstart: %v: %s", err, msg)
+	}
+	return nil
 }
 
 func serviceUninstall(std IO) error {
