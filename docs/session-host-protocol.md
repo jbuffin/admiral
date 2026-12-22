@@ -154,7 +154,7 @@ A client treats a code it does not know as a plain error with its message. It st
 
 A lost connection, during the handshake or after it, is `ErrHostUnavailable`.
 
-The client always bounds the handshake, and bounds a call whose context has no deadline (10 seconds). A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
+The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
 
 ## Adding to the protocol
 

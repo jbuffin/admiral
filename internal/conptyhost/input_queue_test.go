@@ -312,3 +312,21 @@ func TestPastedTextCannotEndItsOwnPaste(t *testing.T) {
 		}
 	}
 }
+
+func TestCancelingStartedInputTwiceAnswersItOnce(t *testing.T) {
+	bot := newStub()
+	bot.gate = make(chan struct{})
+	w := attach(t, stubbed(t, bot))
+	w.start(1, "a")
+	w.text(2, "%1@host", "stuck")
+	<-bot.began
+	w.send(`{"op":"cancel","request":2}`)
+	w.send(`{"op":"cancel","request":2}`)
+	// A canceled call is answered at once even when its bytes have started; this one ends by the next input's answer.
+	w.until(2)
+	close(bot.gate)
+	w.text(3, "%1@host", "next")
+	if before, got := w.until(3); got.Error != nil || len(before) != 0 {
+		t.Errorf("after the one answer to request 2 came %v, then %+v; want only request 3's", before, got)
+	}
+}

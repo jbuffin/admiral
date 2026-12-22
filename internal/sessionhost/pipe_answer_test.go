@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -17,13 +18,15 @@ const deadlineFarOff = time.Hour
 type expiring struct {
 	mu      sync.Mutex
 	cancels []context.CancelFunc
+	asked   []time.Duration
 }
 
-func (e *expiring) bound(parent context.Context) (context.Context, context.CancelFunc) {
+func (e *expiring) bound(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(parent)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cancels = append(e.cancels, cancel)
+	e.asked = append(e.asked, d)
 	return ctx, cancel
 }
 
@@ -214,5 +217,23 @@ func TestACallTheCallerGivesUpOnIsCanceledAtTheHost(t *testing.T) {
 	got := <-told
 	if got[1]["op"] != "cancel" || got[1]["request"] != got[0]["id"] {
 		t.Errorf("after giving up the client sent %v, want cancel of request %v", got[1], got[0]["id"])
+	}
+}
+
+func TestEndingAHarnessIsGivenItsGraceBeforeTheHostCountsAsSilent(t *testing.T) {
+	e := &expiring{}
+	conn := scripted(t, func(host net.Conn) {
+		if request, err := greet(host); err == nil {
+			_ = writeMsg(host, wireMsg{"id": request["id"]})
+		}
+	})
+	h := boundedHost(t, e, conn)
+	if err := h.EndHarness(t.Context(), "ship", "stop", deadlineFarOff); err != nil {
+		t.Fatalf("EndHarness: %v", err)
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if longest := slices.Max(e.asked); longest <= deadlineFarOff {
+		t.Errorf("the call was bounded by %v, no longer than its grace of %v", longest, deadlineFarOff)
 	}
 }

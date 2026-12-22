@@ -36,7 +36,7 @@ type pipeHost struct {
 	// dialing lets one caller dial while the others wait on their own contexts.
 	dialing chan struct{}
 	// bound ends the wait for a host that does not answer; a test ends it on a signal.
-	bound func(context.Context) (context.Context, context.CancelFunc)
+	bound func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	mu   sync.Mutex
 	conn *pipeClient
@@ -61,16 +61,16 @@ func NewPipeHost(dial func(context.Context) (net.Conn, error), version string) (
 	return &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
 		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{},
-		bound: func(parent context.Context) (context.Context, context.CancelFunc) {
-			return context.WithTimeout(parent, answerWithin)
+		bound: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+			return context.WithTimeout(parent, d)
 		}}, nil
 }
 
 // bounded runs a call under the caller's own deadline when it has one, else under bound.
-func (h *pipeHost) bounded(ctx context.Context, call func(context.Context) error) error {
+func (h *pipeHost) bounded(ctx context.Context, within time.Duration, call func(context.Context) error) error {
 	limited, cancel := ctx, context.CancelFunc(func() {})
 	if _, ok := ctx.Deadline(); !ok {
-		limited, cancel = h.bound(ctx)
+		limited, cancel = h.bound(ctx, within)
 	}
 	defer cancel()
 	err := call(limited)
@@ -95,7 +95,7 @@ func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
 		return c, nil
 	}
 	// Bounded whatever the caller's deadline: a host that accepts and says nothing holds up every caller.
-	greeting, cancel := h.bound(ctx)
+	greeting, cancel := h.bound(ctx, answerWithin)
 	defer cancel()
 	conn, err := h.dial(greeting)
 	if err != nil {
@@ -145,7 +145,7 @@ func (h *pipeHost) watch(ctx context.Context, c *pipeClient) bool {
 	h.source, h.incoming, h.parts = c, nil, nil
 	h.mu.Unlock()
 	subscribe := func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSubscribe, nil, nil) }
-	if h.bounded(ctx, subscribe) == nil {
+	if h.bounded(ctx, answerWithin, subscribe) == nil {
 		select {
 		case <-c.done:
 		case <-ctx.Done():
@@ -373,7 +373,7 @@ func (h *pipeHost) Sync(ctx context.Context) error {
 	if c == nil {
 		return unavailable(errors.New("the host is not being watched"))
 	}
-	return h.bounded(ctx, func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSync, nil, nil) })
+	return h.bounded(ctx, answerWithin, func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSync, nil, nil) })
 }
 
 func (h *pipeHost) SyncSocket(ctx context.Context, _ string) error { return h.Sync(ctx) }

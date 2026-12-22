@@ -11,7 +11,9 @@ import (
 // op sends one request. An error from a canceled or lost call does not say the host did nothing.
 func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (pipeproto.Reply, error) {
 	var reply pipeproto.Reply
-	err := h.bounded(ctx, func(ctx context.Context) error {
+	// The host answers end_harness only after the grace, so that is no silence.
+	within := answerWithin + time.Duration(req.GraceMS)*time.Millisecond
+	err := h.bounded(ctx, within, func(ctx context.Context) error {
 		c, err := h.connection(ctx)
 		if err != nil {
 			return err
