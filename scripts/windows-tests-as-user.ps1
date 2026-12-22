@@ -5,9 +5,10 @@ $PSNativeCommandUseErrorActionPreference = $false
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 # The process inherits the admin's environment, so point it at this user's own folders.
-$env:USERPROFILE = [Environment]::GetFolderPath('UserProfile')
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
-$env:LOCALAPPDATA = [Environment]::GetFolderPath('LocalApplicationData')
+$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$env:USERPROFILE = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$sid").ProfileImagePath
+$env:APPDATA = "$env:USERPROFILE\AppData\Roaming"
+$env:LOCALAPPDATA = "$env:USERPROFILE\AppData\Local"
 $env:HOMEDRIVE = Split-Path $env:USERPROFILE -Qualifier
 $env:HOMEPATH = Split-Path $env:USERPROFILE -NoQualifier
 $env:USERNAME = [Environment]::UserName

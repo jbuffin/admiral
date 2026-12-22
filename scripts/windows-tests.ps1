@@ -35,9 +35,9 @@ $secure = ConvertTo-SecureString $password -AsPlainText -Force
 New-LocalUser -Name $user -Password $secure | Out-Null
 Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
 
-icacls $repo /grant "${user}:(OI)(CI)RX" /T /Q | Out-Null
-icacls (go env GOMODCACHE) /grant "${user}:(OI)(CI)RX" /T /Q | Out-Null
-icacls $root /grant "${user}:(OI)(CI)M" /T /Q | Out-Null
+icacls $repo /grant "${user}:(OI)(CI)RX" /Q | Out-Null
+icacls (go env GOMODCACHE) /grant "${user}:(OI)(CI)RX" /Q | Out-Null
+icacls $root /grant "${user}:(OI)(CI)M" /Q | Out-Null
 
 $credential = [pscredential]::new(".\$user", $secure)
 $process = Start-Process (Get-Process -Id $PID).Path -Credential $credential -LoadUserProfile -Wait -PassThru `
