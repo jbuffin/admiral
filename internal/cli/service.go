@@ -29,6 +29,9 @@ func runtimeGOOS() string { return runtime.GOOS }
 // serviceSleep spaces launchctl retries; tests replace it so none of them waits.
 var serviceSleep = time.Sleep
 
+// serviceEUID is who the service commands run as; tests replace it to stand in for sudo.
+var serviceEUID = os.Geteuid
+
 // fallbackPathFor is what ships inherit when the login shell's PATH can't be read;
 // launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
 func fallbackPathFor(goos string) string {
