@@ -140,7 +140,8 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
   });
 
   const entry = list?.entries.find((e) => e.fleet === refusal.fleet && e.harness === refusal.harness && e.platform === refusal.platform);
-  const name = fleets.value.find((f) => f.key === refusal.fleet)?.name ?? fleetName ?? refusal.fleet;
+  // Another station's fleet can share a key with one here, so only this station's own list names a local fleet.
+  const name = (station ? undefined : fleets.value.find((f) => f.key === refusal.fleet)?.name) ?? fleetName ?? refusal.fleet;
   const h = harnessName(refusal.harness);
   const grew = !!entry?.record && entry.new.length > 0;
   const readOnly = !!list && list.platform !== refusal.platform;

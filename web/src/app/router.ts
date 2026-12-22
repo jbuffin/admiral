@@ -89,7 +89,7 @@ export const usagePath = (ref: string) => `/app/preferences/${encodeURIComponent
 
 export const chatSettingsPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/admiralbot`;
 
-export const capabilitiesPath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/capabilities`;
+export const capabilitiesPath = (fleetRef: string) => `/app/preferences/${encodeURIComponent(fleetRef)}/capabilities`;
 
 /** True for the bare Preferences path, which a phone answers with the list of pages. */
 export const preferencesBare = (path: string) => segments(path).join('/') === 'preferences';

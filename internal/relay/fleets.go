@@ -147,6 +147,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodGet, name: "usage"},
 
 	{method: http.MethodGet, name: "harness-capabilities"},
+	{method: http.MethodPost, name: "harness-capabilities/check", slow: true},
 	{method: http.MethodGet, name: "risk-acceptance"},
 	{method: http.MethodPost, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", slow: true, merges: true},
 	{method: http.MethodDelete, name: "fleets/{key}/risk-acceptance/{harness}/{platform}", merges: true},

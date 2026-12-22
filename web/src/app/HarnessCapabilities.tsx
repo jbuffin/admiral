@@ -7,8 +7,10 @@ import { MissingCapability } from './MissingCapability';
 import { fetchRiskAcceptance, withdrawRisks, type Capability, type Fleet, type HarnessCapabilities as Harness, type JudgeHarness, type RiskAcceptanceEntry } from './api';
 import { RiskSheet, day, place } from './RiskSheet';
 import { Sheet } from './Sheet';
-import { isLocal } from './shipAddress';
+import { fleetAddress, type FleetAddress } from './fleetAddress';
+import { otherStation } from './shipAddress';
 import { isRunning } from './shipList';
+import { stationName } from './stations';
 import { ships } from './shipsLink';
 import { capabilitiesFailedOf, capabilitiesLoadedOf, capabilitiesOf, checkErrors, checkKey, checking, loadCapabilities, recheck } from './capabilities';
 
@@ -16,7 +18,7 @@ const STATUS: Record<Capability['status'], string> = { passed: 'passed', failed:
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function Withdraw({ fleet, entry, running, onDone, onClose }: { fleet: string; entry: RiskAcceptanceEntry; running: number; onDone: () => Promise<void>; onClose: () => void }) {
+function Withdraw({ fleet, entry, running, onDone, onClose }: { fleet: FleetAddress; entry: RiskAcceptanceEntry; running: number; onDone: () => Promise<void>; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const h = harnessName(entry.harness);
@@ -24,7 +26,7 @@ function Withdraw({ fleet, entry, running, onDone, onClose }: { fleet: string; e
   const go = async () => {
     setBusy(true);
     setError('');
-    const r = await withdrawRisks({ key: fleet }, entry.harness, entry.platform);
+    const r = await withdrawRisks(fleet, entry.harness, entry.platform);
     if (!r.ok) {
       setError(r.error);
       return setBusy(false);
@@ -46,12 +48,12 @@ function Withdraw({ fleet, entry, running, onDone, onClose }: { fleet: string; e
 }
 
 /** This station's acceptance of a harness's risks in a fleet, with Show and Withdraw, or Review and accept. */
-function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAcceptanceEntry; reload: () => Promise<void> }) {
+function AcceptedRow({ fleet, name, entry, reload }: { fleet: FleetAddress; name: string; entry: RiskAcceptanceEntry; reload: () => Promise<void> }) {
   const [shown, setShown] = useState(false);
   const [sheet, setSheet] = useState<'withdraw' | 'accept' | null>(null);
   const h = harnessName(entry.harness);
   const where = place(entry.platform);
-  const running = ships.value.filter((s) => isLocal(s) && s.fleet === fleet && s.harness === entry.harness && isRunning(s)).length;
+  const running = ships.value.filter((s) => (otherStation(s) ?? '') === (otherStation(fleet) ?? '') && s.fleet === fleet.key && s.harness === entry.harness && isRunning(s)).length;
   const record = entry.counts ? entry.record : null;
   const titles = record ? entry.risks.filter((r) => record.ids.includes(r.id)).map((r) => r.title) : [];
   const grew = !!entry.record && !entry.counts;
@@ -89,8 +91,10 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
       {sheet === 'withdraw' ? <Withdraw fleet={fleet} entry={entry} running={running} onDone={reload} onClose={() => setSheet(null)} /> : null}
       {sheet === 'accept' ? (
         <RiskSheet
-          refusal={{ fleet, harness: entry.harness, platform: entry.platform }}
+          refusal={{ fleet: fleet.key, harness: entry.harness, platform: entry.platform }}
           from="settings"
+          station={otherStation(fleet)}
+          fleetName={name}
           onAccepted={async () => {
             await reload();
             setSheet(null);
@@ -102,12 +106,12 @@ function AcceptedRow({ fleet, entry, reload }: { fleet: string; entry: RiskAccep
   );
 }
 
-function HarnessBox({ fleet, h, risk, reload }: { fleet: string; h: Harness; risk?: RiskAcceptanceEntry; reload: () => Promise<void> }) {
-  const address = { key: fleet };
+function HarnessBox({ fleet, name, h, risk, reload }: { fleet: FleetAddress; name: string; h: Harness; risk?: RiskAcceptanceEntry; reload: () => Promise<void> }) {
+  const address = fleet;
   const key = checkKey(address, h.harness);
   const busy = !!checking.value[key];
   const error = checkErrors.value[key];
-  const id = `cap-${fleet}-${h.harness}`;
+  const id = `cap-${fleet.station ?? ''}-${fleet.key}-${h.harness}`;
   return (
     <div class="box" role="group" aria-labelledby={id}>
       <div class="harness-head">
@@ -141,7 +145,7 @@ function HarnessBox({ fleet, h, risk, reload }: { fleet: string; h: Harness; ris
         <div class="feature">
           <h3>Accepted risks</h3>
           <ul class="set-list">
-            <AcceptedRow fleet={fleet} entry={risk} reload={reload} />
+            <AcceptedRow fleet={fleet} name={name} entry={risk} reload={reload} />
           </ul>
         </div>
       ) : null}
@@ -163,32 +167,36 @@ export function JudgeLine({ judge }: { judge: JudgeHarness }) {
 
 /** A fleet's harnesses and what each was probed to do. */
 export function HarnessCapabilities({ fleet }: { fleet: Fleet }) {
+  const address = fleetAddress(fleet);
+  const station = address.station;
   useEffect(() => {
-    void loadCapabilities();
-    const on = () => document.visibilityState === 'visible' && void loadCapabilities();
+    void loadCapabilities(station);
+    const on = () => document.visibilityState === 'visible' && void loadCapabilities(station);
     document.addEventListener('visibilitychange', on);
     return () => document.removeEventListener('visibilitychange', on);
-  }, []);
+  }, [station]);
   const [risks, setRisks] = useState<{ platform: string; entries: RiskAcceptanceEntry[] } | null>(null);
   const reloadRisks = async () => {
-    const r = await fetchRiskAcceptance();
+    const r = await fetchRiskAcceptance(undefined, station);
     if (r.ok) setRisks(r.data);
   };
   useWatch(() => {
     void reloadRisks();
     return () => {};
   });
-  const current = capabilitiesOf({ key: fleet.key });
+  const current = capabilitiesOf(address);
   const harnesses = current?.harnesses ?? [];
+  const loaded = capabilitiesLoadedOf(station);
+  const failed = capabilitiesFailedOf(station);
   return (
     <section class="caps" aria-label="Harness capabilities">
       <p class="line">What each harness was probed to do in this fleet. Features that need a capability stay off until it passes.</p>
-      {capabilitiesFailedOf() ? <p class="alert" role="alert">Couldn't reach Admiral. Try again.</p> : null}
-      {!capabilitiesLoadedOf() ? <p class="line">Loading…</p> : null}
-      {capabilitiesLoadedOf() && !capabilitiesFailedOf() && harnesses.length === 0 ? <p class="line">No harnesses set up in this fleet.</p> : null}
+      {failed ? <p class="alert" role="alert">Couldn't reach {station ? stationName(station) : 'Admiral'}. Try again.</p> : null}
+      {!loaded ? <p class="line">Loading…</p> : null}
+      {loaded && !failed && harnesses.length === 0 ? <p class="line">No harnesses set up in this fleet.</p> : null}
       {current?.judge ? <JudgeLine judge={current.judge} /> : null}
       {harnesses.map((h) => (
-        <HarnessBox key={h.harness} fleet={fleet.key} h={h} risk={risks?.entries?.find((e) => e.fleet === fleet.key && e.harness === h.harness && e.platform === risks.platform)} reload={reloadRisks} />
+        <HarnessBox key={h.harness} fleet={address} name={fleet.name} h={h} risk={risks?.entries?.find((e) => e.fleet === fleet.key && e.harness === h.harness && e.platform === risks.platform)} reload={reloadRisks} />
       ))}
     </section>
   );

@@ -2,8 +2,6 @@ import { Button } from './Button';
 import type { FleetAddress } from './fleetAddress';
 import { checkKey, checking, recheck } from './capabilities';
 import { harnessName } from './harnessName';
-import { isLocalFleet } from './fleetAddress';
-import { onlyOn } from './stations';
 
 /**
  * One line saying which capability a feature lacks on which harness, with a way to check again.
@@ -27,13 +25,9 @@ export function MissingCapability({ fleet, harness, capability, reason, id }: {
           </>
         )}
       </span>
-      {isLocalFleet(fleet) ? (
-        <Button label={`Check again ${capability ? `${capability} on ` : ''}${name}`} busy={busy} onClick={() => void recheck(fleet, harness)}>
-          Check again
-        </Button>
-      ) : (
-        <span class="note">{onlyOn(fleet.station!)}</span>
-      )}
+      <Button label={`Check again ${capability ? `${capability} on ` : ''}${name}`} busy={busy} onClick={() => void recheck(fleet, harness)}>
+        Check again
+      </Button>
     </p>
   );
 }

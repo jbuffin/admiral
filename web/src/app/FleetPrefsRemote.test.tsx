@@ -324,16 +324,11 @@ describe('the GitHub page', () => {
 });
 
 describe('the navigation on its fleet', () => {
-  test('opens the pages a station can serve and keeps the ones that still need the station itself off', async () => {
+  test('opens every page of its fleet', async () => {
     await openSettings();
     await field('Search root 1');
-    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage', 'Plugin sources', 'GitHub']) expect(isDisabled(nav(open)), open).toBe(false);
-    for (const off of ['Harness capabilities']) {
-      const link = nav(off);
-      expect(isDisabled(link), off).toBe(true);
-      fireEvent.click(link);
-      await vi.waitFor(() => expect(screen.getAllByText(/Only on Studio itself/).length).toBeGreaterThan(0));
-    }
+    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage', 'Plugin sources', 'GitHub', 'Harness capabilities']) expect(isDisabled(nav(open)), open).toBe(false);
+    expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
     expect(screen.getByRole('textbox', { name: 'Search root 1' })).toBeTruthy();
   });
 

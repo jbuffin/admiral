@@ -133,7 +133,7 @@ test('the Allow rules and Usage pages open from Preferences on that station\'s f
   await screen.findByText('Bash(far ship:*)');
   fireEvent.click(nav('Usage'));
   await waitFor(() => expect(screen.getByRole('region', { name: 'Today' }).textContent).toContain('150 tokens'));
-  expect(nav('Harness capabilities').getAttribute('aria-disabled')).toBe('true');
+  expect(nav('Harness capabilities').getAttribute('aria-disabled')).not.toBe('true');
   expect(urls).toContain(`GET ${far('fleets/zulu/allow-rules')}`);
   expect(urls).toContain(`GET ${far('usage')}?fleet=zulu`);
 });

@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import type { Capability, FleetCapabilities } from './api';
-import { AWAY, boot, dock, fleet, socket, STUDIO, stopAll, stubServer } from './testRemoteFleets';
+import { AWAY, boot, byHand, dock, fleet, socket, STUDIO, stopAll, stubServer } from './testRemoteFleets';
 
 afterEach(() => {
   cleanup();
@@ -148,16 +148,103 @@ test("Standing orders on another station's fleet draft when that station has a j
   expect(screen.queryByText(/Drafting is off/)).toBeNull();
 });
 
-test("Check again on another station's fleet says it is only there, and runs nothing here", async () => {
+const PASSED = { harness: 'claude', version: '2', detected_at: null, features: [{ id: 'autopilot', label: 'Autopilot', capabilities: [cap('autopilot.guard_hook', 'passed')] }], judge: { harness: 'claude' } };
+const TOO_SLOW = { error: 'Studio did not answer in time' };
+
+/** Studio's zulu has no judge yet, its list and config are loaded, and the check route is answered by hand. */
+async function farCheck() {
+  const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
+  setCaps(server, zulu(true), zulu(false));
+  const page = await boot('/app/routines');
+  await vi.waitFor(() => expect(page.stations.stationName(STUDIO)).toBe('Studio'));
+  const store = await import('./capabilities');
+  await store.loadCapabilities(STUDIO);
+  const far = { key: 'zulu', station: STUDIO };
+  const check = byHand(server, 'POST', `${RELAY}/harness-capabilities/check`);
+  const { MissingCapability } = await import('./MissingCapability');
+  render(<MissingCapability fleet={far} harness="claude" reason="Codex has not been checked" />);
+  const key = store.checkKey(far, 'claude');
+  return { server, store, far, check, key };
+}
+
+test("Check again on another station's fleet runs the probes there and merges its answer", async () => {
+  const { server, store, far, check, key } = await farCheck();
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  await check.answer(200, PASSED);
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(check.bodies).toEqual([{ fleet: 'zulu', harness: 'claude' }]);
+  expect(store.capabilitiesOf(far)?.judge?.harness).toBe('claude');
+  expect(server.sent.filter((r) => r === 'POST /api/v1/harness-capabilities/check')).toEqual([]);
+  expect(screen.queryByText(ONLY)).toBeNull();
+});
+
+test("a 504 from another station's probe run keeps the harness checking, and the repeat's answer lands without a reload in between", async () => {
+  const { server, store, far, check, key } = await farCheck();
+  const listReads = server.count(`GET ${RELAY}/harness-capabilities`);
+  const configReads = server.count(`GET ${RELAY}/config`);
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  await check.answer(504, TOO_SLOW);
+  await vi.waitFor(() => expect(check.asked()).toBe(2));
+  expect(store.checking.value[key]).toBe(true);
+  expect(store.checkErrors.value[key]).toBeUndefined();
+  expect(server.count(`GET ${RELAY}/harness-capabilities`)).toBe(listReads);
+  expect(server.count(`GET ${RELAY}/config`)).toBe(configReads);
+
+  await check.answer(504, TOO_SLOW);
+  await vi.waitFor(() => expect(check.asked()).toBe(3));
+  await check.answer(200, PASSED);
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(check.bodies).toEqual([{ fleet: 'zulu', harness: 'claude' }, { fleet: 'zulu', harness: 'claude' }, { fleet: 'zulu', harness: 'claude' }]);
+  expect(store.capabilitiesOf(far)?.judge?.harness).toBe('claude');
+  expect(store.checkErrors.value[key]).toBeUndefined();
+  expect(server.count(`GET ${RELAY}/config`)).toBe(configReads + 1);
+});
+
+test("another station's probe run that answers 504 twelve times in a row stops there and shows the relay's message", async () => {
+  const { server, store, check, key } = await farCheck();
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  for (let i = 1; i <= 12; i++) {
+    await check.answer(504, TOO_SLOW);
+    if (i < 12) await vi.waitFor(() => expect(check.asked()).toBe(i + 1));
+  }
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(store.checkErrors.value[key]).toBe(TOO_SLOW.error);
+  expect(check.asked()).toBe(12);
+  expect(server.count(`POST ${RELAY}/harness-capabilities/check`)).toBe(12);
+});
+
+test("another station's probe run that fails some other way is not repeated", async () => {
+  const { store, check, key } = await farCheck();
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  await check.answer(500, { error: 'codex would not start' });
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(store.checkErrors.value[key]).toBe('codex would not start');
+  expect(check.asked()).toBe(1);
+});
+
+test("a probe run on another station that cannot reach Admiral names that station", async () => {
+  const { store, check, key } = await farCheck();
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  await check.down();
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(store.checkErrors.value[key]).toContain('Studio');
+});
+
+test("a 504 from this station's own probe run is an error, not a reason to repeat", async () => {
   const server = stubServer();
   const page = await boot('/app/routines');
   await vi.waitFor(() => expect(page.stations.stationName(STUDIO)).toBe('Studio'));
-  const sent = server.sent.length;
+  const check = byHand(server, 'POST', '/api/v1/harness-capabilities/check');
+  const store = await import('./capabilities');
   const { MissingCapability } = await import('./MissingCapability');
-  render(<MissingCapability fleet={{ key: 'zulu', station: STUDIO }} harness="claude" reason="Codex has not been checked" />);
-  expect(screen.queryByRole('button', { name: /Check again/ })).toBeNull();
-  expect(screen.getByText(ONLY)).toBeTruthy();
-  expect(server.sent.slice(sent)).toEqual([]);
+  render(<MissingCapability fleet={{ key: 'zulu' }} harness="claude" reason="Codex has not been checked" />);
+  fireEvent.click(screen.getByRole('button', { name: /Check again/ }));
+  await check.answer(504, TOO_SLOW);
+  const key = store.checkKey({ key: 'zulu' }, 'claude');
+  await vi.waitFor(() => expect(store.checking.value[key]).toBeUndefined());
+  expect(store.checkErrors.value[key]).toBe(TOO_SLOW.error);
+  expect(check.asked()).toBe(1);
 });
 
 test("Check again on this station's fleet still runs the probes here", async () => {

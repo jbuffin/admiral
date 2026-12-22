@@ -19,7 +19,7 @@ import { GitHubPage, useGitHubSource } from './GitHubPage';
 import { needsSignIn } from './githubViews';
 import type { Fleet } from './api';
 import { fleetAddress, fleetAddressOf, localFleet, refOf, type LocalFleet } from './fleetAddress';
-import { onlyOn, stationName, stationsSettled } from './stations';
+import { stationName, stationsSettled } from './stations';
 
 const TITLES: Record<PreferencesPage, string> = { fleet: 'Fleet', admiralbot: 'AdmiralBot', github: 'GitHub', sources: 'Plugin sources', capabilities: 'Harness capabilities', usage: 'Usage', 'all-usage': 'Usage', ships: 'Ships', remote: 'Remote access', stations: 'Stations', install: 'Install app', notifications: 'Notifications', limits: 'Limits and quiet hours', 'allow-rules': 'Allow rules' };
 
@@ -42,23 +42,6 @@ function NavLink({ path, current, children, dot }: { path: string; current: bool
       {children}
       {dot ? <span class="dot err" role="img" aria-label={dot.label} /> : null}
     </a>
-  );
-}
-
-// A page of another station's fleet that this build cannot open yet: shown, and says why on a tap.
-function NavOnlyThere({ station, children }: { station: string; children: string }) {
-  const [asked, setAsked] = useState(false);
-  return (
-    <>
-      <a class="nav-link" role="link" tabIndex={0} aria-disabled="true" onClick={() => setAsked(true)} onKeyDown={(e) => (e.key === 'Enter' ? setAsked(true) : undefined)}>
-        {children}
-      </a>
-      {asked ? (
-        <span role="tooltip" class="menu-tip">
-          {onlyOn(station)}
-        </span>
-      ) : null}
-    </>
   );
 }
 
@@ -105,7 +88,6 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
       </div>
       {navFleets(current).map((f) => {
         const ref = refOf(f);
-        const own = isOwn(f);
         const here = ref === current;
         return (
           <div key={ref} role="group" aria-labelledby={`prefs-${ref}`}>
@@ -123,19 +105,9 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
             <NavLink path={sourcesPath(ref)} current={here && page === 'sources'}>
               Plugin sources
             </NavLink>
-            {own ? (
-              <>
-                <NavLink path={capabilitiesPath(f.key)} current={here && page === 'capabilities'}>
-                  Harness capabilities
-                </NavLink>
-              </>
-            ) : (
-              ['Harness capabilities'].map((label) => (
-                <NavOnlyThere key={label} station={f.station!}>
-                  {label}
-                </NavOnlyThere>
-              ))
-            )}
+            <NavLink path={capabilitiesPath(ref)} current={here && page === 'capabilities'}>
+              Harness capabilities
+            </NavLink>
             <NavLink path={usagePath(ref)} current={here && page === 'usage'}>
               Usage
             </NavLink>
@@ -246,7 +218,7 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
                 {fleet.name} fleet
               </p>
-              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : page === 'github' ? <GitHubPage key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : <HarnessCapabilities key={fleet.key} fleet={fleet} />}
+              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : page === 'sources' ? <OrderSources key={refOf(fleet)} fleet={fleet} /> : page === 'github' ? <GitHubPage key={refOf(fleet)} fleet={fleet} /> : <HarnessCapabilities key={refOf(fleet)} fleet={fleet} />}
             </>
           ) : away ? (
             <>
