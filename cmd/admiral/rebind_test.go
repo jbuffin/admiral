@@ -6,15 +6,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
-)
-
-// Windows' two "port taken" errors, by number so these tests run on every platform.
-const (
-	wsaEACCES     = syscall.Errno(10013)
-	wsaEADDRINUSE = syscall.Errno(10048)
+	"time"
 )
 
 // linuxBinds answers like Linux: a wildcard bind fails while anything holds the port, loopback included, and a
@@ -293,22 +289,21 @@ func TestAMoveWindowsRefusesOverItsOwnListenerStillHappens(t *testing.T) {
 	}
 }
 
-// wantStillServing is the outcome of a move with a live connection: it happened, or the old address stayed and says why.
-func wantStillServing(t *testing.T, l *listener, from, to string) {
+// wantMoved is the outcome of a move with a live connection: it happened, and the server answers there.
+func wantMoved(t *testing.T, l *listener, to string) {
 	t.Helper()
 	select {
 	case err := <-l.fatal:
 		t.Fatalf("the move ended the server: %v", err)
 	default:
 	}
-	addr, err := l.Addr(), l.Err()
-	if !(addr == to && err == nil) && !(addr == from && err != nil) {
-		t.Errorf("Addr() = %q, Err() = %v, want %q with no error or %q with one", addr, err, to, from)
+	if addr, err := l.Addr(), l.Err(); addr != to || err != nil {
+		t.Errorf("Addr() = %q, Err() = %v, want the move to %q", addr, err, to)
 	}
-	wantServed(t, addr)
+	wantServed(t, to)
 }
 
-func TestAMoveWithALiveConnectionNeverEndsTheServer(t *testing.T) {
+func TestAMoveWindowsRefusesClosesLiveConnectionsAndHappens(t *testing.T) {
 	for name, c := range map[string]struct {
 		from, to string
 		refusal  syscall.Errno
@@ -323,7 +318,100 @@ func TestAMoveWithALiveConnectionNeverEndsTheServer(t *testing.T) {
 
 			l.Move(to)
 
-			wantStillServing(t, l, from, to)
+			wantMoved(t, l, to)
 		})
+	}
+}
+
+// A port that stays taken after the connections closed: the old address comes back once it frees, and the server lives.
+func TestAMoveWindowsKeepsRefusingKeepsTheOldAddressAndTheServer(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	from := ln.Addr().String()
+	_, port, _ := net.SplitHostPort(from)
+	l := serveRig(t, ln, from)
+	stillHeld := 3 * rebindTries
+	l.bind = func(addr string) (net.Listener, error) {
+		if addr == from {
+			if stillHeld--; stillHeld < 0 {
+				return net.Listen("tcp", from)
+			}
+		}
+		return nil, &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: wsaEADDRINUSE}
+	}
+	now := make(chan time.Time)
+	close(now)
+	l.after = func(time.Duration) <-chan time.Time { return now }
+
+	l.Move("0.0.0.0:" + port)
+
+	select {
+	case err := <-l.fatal:
+		t.Fatalf("the move ended the server: %v", err)
+	default:
+	}
+	if err := l.Err(); l.Addr() != from || err == nil || !strings.Contains(err.Error(), "Restart Admiral") {
+		t.Errorf("Addr() = %q, Err() = %v, want %q and word to restart Admiral", l.Addr(), err, from)
+	}
+	wantServed(t, from)
+}
+
+// The request that asked for the move is answered before its connection closes.
+func TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	held := &heldListener{Listener: ln}
+	entered, release := make(chan struct{}), make(chan struct{})
+	l := newListener(held, ln.Addr().String(), false)
+	l.hostIPs = func() []net.IP { return nil }
+	l.serveWith(&http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(entered)
+			<-release
+		}
+	})})
+	t.Cleanup(func() { _ = l.srv.Close() })
+	l.bind = func(addr string) (net.Listener, error) {
+		if held.busy() {
+			return nil, &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: wsaEADDRINUSE}
+		}
+		return net.Listen("tcp", "127.0.0.1:"+port)
+	}
+	waiting := make(chan struct{})
+	var once sync.Once
+	l.after = func(time.Duration) <-chan time.Time {
+		once.Do(func() { close(waiting) })
+		return nil
+	}
+	l.start()
+
+	status := make(chan error, 1)
+	go func() {
+		resp, err := http.Get("http://127.0.0.1:" + port + "/slow")
+		if err == nil {
+			resp.Body.Close()
+		}
+		status <- err
+	}()
+	<-entered
+	moved := make(chan struct{})
+	go func() {
+		defer close(moved)
+		l.Move("0.0.0.0:" + port)
+	}()
+	<-waiting
+	close(release)
+
+	if err := <-status; err != nil {
+		t.Errorf("the request in flight got no answer: %v", err)
+	}
+	<-moved
+	if err := l.Err(); err != nil {
+		t.Errorf("Err() = %v, want the move", err)
 	}
 }

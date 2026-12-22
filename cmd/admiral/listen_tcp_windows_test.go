@@ -16,7 +16,9 @@ func realRig(t *testing.T, fromHost, toHost string) (l *listener, from, to strin
 	t.Cleanup(func() { ln.Close() })
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	from, to = net.JoinHostPort(fromHost, port), net.JoinHostPort(toHost, port)
-	return serveRig(t, ln, from), from, to
+	l = serveRig(t, ln, from)
+	l.hostIPs = nonLoopbackIPs
+	return l, from, to
 }
 
 func TestAWildcardListenerCannotBeShadowedOnLoopback(t *testing.T) {
@@ -43,7 +45,7 @@ func TestAnIdleListenerMovesToTheLANAndBackOnWindows(t *testing.T) {
 	wantServed(t, loopback)
 }
 
-func TestAMoveOverALiveConnectionNeverEndsTheServerOnWindows(t *testing.T) {
+func TestAMoveOverALiveConnectionHappensOnWindows(t *testing.T) {
 	for name, c := range map[string]struct{ from, to string }{
 		"loopback to wildcard": {"127.0.0.1", "0.0.0.0"},
 		"wildcard to loopback": {"0.0.0.0", "127.0.0.1"},
@@ -55,7 +57,7 @@ func TestAMoveOverALiveConnectionNeverEndsTheServerOnWindows(t *testing.T) {
 
 			l.Move(to)
 
-			wantStillServing(t, l, from, to)
+			wantMoved(t, l, to)
 		})
 	}
 }

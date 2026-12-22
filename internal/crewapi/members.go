@@ -454,7 +454,7 @@ func pruneBlank(dir string) error {
 			}
 		}
 	}
-	if err := os.Remove(dir); err != nil && !errors.Is(err, syscall.ENOTEMPTY) {
+	if err := os.Remove(dir); err != nil && !errors.Is(err, os.ErrExist) { // a directory that isn't empty
 		return err
 	}
 	return nil

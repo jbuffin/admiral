@@ -8,7 +8,27 @@ import (
 	"net/http"
 	"sync"
 	"syscall"
+	"time"
 )
+
+// Windows' two answers for a port that is taken, by number so every platform can test the rules.
+const (
+	wsaEACCES     = syscall.Errno(10013)
+	wsaEADDRINUSE = syscall.Errno(10048)
+)
+
+const (
+	rebindStep  = 100 * time.Millisecond
+	rebindTries = 50
+	answerBound = 5 * time.Second
+)
+
+// heldByWindows is a refusal Windows also gives for Admiral's own open connections, which hold the port there.
+func heldByWindows(err error) bool {
+	return errors.Is(err, wsaEADDRINUSE) || errors.Is(err, wsaEACCES)
+}
+
+func portTaken(err error) bool { return errors.Is(err, syscall.EADDRINUSE) || heldByWindows(err) }
 
 // listener is Admiral's one TCP listener, which follows the Tailscale mode unless --listen fixed the address.
 type listener struct {
@@ -24,16 +44,24 @@ type listener struct {
 	attempted string
 	retired   map[net.Listener]bool
 	conns     map[net.Conn]struct{}
+	// open holds every accepted connection until it closes, hijacked ones included, each with its listener.
+	open    map[*openConn]net.Listener
+	busy    map[net.Conn]bool // answering a request
+	idled   chan struct{}
+	closing map[net.Listener]bool
 
-	// bind and hostIPs are seams: tests answer them to stand in for a system whose wildcard bind overlaps loopback.
+	// bind, hostIPs and after are seams: tests answer them to stand in for another system and its clock.
 	bind    func(addr string) (net.Listener, error)
 	hostIPs func() []net.IP
+	after   func(time.Duration) <-chan time.Time
 }
 
 // newListener is given its server later, once the routes that read it exist.
 func newListener(ln net.Listener, addr string, explicit bool) *listener {
 	return &listener{ln: ln, addr: addr, attempted: addr, explicit: explicit, fatal: make(chan error, 1),
-		retired: map[net.Listener]bool{}, conns: map[net.Conn]struct{}{}, bind: listenTCP, hostIPs: nonLoopbackIPs}
+		retired: map[net.Listener]bool{}, conns: map[net.Conn]struct{}{}, bind: listenTCP, hostIPs: nonLoopbackIPs,
+		open: map[*openConn]net.Listener{}, busy: map[net.Conn]bool{}, idled: make(chan struct{}, 1),
+		closing: map[net.Listener]bool{}, after: time.After}
 }
 
 func (l *listener) serveWith(srv *http.Server) {
@@ -50,6 +78,56 @@ func (l *listener) track(c net.Conn, s http.ConnState) {
 	case http.StateClosed, http.StateHijacked:
 		delete(l.conns, c)
 	}
+	if s == http.StateActive {
+		l.busy[c] = true
+		return
+	}
+	delete(l.busy, c)
+	select {
+	case l.idled <- struct{}{}:
+	default:
+	}
+}
+
+type trackedListener struct {
+	net.Listener
+	owner *listener
+}
+
+func (t trackedListener) Accept() (net.Conn, error) {
+	c, err := t.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	l := t.owner
+	oc := &openConn{Conn: c, owner: l}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open[oc] = t.Listener
+	if l.closing[t.Listener] { // accepted while the listener's connections were being closed
+		_ = c.Close()
+	}
+	return oc, nil
+}
+
+type openConn struct {
+	net.Conn
+	owner *listener
+}
+
+func (c *openConn) Close() error {
+	c.owner.mu.Lock()
+	delete(c.owner.open, c)
+	c.owner.mu.Unlock()
+	return c.Conn.Close()
+}
+
+// CloseWrite keeps net/http's graceful close, which it finds by this method.
+func (c *openConn) CloseWrite() error {
+	if w, ok := c.Conn.(interface{ CloseWrite() error }); ok {
+		return w.CloseWrite()
+	}
+	return nil
 }
 
 // start serves the current listener; a listener that fails without having been retired is fatal.
@@ -58,7 +136,7 @@ func (l *listener) start() {
 	ln := l.ln
 	l.mu.Unlock()
 	go func() {
-		err := l.srv.Serve(ln)
+		err := l.srv.Serve(trackedListener{Listener: ln, owner: l})
 		l.mu.Lock()
 		gone := l.retired[ln]
 		l.mu.Unlock()
@@ -99,7 +177,7 @@ func (l *listener) Settle() {
 }
 
 // Move binds want and retires the old listener. A bind that fails keeps (or restores) the old one.
-// Connections already accepted are left alone; see DropOffLoopback.
+// Connections already accepted are left alone (see DropOffLoopback), except where Windows holds the port for them.
 func (l *listener) Move(want string) {
 	l.mu.Lock()
 	old, oldAddr := l.ln, l.addr
@@ -114,7 +192,7 @@ func (l *listener) Move(want string) {
 	// systems); a refusal elsewhere, such as the test build's LAN port, says nothing about it.
 	retired := false
 	var op *net.OpError
-	if errors.Is(err, syscall.EADDRINUSE) && errors.As(err, &op) && op.Addr != nil && samePort(op.Addr.String(), want) && samePort(oldAddr, want) {
+	if portTaken(err) && errors.As(err, &op) && op.Addr != nil && samePort(op.Addr.String(), want) && samePort(oldAddr, want) {
 		// The wildcard overlaps loopback only here; if another address holds the port, the bind would fail after loopback went dark.
 		if taken := l.heldElsewhere(want); taken != nil {
 			err = taken
@@ -124,9 +202,15 @@ func (l *listener) Move(want string) {
 			l.mu.Unlock()
 			return
 		}
+		windows := heldByWindows(err)
 		l.retire(old)
 		retired = true
-		if nl, err = l.bind(want); err == nil {
+		if windows {
+			nl, err = l.rebindClosed(old, want)
+		} else {
+			nl, err = l.bind(want)
+		}
+		if err == nil {
 			l.swap(nl, want, nil)
 			return
 		}
@@ -136,9 +220,50 @@ func (l *listener) Move(want string) {
 		return
 	}
 	// Only now: a reader that sees the failure finds the old listener answering again.
+	failed := fmt.Errorf("could not listen on %s: %w", want, err)
+	if retired && heldByWindows(err) {
+		failed = fmt.Errorf("could not listen on %s: %w. Restart Admiral to listen there", want, err)
+	}
 	l.mu.Lock()
-	l.err = fmt.Errorf("could not listen on %s: %w", want, err)
+	l.err = failed
 	l.mu.Unlock()
+}
+
+// rebindClosed lets the requests being answered finish, closes every connection of the retired listener, and binds want.
+func (l *listener) rebindClosed(old net.Listener, want string) (net.Listener, error) {
+	deadline := l.after(answerBound)
+wait:
+	for l.answering() {
+		select {
+		case <-l.idled:
+		case <-deadline:
+			break wait
+		}
+	}
+	l.mu.Lock()
+	l.closing[old] = true
+	var drop []*openConn
+	for c, from := range l.open {
+		if from == old {
+			drop = append(drop, c)
+		}
+	}
+	l.mu.Unlock()
+	for _, c := range drop {
+		_ = c.Close()
+	}
+	nl, err := l.bind(want)
+	for i := 1; i < rebindTries && heldByWindows(err); i++ {
+		<-l.after(rebindStep)
+		nl, err = l.bind(want)
+	}
+	return nl, err
+}
+
+func (l *listener) answering() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.busy) > 0
 }
 
 // samePort is whether two listen addresses name one port, the only way the old listener can be what blocks a bind.
@@ -148,9 +273,17 @@ func samePort(a, b string) bool {
 	return erra == nil && errb == nil && pa == pb
 }
 
-// restore binds the retired address once more; if that fails too, Admiral has no listener and ends.
+// restore binds the retired address once more; if that fails too, Admiral has no listener and ends. A port Windows
+// still holds is waited for instead.
 func (l *listener) restore(addr string) bool {
 	restored, err := l.bind(addr)
+	if heldByWindows(err) {
+		log.Printf("admiral: %s is still held, waiting to listen on it again: %v", addr, err)
+	}
+	for heldByWindows(err) {
+		<-l.after(rebindStep)
+		restored, err = l.bind(addr)
+	}
 	if err != nil {
 		select {
 		case l.fatal <- fmt.Errorf("could not listen on %s again: %w", addr, err):
@@ -222,7 +355,7 @@ func (l *listener) heldElsewhere(want string) error {
 	for _, ip := range l.hostIPs() {
 		probe, err := l.bind(net.JoinHostPort(ip.String(), port))
 		if err != nil {
-			if errors.Is(err, syscall.EADDRINUSE) {
+			if portTaken(err) {
 				return err
 			}
 			continue
