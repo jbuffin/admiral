@@ -1,11 +1,13 @@
 package launcher
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -52,11 +54,21 @@ type memberAsk struct {
 	Prompt   string // the caller's
 	Model    string // the caller's own model, which a member's refuses
 	Args     []string
+	GOOS     string // the host the member runs on; empty is this host
+}
+
+// Windows can't hold a file named after a device, so a member made elsewhere has to be renamed to launch there.
+func deviceNameRefusal(goos, member string) *Error {
+	if cmp.Or(goos, runtime.GOOS) != "windows" || !crew.ReservedName(member) {
+		return nil
+	}
+	return refuse(http.StatusBadRequest, "rename this member: %q is a name Windows reserves for a device", member)
 }
 
 // resolveMember is the one path a ship and a crew boat take to become a crew member: it resolves the
 // member over the layers, picks its harness, applies the model rule and builds its prompt.
 func (l *Launcher) resolveMember(ask memberAsk) (*memberLaunch, *Error) {
+	ask.GOOS = l.goos
 	return resolveMember(l.Home, ask)
 }
 
@@ -71,6 +83,9 @@ func resolveMember(homeDir string, ask memberAsk) (*memberLaunch, *Error) {
 	start := ask.Explicit
 	if start == "" {
 		start = ask.Default
+	}
+	if lerr := deviceNameRefusal(ask.GOOS, ask.Name); lerr != nil {
+		return nil, lerr
 	}
 	var environ []string
 	if dock, ok := ask.Fleet.Harness(start); ok {

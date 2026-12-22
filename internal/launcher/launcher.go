@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/repofinder"
@@ -383,6 +385,10 @@ type Checked struct {
 // CheckSpec runs every refusal of Launch that needs no live capacity, so a launch recorded for later is judged by the same rules.
 // A clone request has no checkout yet: the checks that read one are left to the launch after the clone.
 func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
+	return checkSpec(cfg, home, req, runtime.GOOS)
+}
+
+func checkSpec(cfg *config.Config, home string, req Request, goos string) (Checked, *Error) {
 	fleet, ok := cfg.Fleet(req.Fleet)
 	if !ok {
 		return Checked{}, refuse(http.StatusNotFound, "fleet %q not found", req.Fleet)
@@ -479,13 +485,13 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 			if err != nil {
 				return Checked{}, refuse(http.StatusInternalServerError, "could not resolve %s: %v", home, err)
 			}
-			if pins, err = resolvePins(req, dock, abs, fleet.Key); err != nil {
+			if pins, err = resolvePins(req, dock, abs, fleet.Key, goos); err != nil {
 				return Checked{}, asError(err)
 			}
 		}
 		if req.Member != "" {
 			got, lerr := resolveMember(home, memberAsk{Name: req.Member, Fleet: fleet, Explicit: req.Harness, Default: req.Harness,
-				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs})
+				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs, GOOS: goos})
 			if lerr != nil {
 				return Checked{}, lerr
 			}
@@ -554,7 +560,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
 		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
 	}
-	chk, lerr := CheckSpec(l.Config(), l.Home, req)
+	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
 		return nil, lerr
 	}
@@ -1041,6 +1047,9 @@ func (l *Launcher) nameFor(req Request, branchDir string) (name, session string,
 	if req.Session == "" {
 		name, err = l.pickNameIn(branchDir)
 		return name, Slug(name), err
+	}
+	if crew.ReservedName(req.Session) {
+		return "", "", refuse(http.StatusBadRequest, "%s is a name Windows reserves for a device; pick another", req.Session)
 	}
 	sessions, _, err := l.liveNames()
 	if err != nil {

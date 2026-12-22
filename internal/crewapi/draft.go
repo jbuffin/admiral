@@ -169,10 +169,15 @@ func (m newMember) problems() []problem {
 	return out
 }
 
+const reservedText = "is a name Windows reserves for a device; pick another"
+
 // nameProblem is why name can't be a new member of the fleet; it looks the name up only once it is a valid name.
 func (s *Service) nameProblem(c fleetCrew, name string) (p *problem, err error) {
 	if !crew.ValidName(name) {
 		return &problem{"name", "must be a lowercase slug of at most 64 characters"}, nil
+	}
+	if crew.ReservedName(name) {
+		return &problem{"name", name + " " + reservedText}, nil
 	}
 	dir, found, err := c.memberDir(false)
 	if err == nil && found {

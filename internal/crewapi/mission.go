@@ -29,6 +29,9 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 	if IsBuiltInMission(name) {
 		return false, &MissionRefusedError{name + " is a built-in mission; a fleet mission never replaces one"}
 	}
+	if crew.ReservedName(name) {
+		return false, &MissionRefusedError{name + " " + reservedText}
+	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	dir, _, err := walk(home, true, "fleets", key, "missions")

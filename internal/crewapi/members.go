@@ -334,6 +334,9 @@ func (s *Service) serveRename(w http.ResponseWriter, r *http.Request) {
 	case !crew.ValidName(req.To):
 		writeError(w, http.StatusBadRequest, "to: "+req.To+" is not a lowercase slug of at most 64 characters")
 		return
+	case crew.ReservedName(req.To):
+		writeError(w, http.StatusBadRequest, "to: "+req.To+" "+reservedText)
+		return
 	case req.To == name:
 		writeError(w, http.StatusBadRequest, "to: is the member's own name")
 		return

@@ -55,7 +55,7 @@ type pinnedFile struct {
 	data []byte
 }
 
-func resolvePins(req Request, dock config.Harness, home, fleetKey string) ([]pinnedFile, error) {
+func resolvePins(req Request, dock config.Harness, home, fleetKey, goos string) ([]pinnedFile, error) {
 	if _, err := fleetCrewDir(home, fleetKey); err != nil {
 		return nil, err
 	}
@@ -70,6 +70,9 @@ func resolvePins(req Request, dock config.Harness, home, fleetKey string) ([]pin
 	}
 	var out []pinnedFile
 	for _, name := range req.Crew {
+		if lerr := deviceNameRefusal(goos, name); lerr != nil {
+			return nil, lerr
+		}
 		m, ok := byName[name]
 		if !ok {
 			return nil, refuse(http.StatusBadRequest, "crew member %q not found in the built-in, fleet or repo layer", name)

@@ -1,6 +1,7 @@
 package crewapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -241,6 +242,10 @@ func (s *Service) servePreviewImport(w http.ResponseWriter, r *http.Request) {
 		notFoundIn(w, "Reading "+full, full, "The ref "+at, err)
 		return
 	}
+	if crew.ReservedName(ref.Name) {
+		writeError(w, http.StatusUnprocessableEntity, ref.Name+" "+reservedText)
+		return
+	}
 	path := crewDir + "/" + ref.Name + ".md"
 	file, member, ok := readImportable(w, ctx, sh.gh, ref.Owner, ref.Repo, path, commit, path+" ("+at+")", ref.Name, "")
 	if !ok {
@@ -303,6 +308,9 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 		return
 	case body.Name != "" && !crew.ValidName(body.Name):
 		writeError(w, http.StatusBadRequest, "name must be a lowercase slug of at most 64 characters")
+		return
+	case crew.ReservedName(stem) || crew.ReservedName(body.Name):
+		writeError(w, http.StatusUnprocessableEntity, cmp.Or(body.Name, stem)+" "+reservedText)
 		return
 	}
 	if sh.gh == nil {

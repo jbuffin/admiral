@@ -110,6 +110,9 @@ func WriteImported(home, key, name, text string) error {
 	if !safeKey(key) || !crew.ValidName(name) {
 		return errors.New("not a crew member name")
 	}
+	if crew.ReservedName(name) {
+		return errors.New(name + " " + reservedText)
+	}
 	dir, _, err := walk(home, true, "fleets", key, crewDir)
 	if err != nil {
 		return unsafePath(err)

@@ -11,7 +11,9 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 	"unicode"
@@ -258,17 +260,18 @@ func checkPaths(lines []string, p PublishPaths) *Refusal {
 	roots := append([]string{p.AdmiralHome, p.Home, p.CloneRoot}, p.SearchRoots...)
 	home := ""
 	if p.Home != "" {
-		home = filepath.Clean(p.Home)
+		home = path.Clean(slashes(p.Home))
 	}
 	var spellings []string
 	for _, root := range roots {
 		if root == "" {
 			continue
 		}
-		root = filepath.Clean(root)
+		root = path.Clean(slashes(root))
 		spellings = append(spellings, root)
-		if home != "" && strings.HasPrefix(root, strings.TrimSuffix(home, "/")+"/") {
-			rest := strings.TrimPrefix(root, home)
+		under := strings.TrimSuffix(home, "/") + "/"
+		if home != "" && len(root) > len(under) && strings.EqualFold(root[:len(under)], under) {
+			rest := root[len(under)-1:]
 			for _, shorthand := range homeShorthands {
 				spellings = append(spellings, strings.TrimSuffix(shorthand, "/")+rest)
 			}
@@ -276,18 +279,22 @@ func checkPaths(lines []string, p PublishPaths) *Refusal {
 	}
 	base := ""
 	if home != "" {
-		base = filepath.Base(home)
+		base = path.Base(home)
 	}
 	for i, line := range lines {
 		named := ""
+		folded := strings.ToLower(slashes(line))
 		for _, sp := range spellings {
-			if namesPath(line, sp) {
+			if namesPath(folded, strings.ToLower(sp)) {
 				named = sp
 				break
 			}
 		}
-		if named == "" && home != "" && homeShorthand(line) {
-			named = "~/"
+		if named == "" {
+			named = homeShorthand(folded)
+		}
+		if m := userFolder.FindStringSubmatch(folded); named == "" && m != nil {
+			named = m[1]
 		}
 		if named == "" && base != "" && base != "/" && base != "." && hasSegment(line, base) {
 			named = "/" + base
@@ -322,33 +329,52 @@ func namesPath(line, path string) bool {
 // homeShorthands are the ways a path can spell the home directory without naming it.
 var homeShorthands = []string{"~/", "$HOME/", "${HOME}/"}
 
-// homeShorthand is one of homeShorthands that starts a word.
-func homeShorthand(line string) bool {
+// The Windows variables that hold a folder under the user's profile.
+var windowsHomeVariables = []string{"%userprofile%", "%homedrive%%homepath%", "%localappdata%", "%appdata%"}
+
+// A Windows profile folder names its user, whoever that is.
+var userFolder = regexp.MustCompile(`(?:^|[^a-z0-9])([a-z]:/+users/+[^/\s"'` + "`" + `<>|:*?]+)`)
+
+var backslashes = regexp.MustCompile(`\\+`)
+
+// slashes writes every run of backslashes as one slash, so a path reads the same however it was escaped.
+func slashes(s string) string { return backslashes.ReplaceAllString(s, "/") }
+
+// homeShorthand is the home spelling a folded line holds, or "".
+func homeShorthand(line string) string {
+	for _, v := range windowsHomeVariables {
+		if strings.Contains(line, v) {
+			return v
+		}
+	}
+	if namesPath(line, "$env:userprofile") {
+		return "$env:userprofile"
+	}
 	for _, sh := range homeShorthands {
 		for from := 0; ; {
-			i := strings.Index(line[from:], sh)
+			i := strings.Index(line[from:], strings.ToLower(sh))
 			if i < 0 {
 				break
 			}
 			at := from + i
 			if at == 0 || !pathChar(line[at-1]) {
-				return true
+				return sh
 			}
 			from = at + 1
 		}
 	}
-	return false
+	return ""
 }
 
 // hasSegment is whether an absolute path in line has seg as one of its segments.
 func hasSegment(line, seg string) bool {
 	words := strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune("\"'`()[]{}<>,;=:", r) || unicode.IsSpace(r) })
 	for _, w := range words {
-		if !strings.HasPrefix(w, "/") || strings.HasPrefix(w, "//") {
+		if !strings.HasPrefix(w, "/") && !strings.HasPrefix(w, `\`) || strings.HasPrefix(w, "//") {
 			continue
 		}
-		for _, part := range strings.Split(w, "/") {
-			// macOS paths ignore case.
+		for _, part := range strings.FieldsFunc(w, func(r rune) bool { return r == '/' || r == '\\' }) {
+			// macOS and Windows paths ignore case.
 			if strings.EqualFold(part, seg) {
 				return true
 			}
