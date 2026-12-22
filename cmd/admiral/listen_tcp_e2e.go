@@ -113,3 +113,6 @@ type lanConn struct {
 
 func (c lanConn) LocalAddr() net.Addr  { return c.local }
 func (c lanConn) RemoteAddr() net.Addr { return c.remote }
+func (c lanConn) SetLinger(sec int) error {
+	return c.Conn.(*net.TCPConn).SetLinger(sec)
+}

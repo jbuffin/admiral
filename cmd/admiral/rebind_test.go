@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -136,7 +137,7 @@ func TestAMoveToTheWildcardOnALinuxHostHappensOverALiveConnection(t *testing.T) 
 	}
 }
 
-// heldListener knows whether it, or a connection it accepted, is still open.
+// heldListener knows whether it, or a connection it accepted, still holds the port.
 type heldListener struct {
 	net.Listener
 	mu     sync.Mutex
@@ -168,19 +169,68 @@ func (h *heldListener) busy() bool {
 	return !h.closed || h.open > 0
 }
 
+// heldConn holds the port until it is reset or its client hung up first: a graceful close leaves the port to the client.
 type heldConn struct {
 	net.Conn
-	from *heldListener
-	once sync.Once
+	from       *heldListener
+	once       sync.Once
+	free, gone atomic.Bool
+}
+
+func (c *heldConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if errors.Is(err, io.EOF) || errors.Is(err, syscall.ECONNRESET) {
+		c.gone.Store(true)
+	}
+	return n, err
+}
+
+func (c *heldConn) SetLinger(sec int) error {
+	c.free.Store(sec == 0)
+	return c.Conn.(*net.TCPConn).SetLinger(sec)
 }
 
 func (c *heldConn) Close() error {
-	c.once.Do(func() {
-		c.from.mu.Lock()
-		defer c.from.mu.Unlock()
-		c.from.open--
-	})
+	if c.free.Load() || c.gone.Load() {
+		c.once.Do(func() {
+			c.from.mu.Lock()
+			defer c.from.mu.Unlock()
+			c.from.open--
+		})
+	}
 	return c.Conn.Close()
+}
+
+// bind refuses with refusal while h holds the port, and otherwise stands on loopback.
+func (h *heldListener) bind(port string, refusal syscall.Errno) func(string) (net.Listener, error) {
+	return func(addr string) (net.Listener, error) {
+		if h.busy() {
+			return nil, refused(addr, refusal)
+		}
+		return net.Listen("tcp", "127.0.0.1:"+port)
+	}
+}
+
+func refused(addr string, refusal syscall.Errno) error {
+	return &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: refusal}
+}
+
+var fired = func() <-chan time.Time {
+	c := make(chan time.Time)
+	close(c)
+	return c
+}()
+
+// handClock ends every wait at once but the one between a waiting move's tries, which the test ticks.
+func handClock(l *listener) chan<- time.Time {
+	tick := make(chan time.Time)
+	l.after = func(d time.Duration) <-chan time.Time {
+		if d == waitStep {
+			return tick
+		}
+		return fired
+	}
+	return tick
 }
 
 // serveRig serves ln as Admiral's listener on addr; /live hands its connection over, as a WebSocket does.
@@ -216,7 +266,8 @@ func serveRig(t *testing.T, ln net.Listener, addr string) *listener {
 	return l
 }
 
-func openLive(t *testing.T, port string) {
+// openLive takes a connection over and then reads nothing and never closes, as a sleeping device does.
+func openLive(t *testing.T, port string) *bufio.Reader {
 	t.Helper()
 	c, err := net.Dial("tcp", "127.0.0.1:"+port)
 	if err != nil {
@@ -230,11 +281,29 @@ func openLive(t *testing.T, port string) {
 	if _, err := r.ReadString('\n'); err != nil {
 		t.Fatal(err)
 	}
-	// Close on the server's close, as a browser does: a half-closed connection still holds the port on Windows.
-	go func() {
-		_, _ = io.Copy(io.Discard, r)
-		_ = c.Close()
-	}()
+	return r
+}
+
+// openIdle gets one answer and then leaves the connection alone.
+func openIdle(t *testing.T, port string) *bufio.Reader {
+	t.Helper()
+	c, err := net.Dial("tcp", "127.0.0.1:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { c.Close() })
+	if _, err := io.WriteString(c, "GET / HTTP/1.1\r\nHost: admiral\r\n\r\n"); err != nil {
+		t.Fatal(err)
+	}
+	r := bufio.NewReader(c)
+	resp, err := http.ReadResponse(r, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatal(err)
+	}
+	return r
 }
 
 // wantServed asks the port of addr over a new connection to loopback.
@@ -251,7 +320,7 @@ func wantServed(t *testing.T, addr string) {
 }
 
 // exclusiveRig is a listener on fromHost whose port Windows refuses, with refusal, while that listener or a connection
-// it accepted is open. Every socket stands on loopback.
+// it accepted holds it. Every socket stands on loopback.
 func exclusiveRig(t *testing.T, fromHost, toHost string, refusal syscall.Errno) (l *listener, from, to string) {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -263,12 +332,8 @@ func exclusiveRig(t *testing.T, fromHost, toHost string, refusal syscall.Errno) 
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	from, to = net.JoinHostPort(fromHost, port), net.JoinHostPort(toHost, port)
 	l = serveRig(t, held, from)
-	l.bind = func(addr string) (net.Listener, error) {
-		if held.busy() {
-			return nil, &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: refusal}
-		}
-		return net.Listen("tcp", "127.0.0.1:"+port)
-	}
+	l.bind = held.bind(port, refusal)
+	handClock(l)
 	return l, from, to
 }
 
@@ -284,8 +349,14 @@ func TestAMoveWindowsRefusesOverItsOwnListenerStillHappens(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			l, _, to := exclusiveRig(t, c.from, c.to, c.refusal)
+			narrowed := false
+			l.narrowed = func() { narrowed = true }
 
 			l.Move(to)
+
+			if want := c.to == "127.0.0.1"; narrowed != want {
+				t.Errorf("narrowed ran = %v, want %v", narrowed, want)
+			}
 
 			if err := l.Err(); err != nil || l.Addr() != to {
 				t.Errorf("Addr() = %q, Err() = %v, want the move to %q", l.Addr(), err, to)
@@ -329,39 +400,140 @@ func TestAMoveWindowsRefusesClosesLiveConnectionsAndHappens(t *testing.T) {
 	}
 }
 
-// A port that stays taken after the connections closed: the old address comes back once it frees, and the server lives.
-func TestAMoveWindowsKeepsRefusingKeepsTheOldAddressAndTheServer(t *testing.T) {
+func TestAMoveWindowsRefusesResetsWhatItCloses(t *testing.T) {
+	for name, open := range map[string]func(*testing.T, string) *bufio.Reader{"taken over": openLive, "answered": openIdle} {
+		t.Run(name, func(t *testing.T) {
+			l, from, to := exclusiveRig(t, "127.0.0.1", "0.0.0.0", wsaEADDRINUSE)
+			_, port, _ := net.SplitHostPort(from)
+			client := open(t, port)
+
+			l.Move(to)
+
+			// A graceful close reads as a plain end, which io.ReadAll reports as no error.
+			if _, err := io.ReadAll(client); err == nil {
+				t.Error("the connection was closed gracefully, want it reset")
+			}
+			wantMoved(t, l, to)
+		})
+	}
+}
+
+// waitingRig is a move from fromHost to toHost that stays refused until the test frees an address and ticks.
+type waitingRig struct {
+	l        *listener
+	from, to string
+	tick     chan<- time.Time
+	mu       sync.Mutex
+	free     string
+	narrowed int
+}
+
+func startWaiting(t *testing.T, fromHost, toHost string) *waitingRig {
+	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	from := ln.Addr().String()
-	_, port, _ := net.SplitHostPort(from)
-	l := serveRig(t, ln, from)
-	stillHeld := 3 * rebindTries
-	l.bind = func(addr string) (net.Listener, error) {
-		if addr == from {
-			if stillHeld--; stillHeld < 0 {
-				return net.Listen("tcp", from)
-			}
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	r := &waitingRig{from: net.JoinHostPort(fromHost, port), to: net.JoinHostPort(toHost, port)}
+	r.l = serveRig(t, ln, r.from)
+	t.Cleanup(r.l.Stop)
+	r.l.bind = func(addr string) (net.Listener, error) {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		if addr == r.free {
+			return net.Listen("tcp", "127.0.0.1:"+port)
 		}
-		return nil, &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: wsaEADDRINUSE}
+		return nil, refused(addr, wsaEADDRINUSE)
 	}
-	now := make(chan time.Time)
-	close(now)
-	l.after = func(time.Duration) <-chan time.Time { return now }
+	r.l.narrowed = func() { r.narrowed++ }
+	r.tick = handClock(r.l)
 
-	l.Move("0.0.0.0:" + port)
+	r.l.Move(r.to)
 
+	if err := r.l.Err(); err == nil || !strings.Contains(err.Error(), "Restart Admiral") {
+		t.Fatalf("Err() = %v while still waiting, want word to restart Admiral", err)
+	}
+	return r
+}
+
+func (r *waitingRig) freeUp(addr string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.free = addr
+}
+
+// end ticks until the wait is over and checks the server lived through it.
+func (r *waitingRig) end(t *testing.T) {
+	t.Helper()
 	select {
-	case err := <-l.fatal:
+	case r.tick <- time.Time{}:
+	case <-r.l.waitDone: // a try already running found the address free
+	}
+	<-r.l.waitDone
+	select {
+	case err := <-r.l.fatal:
 		t.Fatalf("the move ended the server: %v", err)
 	default:
 	}
-	if err := l.Err(); l.Addr() != from || err == nil || !strings.Contains(err.Error(), "Restart Admiral") {
-		t.Errorf("Addr() = %q, Err() = %v, want %q and word to restart Admiral", l.Addr(), err, from)
+}
+
+func TestAMoveWindowsKeepsRefusingKeepsTheOldAddressAndTheServer(t *testing.T) {
+	r := startWaiting(t, "127.0.0.1", "0.0.0.0")
+
+	r.freeUp(r.from)
+	r.end(t)
+
+	if err := r.l.Err(); r.l.Addr() != r.from || err == nil || !strings.Contains(err.Error(), "Restart Admiral") {
+		t.Errorf("Addr() = %q, Err() = %v, want %q and word to restart Admiral", r.l.Addr(), err, r.from)
 	}
-	wantServed(t, from)
+	wantServed(t, r.from)
+}
+
+func TestAMoveWindowsKeepsRefusingTakesTheNewAddressWhenItFreesFirst(t *testing.T) {
+	r := startWaiting(t, "0.0.0.0", "127.0.0.1")
+
+	r.freeUp(r.to)
+	r.end(t)
+
+	wantMoved(t, r.l, r.to)
+	if r.narrowed != 1 {
+		t.Errorf("narrowed ran %d times, want once", r.narrowed)
+	}
+}
+
+func TestAMoveWindowsStillWaitingIsRetargetedToTheOldAddress(t *testing.T) {
+	r := startWaiting(t, "127.0.0.1", "0.0.0.0")
+
+	r.l.Move(r.from)
+	r.freeUp(r.to)
+	r.tick <- time.Time{}
+	r.tick <- time.Time{} // received only once the try before it is over
+	select {
+	case <-r.l.waitDone:
+		t.Fatal("the wait ended on the address the move no longer aims at")
+	default:
+	}
+	r.freeUp(r.from)
+	r.end(t)
+
+	wantMoved(t, r.l, r.from)
+}
+
+func TestAMoveWindowsStillWaitingEndsAtShutdown(t *testing.T) {
+	r := startWaiting(t, "127.0.0.1", "0.0.0.0")
+	r.freeUp(r.to)
+
+	r.l.Stop()
+
+	select {
+	case <-r.l.waitDone:
+	default:
+		t.Fatal("Stop returned with the wait still going")
+	}
+	if r.l.Addr() != r.from {
+		t.Errorf("Addr() = %q after Stop, want no move", r.l.Addr())
+	}
 }
 
 // The request that asked for the move is answered before its connection closes.
@@ -382,17 +554,19 @@ func TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst(t *testing.T) {
 		}
 	})})
 	t.Cleanup(func() { _ = l.srv.Close() })
-	l.bind = func(addr string) (net.Listener, error) {
-		if held.busy() {
-			return nil, &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: wsaEADDRINUSE}
+	l.bind = held.bind(port, wsaEADDRINUSE)
+	waiting, answered := make(chan struct{}), make(chan struct{})
+	l.after = func(d time.Duration) <-chan time.Time {
+		if d == answerBound { // never ends: only the answer does
+			close(waiting)
+			return nil
 		}
-		return net.Listen("tcp", "127.0.0.1:"+port)
-	}
-	waiting := make(chan struct{})
-	var once sync.Once
-	l.after = func(time.Duration) <-chan time.Time {
-		once.Do(func() { close(waiting) })
-		return nil
+		grace := make(chan time.Time)
+		go func() {
+			<-answered
+			close(grace)
+		}()
+		return grace
 	}
 	l.start()
 
@@ -403,6 +577,7 @@ func TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst(t *testing.T) {
 			resp.Body.Close()
 		}
 		status <- err
+		close(answered)
 	}()
 	<-entered
 	moved := make(chan struct{})

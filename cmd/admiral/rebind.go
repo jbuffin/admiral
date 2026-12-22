@@ -21,6 +21,8 @@ const (
 	rebindStep  = 100 * time.Millisecond
 	rebindTries = 50
 	answerBound = 5 * time.Second
+	answerGrace = 500 * time.Millisecond // between an answer written and the reset that could discard it
+	waitStep    = time.Second
 )
 
 // heldByWindows is a refusal Windows also gives for Admiral's own open connections, which hold the port there.
@@ -50,6 +52,15 @@ type listener struct {
 	idled   chan struct{}
 	closing map[net.Listener]bool
 
+	// waiting is a move still going after Move returned, with nothing listening; cause is why.
+	waiting  bool
+	cause    error
+	waitDone chan struct{}
+	stopped  bool
+	quit     chan struct{}
+	// narrowed is run after a move that leaves Admiral listening on loopback only.
+	narrowed func()
+
 	// bind, hostIPs and after are seams: tests answer them to stand in for another system and its clock.
 	bind    func(addr string) (net.Listener, error)
 	hostIPs func() []net.IP
@@ -61,7 +72,7 @@ func newListener(ln net.Listener, addr string, explicit bool) *listener {
 	return &listener{ln: ln, addr: addr, attempted: addr, explicit: explicit, fatal: make(chan error, 1),
 		retired: map[net.Listener]bool{}, conns: map[net.Conn]struct{}{}, bind: listenTCP, hostIPs: nonLoopbackIPs,
 		open: map[*openConn]net.Listener{}, busy: map[net.Conn]bool{}, idled: make(chan struct{}, 1),
-		closing: map[net.Listener]bool{}, after: time.After}
+		closing: map[net.Listener]bool{}, quit: make(chan struct{}), after: time.After}
 }
 
 func (l *listener) serveWith(srv *http.Server) {
@@ -105,6 +116,7 @@ func (t trackedListener) Accept() (net.Conn, error) {
 	defer l.mu.Unlock()
 	l.open[oc] = t.Listener
 	if l.closing[t.Listener] { // accepted while the listener's connections were being closed
+		_ = oc.SetLinger(0)
 		_ = c.Close()
 	}
 	return oc, nil
@@ -124,6 +136,20 @@ func (c *openConn) Close() error {
 	return err
 }
 
+// SetLinger passes through to the socket: zero makes Close reset the connection.
+func (c *openConn) SetLinger(sec int) error {
+	if s, ok := c.Conn.(interface{ SetLinger(int) error }); ok {
+		return s.SetLinger(sec)
+	}
+	return nil
+}
+
+// reset lets go of the port at once, where a graceful close leaves it to the client.
+func (c *openConn) reset() {
+	_ = c.SetLinger(0)
+	_ = c.Close()
+}
+
 // CloseWrite keeps net/http's graceful close, which it finds by this method.
 func (c *openConn) CloseWrite() error {
 	if w, ok := c.Conn.(interface{ CloseWrite() error }); ok {
@@ -137,6 +163,10 @@ func (l *listener) start() {
 	l.mu.Lock()
 	ln := l.ln
 	l.mu.Unlock()
+	l.serve(ln)
+}
+
+func (l *listener) serve(ln net.Listener) {
 	go func() {
 		err := l.srv.Serve(trackedListener{Listener: ln, owner: l})
 		l.mu.Lock()
@@ -180,7 +210,17 @@ func (l *listener) Settle() {
 
 // Move binds want and retires the old listener. A bind that fails keeps (or restores) the old one.
 // Connections already accepted are left alone (see DropOffLoopback), except where Windows holds the port for them.
+// There, a port that stays held is waited for after Move returns.
 func (l *listener) Move(want string) {
+	if l.Retarget(want) {
+		return
+	}
+	l.mu.Lock()
+	waited := l.waitDone
+	l.mu.Unlock()
+	if waited != nil {
+		<-waited
+	}
 	l.mu.Lock()
 	old, oldAddr := l.ln, l.addr
 	l.attempted = want
@@ -204,15 +244,19 @@ func (l *listener) Move(want string) {
 			l.mu.Unlock()
 			return
 		}
-		windows := heldByWindows(err)
+		if heldByWindows(err) {
+			l.awaitAnswers()
+			l.retire(old)
+			if nl, err = l.rebindClosed(old, want); err != nil {
+				l.waitFor(err)
+				return
+			}
+			l.swap(nl, want, nil)
+			return
+		}
 		l.retire(old)
 		retired = true
-		if windows {
-			nl, err = l.rebindClosed(old, want)
-		} else {
-			nl, err = l.bind(want)
-		}
-		if err == nil {
+		if nl, err = l.bind(want); err == nil {
 			l.swap(nl, want, nil)
 			return
 		}
@@ -222,44 +266,173 @@ func (l *listener) Move(want string) {
 		return
 	}
 	// Only now: a reader that sees the failure finds the old listener answering again.
-	failed := fmt.Errorf("could not listen on %s: %w", want, err)
-	if retired && heldByWindows(err) {
-		failed = fmt.Errorf("could not listen on %s: %w. Restart Admiral to listen there", want, err)
-	}
 	l.mu.Lock()
-	l.err = failed
+	l.err = fmt.Errorf("could not listen on %s: %w", want, err)
 	l.mu.Unlock()
 }
 
-// rebindClosed lets the requests being answered finish, closes every connection of the retired listener, and binds want.
-func (l *listener) rebindClosed(old net.Listener, want string) (net.Listener, error) {
+// awaitAnswers lets the requests being answered finish, the one that asked for the move among them.
+func (l *listener) awaitAnswers() {
 	deadline := l.after(answerBound)
-wait:
 	for l.answering() {
 		select {
 		case <-l.idled:
 		case <-deadline:
-			break wait
+			return
+		case <-l.quit:
+			return
 		}
 	}
+}
+
+// pause waits d, and is false when Admiral is shutting down instead.
+func (l *listener) pause(d time.Duration) bool {
+	select {
+	case <-l.after(d):
+		return true
+	case <-l.quit:
+		return false
+	}
+}
+
+// rebindClosed resets every connection of the retired listener and binds want. A connection taken over, such as a
+// WebSocket, goes at once; the others after a grace for an answer just written.
+func (l *listener) rebindClosed(old net.Listener, want string) (net.Listener, error) {
 	l.mu.Lock()
 	l.closing[old] = true
-	var drop []*openConn
+	var takenOver, served []*openConn
 	for c, from := range l.open {
-		if from == old {
-			drop = append(drop, c)
+		if from != old {
+			continue
+		}
+		if _, ok := l.conns[c]; ok {
+			served = append(served, c)
+		} else {
+			takenOver = append(takenOver, c)
 		}
 	}
 	l.mu.Unlock()
-	for _, c := range drop {
-		_ = c.Close()
+	for _, c := range takenOver {
+		c.reset()
+	}
+	if len(served) > 0 {
+		l.pause(answerGrace)
+		for _, c := range served {
+			c.reset()
+		}
 	}
 	nl, err := l.bind(want)
-	for i := 1; i < rebindTries && heldByWindows(err); i++ {
-		<-l.after(rebindStep)
+	for i := 1; i < rebindTries && heldByWindows(err) && l.pause(rebindStep); i++ {
 		nl, err = l.bind(want)
 	}
 	return nl, err
+}
+
+// waitFor listens on whichever of the wanted and the old address binds first, however long that takes, because a
+// server with no listener beats one that ended. The tries after the first don't hold up the caller.
+func (l *listener) waitFor(cause error) {
+	l.mu.Lock()
+	if l.stopped {
+		l.mu.Unlock()
+		return
+	}
+	done := make(chan struct{})
+	l.waiting, l.cause, l.waitDone = true, cause, done
+	l.mu.Unlock()
+	if l.bindEither() {
+		close(done)
+		return
+	}
+	l.mu.Lock()
+	l.err = toRestart(l.attempted, cause)
+	log.Printf("admiral: not listening, still trying %s and %s; restart Admiral if this lasts: %v", l.attempted, l.addr, cause)
+	l.mu.Unlock()
+	go func() {
+		defer close(done)
+		for l.pause(waitStep) && !l.bindEither() {
+		}
+	}()
+}
+
+func toRestart(want string, cause error) error {
+	return fmt.Errorf("could not listen on %s: %w. Restart Admiral to listen there", want, cause)
+}
+
+// bindEither is one try of a waiting move; it is true when there is nothing left to wait for.
+func (l *listener) bindEither() bool {
+	l.mu.Lock()
+	want, kept, stopped := l.attempted, l.addr, l.stopped
+	l.mu.Unlock()
+	if stopped {
+		return true
+	}
+	addrs := []string{want}
+	if kept != want {
+		addrs = append(addrs, kept)
+	}
+	for _, addr := range addrs {
+		if nl, err := l.bind(addr); err == nil && l.takeBack(nl, addr) {
+			return true
+		}
+	}
+	return false
+}
+
+// takeBack ends a wait on nl, unless the move was retargeted away from addr while it was being bound.
+func (l *listener) takeBack(nl net.Listener, addr string) bool {
+	l.mu.Lock()
+	if l.stopped || (addr != l.attempted && addr != l.addr) {
+		l.mu.Unlock()
+		_ = nl.Close()
+		return false
+	}
+	l.ln, l.addr, l.waiting, l.err = nl, addr, false, nil
+	moved := addr == l.attempted
+	if !moved {
+		l.err = toRestart(l.attempted, l.cause)
+		log.Printf("admiral: keeping %s: %v", addr, l.err)
+	}
+	l.mu.Unlock()
+	l.serve(nl)
+	if moved {
+		l.arrived(addr)
+	}
+	return true
+}
+
+// Retarget points a move that is still waiting at want, and is false when none is.
+func (l *listener) Retarget(want string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.waiting {
+		return false
+	}
+	l.attempted, l.err = want, nil
+	if want != l.addr {
+		l.err = toRestart(want, l.cause)
+	}
+	return true
+}
+
+// Stop ends a waiting move and keeps any other from starting.
+func (l *listener) Stop() {
+	l.mu.Lock()
+	if !l.stopped {
+		l.stopped = true
+		close(l.quit)
+	}
+	done := l.waitDone
+	l.mu.Unlock()
+	if done != nil {
+		<-done
+	}
+}
+
+func (l *listener) arrived(addr string) {
+	host, _, _ := net.SplitHostPort(addr)
+	if ip := net.ParseIP(host); l.narrowed != nil && ip != nil && ip.IsLoopback() {
+		l.narrowed()
+	}
 }
 
 func (l *listener) answering() bool {
@@ -275,17 +448,9 @@ func samePort(a, b string) bool {
 	return erra == nil && errb == nil && pa == pb
 }
 
-// restore binds the retired address once more; if that fails too, Admiral has no listener and ends. A port Windows
-// still holds is waited for instead.
+// restore binds the retired address once more; if that fails too, Admiral has no listener and ends.
 func (l *listener) restore(addr string) bool {
 	restored, err := l.bind(addr)
-	if heldByWindows(err) {
-		log.Printf("admiral: %s is still held, waiting to listen on it again: %v", addr, err)
-	}
-	for heldByWindows(err) {
-		<-l.after(rebindStep)
-		restored, err = l.bind(addr)
-	}
 	if err != nil {
 		select {
 		case l.fatal <- fmt.Errorf("could not listen on %s again: %w", addr, err):
@@ -314,7 +479,8 @@ func (l *listener) swap(nl net.Listener, addr string, old net.Listener) {
 	if old != nil {
 		l.retire(old)
 	}
-	l.start()
+	l.serve(nl)
+	l.arrived(addr)
 }
 
 // DropOffLoopback closes the connections that came in on an address other than loopback, which the listener no longer serves.

@@ -4,6 +4,7 @@ package main
 import (
 	"net"
 	"testing"
+	"time"
 )
 
 // realRig serves Admiral's own listener on host and returns both addresses a move goes between.
@@ -18,6 +19,12 @@ func realRig(t *testing.T, fromHost, toHost string) (l *listener, from, to strin
 	from, to = net.JoinHostPort(fromHost, port), net.JoinHostPort(toHost, port)
 	l = serveRig(t, ln, from)
 	l.hostIPs = nonLoopbackIPs
+	l.after = func(d time.Duration) <-chan time.Time {
+		if d == answerGrace {
+			return fired
+		}
+		return time.After(d) // the system gives no sign when a port frees
+	}
 	return l, from, to
 }
 
@@ -60,4 +67,14 @@ func TestAMoveOverALiveConnectionHappensOnWindows(t *testing.T) {
 			wantMoved(t, l, to)
 		})
 	}
+}
+
+func TestAMoveOverAnAnsweredSilentConnectionHappensOnWindows(t *testing.T) {
+	l, from, to := realRig(t, "127.0.0.1", "0.0.0.0")
+	_, port, _ := net.SplitHostPort(from)
+	openIdle(t, port)
+
+	l.Move(to)
+
+	wantMoved(t, l, to)
 }
