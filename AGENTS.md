@@ -65,6 +65,8 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
 | `windows` | `go build ./...` and the `internal/fsguard` tests on `windows-2025`: a first step toward Windows PR CI, not all of it |
 
+Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
+
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
 The runners do the heavy testing. Locally, run only the single test you are changing (`go test -run '^TestName$' ./internal/<pkg>/`; for e2e, `make build` first), plus `make lint`. Don't run full suites, repeats or CPU load on a Mac to stand in for a runner.

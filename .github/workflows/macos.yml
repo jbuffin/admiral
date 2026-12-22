@@ -11,11 +11,6 @@ on:
   workflow_dispatch:
   workflow_call:
 
-# A newer push to a PR cancels its run. Every other run, a release's included, goes to its end.
-concurrency:
-  group: macos-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 permissions:
   contents: read
 
