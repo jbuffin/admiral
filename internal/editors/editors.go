@@ -72,11 +72,12 @@ func VSCodeInstalled() bool {
 	return false
 }
 
-// detector is what the Linux lookup reads, so a test can stand in for the machine.
+// detector is what the Linux and Windows lookups read, so a test can stand in for the machine.
 type detector struct {
 	lookPath func(string) (string, error)
 	isDir    func(string) bool
 	home     string
+	getenv   func(string) string
 }
 
 func realDetector() detector {
@@ -85,6 +86,7 @@ func realDetector() detector {
 		lookPath: exec.LookPath,
 		isDir:    func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() },
 		home:     home,
+		getenv:   os.Getenv,
 	}
 }
 
@@ -105,3 +107,5 @@ func installedOnLinux(d detector) bool {
 	}
 	return false
 }
+
+func installedOnWindows(detector) bool { return false }
