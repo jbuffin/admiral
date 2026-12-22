@@ -94,7 +94,7 @@ type ghRun struct {
 	note string // appended to a failure: where gh ran
 }
 
-// A ship Admiral has no dock for runs gh in Admiral's own environment.
+// A ship Admiral has no dock for runs gh without a dock's environment.
 func (s *Service) ghFor(session, host string) (*ghRun, error) {
 	bin, err := exec.LookPath("gh")
 	if err != nil {
@@ -103,9 +103,9 @@ func (s *Service) ghFor(session, host string) (*ghRun, error) {
 	g := &ghRun{bin: bin, host: host}
 	if s.Dock != nil {
 		env, why := s.Dock(session)
-		g.env, g.note = env, why+", so gh ran in Admiral's own environment"
+		g.env, g.note = env, why+", so gh ran without a dock's environment"
 	} else {
-		g.note = "no dock lookup, so gh ran in Admiral's own environment"
+		g.note = "no dock lookup, so gh ran without a dock's environment"
 	}
 	if g.env == nil {
 		g.env = childenv.Base()

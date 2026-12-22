@@ -241,6 +241,9 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 	if port != "" {
 		env["ADMIRAL_PORT"] = port
 	}
+	if harness == "codex" {
+		childenv.Set(env, "CODEX_HOME", ChatCodexHome(home, fleet))
+	}
 	keepSet(unset, env)
 	return unset
 }
@@ -341,7 +344,6 @@ func (l *Launcher) StartChat(key string) error {
 		if err := prepareCodexChat(home, fleet.Key, nonce, codexAuth); err != nil {
 			return err
 		}
-		env["CODEX_HOME"] = ChatCodexHome(home, fleet.Key)
 		argv = codexChatArgv(exe, codexpane.HasNoDaemon(exe), chat, self, home, fleet.Key, env["ADMIRAL_PORT"])
 	} else if dock.Name == "copilot" {
 		self, serr := os.Executable()
@@ -399,7 +401,7 @@ func (l *Launcher) StartChat(key string) error {
 		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
 	}
 	for _, name := range globals {
-		_, own := env[name]
+		own := childenv.Has(env, name)
 		switch {
 		case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
 			unset[name] = true

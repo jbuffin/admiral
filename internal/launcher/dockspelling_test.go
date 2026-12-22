@@ -1,0 +1,107 @@
+package launcher
+
+import (
+	"context"
+	"path/filepath"
+	"runtime"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
+)
+
+// onEachSystem runs check with each system's way of matching names; fold is true where case is ignored.
+func onEachSystem(t *testing.T, check func(t *testing.T, fold bool)) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			t.Cleanup(childenv.SetGOOS(goos))
+			check(t, goos == "windows")
+		})
+	}
+}
+
+func spellings(env map[string]string, name string) int {
+	n := 0
+	for k := range env {
+		if childenv.SameName(k, name) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAutopilotProtectsADocksFolderWhateverItsSpellingOnWindows(t *testing.T) {
+	home := t.TempDir()
+	testexe.SetHome(t, home)
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME", "COPILOT_HOME"} {
+		t.Setenv(v, "")
+	}
+	other := filepath.Join(home, "claude-work")
+	own := config.Fleet{Key: "personal", Harnesses: []config.Harness{{Name: "codex",
+		Env: map[string]string{"codex_home": filepath.Join(home, "codex-personal")}}}}
+	work := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "claude",
+		Env: map[string]string{"claude_config_dir": other}}}}
+	onEachSystem(t, func(t *testing.T, fold bool) {
+		ctx := ArgsContextFor(filepath.Join(home, ".admiral"), []config.Fleet{own, work}, own, "codex")
+		err := AutopilotArgs(ctx, "codex", nil, []string{"--add-dir", other})
+		if (err != nil) != fold {
+			t.Errorf("--add-dir of the other fleet's Claude folder: err = %v", err)
+		}
+		if fold && spellings(ctx.DockEnv, "CODEX_HOME") != 1 {
+			t.Errorf("DockEnv = %v, want one spelling of CODEX_HOME", ctx.DockEnv)
+		}
+	})
+}
+
+func TestACrewBoatsAccessExpandsTheDocksHomeWhateverItsSpellingOnWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Claude permission rules aren't read with Windows paths yet")
+	}
+	home := t.TempDir()
+	onEachSystem(t, func(t *testing.T, fold bool) {
+		ctx := ArgsContext{Home: t.TempDir(), DockEnv: map[string]string{"home": home}}
+		got := CrewAccess(ctx, "claude", filepath.Join(home, "work"), nil, []string{"--disallowedTools", "Edit(~/work/**)"})
+		if (got == "readonly-tools") != fold {
+			t.Errorf("CrewAccess = %q", got)
+		}
+	})
+}
+
+type sessionEnv struct {
+	sessionhost.Ops
+}
+
+func (sessionEnv) ReadSessionEnv(_ context.Context, _, name string) (string, error) {
+	return "/session/" + name, nil
+}
+
+func TestACopilotBoatKeepsTheDocksHomesWhateverTheirSpellingOnWindows(t *testing.T) {
+	onEachSystem(t, func(t *testing.T, fold bool) {
+		dock := config.Harness{Env: map[string]string{"home": "/dock", "copilot_home": "/dock/copilot"}}
+		got, err := copilotBoatDock(context.Background(), sessionEnv{}, "s", dock, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Windows keeps the dock's two names; elsewhere the session's two stand beside them.
+		want := 4
+		if fold {
+			want = 2
+		}
+		if len(got.Env) != want {
+			t.Errorf("Env = %v, want %d names", got.Env, want)
+		}
+	})
+}
+
+func TestTheDocksOwnCompactWindowStandsWhateverItsSpellingOnWindows(t *testing.T) {
+	onEachSystem(t, func(t *testing.T, fold bool) {
+		own := map[string]string{"Claude_Code_Auto_Compact_Window": "150000"}
+		env := map[string]string{"Claude_Code_Auto_Compact_Window": "150000"}
+		defaultCompactWindow(env, own)
+		if _, added := env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]; added == fold {
+			t.Errorf("env = %v", env)
+		}
+	})
+}

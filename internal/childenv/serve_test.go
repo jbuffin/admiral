@@ -51,3 +51,30 @@ func TestALaterFailureKeepsTheLastBlockAndLogsOncePerRun(t *testing.T) {
 		t.Errorf("logged %d times for two runs of failures", logs)
 	}
 }
+
+// A child given an empty block would have no PATH or SystemRoot, so it is a failed read.
+func TestAnEmptyBlockIsAFailedRead(t *testing.T) {
+	block, logs := []string{}, 0
+	read := func() ([]string, error) { return block, nil }
+	logf := func(string, ...any) { logs++ }
+	restore, err := serve("windows", read, logf)
+	restore()
+	if err == nil || !strings.Contains(err.Error(), "environment block") {
+		t.Errorf("serve with an empty first block: err = %v", err)
+	}
+
+	block = []string{"A=1"}
+	if restore, err = serve("windows", read, logf); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(restore)
+	block = []string{}
+	for range 2 {
+		if got := Base(); !slices.Contains(got, "A=1") {
+			t.Errorf("a child got %q, want the last block", got)
+		}
+	}
+	if logs != 1 {
+		t.Errorf("logged %d times for one run of empty blocks", logs)
+	}
+}

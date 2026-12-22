@@ -2,11 +2,13 @@ package launcher
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childenv/childenvtest"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -75,5 +77,31 @@ func fakeGit(t *testing.T) func(t *testing.T, env []string, start func(dir strin
 			t.Fatalf("git never ran: %v", err)
 		}
 		return strings.Split(string(data), "\n")
+	}
+}
+
+func TestAShipLosesTheTmuxVariablesWhateverTheirCaseOnWindows(t *testing.T) {
+	childenvtest.Scrubs(t, func(base []string) []string {
+		defer childenv.Use(func() []string { return slices.Clone(base) })()
+		return environ((&Launcher{Home: t.TempDir(), Tmux: "tmux"}).shipEnv(config.Harness{}))
+	}, "TMUX", "TMUX_PANE")
+}
+
+func TestGitKeepsThePromptAndSSHSettingsItsEnvironmentAlreadyHas(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			t.Cleanup(childenv.SetGOOS(goos))
+			t.Cleanup(childenv.Use(func() []string { return []string{"git_terminal_prompt=1", "Git_Ssh_Command=own"} }))
+			var got []string
+			read := func(cmd *exec.Cmd) ([]byte, error) { got = cmd.Env; return nil, nil }
+			if _, err := runGit(0, read, t.TempDir(), "status"); err != nil {
+				t.Fatal(err)
+			}
+			for _, added := range []string{"GIT_TERMINAL_PROMPT=0", "GIT_SSH_COMMAND=ssh -o BatchMode=yes"} {
+				if slices.Contains(got, added) != (goos != "windows") {
+					t.Errorf("env = %q on %s", got, goos)
+				}
+			}
+		})
 	}
 }

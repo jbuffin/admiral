@@ -268,7 +268,7 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 	env := map[string]string{}
 	maps.Copy(env, dock.Env)
 	for _, k := range []string{"HOME", "COPILOT_HOME"} {
-		if _, own := env[k]; own || childenv.Listed(cleared, k) {
+		if childenv.Has(env, k) || childenv.Listed(cleared, k) {
 			continue
 		}
 		v, err := ops.ReadSessionEnv(ctx, session, k)
@@ -278,8 +278,8 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 		env[k] = v
 	}
 	// config.IdentityDir takes an empty value from what a child of this process starts with.
-	if env["COPILOT_HOME"] == "" {
-		env["COPILOT_HOME"] = "~/.copilot"
+	if dir, _ := childenv.Get(env, "COPILOT_HOME"); dir == "" {
+		childenv.Set(env, "COPILOT_HOME", "~/.copilot")
 	}
 	dock.Env = env
 	return dock, nil

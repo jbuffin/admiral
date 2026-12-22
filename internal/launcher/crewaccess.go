@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -26,7 +27,7 @@ func CrewAccess(ctx ArgsContext, harness, dir string, dock, args []string) strin
 	flags := boatFlags(append(slices.Clip(dock), admiralFlags), args)
 	switch harness {
 	case "claude":
-		home, set := ctx.DockEnv["HOME"]
+		home, set := childenv.Get(ctx.DockEnv, "HOME")
 		if !set {
 			home = ctx.Home
 		}

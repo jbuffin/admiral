@@ -62,3 +62,19 @@ func TestCopilotsDroppedVariablesAreDroppedInAnyCaseOnWindows(t *testing.T) {
 		})
 	}
 }
+
+func TestACodexChatHasOneCodexHomeWhateverTheDocksSpelling(t *testing.T) {
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			t.Cleanup(childenv.SetGOOS(goos))
+			env := map[string]string{"codex_home": "engineer"}
+			chatEnv(env, "home", "work", "codex", "4242")
+			if env["CODEX_HOME"] != ChatCodexHome("home", "work") {
+				t.Errorf("CODEX_HOME = %q, want the chat's", env["CODEX_HOME"])
+			}
+			if _, kept := env["codex_home"]; kept != (goos != "windows") {
+				t.Errorf("codex_home kept = %v", kept)
+			}
+		})
+	}
+}

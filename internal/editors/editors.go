@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -57,7 +58,9 @@ func VSCodeInstalled() bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
-	if out, err := exec.CommandContext(ctx, "mdfind", "kMDItemCFBundleIdentifier == '"+bundleID+"'").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+	cmd := exec.CommandContext(ctx, "mdfind", "kMDItemCFBundleIdentifier == '"+bundleID+"'")
+	cmd.Env = childenv.Base()
+	if out, err := cmd.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
 		return true
 	}
 	roots := []string{"/Applications"}

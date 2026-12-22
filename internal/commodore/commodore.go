@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/skillindex"
@@ -167,7 +168,7 @@ func ByHand(dock config.Harness, a Action) []string {
 // inDock points a harness command at the configuration directory the dock's env names, if it names one.
 func inDock(dock config.Harness, command string) string {
 	variable, _, ok := config.IdentityVar(dock.Name)
-	if !ok || dock.Env[variable] == "" {
+	if dir, _ := childenv.Get(dock.Env, variable); !ok || dir == "" {
 		return command
 	}
 	return variable + "=" + singleQuote(config.IdentityDir(dock.Name, dock.Env)) + " " + command

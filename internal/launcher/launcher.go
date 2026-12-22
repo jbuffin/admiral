@@ -802,9 +802,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.
 	if req.Skill.Kind == "commodore" && req.Harness == "claude" {
-		if _, set := dock.Env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]; !set {
-			env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "200000"
-		}
+		defaultCompactWindow(env, dock.Env)
 	}
 
 	// Before the session starts, so its first prompt already has the launch it belongs to.
@@ -1166,6 +1164,13 @@ func promptFor(harness, skill, kind, note, text string) string {
 		return mark + skill
 	}
 	return mark + skill + " " + text
+}
+
+// defaultCompactWindow sets the Commodore's window unless the dock's own env has one.
+func defaultCompactWindow(env, dock map[string]string) {
+	if !childenv.Has(dock, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") {
+		childenv.Set(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000")
+	}
 }
 
 // shipEnv is the fleet's environment over Admiral's, minus the tmux variables

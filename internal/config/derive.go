@@ -140,14 +140,14 @@ var identityVars = map[string]struct{ env, dir string }{
 // start with, else the default; ~ expands from env's HOME when it has one.
 func IdentityDir(harness string, env map[string]string) string {
 	v := identityVars[harness]
-	dir, ok := env[v.env]
+	dir, ok := childenv.Get(env, v.env)
 	if !ok || dir == "" {
 		dir, _ = childenv.Lookup(childenv.Base(), v.env)
 	}
 	if dir == "" {
 		dir = v.dir
 	}
-	if h := env["HOME"]; h != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
+	if h, _ := childenv.Get(env, "HOME"); h != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
 		// A fleet that sets HOME keeps its default directories there.
 		return filepath.Clean(filepath.Join(h, dir[1:]))
 	}

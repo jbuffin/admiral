@@ -33,8 +33,6 @@ var notTheServers = []string{
 	"internal/sessionhost/tmuxtest/",
 	"internal/testexe/",
 	"internal/proctree/parent.go",                 // ps, on Unix
-	"internal/shipconv/uiserver.go",               // lsof, on Unix
-	"internal/editors/editors.go",                 // mdfind, on a Mac
 	"internal/codexpane/codexpane.go:startServer", // the pane's own
 	"internal/codexpane/codexpane.go:runTUI",
 	"cmd/admiral/update_args.go", // brew, on Unix
@@ -105,6 +103,8 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 					switch types.ExprString(n) {
 					case "os.Environ", "syscall.Environ":
 						t.Errorf("%s:%d: %s: start from childenv.Base()", path, fset.Position(n.Pos()).Line, types.ExprString(n))
+					case "os.StartProcess":
+						t.Errorf("%s:%d: os.StartProcess: use exec.Command and set its Env", path, fset.Position(n.Pos()).Line)
 					}
 				case *ast.CallExpr:
 					if s := types.ExprString(n.Fun); s == "exec.Command" || s == "exec.CommandContext" {
@@ -119,10 +119,18 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 							}
 						}
 					}
-					for _, lhs := range n.Lhs {
+					for i, lhs := range n.Lhs {
 						if s, ok := lhs.(*ast.SelectorExpr); ok && s.Sel.Name == "Env" {
+							if i < len(n.Rhs) && types.ExprString(n.Rhs[i]) == "nil" {
+								t.Errorf("%s:%d: Env = nil inherits the server's environment", path, fset.Position(n.Pos()).Line)
+								continue
+							}
 							set[types.ExprString(s.X)] = true
 						}
+					}
+				case *ast.CompositeLit:
+					if n.Type != nil && types.ExprString(n.Type) == "exec.Cmd" {
+						t.Errorf("%s:%d: build the command with exec.Command, then set its Env", path, fset.Position(n.Pos()).Line)
 					}
 				}
 				return true

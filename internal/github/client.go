@@ -670,7 +670,8 @@ func (c *Client) ghWithin(ctx context.Context, timeout time.Duration, dir string
 
 // ghStdin is ghWithin with stdin, nil for none, and a limit on stdout's bytes, 0 for none; a longer answer is errTooBig.
 func (c *Client) ghStdin(ctx context.Context, timeout time.Duration, dir string, extra, args []string, stdin []byte, limit int, tokenVar, token string) (stdout, stderr string, err error) {
-	bin, err := c.binary()
+	base := c.base()
+	bin, err := c.binary(base)
 	if err != nil {
 		return "", "", err
 	}
@@ -678,7 +679,7 @@ func (c *Client) ghStdin(ctx context.Context, timeout time.Duration, dir string,
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(c.environ(tokenVar, token), extra...)
+	cmd.Env = append(environ(base, tokenVar, token), extra...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -720,11 +721,11 @@ func (c *capWriter) Write(p []byte) (int, error) {
 }
 
 // binary finds gh on the client's own PATH first, since a fleet's env may set one.
-func (c *Client) binary() (string, error) {
+func (c *Client) binary(base []string) (string, error) {
 	if c.Gh != "" {
 		return c.Gh, nil
 	}
-	return FindGh(c.base())
+	return FindGh(base)
 }
 
 // FindGh finds gh on the PATH in env, which a fleet may set, else on Admiral's own.
@@ -786,8 +787,7 @@ var droppedEnv = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GI
 	"GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED"}
 
 // environ drops every inherited GitHub token variable, which could override the fleet's account.
-func (c *Client) environ(tokenVar, token string) []string {
-	base := c.base()
+func environ(base []string, tokenVar, token string) []string {
 	env := make([]string, 0, len(base)+3)
 	for _, kv := range base {
 		if name, _, _ := strings.Cut(kv, "="); !childenv.Listed(droppedEnv, name) {

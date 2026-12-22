@@ -2,6 +2,7 @@
 package childenv
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -38,7 +39,15 @@ func Serve() (restore func(), err error) {
 	return serve(system, freshBlock, log.Printf)
 }
 
-func serve(system string, read func() ([]string, error), logf func(string, ...any)) (func(), error) {
+func serve(system string, windows func() ([]string, error), logf func(string, ...any)) (func(), error) {
+	// A child given an empty block would have no PATH or SystemRoot.
+	read := func() ([]string, error) {
+		block, err := windows()
+		if err == nil && len(block) == 0 {
+			err = errors.New("it is empty")
+		}
+		return block, err
+	}
 	last := &lastGood{read: read, logf: logf}
 	if system == "windows" {
 		// Without a first block there is nothing to fall back on.

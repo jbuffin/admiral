@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/probes"
 )
@@ -124,7 +125,7 @@ func loginHint(h config.Harness, lines []probes.Line) string {
 
 // dockEnv is the value name has in the environment the harness runs with.
 func dockEnv(h config.Harness, name string) string {
-	if v, ok := h.Env[name]; ok {
+	if v, ok := childenv.Get(h.Env, name); ok {
 		return v
 	}
 	return os.Getenv(name)

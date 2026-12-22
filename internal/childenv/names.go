@@ -33,14 +33,23 @@ func Lookup(env []string, name string) (string, bool) {
 	return "", false
 }
 
-// Has reports whether env holds name in any spelling.
-func Has(env map[string]string, name string) bool {
-	for k := range env {
+// Get is env's value for name, under its own spelling first and else any that names it.
+func Get(env map[string]string, name string) (string, bool) {
+	if v, ok := env[name]; ok {
+		return v, true
+	}
+	for k, v := range env {
 		if SameName(k, name) {
-			return true
+			return v, true
 		}
 	}
-	return false
+	return "", false
+}
+
+// Has reports whether env holds name in any spelling.
+func Has(env map[string]string, name string) bool {
+	_, ok := Get(env, name)
+	return ok
 }
 
 // Delete removes every spelling of each name from env.
