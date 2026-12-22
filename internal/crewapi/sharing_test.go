@@ -619,6 +619,83 @@ func TestCheckPublishRefusesEachWayToSpellAHomePath(t *testing.T) {
 	}
 }
 
+func refusesPathLines(t *testing.T, p crewapi.PublishPaths, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		got := crewapi.CheckPublish([]byte("one\n"+line+"\n"), p)
+		if got == nil || got.Check != crewapi.CheckPaths || got.Line != 2 {
+			t.Errorf("%q: got %+v, want a path refusal on line 2", line, got)
+		}
+	}
+}
+
+var annOnAMac = crewapi.PublishPaths{AdmiralHome: "/Users/ann/admiral-home", Home: "/Users/ann", CloneRoot: "/Volumes/code/clones"}
+
+func TestCheckPublishRefusesAWindowsUserFolderWhoeverItBelongsTo(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, annOnAMac,
+		`see C:\Users\ann\notes`,
+		`see C:\Users\bob`,
+		`see c:\users\BOB\notes`,
+		`see D:/Users/bob/notes`,
+		`dir="E:\USERS\bob\x"`,
+	)
+}
+
+func TestCheckPublishRefusesTheWindowsSpellingsOfTheHomeFolder(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, annOnAMac,
+		`see %USERPROFILE%\notes`,
+		`see %userprofile%/notes`,
+		`see %HOMEDRIVE%%HOMEPATH%\notes`,
+		`see %LOCALAPPDATA%\Admiral`,
+		`see %AppData%\Claude`,
+		`see $env:USERPROFILE\notes`,
+		`see $Env:UserProfile/notes`,
+		`see ~\notes`,
+		`see $HOME\notes`,
+	)
+}
+
+func TestCheckPublishStartsAHomeSegmentAtADriveOrABackslash(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, annOnAMac,
+		`see D:\backup\ann\notes`,
+		`see d:/backup/ANN/notes`,
+		`see \srv\ann\notes`,
+		`see \\server\share\ann\notes`,
+	)
+}
+
+func TestCheckPublishMatchesARootInAnyCase(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, annOnAMac, "clone at /volumes/CODE/clones/api")
+}
+
+func TestCheckPublishMatchesWindowsRootsWithEitherSlashAndAnyCase(t *testing.T) {
+	t.Parallel()
+	p := crewapi.PublishPaths{AdmiralHome: `C:\Users\ann\.admiral`, Home: `C:\Users\ann`, CloneRoot: `D:\work\clones`, SearchRoots: []string{`E:\repos`}}
+	refusesPathLines(t, p,
+		"clone at d:/Work/clones/api",
+		`search e:\REPOS\api`,
+		`see F:\profiles\ann\notes`,
+	)
+}
+
+func TestCheckPublishLeavesUnrelatedWindowsTextAlone(t *testing.T) {
+	t.Parallel()
+	for _, line := range []string{
+		`run C:\Program Files\Git\bin`,
+		`add it to %PATH%`,
+		`match \d+\s*\w with a regexp`,
+		`see https://example.com/users/bob`,
+	} {
+		if got := crewapi.CheckPublish([]byte(line+"\n"), annOnAMac); got != nil {
+			t.Errorf("%q: refused: %+v", line, got)
+		}
+	}
+}
+
 func TestCheckPublishLeavesAnUnrelatedPathAlone(t *testing.T) {
 	t.Parallel()
 	if got := crewapi.CheckPublish([]byte("use /usr/local/bin and ./relative/path and https://example.com/a\n"), crewapi.PublishPaths{AdmiralHome: "/Users/ann/admiral-home", Home: "/Users/ann"}); got != nil {

@@ -1,0 +1,49 @@
+package launcher
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLaunchRefusesAShipNamedAfterAWindowsDevice(t *testing.T) {
+	t.Parallel()
+	l, work, _ := recordingLauncher(t, "claude")
+	_, err := l.Launch(Request{Fleet: "work", Harness: "claude", Dir: work, Skill: Skill{Kind: "none"}, Text: "go", Name: "Nul", Session: "nul"})
+	if _, ok := err.(*Error); !ok {
+		t.Errorf("launch of a ship named nul = %v, want a refusal", err)
+	}
+}
+
+func nulMemberLaunch(t *testing.T, goos string) (*Launched, func() []string, error) {
+	t.Helper()
+	l, work, argv := recordingLauncher(t, "claude")
+	l.goos = goos
+	dir := filepath.Join(l.Home, "fleets", "work", "crew")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "nul.md"),"---\nname: nul\nrole: triager\npick-me-when: Old nul.\n---\n\nWork as nul.\n")
+	got, err := l.Launch(Request{Fleet: "work", Harness: "claude", Dir: work, Skill: Skill{Kind: "none"}, Member: "nul", Text: "go"})
+	return got, argv, err
+}
+
+func TestLaunchOfAnExistingDeviceNameMemberOnWindowsSaysToRenameIt(t *testing.T) {
+	t.Parallel()
+	_, _, err := nulMemberLaunch(t, "windows")
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "rename this member") {
+		t.Errorf("launch as nul on Windows = %v, want an error saying to rename this member", err)
+	}
+}
+
+func TestLaunchOfAnExistingDeviceNameMemberOnAMacStillWorks(t *testing.T) {
+	t.Parallel()
+	_, argv, err := nulMemberLaunch(t, "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := argv(); !strings.Contains(a[len(a)-1], "Work as nul.") {
+		t.Errorf("argv = %q, want the member's instructions in the prompt", a)
+	}
+}
