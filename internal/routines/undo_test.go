@@ -208,6 +208,7 @@ func TestUndoWhoseStopFailsRemovesAndMarksNothing(t *testing.T) {
 }
 
 func TestUndoWhoseRemovalFailsLeavesTheRecordUnmarkedAndARetryFinishesIt(t *testing.T) {
+	testexe.NeedFileModes(t)
 	u := newUndoRig(t)
 	rec := u.launch("calm-otter")
 	dir := u.clone("calm-otter")

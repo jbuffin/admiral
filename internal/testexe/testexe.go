@@ -83,3 +83,11 @@ func Abs(s string) string {
 
 // ModeBits reports whether file modes mean anything here: Windows keeps only read-only.
 func ModeBits() bool { return runtime.GOOS != "windows" }
+
+// NeedFileModes skips a test that takes permission away with mode bits, which Windows and root ignore.
+func NeedFileModes(t testing.TB) {
+	t.Helper()
+	if !ModeBits() || os.Geteuid() == 0 {
+		t.Skip("this system does not hold mode bits against the test user")
+	}
+}

@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type diag map[string]any
@@ -54,9 +56,7 @@ func put(t *testing.T, path string, content any) {
 
 func lock(t *testing.T, path string) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root reads files whatever their mode")
-	}
+	testexe.NeedFileModes(t)
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)

@@ -470,6 +470,7 @@ func TestAddStationFollowsNoRedirectToAnotherHost(t *testing.T) {
 }
 
 func TestAddStationSaysWhatToUndoWhenOnlyTheOtherSideSaved(t *testing.T) {
+	testexe.NeedFileModes(t)
 	b := newAdder(t)
 	if err := testexe.ChmodDir(b.home, 0o500); err != nil {
 		t.Fatal(err)

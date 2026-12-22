@@ -616,6 +616,7 @@ func TestAutoMergeLogsARefusalOnce(t *testing.T) {
 }
 
 func TestAutoMergeToggleOffLeavesTheSwitchOnWhenItCannotBeStored(t *testing.T) {
+	testexe.NeedFileModes(t)
 	t.Parallel()
 	f := mooredService(t, nil)
 	session := f.moor(t, "Nelson", "work", prSeven)

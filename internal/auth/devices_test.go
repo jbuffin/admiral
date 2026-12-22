@@ -819,6 +819,7 @@ func TestRevokeClosesThatDevicesWebSockets(t *testing.T) {
 }
 
 func TestRevokeAnswers500AndKeepsTheDeviceWhenTheStoreCannotBeWritten(t *testing.T) {
+	testexe.NeedFileModes(t)
 	g := newRig(t)
 	tok := g.pairLAN()
 	g.pairLAN()

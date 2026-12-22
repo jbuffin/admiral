@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // stationChanges is one listener's calls, each holding what PairedStations gave inside it.
@@ -97,6 +98,7 @@ func (g *group) wantAnswer(k, sender, when string, status int) {
 
 // readOnly stops station k saving anything until the returned func is called.
 func (g *group) readOnly(k string) func() {
+	testexe.NeedFileModes(g.t)
 	g.t.Helper()
 	home := g.members[k].home
 	chmod := func(mode os.FileMode) {

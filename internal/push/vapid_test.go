@@ -64,9 +64,7 @@ func TestACorruptKeyFileIsAnErrorAndIsNotReplaced(t *testing.T) {
 
 func TestAnUnreadableKeyFileIsAnErrorNotANewKey(t *testing.T) {
 	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root reads any file")
-	}
+	testexe.NeedFileModes(t)
 	dir := t.TempDir()
 	if _, err := push.LoadKey(dir); err != nil {
 		t.Fatal(err)
