@@ -403,7 +403,7 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 	var unchecked []uncheckedURL
 	// an order launch carries its source's item, not text AdmiralBot wrote
 	if req.OnInstruction && req.Source == "" {
-		refused, un := s.closedRefusal(r.Context(), req.Fleet, append([]string{req.Text}, req.Issues...), knownClosed)
+		refused, un := s.closedRefusal(r.Context(), launchWording, req.Fleet, append([]string{req.Text}, req.Issues...), knownClosed)
 		if refused != nil {
 			writeRefusal(w, r, refused)
 			return
@@ -424,11 +424,7 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 			log.Printf("ships: launch line for %s: %v", got.Session, err)
 		}
 	}
-	res := map[string]any{"ship": got}
-	if len(unchecked) > 0 {
-		res["unchecked_urls"] = unchecked
-	}
-	writeJSON(w, http.StatusCreated, res)
+	writeJSON(w, http.StatusCreated, withUnchecked(map[string]any{"ship": got}, unchecked))
 }
 
 // launchKind is what a chat launch's line calls the ship: scout, quick_ship, commodore, or the skill's name.

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -29,6 +30,14 @@ type uncheckedURL struct {
 	URL    string `json:"url"`
 	Reason string `json:"reason"`
 }
+
+// sendWording is how a refusal and a lookup limit name what was stopped.
+type sendWording struct{ noun, done, again string }
+
+var (
+	launchWording = sendWording{"launch", "launched", "launch"}
+	textWording   = sendWording{"message", "sent", "send"}
+)
 
 type textItem struct {
 	url, key, host string
@@ -54,12 +63,12 @@ func itemKey(url string) (key, host string) {
 	return strings.ToLower(m[1]+"/"+m[2]+"/"+m[3]) + "/" + strings.TrimLeft(m[4], "0"), strings.ToLower(m[1])
 }
 
-// closedRefusal is the refusal of a launch whose texts link something merged or closed that known does not hold, and
-// else what could not be looked up.
-func (s *Service) closedRefusal(ctx context.Context, fleet string, texts, known []string) (*launcher.Error, []uncheckedURL) {
+// closedRefusal is the refusal of texts that link something merged or closed that known does not hold, and else what
+// could not be looked up.
+func (s *Service) closedRefusal(ctx context.Context, as sendWording, fleet string, texts, known []string) (*launcher.Error, []uncheckedURL) {
 	var closed []string
 	var unchecked []uncheckedURL
-	for _, it := range s.itemStates(ctx, fleet, texts, known) {
+	for _, it := range s.itemStates(ctx, as, fleet, texts, known) {
 		switch it.state {
 		case "MERGED", "CLOSED":
 			closed = append(closed, it.url+" ("+strings.ToLower(it.state)+")")
@@ -71,11 +80,33 @@ func (s *Service) closedRefusal(ctx context.Context, fleet string, texts, known 
 		return nil, unchecked
 	}
 	return &launcher.Error{Status: http.StatusConflict, Cause: launcher.CauseClosedURLs,
-		Msg: "nothing was launched, because the launch links what is already merged or closed: " + strings.Join(closed, ", ") +
-			". Correct the text, or launch again with them in known_closed if they are linked on purpose."}, nil
+		Msg: "nothing was " + as.done + ", because the " + as.noun + " links what is already merged or closed: " + strings.Join(closed, ", ") +
+			". Correct the text, or " + as.again + " again with them in known_closed if they are linked on purpose."}, nil
 }
 
-func (s *Service) itemStates(ctx context.Context, fleet string, texts, known []string) []*textItem {
+// staleText refuses AdmiralBot's ship text that links something merged or closed, and returns what could not be looked
+// up. The engineer's own text is never looked up.
+func (s *Service) staleText(w http.ResponseWriter, r *http.Request, text string, known []string) (unchecked []uncheckedURL, refused bool) {
+	fleet, ok := actor.FleetOf(r.Context())
+	if !ok {
+		return nil, false
+	}
+	lerr, unchecked := s.closedRefusal(r.Context(), textWording, fleet, []string{text}, known)
+	if lerr != nil {
+		writeRefusal(w, r, lerr)
+		return nil, true
+	}
+	return unchecked, false
+}
+
+func withUnchecked(res map[string]any, unchecked []uncheckedURL) map[string]any {
+	if len(unchecked) > 0 {
+		res["unchecked_urls"] = unchecked
+	}
+	return res
+}
+
+func (s *Service) itemStates(ctx context.Context, as sendWording, fleet string, texts, known []string) []*textItem {
 	skip := map[string]bool{}
 	for _, u := range conversation.ItemURLsInText(strings.Join(known, "\n")) {
 		key, _ := itemKey(u)
@@ -109,7 +140,7 @@ func (s *Service) itemStates(ctx context.Context, fleet string, texts, known []s
 		case c == nil:
 			it.reason = "the fleet has no GitHub source for " + it.host
 		case asked == maxItemLookups:
-			it.reason = fmt.Sprintf("only the first %d are looked up in one launch", maxItemLookups)
+			it.reason = fmt.Sprintf("only the first %d are looked up in one %s", maxItemLookups, as.noun)
 		default:
 			asked++
 			ask[it.host] = append(ask[it.host], it)
