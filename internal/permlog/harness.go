@@ -82,12 +82,15 @@ func CopilotEvent(typ, at string, data json.RawMessage) (Event, bool) {
 					Cwd string `json:"workingDirectory"`
 				} `json:"commandSegments"`
 			} `json:"permissionRequest"`
+			Prompt struct {
+				Kind string `json:"kind"`
+			} `json:"promptRequest"`
 		}
 		if json.Unmarshal(data, &d) != nil || d.RequestID == "" || d.Req.Kind == "" {
 			return Event{}, false
 		}
 		r := d.Req
-		c := Call{Tool: r.Kind, Kind: r.Kind, Command: r.FullCommand, Paths: r.Paths, URLs: r.URLs}
+		c := Call{Tool: r.Kind, Kind: r.Kind, Command: r.FullCommand, Paths: r.Paths, URLs: r.URLs, Prompt: d.Prompt.Kind}
 		for _, cmd := range r.Commands {
 			c.Identifiers = append(c.Identifiers, cmd.Identifier)
 		}

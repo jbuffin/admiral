@@ -44,6 +44,8 @@ func TestWindowsARelativePathSpelledAnotherWayIsRefused(t *testing.T) {
 		claude("a", "1", "Edit", "./docs/notes.md"),
 		claude("a", "2", "Bash", "npm run test:unit"),
 		claude("a", "3", "Bash", "git diff HEAD~1"),
+		claude("a", "4", "Bash", "mytool 'https://example.com/a:b./x~1'"),
+		claude("a", "5", "Bash", "go test ./..."),
 	} {
 		if got, refused := Candidates([]Prompt{p}, nil, home); len(got) != 1 {
 			t.Errorf("%s: candidates %v, refusals %+v, want it proposed", p.Call.Suggestions, got, refused)

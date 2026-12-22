@@ -6,10 +6,10 @@ import (
 	"strings"
 )
 
-// splitGlob cuts p before its first glob segment: Windows opens no name holding * or ?, so only the head resolves.
+// splitGlob cuts p before its first glob segment, so only the head resolves. A [ is a legal name, but Bash globs it.
 func splitGlob(p string) (head, tail string) {
 	vol := len(filepath.VolumeName(p)) // \\?\C: holds a ? that is no glob.
-	i := strings.IndexAny(p[vol:], "*?")
+	i := strings.IndexAny(p[vol:], "*?[")
 	if i < 0 {
 		return p, ""
 	}

@@ -2,7 +2,7 @@ name: CI
 
 # The Ubuntu and Windows halves of a pull request's gate: make check (build,
 # lint, and the unit tests that need neither tmux nor macOS), every Playwright
-# journey, and the Windows build with the fsguard and allowrules tests. linux.yml
+# journey, and the Windows build with the fsguard, allowrules and permlog tests. linux.yml
 # runs every unit test and the Go e2e on Linux with tmux, and macos.yml
 # everything that needs macOS. See AGENTS.md.
 on:
@@ -41,7 +41,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
-      - run: go test -count=1 -v ./internal/fsguard/ ./internal/allowrules/
+      - run: go test -count=1 -v ./internal/fsguard/ ./internal/allowrules/ ./internal/permlog/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.

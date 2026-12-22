@@ -158,6 +158,9 @@ func refuseShell(r shellRule, at place) string {
 		if why := refusePathWord(w, at); why != "" {
 			return why
 		}
+		if strings.ContainsAny(w, `/\`) && respelled(w) {
+			return refusedSpelling + w
+		}
 	}
 	return ""
 }
@@ -296,6 +299,10 @@ func admiralPath(p string, at place) admiralPlace {
 	}
 	head, tail := splitGlob(p)
 	if tail != "" {
+		// A UNC glob is refused before anything on the share is opened.
+		if len(filepath.VolumeName(p)) > 2 {
+			return admiralOther
+		}
 		// A glob above the home can match into it.
 		if over, err := pathid.Inside(home, head); err != nil || over {
 			return admiralOther
@@ -381,15 +388,25 @@ func refusePath(rel, abs string, at place) string {
 		return "Claude Code never matches a backslash in a relative rule: write it with /"
 	}
 	if everyFile(slashed) {
+		parts := strings.Split(slashed, "/")
+		// Only "**" reaches the top-level files from above the last part.
+		if slices.ContainsFunc(parts[:len(parts)-1], func(seg string) bool { return seg != "" && seg != "." && seg != "**" }) {
+			return "it names no file or folder"
+		}
 		return "it would allow every file"
+	}
+	if respelled(rel) {
+		return refusedSpelling + rel
 	}
 	return ""
 }
 
+const refusedSpelling = "Windows may open a part of it under another name: "
+
 // everyFile is whether a relative glob names no folder or file, so it matches them all.
 func everyFile(slashed string) bool {
 	return !slices.ContainsFunc(strings.Split(slashed, "/"), func(seg string) bool {
-		return seg != "" && seg != "." && seg != "*" && seg != "**"
+		return seg != "." && strings.Trim(seg, "*? ") != ""
 	})
 }
 

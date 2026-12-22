@@ -67,6 +67,7 @@ type Call struct {
 	Paths   []string `json:"paths,omitempty"`
 	URLs    []string `json:"urls,omitempty"`
 	Cwd     string   `json:"cwd,omitempty"`
+	Prompt  string   `json:"prompt,omitempty"` // what Copilot asked the engineer (promptRequest.kind)
 	// The harness's own narrowest forms of a lasting rule for the call.
 	Suggestions json.RawMessage `json:"suggestions,omitempty"` // Claude Code's permission_suggestions
 	Identifiers []string        `json:"identifiers,omitempty"` // Copilot's command identifiers, such as "gh pr"
@@ -184,6 +185,7 @@ func capCall(c Call) Call {
 	c.Kind = cut(c.Kind, 16)
 	c.Command = cut(c.Command, maxText)
 	c.Cwd = cut(c.Cwd, maxListItem)
+	c.Prompt = cut(c.Prompt, 64)
 	c.Paths, c.URLs = capList(c.Paths), capList(c.URLs)
 	c.Identifiers, c.Amendment = capList(c.Identifiers), capList(c.Amendment)
 	if len(c.Suggestions) > maxText || !json.Valid(c.Suggestions) {
