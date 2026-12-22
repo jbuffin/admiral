@@ -418,6 +418,48 @@ func TestAMoveWindowsRefusesResetsWhatItCloses(t *testing.T) {
 	}
 }
 
+func TestAMoveWindowsRefusesSendsWhatWasWrittenBeforeItResets(t *testing.T) {
+	l, from, to := exclusiveRig(t, "127.0.0.1", "0.0.0.0", wsaEADDRINUSE)
+	_, port, _ := net.SplitHostPort(from)
+	client := openLive(t, port)
+	var server net.Conn
+	l.mu.Lock()
+	for c := range l.open {
+		server = c
+	}
+	l.mu.Unlock()
+	if _, err := io.WriteString(server, "move\n"); err != nil {
+		t.Fatal(err)
+	}
+	clock := l.after
+	graced := false
+	l.after = func(d time.Duration) <-chan time.Time {
+		if d != answerGrace {
+			return clock(d)
+		}
+		graced = true
+		if _, err := io.WriteString(server, "still open\n"); err != nil {
+			t.Errorf("reset before the grace ended: %v", err)
+		}
+		for _, want := range []string{"\r\n", "move\n", "still open\n"} {
+			if got, err := client.ReadString('\n'); got != want {
+				t.Errorf("the client read %q, %v, want %q", got, err, want)
+			}
+		}
+		return fired
+	}
+
+	l.Move(to)
+
+	if !graced {
+		t.Error("the connection got no grace")
+	}
+	if _, err := io.ReadAll(client); err == nil {
+		t.Error("the connection was not reset after the grace")
+	}
+	wantMoved(t, l, to)
+}
+
 // waitingRig is a move from fromHost to toHost that stays refused until the test frees an address and ticks.
 type waitingRig struct {
 	l        *listener

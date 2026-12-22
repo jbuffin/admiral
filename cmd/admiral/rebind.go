@@ -21,7 +21,7 @@ const (
 	rebindStep  = 100 * time.Millisecond
 	rebindTries = 50
 	answerBound = 5 * time.Second
-	answerGrace = 500 * time.Millisecond // between an answer written and the reset that could discard it
+	answerGrace = 500 * time.Millisecond // between a write and the reset that could discard it
 	waitStep    = time.Second
 )
 
@@ -295,29 +295,21 @@ func (l *listener) pause(d time.Duration) bool {
 	}
 }
 
-// rebindClosed resets every connection of the retired listener and binds want. A connection taken over, such as a
-// WebSocket, goes at once; the others after a grace for an answer just written.
+// rebindClosed resets every connection of the retired listener and binds want. The grace first lets what was just
+// written, an answer or the move message to a WebSocket, reach its client.
 func (l *listener) rebindClosed(old net.Listener, want string) (net.Listener, error) {
 	l.mu.Lock()
 	l.closing[old] = true
-	var takenOver, served []*openConn
+	var drop []*openConn
 	for c, from := range l.open {
-		if from != old {
-			continue
-		}
-		if _, ok := l.conns[c]; ok {
-			served = append(served, c)
-		} else {
-			takenOver = append(takenOver, c)
+		if from == old {
+			drop = append(drop, c)
 		}
 	}
 	l.mu.Unlock()
-	for _, c := range takenOver {
-		c.reset()
-	}
-	if len(served) > 0 {
+	if len(drop) > 0 {
 		l.pause(answerGrace)
-		for _, c := range served {
+		for _, c := range drop {
 			c.reset()
 		}
 	}
