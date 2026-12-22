@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestADanglingIdentityLinkDoesNotHideHarnessesOrRoots(t *testing.T) {
@@ -17,9 +19,7 @@ func TestADanglingIdentityLinkDoesNotHideHarnessesOrRoots(t *testing.T) {
 		}
 	}
 	claude := filepath.Join(bin, "claude")
-	if err := os.WriteFile(claude, []byte("#!/bin/sh\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, claude, "#!/bin/sh\n")
 	if err := os.Symlink(filepath.Join(userHome, "gone"), filepath.Join(userHome, ".codex-old")); err != nil {
 		t.Skip("this machine can't make a symlink:", err)
 	}
