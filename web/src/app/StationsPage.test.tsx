@@ -126,6 +126,14 @@ test('This Mac comes first, marked, with its tailnet name, version, ship count a
   expect(text(row('Dock'))).not.toContain('This Mac');
 });
 
+test('on a Windows PC its own row is This PC', async () => {
+  setPlatform('windows');
+  render(<Stations />);
+  const me = await findRow('Studio');
+  expect(text(me)).toContain('This PC');
+  expect(text(me)).not.toContain('This Mac');
+});
+
 test('This Mac shows no tailnet name while Tailscale mode is off', async () => {
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
   render(<Stations />);

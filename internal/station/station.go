@@ -26,6 +26,8 @@ type Identity struct {
 
 // Lookup reads the computer's names.
 type Lookup struct {
+	// GOOS is the platform the names come from: only Windows generates names worth replacing.
+	GOOS         string
 	ComputerName func() (string, error)
 	Hostname     func() (string, error)
 }

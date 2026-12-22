@@ -42,6 +42,29 @@ func says(name string, err error) func() (string, error) {
 	return func() (string, error) { return name, err }
 }
 
+func TestOnlyAWindowsPCWithAGeneratedNameIsCalledPC(t *testing.T) {
+	failed := errors.New("lookup failed")
+	for _, c := range []struct {
+		what, goos, computer, hostname string
+		lookupErr                      error
+		want                           string
+	}{
+		{"a generated desktop name", "windows", "DESKTOP-4F2K9", "unused", nil, "PC"},
+		{"a generated laptop name", "windows", "LAPTOP-8QJ3M1VD", "unused", nil, "PC"},
+		{"the hostname stands in and is generated", "windows", "", "DESKTOP-4F2K9", failed, "PC"},
+		{"a chosen name", "windows", "Tower", "unused", nil, "Tower"},
+		{"a chosen name that starts like a generated one", "windows", "DESKTOP-IN-ATTIC", "unused", nil, "DESKTOP-IN-ATTIC"},
+		{"a generated name inside a longer one", "windows", "OLD-DESKTOP-4F2K9", "unused", nil, "OLD-DESKTOP-4F2K9"},
+		{"a Mac named that way", "darwin", "LAPTOP-4F2K9", "unused", nil, "LAPTOP-4F2K9"},
+		{"a Linux computer named that way", "linux", "DESKTOP-4F2K9", "unused", nil, "DESKTOP-4F2K9"},
+	} {
+		got := load(t, t.TempDir(), station.Lookup{GOOS: c.goos, ComputerName: says(c.computer, c.lookupErr), Hostname: says(c.hostname, nil)})
+		if got.Name != c.want {
+			t.Errorf("%s: Name = %q, want %q", c.what, got.Name, c.want)
+		}
+	}
+}
+
 func macStudio() station.Lookup {
 	return station.Lookup{ComputerName: says("Jason's Mac Studio", nil), Hostname: says("studio.local", nil)}
 }
