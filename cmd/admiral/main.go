@@ -670,7 +670,7 @@ func serve(args []string) error {
 	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered, RuleAnswered: shipService.RuleAnswered, RuleSettled: shipService.RuleSettled}
 	shipService.Ended = convService.End
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
-		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)
+		return convService.RecordedConversation(d.Ship, d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)
 	}
 	// Live figures live in memory only; a restart starts empty.
 	liveUsage := usage.NewStore(time.Now)

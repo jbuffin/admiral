@@ -561,7 +561,7 @@ func beforeOf(q url.Values) (before string, ok bool) {
 // RecordedConversation reads the conversation a ship ended with, through the binding recorded then and the checks a
 // live ship's gets (ADR 0019): an option that fails them gives the no-conversation page. The config dir comes from the
 // fleet's current config, never from the record.
-func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
+func (s *Service) RecordedConversation(_, harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
 	q, _ := url.ParseQuery(query)
 	before, ok := beforeOf(q)
 	if !ok {
