@@ -8,6 +8,7 @@ import (
 // not for typing.
 func CodexPane(args []string, _ IO) error {
 	var socket string
+	named := false // the launcher passes an empty socket when it could name none
 	var command []string
 	for i := 0; i < len(args); i++ {
 		if args[i] == "--" {
@@ -15,13 +16,13 @@ func CodexPane(args []string, _ IO) error {
 			break
 		}
 		if args[i] == "--socket" && i+1 < len(args) {
-			socket = args[i+1]
+			socket, named = args[i+1], true
 			i++
 			continue
 		}
 		return usagef("%s", Usage("codex-pane"))
 	}
-	if socket == "" || len(command) == 0 {
+	if !named || len(command) == 0 {
 		return usagef("%s", Usage("codex-pane"))
 	}
 	code := codexpane.Run(codexpane.Options{Socket: socket, Exe: command[0], Args: command[1:]})

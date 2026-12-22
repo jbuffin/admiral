@@ -38,6 +38,7 @@ func TestWindowsRefusesASocketPathOver108BytesAndSaysItsLength(t *testing.T) {
 	for name, c := range map[string]struct {
 		path, length string
 	}{
+		"exactly 108 bytes":           {`C:\` + strings.Repeat("a", 100) + `.sock`, "108"},
 		"109 bytes":                   {`C:\` + strings.Repeat("a", 101) + `.sock`, "109"},
 		"over in bytes, not in runes": {long, "112"},
 	} {

@@ -200,6 +200,7 @@ var shipArgs = append(append([]string{"-m", "gpt-test", "-c", `model_reasoning_e
 	"-c", `tui.notification_method="bel"`, "--", "do it")
 
 type setup struct {
+	noSocket    bool // the launcher could name no socket
 	server, tui string
 	wait        time.Duration
 	socketDir   string // a name under the temp dir; "d" when empty
@@ -242,6 +243,9 @@ func start(t *testing.T, s setup) *rig {
 		name = "d"
 	}
 	r.socket = filepath.Join(tmp, name, "s.sock")
+	if s.noSocket {
+		r.socket = ""
+	}
 	shim := filepath.Join(tmp, "codex")
 	testexe.Write(t, shim, "#!/bin/sh\nCODEXPANE_ROLE=fake exec '"+os.Args[0]+"' \"$@\"\n")
 	// A codex on PATH is one the wrapper must never run: the dock's exe is given by path.
@@ -530,6 +534,20 @@ func TestTheReasonForAFallbackCarriesWhatTheServerSaid(t *testing.T) {
 				t.Errorf("stderr is %d bytes, want only the last lines of what the server said", len(got))
 			}
 		})
+	}
+}
+
+func TestALaunchWithNoSocketRunsPlainCodexAndNamesLocalAppData(t *testing.T) {
+	r := start(t, setup{noSocket: true, tui: "exit:4"})
+	if code := r.exit(); code != 4 {
+		t.Errorf("the wrapper exited %d, want the plain run's 4", code)
+	}
+	expectPlain(t, r, false)
+	if got := r.errb.String(); !strings.Contains(got, "LOCALAPPDATA") {
+		t.Errorf("stderr = %q, want the reason to name LOCALAPPDATA", got)
+	}
+	if argv := r.argv("server.argv"); argv != nil {
+		t.Errorf("an app-server ran with %q, want none", argv)
 	}
 }
 

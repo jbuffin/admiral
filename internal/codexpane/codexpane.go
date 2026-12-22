@@ -43,11 +43,14 @@ func SocketPath(uid int) (string, error) {
 	return socketPathFor(runtime.GOOS, os.Getenv("LOCALAPPDATA"), uid)
 }
 
+// ErrNoLocalAppData means Windows has no folder for the socket: Run with no socket runs the plain TUI.
+var ErrNoLocalAppData = errors.New("LOCALAPPDATA is not set")
+
 func socketPathFor(goos, localAppData string, uid int) (string, error) {
 	n := 8
 	if goos == "windows" {
 		if localAppData == "" {
-			return "", errors.New("LOCALAPPDATA is not set")
+			return "", ErrNoLocalAppData
 		}
 		n = 6
 	}
@@ -294,6 +297,9 @@ func removeSocket(o Options) {
 // startServer returns a server only once its socket accepts a connection. A signal that ends
 // the wrapper comes back as sig, with the server already stopped.
 func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *server, why string, sig syscall.Signal) {
+	if o.Socket == "" {
+		return nil, ErrNoLocalAppData.Error(), 0
+	}
 	if why := socketTooLong(runtime.GOOS, o.Socket); why != "" {
 		return nil, why, 0
 	}
