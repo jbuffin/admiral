@@ -28,8 +28,6 @@ admiral service restart                                   # Linux
 
 Admiral runs on Linux on amd64 and arm64, with `tmux` installed. CI tests it on Ubuntu 24.04; other distros with systemd and a current `tmux` should work the same way.
 
-You need at least one harness (Claude Code, Codex CLI or GitHub Copilot CLI) installed and signed in before you set Admiral up.
-
 1. Install the packages. A fresh Ubuntu 24.04 needs:
 
    ```sh
@@ -37,11 +35,12 @@ You need at least one harness (Claude Code, Codex CLI or GitHub Copilot CLI) ins
    sudo apt install curl git tmux python3 bubblewrap socat
    ```
 
-2. Install Admiral, either way:
+2. Install at least one harness (Claude Code, Codex CLI or GitHub Copilot CLI) and sign in to it.
+3. Install Admiral, either way:
    - Homebrew: `sudo apt install build-essential` (the formula has no prebuilt bottle, so Homebrew needs a compiler), install [Homebrew](https://brew.sh) and run the commands its installer prints to add `brew` to your `PATH`, then `brew install jbuffin/admiral/admiral`. The formula also pulls in `tmux` and `python@3`, but not `bubblewrap` or `socat`.
    - The script: the `curl … | sh` line under [Install script](#install-script). It installs to `~/.local/bin`. If it warns that the folder isn't on your `PATH`, add it as described there and open a new terminal.
-3. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux, AppArmor stopping Claude's sandbox, and a Copilot installed as a snap) and `no problems found` otherwise. For an AppArmor warning, see [Where Linux differs](#where-linux-differs).
-4. Run `admiral setup`, then `admiral service install`, from a terminal where `tmux` and your harness commands work: the service keeps that `PATH`, so run `admiral service install` again after you change it. It writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
+4. Run `admiral doctor`. It prints a warning for what the machine lacks (today: bubblewrap and socat on Linux, AppArmor stopping Claude's sandbox, and a Copilot installed as a snap) and `no problems found` otherwise. For an AppArmor warning, see [Where Linux differs](#where-linux-differs).
+5. Run `admiral setup`, then `admiral service install`, from a terminal where `tmux` and your harness commands work. The service keeps the `PATH` your login shell prints when you run `install`, so run it again after you change `PATH`. If the service can't find a command, add its folder to `PATH` in `~/.profile` (`~/.zprofile` for zsh) and run `admiral service install` again. `install` writes the systemd user unit `~/.config/systemd/user/admiral.service` (under `$XDG_CONFIG_HOME` when set) and runs `systemctl --user daemon-reload`, `enable` and `restart`. Check it with `admiral service status`, and read the log at `~/.admiral/logs/admiral.log`. Open <http://127.0.0.1:7420> on that machine.
 
 To upgrade, `brew upgrade admiral` or run the script again, then `admiral service restart`.
 
