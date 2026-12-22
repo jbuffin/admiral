@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 )
@@ -24,8 +26,8 @@ func newNotesRig(t *testing.T) *notesRig {
 	t.Helper()
 	home := t.TempDir()
 	raw, _ := json.Marshal(map[string]any{"version": 1, "fleets": map[string]any{
-		"home": map[string]any{"name": "Home", "search_roots": []string{home}, "claude": map[string]any{"executable": "/bin/sh"}},
-		"work": map[string]any{"name": "Work", "search_roots": []string{home}, "claude": map[string]any{"executable": "/bin/sh"}},
+		"home": map[string]any{"name": "Home", "search_roots": []string{home}, "claude": map[string]any{"executable": testexe.Program()}},
+		"work": map[string]any{"name": "Work", "search_roots": []string{home}, "claude": map[string]any{"executable": testexe.Program()}},
 		"off":  map[string]any{"name": "Off", "search_roots": []string{home}},
 	}})
 	cfg, err := config.Parse(raw)

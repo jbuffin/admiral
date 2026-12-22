@@ -3,13 +3,14 @@ package gitleaks_test
 import (
 	"context"
 	"encoding/json"
-	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/gitleaks"
@@ -27,6 +28,7 @@ type rig struct {
 // newRig puts the fake gitleaks first on the runner's PATH; GITLEAKS_CONFIG and GITLEAKS_CONFIG_TOML are set so a leak shows.
 func newRig(t *testing.T) *rig {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	fake, err := filepath.Abs(filepath.Join("..", "..", "e2e", "testdata", "fakegitleaks"))
 	if err != nil {
 		t.Fatal(err)

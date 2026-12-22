@@ -6,12 +6,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
-const twoFleets = `"fleets":{
+var twoFleets = testexe.Abs(`"fleets":{
   "zulu":{"name":"Zulu","search_roots":["/srv/z"],"claude":{}},
-  "alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`
+  "alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`)
 
 func withSources(sources string) []byte {
 	return []byte(`{"version":1,` + twoFleets + `,"sources":` + sources + `}`)
@@ -50,9 +52,9 @@ func TestSourceNamesAnExistingFleet(t *testing.T) {
 func TestFleetOwnersAndCloneRootRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := writeFile(t, dir, string(withSources(`{}`)))
-	fleets := json.RawMessage(`{
+	fleets := json.RawMessage(testexe.Abs(`{
   "zulu":{"name":"Zulu","search_roots":["/srv/z"],"owners":["acme","jbuffin"],"clone_root":"~/code/zulu","claude":{}},
-  "alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`)
+  "alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`))
 	if err := config.SetFleets(dir, fleets); err != nil {
 		t.Fatalf("SetFleets with owners and clone_root: %v", err)
 	}
@@ -69,15 +71,15 @@ func TestRemovingAFleetASourceNamesIsRefused(t *testing.T) {
 	path := writeFile(t, dir, string(withSources(`{"tracker":{"plugin":"jira","fleet":"zulu"}}`)))
 
 	// A change that keeps zulu goes through.
-	keep := json.RawMessage(`{
+	keep := json.RawMessage(testexe.Abs(`{
   "zulu":{"name":"Zulu","search_roots":["/srv/z"],"claude":{}},
-  "alpha":{"name":"Alpha again","search_roots":["/srv/a"],"codex":{}}}`)
+  "alpha":{"name":"Alpha again","search_roots":["/srv/a"],"codex":{}}}`))
 	if err := config.SetFleets(dir, keep); err != nil {
 		t.Fatalf("SetFleets that keeps every named fleet: %v", err)
 	}
 
 	before := string(mustRead(t, path))
-	gone := json.RawMessage(`{"alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`)
+	gone := json.RawMessage(testexe.Abs(`{"alpha":{"name":"Alpha","search_roots":["/srv/a"],"codex":{}}}`))
 	err := config.SetFleets(dir, gone)
 	if err == nil {
 		t.Fatal("SetFleets removed fleet zulu while source tracker names it")

@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -23,7 +25,7 @@ func TestSetNameKeepsTheIDAndReplacesTheFile(t *testing.T) {
 				t.Errorf("Load after SetName = %+v, want ID %s named Studio", got, storedID)
 			}
 			info, err := os.Stat(path)
-			if err != nil || info.Mode().Perm() != 0o600 {
+			if err != nil || (testexe.ModeBits() && info.Mode().Perm() != 0o600) {
 				t.Errorf("station.json: %v %v, want mode 600", info, err)
 			}
 		})

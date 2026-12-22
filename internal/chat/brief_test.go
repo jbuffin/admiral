@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/config"
@@ -34,8 +36,8 @@ func newBriefRig(t *testing.T) *briefRig {
 	t.Helper()
 	home := t.TempDir()
 	raw, _ := json.Marshal(map[string]any{"version": 1, "fleets": map[string]any{
-		"home": map[string]any{"name": "Home", "search_roots": []string{home}, "claude": map[string]any{"executable": "/bin/sh"}},
-		"work": map[string]any{"name": "Work", "search_roots": []string{home}, "claude": map[string]any{"executable": "/bin/sh"}},
+		"home": map[string]any{"name": "Home", "search_roots": []string{home}, "claude": map[string]any{"executable": testexe.Program()}},
+		"work": map[string]any{"name": "Work", "search_roots": []string{home}, "claude": map[string]any{"executable": testexe.Program()}},
 	}})
 	cfg, err := config.Parse(raw)
 	if err != nil {

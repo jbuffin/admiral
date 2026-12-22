@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -17,7 +19,7 @@ func fleetViews(t *testing.T, fleets [][2]string) []map[string]any {
 		if i > 0 {
 			body += ","
 		}
-		body += `"` + f[0] + `": {"name": "` + f[0] + `", "search_roots": ["/srv/x"], "codex": {}`
+		body += `"` + f[0] + `": {"name": "` + f[0] + testexe.Abs(`", "search_roots": ["/srv/x"], "codex": {}`)
 		if f[1] != "" {
 			body += `, "color": "` + f[1] + `"`
 		}

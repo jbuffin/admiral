@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -38,7 +40,7 @@ func newDraftRig(t *testing.T) *draftRig {
 	git(t, r.checkout, "init", "-q", "-b", "main")
 	putFile(t, filepath.Join(r.checkout, ".claude", "skills", "wayfinder", "SKILL.md"), "---\nname: wayfinder\n---\n")
 	r.cfg = &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work, plain},
-		Harnesses: []config.Harness{{Name: "claude", Executable: "/bin/sh", Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": r.identity, "HOME": filepath.Join(root, "userhome")}}}}}}
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program(), Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": r.identity, "HOME": filepath.Join(root, "userhome")}}}}}}
 	return r
 }
 

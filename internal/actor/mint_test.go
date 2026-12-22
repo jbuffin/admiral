@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/actor"
 )
 
@@ -60,7 +62,7 @@ func TestTheSecretIsOnlyInAPrivateFileAndNeverInTheToken(t *testing.T) {
 			return err
 		}
 		files++
-		if info.Mode().Perm() != 0o600 {
+		if testexe.ModeBits() && info.Mode().Perm() != 0o600 {
 			t.Errorf("%s has mode %v, want 0600", p, info.Mode().Perm())
 		}
 		b, _ := os.ReadFile(p)

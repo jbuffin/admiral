@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/standing"
 )
@@ -35,7 +37,7 @@ func codexRolloutFile(t *testing.T, codexHome, id, dir string) string {
 func codexResume(t *testing.T, dockArgs []string) (cfg *config.Config, codexHome string, req Request) {
 	t.Helper()
 	codexHome, work := t.TempDir(), t.TempDir()
-	dock := config.Harness{Name: "codex", Executable: "/bin/sh", Found: true, Args: dockArgs, Env: map[string]string{"CODEX_HOME": codexHome}}
+	dock := config.Harness{Name: "codex", Executable: testexe.Program(), Found: true, Args: dockArgs, Env: map[string]string{"CODEX_HOME": codexHome}}
 	cfg = &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{dock}}}}
 	return cfg, codexHome, Request{Fleet: "work", Harness: "codex", Dir: work, Skill: Skill{Kind: "none"}, ResumeConversation: codexThread}
 }

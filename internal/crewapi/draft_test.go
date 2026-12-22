@@ -19,6 +19,7 @@ import (
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const crewWriterFirstLine = "You write one Admiral crew member."
@@ -64,6 +65,7 @@ func with(base draftFields, over draftFields) draftFields {
 
 func fakeClaude(t *testing.T) string {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	p, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", "claude"))
 	if err != nil {
 		t.Fatal(err)

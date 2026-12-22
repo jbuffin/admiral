@@ -23,6 +23,7 @@ import (
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/routines"
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type soRig struct {
@@ -41,6 +42,7 @@ type soRig struct {
 // newSO serves the routes over a real config with fleets work (judge proven) and play (not proven), both on the fake claude.
 func newSO(t *testing.T) *soRig {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	fake, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", "claude"))
 	if err != nil {
 		t.Fatal(err)

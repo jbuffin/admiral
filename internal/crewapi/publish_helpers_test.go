@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -214,6 +215,7 @@ func repoRoot(t *testing.T) string {
 
 func newPub(t *testing.T, o pubOpts) *pubFixture {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	builtIns := commodoreAt(t)
 	g := newGHFake(t)
 	leaks := t.TempDir()

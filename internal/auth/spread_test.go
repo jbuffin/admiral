@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -623,7 +625,7 @@ func TestSpreadQueueIsPrivateAndGoesWithTheRecord(t *testing.T) {
 		t.Fatal("the queued change is not on disk")
 	}
 	for p, mode := range held {
-		if mode != 0o600 {
+		if testexe.ModeBits() && mode != 0o600 {
 			t.Errorf("%s has mode %o, want 600", p, mode)
 		}
 	}

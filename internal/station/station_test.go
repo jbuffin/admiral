@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -75,7 +77,7 @@ func TestLoadMakesTheIDOnceAndNeverStoresTheDefaultName(t *testing.T) {
 	path := filepath.Join(home, "station.json")
 	if info, err := os.Stat(path); err != nil {
 		t.Errorf("station.json: %v", err)
-	} else if info.Mode().Perm() != 0o600 {
+	} else if testexe.ModeBits() && info.Mode().Perm() != 0o600 {
 		t.Errorf("station.json mode = %o, want 600", info.Mode().Perm())
 	}
 	var file map[string]any

@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // impOpts extends pubOpts with what the import routes read from the fleet.
@@ -28,6 +29,7 @@ type impOpts struct {
 // newImp is newPub with crew_sharing.sources and a dock that sees only the installed skills.
 func newImp(t *testing.T, o impOpts) *pubFixture {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	builtIns := commodoreAt(t)
 	identity := filepath.Dir(filepath.Dir(filepath.Dir(builtIns)))
 	userHome := t.TempDir()

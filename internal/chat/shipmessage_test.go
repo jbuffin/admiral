@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -41,7 +43,7 @@ func newShipMessageRig(t *testing.T) *shipMessageRig {
 	t.Helper()
 	home := t.TempDir()
 	fleet := func(name string) map[string]any {
-		return map[string]any{"name": name, "search_roots": []string{home}, "claude": map[string]any{"executable": "/bin/sh"}}
+		return map[string]any{"name": name, "search_roots": []string{home}, "claude": map[string]any{"executable": testexe.Program()}}
 	}
 	quiet := fleet("Quiet")
 	quiet["chat"] = map[string]any{"harness": "codex"}

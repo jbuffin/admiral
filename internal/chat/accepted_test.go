@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/riskaccept"
@@ -26,7 +28,7 @@ func codexHome(t *testing.T) func(*Service) {
 		roots := filepath.Join(s.Home, "code")
 		raw, _ := json.Marshal(map[string]any{"version": 1, "fleets": map[string]any{
 			"home": map[string]any{"name": "Home", "search_roots": []string{roots}, "clone_root": filepath.Join(s.Home, "clones"),
-				"claude": map[string]any{"executable": "/bin/sh"}, "codex": map[string]any{"executable": "/bin/sh"}},
+				"claude": map[string]any{"executable": testexe.Program()}, "codex": map[string]any{"executable": testexe.Program()}},
 		}})
 		cfg, err := config.Parse(raw)
 		if err != nil {

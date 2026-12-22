@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -59,3 +60,26 @@ func ChmodDir(dir string, mode os.FileMode) error {
 	}
 	return os.Chmod(dir, mode)
 }
+
+// Program is a program every platform has, for a test that only needs an executable to exist.
+func Program() string {
+	if runtime.GOOS == "windows" {
+		return filepath.ToSlash(os.Getenv("SystemRoot")) + "/System32/where.exe"
+	}
+	return "/bin/sh"
+}
+
+// Abs makes the /srv paths of a fixture absolute on Windows too. A bare path comes back with
+// that platform's separators; a document that holds paths keeps its forward slashes.
+func Abs(s string) string {
+	if runtime.GOOS != "windows" {
+		return s
+	}
+	if strings.HasPrefix(s, "/srv/") {
+		return filepath.FromSlash("C:" + s)
+	}
+	return strings.ReplaceAll(s, "/srv/", "C:/srv/")
+}
+
+// ModeBits reports whether file modes mean anything here: Windows keeps only read-only.
+func ModeBits() bool { return runtime.GOOS != "windows" }

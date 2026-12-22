@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
@@ -44,10 +46,10 @@ func newPromiseRigWith(t *testing.T, tweak func(*Service)) *promiseRig {
 	raw, _ := json.Marshal(map[string]any{"version": 1,
 		"resources": map[string]any{"gpu": map[string]any{"capacity": 1}},
 		"fleets": map[string]any{
-			"home":   map[string]any{"name": "Home", "search_roots": []string{roots}, "clone_root": filepath.Join(home, "clones"), "claude": map[string]any{"executable": "/bin/sh"}},
+			"home":   map[string]any{"name": "Home", "search_roots": []string{roots}, "clone_root": filepath.Join(home, "clones"), "claude": map[string]any{"executable": testexe.Program()}},
 			"broken": map[string]any{"name": "Broken", "search_roots": []string{roots}, "claude": map[string]any{"executable": "/nonexistent/claude"}},
-			"cx":     map[string]any{"name": "Cx", "search_roots": []string{roots}, "codex": map[string]any{"executable": "/bin/sh", "args": []string{"--remote", "x"}}},
-			"work":   map[string]any{"name": "Work", "search_roots": []string{roots}, "claude": map[string]any{"executable": "/bin/sh"}},
+			"cx":     map[string]any{"name": "Cx", "search_roots": []string{roots}, "codex": map[string]any{"executable": testexe.Program(), "args": []string{"--remote", "x"}}},
+			"work":   map[string]any{"name": "Work", "search_roots": []string{roots}, "claude": map[string]any{"executable": testexe.Program()}},
 		},
 		"sources": map[string]any{"tracker": map[string]any{"plugin": "jira", "fleet": "home"}, "theirs": map[string]any{"plugin": "jira", "fleet": "work"}},
 	})
@@ -428,7 +430,7 @@ func TestANilOrderSeamRefusesInsteadOfPanicking(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	home := t.TempDir()
-	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + home + `"],"claude":{"executable":"/bin/sh"}}}}`))
+	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + home + `"],"claude":{"executable":"` + testexe.Program() + `"}}}}`))
 	(&Service{Home: home, Config: func() *config.Config { return cfg }, Ships: func() []ships.Ship { return nil }}).Routes(mux)
 	spec := fmt.Sprintf(`{"harness":"claude","dir":%q,"text":"x","skill":{"kind":"none"},"source":"tracker","order_id":"T-1","autopilot":true}`, home)
 	body := `{"text":"w","trigger":{"kind":"none"},"action":"launch","launch":` + spec + `}`

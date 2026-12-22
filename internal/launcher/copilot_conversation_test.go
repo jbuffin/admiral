@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -53,7 +55,7 @@ func TestACopilotResumeIsAcceptedAndAnchorsTheConversationItResumes(t *testing.T
 	t.Parallel()
 	home, work := t.TempDir(), t.TempDir()
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
-	dock := config.Harness{Name: "copilot", Executable: "/bin/sh", Found: true, Env: map[string]string{"COPILOT_HOME": home}}
+	dock := config.Harness{Name: "copilot", Executable: testexe.Program(), Found: true, Env: map[string]string{"COPILOT_HOME": home}}
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{dock}}}}
 	req := Request{Fleet: "work", Harness: "copilot", Dir: work, Skill: Skill{Kind: "none"}, ResumeConversation: id}
 

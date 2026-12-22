@@ -8,12 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
-const newFleetBase = `{"version":1,"x_future":{"keep":[1,{"deep":true}]},"max_ships":3,
+var newFleetBase = testexe.Abs(`{"version":1,"x_future":{"keep":[1,{"deep":true}]},"max_ships":3,
 "fleets":{"a":{"name":"A","search_roots":["/srv/a"],"claude":{}}},
-"sources":{"other":{"plugin":"jira","name":"Jira","fleet":"a","settings":{"token":"fake-token-work-2"}}%s}}`
+"sources":{"other":{"plugin":"jira","name":"Jira","fleet":"a","settings":{"token":"fake-token-work-2"}}%s}}`)
 
 const ghSource = `,"gha":{"plugin":"github","name":"Work GitHub","fleet":"a","panel_order":["assigned","reviews"],
 "settings":{"views":[` + builtinEntries + `,{"id":"mine","name":"Mine"}],"host":"ghe.example.com","account":"work","hotLabels":["urgent"],"refreshMinutes":7,"token":"fake-token-work-2"}}`
@@ -31,7 +33,7 @@ func fleetsWith(t *testing.T, dir string, add ...string) json.RawMessage {
 		t.Fatal(err)
 	}
 	for _, k := range add {
-		top.Fleets[k] = json.RawMessage(`{"name":"` + k + `","search_roots":["/srv/` + k + `"],"claude":{}}`)
+		top.Fleets[k] = json.RawMessage(`{"name":"` + k + testexe.Abs(`","search_roots":["/srv/`) + k + `"],"claude":{}}`)
 	}
 	out, _ := json.Marshal(top.Fleets)
 	return out

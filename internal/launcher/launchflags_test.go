@@ -136,9 +136,9 @@ func TestLaunchRefusesAModelOrEffortTheHarnessDoesNotOffer(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{
-		{Name: "claude", Executable: "/bin/sh", Found: true},
-		{Name: "codex", Executable: "/bin/sh", Found: true},
-		{Name: "copilot", Executable: "/bin/sh", Found: true},
+		{Name: "claude", Executable: testexe.Program(), Found: true},
+		{Name: "codex", Executable: testexe.Program(), Found: true},
+		{Name: "copilot", Executable: testexe.Program(), Found: true},
 	}}}}
 	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: "tmux", Socket: filepath.Join(t.TempDir(), "unused.sock")}
 	for _, c := range []struct {
