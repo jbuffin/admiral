@@ -16,6 +16,7 @@ func TestARunningShipIsToldOnceWhenItsPRsMergeOrCloseAtTheEndOfItsTurn(t *testin
 	t.Parallel()
 	r := newPRRig(t)
 	m := newMsgRig(t, r.nextRig)
+	hub := seedItems(r.s)
 	r.candidates = []string{prSeven, prNine}
 	r.mine(prSeven, "OPEN", time.Minute)
 	r.mine(prNine, "OPEN", time.Minute)
@@ -44,6 +45,9 @@ func TestARunningShipIsToldOnceWhenItsPRsMergeOrCloseAtTheEndOfItsTurn(t *testin
 	r.s.PollMoored(context.Background())
 	if msgs := r.s.State.AdmiralBotMessages("saltpaw"); len(msgs) != 1 || msgs[0].Status != state.MessageDelivered {
 		t.Errorf("messages after another poll = %+v, want only the one delivered", msgs)
+	}
+	if n := hub.count(); n != 0 {
+		t.Errorf("GitHub calls = %d, want none for a PR notice", n)
 	}
 }
 

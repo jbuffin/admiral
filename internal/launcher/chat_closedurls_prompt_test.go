@@ -2,6 +2,7 @@
 package launcher
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,6 +20,20 @@ func TestEveryChatPromptSaysWhatToDoAboutMergedClosedAndUncheckedItems(t *testin
 		for _, want := range []string{"merged", "closed", "purpose", "could not be checked"} {
 			if !strings.Contains(near, want) {
 				t.Errorf("%s prompt near known_closed lacks %q: %q", harness, want, near)
+			}
+		}
+	}
+}
+
+func TestStaleLinksEveryChatPromptCoversTheThreeToolsThatSendAShipText(t *testing.T) {
+	t.Parallel()
+	for _, harness := range []string{"claude", "codex", "copilot"} {
+		sentences := strings.Split(chatPromptFor(harness), ". ")
+		for _, tool := range []string{"message_ship", "next_prompt", "wake_ship"} {
+			if !slices.ContainsFunc(sentences, func(s string) bool {
+				return strings.Contains(s, tool) && (strings.Contains(s, "merged") || strings.Contains(s, "known_closed"))
+			}) {
+				t.Errorf("%s prompt has no sentence naming %s with merged links or known_closed", harness, tool)
 			}
 		}
 	}
