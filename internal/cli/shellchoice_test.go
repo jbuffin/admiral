@@ -71,7 +71,7 @@ func fakePrograms(t *testing.T, names ...string) func(name string) (fakeRun, boo
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = os.WriteFile(path, b, 0o700)
+			err = os.WriteFile(path, b, 0o600) // Windows runs a file whatever its mode
 			if err != nil {
 				t.Fatal(err)
 			}
