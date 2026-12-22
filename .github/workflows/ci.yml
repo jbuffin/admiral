@@ -51,6 +51,11 @@ jobs:
       - run: go test -count=1 -v -run '^(TestALinkCountsOnlyWhenTheParentIsOlder|TestWindowsReadsThisProcessesParent)$' ./internal/proctree/
       - run: go test -count=1 -v -run '^(TestStopBreaksATreeInItsOwnProcessGroup|TestKillStillEndsATreeThatIgnoresTheBreak|TestStopIsUnsupported)$' ./internal/childproc/
       - run: go test -count=1 -v -run '^(TestWindowsCodexWrapperRunsAdmiralExeWithASocketInTheCxFolder|TestACodexLaunchWithNoLocalAppDataIsStillWrappedToRunPlain)$' ./internal/launcher/
+      # Once per listenTCP: the release build's and the e2e build's.
+      - run: go test -count=1 -v -run '^(TestAMoveWindowsRefusesForAnotherAddressNeverClosesTheLoopbackListener|TestAMoveWindowsRefusesOverItsOwnListenerStillHappens|TestAMoveWithALiveConnectionNeverEndsTheServer|TestAWildcardListenerCannotBeShadowedOnLoopback|TestAnIdleListenerMovesToTheLANAndBackOnWindows|TestAMoveOverALiveConnectionNeverEndsTheServerOnWindows)$' ./cmd/admiral/
+      - run: go test -count=1 -v -tags e2e -run '^(TestAWildcardListenerCannotBeShadowedOnLoopback|TestAnIdleListenerMovesToTheLANAndBackOnWindows|TestAMoveOverALiveConnectionNeverEndsTheServerOnWindows)$' ./cmd/admiral/
+      - run: go test -count=1 -v -run '^TestMakeMineOfADirectoryAtTheSidecarName$' ./internal/crewapi/
+      - run: go test -count=1 -v -run '^TestRenameNoReplaceRefusesATakenNameAndLeavesBothAlone$' ./internal/launcher/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
