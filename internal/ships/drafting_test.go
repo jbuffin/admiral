@@ -2,6 +2,7 @@ package ships
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -30,7 +31,7 @@ func TestADraftingLaunchIgnoresAutopilotSoTheCapAndTheGuardNeverRefuseIt(t *test
 		Launcher: &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 1} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)
-	body := `{"fleet":"work","harness":"claude","dir":"` + t.TempDir() + `","drafting":true,"autopilot":true,"skill":{"kind":"skill","name":"wayfinder"}}`
+	body := `{"fleet":"work","harness":"claude","dir":` + strconv.Quote(t.TempDir()) + `,"drafting":true,"autopilot":true,"skill":{"kind":"skill","name":"wayfinder"}}`
 	if rec := launchPost(t, s, body); rec.Code == http.StatusConflict || strings.Contains(strings.ToLower(rec.Body.String()), "autopilot") {
 		t.Errorf("a drafting launch over the autopilot cap = %d %s, want it never refused over autopilot", rec.Code, rec.Body)
 	}
