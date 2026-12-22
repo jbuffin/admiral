@@ -22,13 +22,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 )
 
-// install.ps1 under test must run nothing when dot-sourced, take its elevated
-// answer from Test-Elevated, open the user's environment with Open-UserEnvironment
-// and do its work in Install-Admiral. It reads PREFIX,
-// ADMIRAL_ZIP (with .sha256 next to it) and ADMIRAL_RELEASES_URL.
-
 const (
-	version = "9.8.7-test"
+	version = "9.8.7"
 	holdEnv = "ADMIRAL_TEST_HOLD"
 )
 
@@ -105,6 +100,10 @@ type installer struct {
 	dir    string
 	prefix string
 	env    map[string]string
+	// shell runs the script: Windows PowerShell unless a test picks PowerShell 7.
+	shell string
+	// overrides are lines a test adds after dot-sourcing, to replace what the script calls.
+	overrides string
 	// userEnv is a throwaway registry key that stands in for HKCU\Environment.
 	userEnvPath string
 	userEnv     registry.Key
@@ -121,6 +120,7 @@ func newInstaller(t *testing.T) *installer {
 	}
 	dir := t.TempDir()
 	i := &installer{t: t, script: script, dir: dir, prefix: filepath.Join(dir, "prefix")}
+	i.shell = filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 	i.env = map[string]string{
 		"PREFIX": i.prefix, "LOCALAPPDATA": filepath.Join(dir, "local"), "USERPROFILE": dir,
 		"ADMIRAL_ZIP": "", "ADMIRAL_VERSION": "", "ADMIRAL_RELEASES_URL": "",
@@ -167,17 +167,34 @@ func (i *installer) localZip() {
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
 
-// powershell runs body in Windows PowerShell, the one every Windows 11 has.
+// eachShell runs test under Windows PowerShell, the one every Windows 11 has, and PowerShell 7.
+func eachShell(t *testing.T, test func(t *testing.T, i *installer)) {
+	t.Run("powershell", func(t *testing.T) { test(t, newInstaller(t)) })
+	t.Run("pwsh", func(t *testing.T) {
+		pwsh, err := exec.LookPath("pwsh")
+		if err != nil {
+			if os.Getenv("CI") != "" {
+				t.Fatal("CI's Windows runner has pwsh, and this test needs it")
+			}
+			t.Skip("needs PowerShell 7")
+		}
+		i := newInstaller(t)
+		i.shell = pwsh
+		test(t, i)
+	})
+}
+
+// powershell runs body in the installer's shell.
 func (i *installer) powershell(body string) (string, error) {
 	i.t.Helper()
 	driver := i.write("driver.ps1", "$ErrorActionPreference = 'Stop'\r\n"+body+"\r\n")
 	return i.run("-File", driver)
 }
 
-// run starts Windows PowerShell with args in the installer's environment.
+// run starts the shell with args in the installer's environment.
 func (i *installer) run(args ...string) (string, error) {
 	i.t.Helper()
-	cmd := exec.CommandContext(context.Background(), filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+	cmd := exec.CommandContext(context.Background(), i.shell,
 		append([]string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass"}, args...)...)
 	for _, kv := range os.Environ() {
 		key, _, _ := strings.Cut(kv, "=")
@@ -207,6 +224,7 @@ func (i *installer) install(elevated bool) (string, error) {
 	return i.powershell(". " + quote(i.script) + "\r\n" +
 		"function Test-Elevated { " + answer + " }\r\n" +
 		"function Open-UserEnvironment { [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(" + quote(i.userEnvPath) + ") }\r\n" +
+		i.overrides +
 		"try { Install-Admiral } catch { Write-Output $_.ToString(); exit 1 }")
 }
 
@@ -365,9 +383,19 @@ func TestInstallTakesTheNewestReleaseWithThisArchitecturesZip(t *testing.T) {
 	asset := func(name string) map[string]any {
 		return map[string]any{"name": name, "browser_download_url": srv.URL + "/download/" + name}
 	}
+	// A release the script must pass over, though it has a zip to offer: there is no such download.
+	decoy := func(tag, flag string) map[string]any {
+		r := map[string]any{"tag_name": tag, "assets": []any{asset("admiral-" + tag[1:] + "-windows-" + runtime.GOARCH + ".zip")}}
+		if flag != "" {
+			r[flag] = true
+		}
+		return r
+	}
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/download/" + zipName():
+			http.Redirect(w, r, "/moved", http.StatusFound)
+		case "/moved":
 			_, _ = w.Write(zipped)
 		case "/download/" + zipName() + ".sha256":
 			_, _ = io.WriteString(w, sum)
@@ -375,6 +403,9 @@ func TestInstallTakesTheNewestReleaseWithThisArchitecturesZip(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			otherZip := "admiral-9.8.8-windows-" + other + ".zip"
 			_ = json.NewEncoder(w).Encode([]map[string]any{
+				decoy("v9.9.9", "draft"),
+				decoy("v9.9.8", "prerelease"),
+				decoy("v9.9.7-rc1", ""),
 				{"tag_name": "v9.8.8", "body": strings.Repeat("notes ", 1<<19), "assets": []any{asset("admiral-9.8.8-darwin-arm64.tar.gz"), asset(otherZip), asset(otherZip + ".sha256")}},
 				{"tag_name": "v" + version, "assets": []any{asset(zipName()), asset(zipName() + ".sha256")}},
 			})
@@ -383,10 +414,156 @@ func TestInstallTakesTheNewestReleaseWithThisArchitecturesZip(t *testing.T) {
 		}
 	}))
 	t.Cleanup(srv.Close)
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.env["ADMIRAL_RELEASES_URL"] = srv.URL + "/releases"
+		out, err := i.install(false)
+		i.installed(out, err)
+	})
+}
+
+func TestInstallRefusesAPlainHTTPURL(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		out, err := i.powershell(". " + quote(i.script) + "\r\ntry { Resolve-Url 'http://127.0.0.1:1/x' } catch { Write-Output $_.ToString() }")
+		if err != nil || !strings.Contains(out, "refusing to download") {
+			t.Fatalf("Resolve-Url over http: %v, want a refusal\n%s", err, out)
+		}
+	})
+}
+
+// everyoneModifies gives sid an inheritable right to change dir.
+func everyoneModifies(t *testing.T, dir, sid, inherit string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.CommandContext(context.Background(), "icacls", dir, "/grant", "*"+sid+":"+inherit+"M").CombinedOutput(); err != nil {
+		t.Fatalf("icacls: %v\n%s", err, out)
+	}
+}
+
+func TestInstallMakesANewPrefixClosedToOtherUsers(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.localZip()
+		parent := filepath.Join(i.dir, "shared")
+		everyoneModifies(t, parent, "S-1-5-11", "(OI)(CI)")
+		i.prefix = filepath.Join(parent, "a", "Admiral")
+		i.env["PREFIX"] = i.prefix
+		out, err := i.install(false)
+		i.installed(out, err)
+
+		for _, dir := range []string{filepath.Dir(i.prefix), i.prefix, filepath.Join(i.prefix, "bin"), i.exe()} {
+			out, err = i.powershell("$acl = Get-Acl -LiteralPath " + quote(dir) + "\r\n" +
+				"$acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | ForEach-Object { $_.IdentityReference.Value }\r\n" +
+				"Write-Output \"me $([Security.Principal.WindowsIdentity]::GetCurrent().User.Value)\"")
+			if err != nil {
+				t.Fatalf("Get-Acl %s: %v\n%s", dir, err, out)
+			}
+			fields := strings.Fields(out)
+			me := fields[len(fields)-1]
+			for _, sid := range fields[:len(fields)-2] {
+				if sid != me && sid != "S-1-5-18" && sid != "S-1-5-32-544" {
+					t.Errorf("%s gives %s access", dir, sid)
+				}
+			}
+		}
+	})
+}
+
+func TestInstallRefusesAFolderOthersCanChange(t *testing.T) {
+	for name, c := range map[string]struct{ sub, sid, inherit string }{
+		"users":                               {"", "S-1-5-32-545", "(OI)(CI)"},
+		"authenticated users":                 {"", "S-1-5-11", "(OI)(CI)"},
+		"authenticated users, new files only": {"", "S-1-5-11", "(OI)(CI)(IO)"},
+		"users, bin only":                     {"bin", "S-1-5-32-545", "(OI)(CI)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(t *testing.T, i *installer) {
+				i.localZip()
+				open := filepath.Join(i.prefix, c.sub)
+				everyoneModifies(t, open, c.sid, c.inherit)
+				out, err := i.install(false)
+				if err == nil || !strings.Contains(out, "profile") || !strings.Contains(out, filepath.Base(open)) {
+					t.Fatalf("install: %v, want a refusal naming %s\n%s", err, open, out)
+				}
+				if _, err := os.Stat(i.exe()); err == nil {
+					t.Error("admiral.exe was installed")
+				}
+				if got, _, err := i.userEnv.GetStringValue("Path"); err == nil {
+					t.Errorf("the refused install set PATH to %q", got)
+				}
+			})
+		})
+	}
+}
+
+// oldAdmiral installs a binary that runs and is not the zip's own file.
+func (i *installer) oldAdmiral() os.FileInfo {
+	i.t.Helper()
+	i.write(filepath.Join("prefix", "bin", "admiral.exe"), string(admiralExe(i.t))+"old")
+	info, err := os.Stat(i.exe())
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	return info
+}
+
+// stillOld fails the test unless the run failed and left before in place and running.
+func (i *installer) stillOld(before os.FileInfo, out string, err error) {
+	i.t.Helper()
+	if err == nil {
+		i.t.Fatalf("install.ps1 succeeded\n%s", out)
+	}
+	after, statErr := os.Stat(i.exe())
+	if statErr != nil || !os.SameFile(before, after) {
+		i.t.Fatalf("admiral.exe is not the old one (%v)\n%s", statErr, out)
+	}
+	if got, err := exec.CommandContext(context.Background(), i.exe(), "--version").CombinedOutput(); err != nil {
+		i.t.Fatalf("the old admiral no longer runs: %v\n%s", err, got)
+	}
+}
+
+func TestInstallPutsTheOldExeBackWhenTheNewOneCannotMoveIn(t *testing.T) {
 	i := newInstaller(t)
-	i.env["ADMIRAL_RELEASES_URL"] = srv.URL + "/releases"
+	i.localZip()
+	before := i.oldAdmiral()
+	i.overrides = "function Move-Item($LiteralPath, $Destination) { if ($LiteralPath -like '*\\.unpack-*') { throw 'the disk said no' }; " +
+		"Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination }\r\n"
+	out, err := i.install(false)
+	i.stillOld(before, out, err)
+	if !strings.Contains(out, "the disk said no") {
+		t.Errorf("the failure is not the second move's:\n%s", out)
+	}
+}
+
+func TestInstallLeavesTheOldExeWhenTheZipIsCorrupt(t *testing.T) {
+	i := newInstaller(t)
+	i.env["ADMIRAL_ZIP"] = i.write(zipName(), "not a zip")
+	i.write(zipName()+".sha256", fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte("not a zip")), zipName()))
+	before := i.oldAdmiral()
+	out, err := i.install(false)
+	i.stillOld(before, out, err)
+}
+
+func TestInstallDeletesOnlyItsOwnRenamedExes(t *testing.T) {
+	i := newInstaller(t)
+	i.localZip()
+	bin := filepath.Join("prefix", "bin")
+	ours := i.write(filepath.Join(bin, "admiral.exe.old-0123456789abcdef0123456789abcdef"), "old")
+	keep := []string{
+		i.write(filepath.Join(bin, "other.exe.old-1"), "theirs"),
+		i.write(filepath.Join(bin, "admiral.exe.old-mine"), "theirs"),
+		i.write(filepath.Join(bin, "foo.old-2025", "file"), "theirs"),
+	}
 	out, err := i.install(false)
 	i.installed(out, err)
+	if _, err := os.Stat(ours); err == nil {
+		t.Errorf("%s is still there", ours)
+	}
+	for _, f := range keep {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("the install deleted %s\n%s", f, out)
+		}
+	}
 }
 
 func TestInstallMovesARunningExeAsideAndCleansItOnTheNextRun(t *testing.T) {

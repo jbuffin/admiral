@@ -10,7 +10,7 @@
 #                       next to it with ".sha256" appended
 # $env:ADMIRAL_RELEASES_URL  test seam: where to read the release list
 #
-# Windows PowerShell 5.1 runs this: keep it ASCII, and use nothing newer.
+# Windows PowerShell 5.1 and PowerShell 7 run this: keep it ASCII, and use nothing newer than 5.1.
 
 function Test-Elevated {
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -28,6 +28,27 @@ function Get-Architecture {
     }
 }
 
+# Test-Core says this is PowerShell 7, on modern .NET rather than .NET Framework.
+function Test-Core { $PSVersionTable.PSEdition -eq 'Core' }
+
+# 5.1 follows a redirect from HTTPS to HTTP, so the hops are taken here and each is checked.
+function Resolve-Url($url) {
+    for ($hop = 0; $hop -lt 10; $hop++) {
+        if (-not $env:ADMIRAL_RELEASES_URL -and $url -notlike 'https://*') { throw "refusing to download $url" }
+        # 7 refuses that redirect itself.
+        if (Test-Core) { return $url }
+        $request = [Net.WebRequest]::Create($url)
+        $request.AllowAutoRedirect = $false
+        $request.UserAgent = 'Admiral-install.ps1'
+        $response = $request.GetResponse()
+        $location = $response.Headers['Location']
+        $response.Close()
+        if (-not $location) { return $url }
+        $url = (New-Object Uri([Uri]$url, $location)).AbsoluteUri
+    }
+    throw "too many redirects from $url"
+}
+
 # Find-Zip returns the download URL of this architecture's zip. GitHub lists releases newest first.
 function Find-Zip($arch) {
     if ($env:ADMIRAL_VERSION) {
@@ -37,15 +58,19 @@ function Find-Zip($arch) {
     $list = $env:ADMIRAL_RELEASES_URL
     if (-not $list) { $list = 'https://api.github.com/repos/jbuffin/admiral/releases?per_page=100' }
     # Never releases/latest/download: the newest release may not carry Windows.
-    $text = (Invoke-WebRequest -Uri $list -UseBasicParsing -UserAgent 'Admiral-install.ps1').Content
-    # Not Invoke-RestMethod: 5.1 leaves a list over 2 MB as one unparsed string.
-    Add-Type -AssemblyName System.Web.Extensions
-    $json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-    $json.MaxJsonLength = [int]::MaxValue
-    $releases = $json.DeserializeObject($text)
+    $text = (Invoke-WebRequest -Uri (Resolve-Url $list) -UseBasicParsing -UserAgent 'Admiral-install.ps1').Content
+    if (Test-Core) {
+        $releases = $text | ConvertFrom-Json
+    } else {
+        # Not ConvertFrom-Json: 5.1 stops at 2 MB.
+        Add-Type -AssemblyName System.Web.Extensions
+        $json = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $json.MaxJsonLength = [int]::MaxValue
+        $releases = $json.DeserializeObject($text)
+    }
     foreach ($release in $releases) {
-        if ($release.draft -or $release.prerelease) { continue }
-        $name = "admiral-$($release.tag_name -replace '^v')-windows-$arch.zip"
+        if ($release.draft -or $release.prerelease -or $release.tag_name -cnotmatch '^v[0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9}$') { continue }
+        $name = "admiral-$($release.tag_name.Substring(1))-windows-$arch.zip"
         foreach ($asset in $release.assets) {
             if ($asset.name -ceq $name) { return $asset.browser_download_url }
         }
@@ -54,8 +79,7 @@ function Find-Zip($arch) {
 }
 
 function Save-Url($url, $file) {
-    if (-not $env:ADMIRAL_RELEASES_URL -and $url -notlike 'https://*') { throw "refusing to download $url" }
-    try { Invoke-WebRequest -Uri $url -OutFile $file -UseBasicParsing }
+    try { Invoke-WebRequest -Uri (Resolve-Url $url) -OutFile $file -UseBasicParsing }
     catch { throw "could not download $url : $_" }
 }
 
@@ -67,13 +91,51 @@ function Get-Sha256($file) {
     finally { $stream.Dispose(); $sha.Dispose() }
 }
 
+# Assert-Private refuses a folder that someone else owns or can change: admiral.exe runs from it.
+# It never rewrites one. SIDs, because group names are translated.
+function Assert-Private($dir) {
+    if (-not (Test-Path -LiteralPath $dir)) { return }
+    if (Test-Core) {
+        $acl = [IO.FileSystemAclExtensions]::GetAccessControl((New-Object IO.DirectoryInfo($dir)), 'Owner, Access')
+    } else {
+        $acl = [IO.Directory]::GetAccessControl($dir, 'Owner, Access')
+    }
+    $sidType = [Security.Principal.SecurityIdentifier]
+    # You, SYSTEM, Administrators, TrustedInstaller.
+    $trusted = @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544',
+        'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
+    $open = $trusted -notcontains $acl.GetOwner($sidType).Value
+    # Inherit-only entries count too: they are what new files get.
+    foreach ($rule in $acl.GetAccessRules($true, $true, $sidType)) {
+        # CREATOR OWNER gives only to whoever could already create the file.
+        if ($rule.AccessControlType -ne 'Allow' -or $rule.IdentityReference.Value -eq 'S-1-3-0') { continue }
+        # Write, append, attributes, delete, permissions, owner, generic write and generic all.
+        if (([int]$rule.FileSystemRights -band 0x500D0156) -and $trusted -notcontains $rule.IdentityReference.Value) { $open = $true }
+    }
+    if ($open) { throw "install.ps1: other users can change $dir, so Admiral won't install there. Set `$env:PREFIX to a folder in your profile." }
+}
+
+# New-Private creates dir, and any parent it lacks, closed to other users from the start.
+function New-Private($dir) {
+    if (Test-Path -LiteralPath $dir) { return }
+    New-Private (Split-Path -Parent $dir)
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+        $who = New-Object Security.Principal.SecurityIdentifier($sid)
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who, 'FullControl', 'ContainerInherit, ObjectInherit', 'None', 'Allow')))
+    }
+    if (Test-Core) { [IO.FileSystemAclExtensions]::CreateDirectory($acl, $dir) | Out-Null }
+    else { [IO.Directory]::CreateDirectory($dir, $acl) | Out-Null }
+}
+
 function Open-UserEnvironment {
     [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')
 }
 
 # A registry write tells no one; removing a variable that isn't there tells new terminals to reread.
 function Send-EnvironmentChange {
-    [Environment]::SetEnvironmentVariable('ADMIRAL_PATH_CHANGED', $null, 'User')
+    [Environment]::SetEnvironmentVariable('ADMIRAL_PATH_CHANGED', [NullString]::Value, 'User')
 }
 
 # Add-UserPath adds dir to the user's PATH unless it is there, and says whether it did.
@@ -98,9 +160,10 @@ function Add-UserPath($dir) {
 # Install-Programs moves the unpacked programs into $bin. Windows lets a running program be renamed, not replaced.
 function Install-Programs($from, $bin) {
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
-    # An earlier run's renamed programs; one that is still running stays.
-    Get-ChildItem -LiteralPath $bin -Filter '*.old-*' | Remove-Item -Force -ErrorAction SilentlyContinue
     foreach ($name in @('admiral.exe')) {
+        # An earlier run's renamed program, and nothing else; one that is still running stays.
+        Get-ChildItem -LiteralPath $bin -File | Where-Object { $_.Name -match "^$([regex]::Escape($name))\.old-[0-9a-f]{32}$" } |
+            Remove-Item -Force -ErrorAction SilentlyContinue
         $new = Join-Path $from $name
         if (-not (Test-Path -LiteralPath $new)) { throw "the zip has no $name" }
         $target = Join-Path $bin $name
@@ -133,6 +196,8 @@ function Install-Admiral {
     if (-not $prefix) { $prefix = Join-Path $env:LOCALAPPDATA 'Programs\Admiral' }
     $prefix = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($prefix)
     $bin = Join-Path $prefix 'bin'
+    Assert-Private $prefix
+    Assert-Private $bin
 
     $work = Join-Path ([IO.Path]::GetTempPath()) "admiral-install-$([Guid]::NewGuid().ToString('N'))"
     $unpacked = Join-Path $prefix ".unpack-$([Guid]::NewGuid().ToString('N'))"
@@ -151,6 +216,11 @@ function Install-Admiral {
         $want = ([IO.File]::ReadAllText("$zip.sha256").Trim() -split '\s+')[0]
         $got = Get-Sha256 $zip
         if ($want -ne $got) { throw "checksum mismatch for ${zip}: expected '$want', got '$got'" }
+
+        # Checked again once made: creating a folder that someone else just made succeeds.
+        New-Private $prefix
+        Assert-Private $prefix
+        Assert-Private $bin
 
         # Unpacked beside the target, so a failure leaves the installed Admiral as it was.
         Add-Type -AssemblyName System.IO.Compression.FileSystem

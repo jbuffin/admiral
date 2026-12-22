@@ -82,7 +82,9 @@ irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1
 
 The script takes the newest release with a zip for your machine (amd64 or arm64), checks it against its SHA-256 file and unpacks `admiral.exe` to `%LOCALAPPDATA%\Programs\Admiral\bin`. It adds that folder to your user `PATH`, so open a new terminal. It needs no administrator rights and refuses to run with them. It installs no packages: when Git is missing it prints `winget install Git.Git`.
 
-Set these first, as in `$env:PREFIX='D:\Admiral'`:
+Another user must not be able to change what you run, so the script refuses a `PREFIX` or `bin` folder that others own or can write to, such as most folders on a data drive. A folder it creates is closed to other users.
+
+Set these first, as in `$env:PREFIX="$env:USERPROFILE\Admiral"`:
 
 - `PREFIX`: puts the binary at `<PREFIX>\bin\admiral.exe`.
 - `ADMIRAL_VERSION`: picks a release.
