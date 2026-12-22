@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // ErrNeedsMigration: only the server migrates; commands never do.
@@ -406,7 +408,7 @@ func Migrate(dir, version string) (*Migration, error) {
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	path := filepath.Join(dir, FileName)
-	data, err := os.ReadFile(path)
+	data, err := savefile.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -475,7 +477,7 @@ func pendingOrders(dir, key string) (texts []string, unreadable bool) {
 	if rel, err := filepath.Rel(root, real); err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return nil, true
 	}
-	f, err := os.Open(real)
+	f, err := savefile.Open(real)
 	if err != nil {
 		return nil, true
 	}

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"strings"
 	"time"
 
@@ -14,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -202,21 +202,5 @@ func writeBrief(home, fleet, text string) error {
 		}
 		return nil
 	}
-	const tmp = briefFile + ".tmp"
-	_ = dir.Remove(tmp)
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = dir.Rename(tmp, briefFile)
-	}
-	if err != nil {
-		_ = dir.Remove(tmp)
-	}
-	return err
+	return savefile.WriteIn(dir, briefFile, []byte(text), savefile.Options{})
 }

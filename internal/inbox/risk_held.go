@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // HeldLaunch is one unattended launch kept for the (fleet, harness, platform) until its risks are accepted.
@@ -40,7 +41,7 @@ func heldPath(home, fleet, harness, platform string) string {
 }
 
 func readHeld(path string) ([]HeldLaunch, error) {
-	b, err := os.ReadFile(path)
+	b, err := savefile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -68,15 +69,7 @@ func writeHeld(path string, hs []HeldLaunch) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := writeTemp(filepath.Dir(path), ".held-*", b)
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return savefile.Write(path, b, savefile.Options{})
 }
 
 func sortHeld(hs []HeldLaunch) {
@@ -247,13 +240,5 @@ func replaceAdmiralItem(home, id string, fields map[string]any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := writeTemp(dir, ".item-*", b)
-	if err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, filepath.Join(dir, id+".json")); err != nil {
-		os.Remove(tmp)
-		return err
-	}
-	return nil
+	return savefile.Write(filepath.Join(dir, id+".json"), b, savefile.Options{})
 }

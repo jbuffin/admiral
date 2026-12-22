@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
@@ -50,7 +51,7 @@ func (e corruptError) Unwrap() error { return e.err }
 // an empty store and an error.
 func (s *Store) load() (*file, error) {
 	f := &file{Fleets: map[string]map[string]*harnessRecord{}}
-	raw, err := os.ReadFile(s.path())
+	raw, err := savefile.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -115,24 +116,7 @@ func (s *Store) write(f *file) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.home, FileName+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if werr == nil {
-		werr = tmp.Sync() // on disk before the rename makes it the file
-	}
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return errors.Join(werr, cerr)
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path())
+	return savefile.Write(s.path(), append(raw, '\n'), savefile.Options{Sync: true})
 }
 
 // RecordVersion stores the last detected version of a harness in a fleet.

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // MaxBytes is the largest findings file Admiral keeps.
@@ -128,28 +129,10 @@ func (s *Store) Keep(ship, firstLaunched, fleet, p string) (kept bool, err error
 	if err := root.MkdirAll(dir, 0o700); err != nil {
 		return false, err
 	}
-	tmp := path.Join(dir, "."+name+".tmp")
-	if err := writeFile(root, tmp, data); err != nil {
-		_ = root.Remove(tmp)
-		return false, err
-	}
-	if err := root.Rename(tmp, path.Join(dir, name+".json")); err != nil {
-		_ = root.Remove(tmp)
+	if err := savefile.WriteIn(root, path.Join(dir, name+".json"), data, savefile.Options{}); err != nil {
 		return false, err
 	}
 	return true, nil
-}
-
-func writeFile(root *os.Root, name string, data []byte) error {
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 func (s *Store) read(root *os.Root, name string) (Voyage, bool) {

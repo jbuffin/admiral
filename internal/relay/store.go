@@ -7,11 +7,10 @@ import (
 	"io/fs"
 	"log"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -24,7 +23,7 @@ type storedStation struct {
 }
 
 func (s *FileStore) load() (map[string]storedStation, error) {
-	data, err := os.ReadFile(s.Path)
+	data, err := savefile.ReadFile(s.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
@@ -45,16 +44,7 @@ func (s *FileStore) save(stations map[string]storedStation) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.Path), filepath.Base(s.Path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err = errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), s.Path)
+	return savefile.Write(s.Path, data, savefile.Options{Sync: true})
 }
 
 // loadStore reads the stored stations, leaving out what a live ships message would not have been allowed to hold.

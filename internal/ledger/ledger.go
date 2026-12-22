@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jbuffin/admiral/internal/chatlog"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const (
@@ -489,21 +490,5 @@ func (l *Ledger) writeInstructions(fleet, text string) error {
 		return err
 	}
 	defer dir.Close()
-	tmp := instructionsFile + ".tmp"
-	_ = dir.Remove(tmp)
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.WriteString(text)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = dir.Rename(tmp, instructionsFile)
-	}
-	if err != nil {
-		_ = dir.Remove(tmp)
-	}
-	return err
+	return savefile.WriteIn(dir, instructionsFile, []byte(text), savefile.Options{})
 }

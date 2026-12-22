@@ -8,13 +8,13 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -158,7 +158,7 @@ func (s *Service) load() {
 	if s.Home == "" {
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(s.Home, viewedFile))
+	b, err := savefile.ReadFile(filepath.Join(s.Home, viewedFile))
 	var keys []string
 	if err != nil || json.Unmarshal(b, &keys) != nil {
 		return
@@ -183,10 +183,7 @@ func (s *Service) save() error {
 		return err
 	}
 	path := filepath.Join(s.Home, viewedFile)
-	if err := os.WriteFile(path+".tmp", b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".tmp", path); err != nil {
+	if err := savefile.Write(path, b, savefile.Options{}); err != nil {
 		return err
 	}
 	s.saved = b

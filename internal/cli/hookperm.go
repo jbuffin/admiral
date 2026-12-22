@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/permlog"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -149,7 +150,7 @@ func newAskID() string {
 }
 
 func readOpen(path string) []openAsk {
-	raw, err := os.ReadFile(path)
+	raw, err := savefile.ReadFile(path)
 	if err != nil {
 		return nil
 	}
@@ -171,10 +172,7 @@ func writeOpen(path string, open []openAsk) {
 	if err != nil || os.MkdirAll(filepath.Dir(path), 0o700) != nil {
 		return
 	}
-	tmp := path + ".new"
-	if os.WriteFile(tmp, raw, 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = savefile.Write(path, raw, savefile.Options{})
 }
 
 // recordCopilot reads the permission events Copilot wrote to the session's events.jsonl since the last read.
@@ -191,7 +189,7 @@ func recordCopilot(home, pane string, p hookPayload) {
 	}
 	offPath := filepath.Join(home, permlog.Dir, ".read", id)
 	off := int64(0)
-	if raw, err := os.ReadFile(offPath); err == nil {
+	if raw, err := savefile.ReadFile(offPath); err == nil {
 		off, _ = strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
 	}
 	evs, next, err := copilotPermissionEvents(filepath.Join(copilotHome, "session-state", id, "events.jsonl"), off)
@@ -217,7 +215,7 @@ func recordCopilot(home, pane string, p hookPayload) {
 
 // copilotPermissionEvents reads whole lines from off and gives the offset after the last one.
 func copilotPermissionEvents(path string, off int64) ([]permlog.Event, int64, error) {
-	f, err := os.Open(path)
+	f, err := savefile.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, off, nil
 	}

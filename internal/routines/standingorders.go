@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const (
@@ -62,7 +64,7 @@ func (s *Store) HasChecks(fleet string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	b, err := os.ReadFile(s.ordersPath(fleet))
+	b, err := savefile.ReadFile(s.ordersPath(fleet))
 	if errors.Is(err, os.ErrNotExist) {
 		_, bad := os.Stat(s.ordersPath(fleet) + ".bad")
 		return bad == nil

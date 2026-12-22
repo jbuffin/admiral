@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // The hook bundle is rewritten at every start and shared by all fleets.
@@ -219,7 +221,7 @@ func LinkBinary(dir, exe string) error {
 	if err := os.Symlink(exe, tmp); err != nil {
 		return err
 	}
-	return os.Rename(tmp, link)
+	return savefile.Rename(tmp, link, nil)
 }
 
 func WriteBundle(dir string) error {

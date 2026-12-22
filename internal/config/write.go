@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -798,7 +799,7 @@ func ReadConfig(dir string) ([]byte, error) {
 }
 
 func readConfig(path string) ([]byte, error) {
-	data, err := os.ReadFile(path)
+	data, err := savefile.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		if _, lerr := os.Lstat(path); lerr == nil {
 			// A dangling symlink: writing would replace the link with a plain file.
@@ -897,25 +898,5 @@ func replaceFile(path string, data []byte) error {
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+FileName+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return savefile.Write(path, data, savefile.Options{Mode: mode, Sync: true})
 }

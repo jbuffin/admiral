@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // MaxRounds is how many rounds a ship's history keeps; the oldest drop off the front.
@@ -35,7 +37,7 @@ func ReadRounds(home, name string) ([]Round, error) {
 	if err := refuseLink(path); err != nil {
 		return nil, err
 	}
-	b, err := os.ReadFile(path)
+	b, err := savefile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
@@ -80,23 +82,7 @@ func AppendRound(home, name string, r Round) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(d, ".rounds-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(b, '\n'))
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), filepath.Join(d, name+".json")); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(filepath.Join(d, name+".json"), append(b, '\n'), savefile.Options{})
 }
 
 // RemoveRounds deletes the ship's history; one already gone is no error.

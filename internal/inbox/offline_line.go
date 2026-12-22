@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // OfflineLine is the facts of a station's offline line; Back is zero while the station is still offline.
@@ -156,12 +158,7 @@ func (s *Service) writeOfflineLine(dir *os.Root, l standing) error {
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf(".offline-%d", time.Now().UnixNano())
-	if err := dir.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := dir.Rename(tmp, l.id+".json"); err != nil {
-		dir.Remove(tmp)
+	if err := savefile.WriteIn(dir, l.id+".json", b, savefile.Options{}); err != nil {
 		return err
 	}
 	s.Refresh()

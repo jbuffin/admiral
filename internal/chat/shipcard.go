@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -16,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -159,7 +159,7 @@ type ShipCards struct {
 // NewShipCards reads its seen state from home, so a restart repeats nothing.
 func NewShipCards(home string, post func(fleet string, c ShipCard) error) *ShipCards {
 	d := &ShipCards{path: filepath.Join(home, "ship-cards.json"), post: post}
-	if b, err := os.ReadFile(d.path); err == nil {
+	if b, err := savefile.ReadFile(d.path); err == nil {
 		var saved struct {
 			Seeded  bool
 			Scouts  bool
@@ -570,11 +570,7 @@ func (d *ShipCards) save() error {
 	if err != nil || slices.Equal(b, d.st.lastSent) {
 		return err
 	}
-	tmp := d.path + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, d.path); err != nil {
+	if err := savefile.Write(d.path, b, savefile.Options{}); err != nil {
 		return err
 	}
 	d.st.lastSent = b

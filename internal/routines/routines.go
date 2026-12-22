@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/repofinder"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
@@ -136,7 +137,7 @@ func (s *Store) dir(key string) string { return filepath.Join(s.Home, "routines"
 
 // readJSON loads path into v; a file that doesn't parse is kept aside as .bad and reads as empty.
 func readJSON(path string, v any) error {
-	b, err := os.ReadFile(path)
+	b, err := savefile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -158,26 +159,7 @@ func writeFile(path string, v any) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(b)
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(path, b, savefile.Options{Sync: true})
 }
 
 type routinesFile struct {
@@ -547,7 +529,7 @@ func (s *Store) appendLine(fleet string, l logLine) error {
 
 // readLog skips a line that doesn't parse: a crash can cut one short.
 func (s *Store) readLog(fleet string) ([]logLine, error) {
-	f, err := os.Open(filepath.Join(s.dir(fleet), "triggers.jsonl"))
+	f, err := savefile.Open(filepath.Join(s.dir(fleet), "triggers.jsonl"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}

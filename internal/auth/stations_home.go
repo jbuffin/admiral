@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -44,7 +45,7 @@ func WithHomeMirror(read func() string, write func(stationID string) error) Opti
 func WithConfigView(view func() any) Option { return func(a *Auth) { a.configView = view } }
 
 func (a *Auth) loadHome() error {
-	b, err := os.ReadFile(filepath.Join(a.home, homeFile))
+	b, err := savefile.ReadFile(filepath.Join(a.home, homeFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

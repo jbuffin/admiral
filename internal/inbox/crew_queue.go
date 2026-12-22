@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/jbuffin/admiral/internal/allowrules"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // crewQueueMu is held while an item is queued and written, so the job never takes the entry of an item not yet written for a leftover.
@@ -25,12 +26,7 @@ func enqueueCrewRun(home, fleetKey, itemID string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := writeTemp(dir, ".entry-*", []byte("{}"))
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp) // no-op after the rename
-	return os.Rename(tmp, filepath.Join(dir, itemID+".json"))
+	return savefile.Write(filepath.Join(dir, itemID+".json"), []byte("{}"), savefile.Options{})
 }
 
 // KickCrewCheck never blocks.

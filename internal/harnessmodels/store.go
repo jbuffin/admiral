@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // FileName is the store's file under $ADMIRAL_HOME.
@@ -44,7 +46,7 @@ var errCorrupt = errors.New("corrupt")
 // load treats a missing file as empty and a corrupt one as empty with an error that wraps errCorrupt.
 func (s *Store) load() (*file, error) {
 	f := &file{Fleets: map[string]map[string]*Entry{}}
-	raw, err := os.ReadFile(s.path())
+	raw, err := savefile.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -110,23 +112,7 @@ func (s *Store) update(fleet, harness string, change func(*Entry)) error {
 	if err := os.MkdirAll(s.home, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.home, FileName+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), s.path()); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(s.path(), append(raw, '\n'), savefile.Options{})
 }
 
 // Record stores a successful listing and clears the error.

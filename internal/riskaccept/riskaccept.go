@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/probes"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -272,7 +273,7 @@ func (e corruptError) Unwrap() error { return e.err }
 
 // load reads the file; a missing one is empty, a corrupt or unreadable one is empty and an error.
 func (s *Store) load() (*file, error) {
-	raw, err := os.ReadFile(s.path())
+	raw, err := savefile.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return &file{}, nil
 	}
@@ -322,22 +323,5 @@ func (s *Store) write(f *file) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.Home, FileName+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if werr == nil {
-		werr = tmp.Sync() // on disk before the rename makes it the file
-	}
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return errors.Join(werr, cerr)
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path())
+	return savefile.Write(s.path(), append(raw, '\n'), savefile.Options{Sync: true})
 }
