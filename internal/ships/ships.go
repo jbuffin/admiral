@@ -38,21 +38,20 @@ import (
 
 // Sandbox is the warning a ship carries while its harness's command sandbox is on.
 type Sandbox struct {
-	Platform string `json:"platform"` // the GOOS of the station that runs the ship
-	Cause    string `json:"cause"`    // "saved" for the engineer's own setting, "policy" for an organization's
+	Platform string `json:"platform"`        // the GOOS of the station that runs the ship
+	Cause    string `json:"cause,omitempty"` // "saved" for the engineer's own setting, "policy" for an organization's, "" when unknown
 }
 
 // Ship's ExitCode and ExitSignal are set only on an anchored ship.
 type Ship struct {
-	Sandbox *Sandbox `json:"sandbox,omitempty"`
-
-	Session    string `json:"session"`
-	Name       string `json:"name"`
-	Fleet      string `json:"fleet"`
-	FleetName  string `json:"fleet_name"`
-	FleetColor string `json:"fleet_color"`
-	Harness    string `json:"harness"`
-	Dir        string `json:"dir"`
+	Sandbox    *Sandbox `json:"sandbox,omitempty"`
+	Session    string   `json:"session"`
+	Name       string   `json:"name"`
+	Fleet      string   `json:"fleet"`
+	FleetName  string   `json:"fleet_name"`
+	FleetColor string   `json:"fleet_color"`
+	Harness    string   `json:"harness"`
+	Dir        string   `json:"dir"`
 	// Worktree is where the ship works when it has a worktree of its own; omitted when it works in Dir.
 	Worktree string `json:"worktree,omitempty"`
 	// OpenDir is the folder "Open in VS Code" opens.
@@ -504,6 +503,9 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if s.Tail != nil {
 		sh.Tail = s.Tail(sess.Name)
 	}
+	if s.Sandbox != nil && !sess.PaneDead {
+		sh.Sandbox = s.Sandbox(sess.Name)
+	}
 	if s.Titling != nil && !sh.Titled {
 		sh.Titling = s.Titling(sess.Name)
 	}
@@ -656,6 +658,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/messages", s.serveSendInput)
 	mux.HandleFunc("POST /api/ships/{session}/interrupt", s.serveInterrupt)
 	mux.HandleFunc("POST /api/ships/{session}/paste-image", s.servePasteImage)
+	mux.HandleFunc("POST /api/ships/{session}/sandbox-off", s.serveSandboxOff)
 	mux.HandleFunc("POST /api/ships/{session}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/stop", s.serveStop)
@@ -789,6 +792,9 @@ func (s *Service) signature() string {
 	var b strings.Builder
 	for _, sh := range s.List() {
 		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
+		if sh.Sandbox != nil {
+			b.WriteString(sh.Sandbox.Platform + ":" + sh.Sandbox.Cause + ";")
+		}
 	}
 	return b.String()
 }

@@ -872,6 +872,7 @@ func serve(args []string) error {
 	probeRunner.SetModelLister(modelLists)
 	tails := convService.Tails()
 	shipService.Tail = tails.Tail
+	shipService.Sandbox = tails.Sandbox
 	shipService.Candidates = convService.PRCandidates
 	shipService.KeepCandidates = convService.KeepCandidates
 	titler := newTitler(dir, cfg, shipService, tails, supervisor)

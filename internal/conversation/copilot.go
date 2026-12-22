@@ -65,6 +65,7 @@ type copilotDecoder struct {
 	calls     map[string]copilotCall
 	turnStart time.Time // of the typed prompt the open turn answers; zero when no turn is open
 	lastTools bool      // the latest top-level model call asked for tools, so the turn goes on
+	sandboxed bool
 }
 
 func newCopilotDecoder(maxOutput int) *copilotDecoder {
@@ -74,6 +75,24 @@ func newCopilotDecoder(maxOutput int) *copilotDecoder {
 	return &copilotDecoder{maxOutput: maxOutput, calls: map[string]copilotCall{}}
 }
 
+// readSandbox is apart from copilotData, so telemetry of another shape cannot drop the tool's result.
+func (d *copilotDecoder) readSandbox(data json.RawMessage) {
+	var t struct {
+		ToolTelemetry struct {
+			Properties struct {
+				SandboxApplied string `json:"sandboxApplied"`
+			} `json:"properties"`
+		} `json:"toolTelemetry"`
+	}
+	_ = json.Unmarshal(data, &t)
+	switch t.ToolTelemetry.Properties.SandboxApplied {
+	case "true":
+		d.sandboxed = true
+	case "false":
+		d.sandboxed = false
+	}
+}
+
 func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 	var l copilotLine
 	if json.Unmarshal(raw, &l) != nil {
@@ -81,6 +100,9 @@ func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 	}
 	if l.ID == "" || l.Type == "" {
 		return nil, true
+	}
+	if l.Type == "tool.execution_complete" {
+		d.readSandbox(l.Data)
 	}
 	var data copilotData
 	if json.Unmarshal(l.Data, &data) != nil || data.ParentToolCallID != "" {

@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -81,5 +82,30 @@ func TestOnlyACopilotShipIsSentTheSandboxCommand(t *testing.T) {
 	if code, body := p.sandboxOff(); code != http.StatusConflict {
 		t.Errorf("POST sandbox-off to a Claude ship = %d %s, want 409", code, body)
 	}
+	p.holdSent("")
+}
+
+// Stopped hooks leave the pane's state behind, so an open prompt is also read from the transcript and the ship's server.
+func TestTurningTheSandboxOffWaitsForAPromptTheHooksMissedAndForTheShipToStart(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", nil)
+	refused := func(when string) {
+		t.Helper()
+		if code, body := p.sandboxOff(); code != http.StatusConflict {
+			t.Errorf("POST sandbox-off %s = %d %s, want 409", when, code, body)
+		}
+	}
+
+	p.s.ServerPermissionOpen = func(string, string) bool { return true }
+	refused("with a permission prompt open on the ship's server")
+	p.s.ServerPermissionOpen = nil
+
+	p.s.Questions = func(string, string) []conversation.Item { return []conversation.Item{{ID: "ev-1"}} }
+	refused("with a question pending in the transcript")
+	p.s.Questions = nil
+
+	p.s.Sandbox = func(string) *Sandbox { return nil }
+	p.needsYou("not_started")
+	refused("to a ship that has not started and shows no sandbox warning")
 	p.holdSent("")
 }
