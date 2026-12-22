@@ -63,16 +63,6 @@ func with(base draftFields, over draftFields) draftFields {
 	return out
 }
 
-func fakeClaude(t *testing.T) string {
-	t.Helper()
-	testexe.NeedPOSIXShell(t)
-	p, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", "claude"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return p
-}
-
 // proveJudge records the version and the judge proofs of the fleet work's claude, as a Check again does.
 func proveJudge(t *testing.T, home string) {
 	t.Helper()
@@ -90,7 +80,7 @@ func proveJudge(t *testing.T, home string) {
 // newJudgeRig serves the crew routes with a Service.Judge that answers fields (or the rig's own reply func) and records each call.
 func newJudgeRig(t *testing.T, proven bool, extraDocks string) *judgeRig {
 	t.Helper()
-	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + quote(fakeClaude(t)) + `}` + extraDocks + `}}}`
+	cfg := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + quote(testexe.Program()) + `}` + extraDocks + `}}}`
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	f := &fixture{t: t, home: filepath.Join(root, "home")}
 	if err := os.MkdirAll(f.home, 0o755); err != nil {

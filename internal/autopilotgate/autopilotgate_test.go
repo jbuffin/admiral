@@ -22,8 +22,7 @@ func flt(key, name string) config.Fleet { return config.Fleet{Key: key, Name: na
 // claudeFleet has a claude dock whose executable exists.
 func claudeFleet(t *testing.T, key, name string) config.Fleet {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	return config.Fleet{Key: key, Name: name, Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true}}}
 }
 

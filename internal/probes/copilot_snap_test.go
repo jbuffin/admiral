@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -12,6 +13,9 @@ import (
 )
 
 func TestTheSnapWarningFiresOnlyForACopilotThatResolvesIntoTheSnapRoot(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("snaps exist only on Linux")
+	}
 	snapRoot := realDir(t)
 	bin := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(snapRoot, "bin"), 0o755); err != nil {

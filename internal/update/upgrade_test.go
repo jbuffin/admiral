@@ -754,7 +754,9 @@ func TestStablePathIsNotFoundOutsideACellar(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	testexe.Write(t, exe, "")
+	if err := os.WriteFile(exe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if got, ok := StablePath(exe, prefixIs(dir), ""); ok {
 		t.Fatalf("StablePath = %q, want none for a binary that is not a Homebrew keg's", got)
 	}

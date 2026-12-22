@@ -18,8 +18,7 @@ import (
 )
 
 func TestSetupPrintsTheAdvisorOncePerFleetAsTheGateComputesIt(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	fleet := config.Fleet{Key: "work", Name: "Work", Harnesses: []config.Harness{
 		{Name: "claude", Executable: exe, Found: true},
 	}}

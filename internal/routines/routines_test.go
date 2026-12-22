@@ -29,8 +29,7 @@ type rig struct {
 func newRig(t *testing.T) *rig {
 	t.Helper()
 	home := t.TempDir()
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	fleets := map[string]config.Fleet{}
 	for _, k := range []string{"work", "play"} {
 		fleets[k] = config.Fleet{Key: k, Name: k, Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true}}}

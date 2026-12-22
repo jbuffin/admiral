@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -103,6 +104,9 @@ func TestDoctorGivesNoAppArmorFixWhenBwrapFailsForAnotherReason(t *testing.T) {
 }
 
 func TestDoctorWarnsWhenCopilotIsASnap(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("snaps exist only on Linux")
+	}
 	snapRoot, bin := realDir(t), t.TempDir()
 	target := filepath.Join(snapRoot, "snap")
 	testexe.Write(t, target, "#!/bin/sh\n")

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,10 +53,11 @@ func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
 }
 
 func TestAnsweringAShipOnADeadServerSaysItCouldNotBeRead(t *testing.T) {
-	if testing.Short() {
-		t.Skip("needs tmux")
+	base := "/tmp" // short, for the socket path
+	if runtime.GOOS == "windows" {
+		base = ""
 	}
-	dir, err := os.MkdirTemp("/tmp", "sa")
+	dir, err := os.MkdirTemp(base, "sa")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -16,8 +16,7 @@ func TestAnAutopilotBoatsAddDirIsHeldToTheCallersDirs(t *testing.T) {
 		t.Helper()
 		r := newGateRig(t, "claude")
 		home := os.Getenv("HOME")
-		exe := filepath.Join(t.TempDir(), "harness")
-		testexe.Write(t, exe, "#!/bin/sh\n")
+		exe := testexe.Program()
 		envs := map[string]map[string]string{
 			"claude":  {"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude-personal")},
 			"codex":   {"CODEX_HOME": filepath.Join(home, "codex-home")},

@@ -41,13 +41,11 @@ func guardedHome(t *testing.T) string {
 	return home
 }
 
-// fakeClaude is a claude executable that does nothing, resolved the way a loaded config resolves one, so the
+// fakeClaude is a claude executable that is never run, resolved the way a loaded config resolves one, so the
 // judge harness is found without the test's PATH.
 func fakeClaude(t *testing.T) string {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
-	return exe
+	return testexe.Program()
 }
 
 // claudeEnv points a claude harness at a config directory of its own, holding a Commodore skill, so a launch

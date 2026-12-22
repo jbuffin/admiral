@@ -3,6 +3,7 @@ package editors
 import (
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -40,6 +41,9 @@ func TestVSCodeIsFoundOnLinuxByItsCodeCommandOrItsInstallFolders(t *testing.T) {
 }
 
 func TestACodeCommandOnThePathCountsAsInstalled(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the Linux editor command has no extension, which Windows needs")
+	}
 	dir := t.TempDir()
 	testexe.Write(t, filepath.Join(dir, "code"), "#!/bin/sh\nexit 0\n")
 	t.Setenv("PATH", dir)
