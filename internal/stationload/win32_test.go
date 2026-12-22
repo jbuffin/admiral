@@ -120,6 +120,40 @@ func TestAWindowsPCsCPUIsItsKernelAndUserTimeLessIdle(t *testing.T) {
 	}
 }
 
+// Nothing makes Windows move its idle and kernel counters in step.
+func TestAWindowsPCWhoseIdleTimeOutrunsItsKernelTimeIsIdleNotBusy(t *testing.T) {
+	const millisecond = second / 1000
+	for _, c := range []struct {
+		what string
+		step func(*fakePC)
+	}{
+		{"idle grows more than kernel between two reads", func(pc *fakePC) {
+			pc.idle += 80 * second
+			pc.kernel += 80*second - 2*millisecond
+		}},
+		{"one read has less kernel time than idle time", func(pc *fakePC) {
+			pc.idle += 24 * second
+			pc.kernel = pc.idle - second
+		}},
+	} {
+		t.Run(c.what, func(t *testing.T) {
+			pc := newPC()
+			r := pc.reader()
+			r.Read()
+			busy := pc.kernel - pc.idle
+			pc.now = pc.now.Add(5 * time.Second)
+			c.step(pc)
+			wantFigure(t, wire(t, r.Read()), "cpuPercent", 0)
+			// A counter that was far off is right again by the next read.
+			if pc.kernel < pc.idle {
+				pc.kernel = pc.idle + busy
+			}
+			pc.run(5*time.Second, 24*second, 2*second, 6*second)
+			wantFigure(t, wire(t, r.Read()), "cpuPercent", 25)
+		})
+	}
+}
+
 func TestAWindowsPCSendsAMemoryPressureOnlyOnTheLowMemorySignal(t *testing.T) {
 	for _, c := range []struct {
 		what      string

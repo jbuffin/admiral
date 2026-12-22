@@ -66,6 +66,15 @@ func TestOnlyAWindowsPCWithAGeneratedNameIsCalledPC(t *testing.T) {
 	}
 }
 
+func TestAWindowsPCKeepsAGeneratedLookingNameAPersonSet(t *testing.T) {
+	home := t.TempDir()
+	seed(t, home, `{"id":"`+storedID+`","name":"DESKTOP-4F2K9"}`)
+	got := load(t, home, station.Lookup{GOOS: "windows", ComputerName: says("Tower", nil), Hostname: says("tower", nil)})
+	if got.Name != "DESKTOP-4F2K9" {
+		t.Errorf("Name = %q, want the stored one", got.Name)
+	}
+}
+
 func macStudio() station.Lookup {
 	return station.Lookup{ComputerName: says("Jason's Mac Studio", nil), Hostname: says("studio.local", nil)}
 }

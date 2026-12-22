@@ -3,6 +3,7 @@ package stationload
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"unsafe"
 
@@ -73,6 +74,10 @@ func lowMemory() (bool, error) {
 }
 
 func diskSpace(path string) (total, available uint64, err error) {
+	// A UNC folder is refused without the trailing backslash, and a local one takes it too.
+	if !strings.HasSuffix(path, `\`) {
+		path += `\`
+	}
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return 0, 0, err
