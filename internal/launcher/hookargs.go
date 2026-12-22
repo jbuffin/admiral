@@ -111,6 +111,28 @@ func configKey(key string) string {
 	}, key)
 }
 
+// codexSets says whether args already give Codex the config key, or a key under it.
+func codexSets(args []string, key string) bool {
+	for i, a := range args {
+		var kv string
+		switch {
+		case (a == "-c" || a == "--config") && i+1 < len(args):
+			kv = args[i+1]
+		case strings.HasPrefix(a, "--config="):
+			kv = strings.TrimPrefix(a, "--config=")
+		case strings.HasPrefix(a, "-c") && len(a) > 2:
+			kv = strings.TrimPrefix(a[2:], "=")
+		default:
+			continue
+		}
+		k, _, _ := strings.Cut(kv, "=")
+		if k = configKey(k); k == key || strings.HasPrefix(k, key+".") {
+			return true
+		}
+	}
+	return false
+}
+
 // codexDockArgRefused judges a Codex dock's args for the pane wrapper: only what breaks the
 // wrapper or Admiral's hooks. Profiles and features stay allowed, unlike RefuseHookArgs.
 func codexDockArgRefused(args []string) (arg, why string) {
