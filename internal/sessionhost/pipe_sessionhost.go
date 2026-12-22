@@ -37,6 +37,8 @@ type pipeHost struct {
 	dialing chan struct{}
 	// bound ends the wait for a host that does not answer; a test ends it on a signal.
 	bound func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+	// after times the wait before a redial; a test ends it on a signal.
+	after func(time.Duration) <-chan time.Time
 
 	mu   sync.Mutex
 	conn *pipeClient
@@ -60,7 +62,7 @@ func NewPipeHost(dial func(context.Context) (net.Conn, error), version string) (
 	}
 	return &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
-		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{},
+		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
 		bound: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(parent, d)
 		}}, nil

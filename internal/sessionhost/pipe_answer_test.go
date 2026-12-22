@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -186,6 +187,89 @@ func TestASubscriptionTheHostNeverAnswersIsDialedAgain(t *testing.T) {
 	runHost(t, boundedHost(t, e, mute, next))
 	<-dropped
 	<-again
+}
+
+func TestALostHostIsDialedAgainAfterLongerWaitsUpToFiveSeconds(t *testing.T) {
+	dials := make(chan struct{}, 64)
+	h, err := NewPipeHost(func(context.Context) (net.Conn, error) {
+		dials <- struct{}{}
+		return nil, errors.New("no host")
+	}, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, fire := make(chan time.Duration), make(chan time.Time)
+	h.(*pipeHost).after = func(d time.Duration) <-chan time.Time {
+		select {
+		case asked <- d:
+		case <-t.Context().Done():
+		}
+		return fire
+	}
+	runHost(t, h)
+	<-dials
+	for _, ms := range []time.Duration{50, 100, 200, 400, 800, 1600, 3200, 5000, 5000} {
+		select {
+		case got := <-asked:
+			if got != ms*time.Millisecond {
+				t.Fatalf("the wait before the next dial is %v, want %v", got, ms*time.Millisecond)
+			}
+		case <-dials:
+			t.Fatal("dialed again without waiting on the host's clock")
+		}
+		fire <- time.Time{}
+		<-dials
+	}
+}
+
+// closing tells whether its connection was closed.
+type closing struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closing) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+func TestNoConnectionIsLeftOpenByACallAfterRunHasEnded(t *testing.T) {
+	answering := func(subscribes bool) *closing {
+		return &closing{Conn: scripted(t, func(host net.Conn) {
+			m, err := greet(host)
+			if err != nil || subscribes && (writeMsg(host, wireMsg{"event": "snapshot"}) != nil || writeMsg(host, wireMsg{"event": "ready"}) != nil) {
+				return
+			}
+			if writeMsg(host, wireMsg{"id": m["id"]}) == nil {
+				_, _ = io.Copy(io.Discard, host)
+			}
+		})}
+	}
+	conns := []*closing{answering(true), answering(false)}
+	var dialed atomic.Int32
+	h, err := NewPipeHost(func(context.Context) (net.Conn, error) {
+		n := int(dialed.Add(1))
+		if n > len(conns) {
+			return nil, errors.New("no host")
+		}
+		return conns[n-1], nil
+	}, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); h.Run(ctx) }()
+	<-h.Ready()
+	cancel()
+	<-done
+	// Refusing the call and closing what it dialed are both right.
+	_ = h.KillSession(t.Context(), "a")
+	for i, c := range conns[:min(int(dialed.Load()), len(conns))] {
+		if !c.closed.Load() {
+			t.Errorf("connection %d was left open", i+1)
+		}
+	}
 }
 
 func TestACallWaitingBehindADialGivesUpWithItsOwnContext(t *testing.T) {
