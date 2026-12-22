@@ -12,8 +12,8 @@ func drivePath(p string) string {
 	}
 	// path.Clean would drop a "..", which admiralPath has to see.
 	d := p
-	for strings.Contains(d, "/./") {
-		d = strings.ReplaceAll(d, "/./", "/")
+	for strings.Contains(d, "//") || strings.Contains(d, "/./") {
+		d = strings.ReplaceAll(strings.ReplaceAll(d, "/./", "/"), "//", "/")
 	}
 	if rest, ok := strings.CutPrefix(d, "/proc/cygdrive/"); ok {
 		d = "/" + rest
