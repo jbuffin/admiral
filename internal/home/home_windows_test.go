@@ -235,3 +235,63 @@ func TestWindowsAHomeThatIsAJunctionHasItsFolderMadePrivate(t *testing.T) {
 	resolve(t)
 	wantPrivateHome(t, target)
 }
+
+// A home can name only its owners and still not be private.
+func TestWindowsAHomeThatOnlyLooksPrivateIsMadePrivate(t *testing.T) {
+	owners := []string{userSID(t), "SY", "BA"}
+	grant := func(flags string) string {
+		list := "D:"
+		for _, sid := range owners {
+			list += "(A;" + flags + ";FA;;;" + sid + ")"
+		}
+		return list
+	}
+	for name, arrange := range map[string]func(parent, dir string){
+		"it takes its entries from above": func(parent, dir string) {
+			setList(t, parent, grant("OICI"))
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"its contents inherit nothing": func(_, dir string) {
+			if err := os.Mkdir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			setList(t, dir, grant(""))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			parent := looseDir(t)
+			dir := filepath.Join(parent, "home")
+			arrange(parent, dir)
+			t.Setenv("ADMIRAL_HOME", dir)
+			resolve(t)
+			wantPrivateHome(t, dir)
+			file := filepath.Join(dir, "devices.json")
+			if err := os.WriteFile(file, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			wantOnlyOwners(t, file)
+		})
+	}
+}
+
+// The Windows folder belongs to the system's installer, not to the user the tests run as.
+func TestWindowsAHomeOwnedBySomeoneElseIsRefused(t *testing.T) {
+	dir := os.Getenv("SystemRoot")
+	t.Setenv("ADMIRAL_HOME", dir)
+	was := system
+	t.Cleanup(func() { system = was })
+	sets := 0
+	system.set = func(string) error { sets++; return nil }
+	_, err := Resolve()
+	if err == nil {
+		t.Fatal("someone else's folder is accepted as the home")
+	}
+	if !strings.Contains(err.Error(), dir) || !strings.Contains(err.Error(), "owned") {
+		t.Errorf("the refusal %q does not name the folder and its owner", err)
+	}
+	if sets != 0 {
+		t.Errorf("someone else's folder was set %d times", sets)
+	}
+}

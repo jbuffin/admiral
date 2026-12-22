@@ -69,7 +69,7 @@ func TestAHomeThatCannotBeSetIsRefusedWithTheReason(t *testing.T) {
 }
 
 func TestAHomeOnADriveThatDoesNotKeepTheListIsRefused(t *testing.T) {
-	refusal(t, &folder{}, "keep")
+	refusal(t, &folder{}, "drive", "keep")
 }
 
 func TestAHomeWhoseListCannotBeReadIsRefusedWithTheReason(t *testing.T) {
