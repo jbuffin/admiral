@@ -197,11 +197,10 @@ var wrappers = map[string]wrapper{
 	"stdbuf":     {"ioe", []string{"input", "output", "error"}, 0, ""},
 	"caffeinate": {"tw", nil, 0, ""},
 	"xargs":      {"ILnPsdEaJRS", []string{"replace", "max-lines", "max-args", "max-procs", "max-chars", "delimiter", "eof", "arg-file"}, 0, ""},
-	"parallel":   {"jnNSaLdEsPI", []string{"jobs", "max-args", "max-replace-args", "sshlogin", "arg-file", "max-lines", "delimiter", "eof", "replace"}, 0, ""},
+	"parallel":   {parallelFlags.short, parallelFlags.long, 0, ""},
 	"xcrun":      {"", []string{"sdk", "toolchain"}, 0, ""},
 	"arch":       {},
-	"script":     {"tF", nil, 1, ""}, // script [-q] [-t time] file command…
-	"flock":      {"wE", []string{"timeout", "conflict-exit-code"}, 1, ""},
+	"flock":      {"wEc", []string{"timeout", "wait", "conflict-exit-code", "start", "length", "fd", "command"}, 1, "c"},
 	"watch":      {"n", []string{"interval"}, 0, ""},
 	"unbuffer":   {},
 	"doas":       {"uC", nil, 0, ""},
@@ -209,6 +208,16 @@ var wrappers = map[string]wrapper{
 	"npx":        {"pc", []string{"package", "call"}, 0, "c"},
 	// zsh precommand modifiers.
 	"noglob": {}, "nocorrect": {}, "builtin": {}, "-": {}, "repeat": {positionals: 1},
+}
+
+// irregularFlags are what a wrapper's row cannot say.
+var irregularFlags = map[string]struct {
+	oneDash  []string // long names taken with one dash
+	optional map[string]func(string) bool
+}{
+	"arch":     {oneDash: []string{"arch", "d", "e"}},
+	"xcrun":    {oneDash: []string{"sdk", "toolchain"}},
+	"parallel": {optional: parallelFlags.optional},
 }
 
 // joinedWrappers run the words after their flags as one command line, like sh -c "$*".
@@ -238,7 +247,10 @@ func (g guardCheck) call(c *syntax.CallExpr, redirs []*syntax.Redirect, line *li
 }
 
 func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int) string {
-	viaXargs := false
+	return g.runWords(c, words, redirs, line, depth, false)
+}
+
+func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
 	for len(words) > 0 {
 		if hasPlaceholder(words[0]) {
 			if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
@@ -253,11 +265,24 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 			return ruleShellScript // a command held in a variable: the guard cannot see what it is
 		}
 		w, args := strings.TrimPrefix(filepath.Base(words[0]), "="), words[1:] // =gh is zsh's path lookup
+		h := handed{g, c, redirs, line, depth + 1, viaXargs}
+		if judge, ok := runners[w]; ok {
+			return judge(h, args)
+		}
+		if w == "parallel" {
+			if r := h.parallel(args); r != "" {
+				return r
+			}
+		}
 		if spec, ok := wrappers[w]; ok {
 			var script string
-			args, script = skipWrapperFlags(spec, args)
+			args, script = skipWrapperFlags(w, spec, args)
 			if script != "" {
-				if r := g.command(script, depth+1); r != "" {
+				judge := func() string { return g.command(script, depth+1) }
+				if w == "flock" {
+					judge = func() string { return g.script(c, script, line, depth) }
+				}
+				if r := judge(); r != "" {
 					return r
 				}
 			}
@@ -532,7 +557,8 @@ func (g guardCheck) script(c *syntax.CallExpr, text string, line *lineText, dept
 	return g.command(markWords.Replace(text), depth+1)
 }
 
-func skipWrapperFlags(spec wrapper, args []string) (rest []string, script string) {
+func skipWrapperFlags(w string, spec wrapper, args []string) (rest []string, script string) {
+	irregular, positionals := irregularFlags[w], spec.positionals
 	value := func(inline string) string {
 		if inline != "" {
 			return inline
@@ -554,19 +580,36 @@ func skipWrapperFlags(spec wrapper, args []string) (rest []string, script string
 			break
 		}
 		args = args[1:]
+		if slices.Contains(irregular.oneDash, a[1:]) {
+			value("")
+			continue
+		}
 		if a[1] == '-' {
 			name, v, has := strings.Cut(a[2:], "=")
-			if slices.Contains(spec.long, name) {
+			if w == "flock" && name == "fd" {
+				positionals = 0 // the descriptor is the lock: there is no file word
+			}
+			if takes := irregular.optional[name]; takes != nil {
+				if !has && len(args) > 0 && takes(args[0]) {
+					value("")
+				}
+			} else if slices.Contains(spec.long, name) {
 				if !has {
 					v = value("")
 				}
-				if spec.script != "" && name == "split-string" {
+				if spec.script != "" && (name == "split-string" || name == "command") {
 					script = v
 				}
 			}
 			continue
 		}
 		for j := 1; j < len(a); j++ {
+			if takes := irregular.optional[a[j:j+1]]; takes != nil {
+				if j+1 == len(a) && len(args) > 0 && takes(args[0]) {
+					value("")
+				}
+				break
+			}
 			if strings.IndexByte(spec.short, a[j]) >= 0 {
 				v := value(a[j+1:])
 				if spec.script != "" && a[j] == spec.script[0] {
@@ -579,8 +622,12 @@ func skipWrapperFlags(spec wrapper, args []string) (rest []string, script string
 	for len(args) > 0 && assignment.MatchString(args[0]) {
 		args = args[1:]
 	}
-	for i := 0; i < spec.positionals && len(args) > 0; i++ {
+	for i := 0; i < positionals && len(args) > 0; i++ {
 		args = args[1:]
+	}
+	// flock also takes its command line after the file.
+	if w == "flock" && len(args) > 1 && (args[0] == "-c" || args[0] == "--command") {
+		return args[2:], args[1]
 	}
 	return args, script
 }

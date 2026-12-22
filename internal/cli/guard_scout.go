@@ -350,10 +350,7 @@ func (c scoutCheck) words(words []string, redirs []*syntax.Redirect, depth int, 
 			return ruleScoutRunner
 		}
 		if spec, ok := wrappers[w]; ok {
-			if w == "xcrun" {
-				args = longSingleDash(args, "-sdk", "-toolchain")
-			}
-			rest, script := skipWrapperFlags(spec, args)
+			rest, script := skipWrapperFlags(w, spec, args)
 			if script != "" {
 				if r := c.command(script, depth+1); r != "" {
 					return r
@@ -380,17 +377,6 @@ func (c scoutCheck) words(words []string, redirs []*syntax.Redirect, depth int, 
 		return c.program(w, args, redirs, depth, viaXargs)
 	}
 	return ""
-}
-
-// longSingleDash spells the flags xcrun takes with one dash as the long options the wrapper table knows.
-func longSingleDash(args []string, names ...string) []string {
-	out := slices.Clone(args)
-	for i, a := range out {
-		if slices.Contains(names, a) {
-			out[i] = "-" + a
-		}
-	}
-	return out
 }
 
 // chdirFlag finds the flag of a wrapper that runs its command in another directory.
