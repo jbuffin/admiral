@@ -85,3 +85,57 @@ func TestTheHostAnswersAnOperationItDoesNotKnowWithUnknownOp(t *testing.T) {
 		}
 	}
 }
+
+func TestTheHostRefusesARequestBeforeHelloAndHangsUp(t *testing.T) {
+	c := serve(t)
+	got := exchange(t, c, `{"id":3,"op":"no_such_op"}`)
+	if failure, _ := got["error"].(map[string]any); got["id"] != float64(3) || failure["code"] != "bad_request" {
+		t.Errorf("reply = %v, want id 3 with code bad_request", got)
+	}
+	if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+		t.Errorf("read after the refusal = %v, want io.EOF", err)
+	}
+}
+
+func TestTheHostSkipsAFrameOfAKindItDoesNotKnow(t *testing.T) {
+	c := serve(t)
+	if _, err := c.Write([]byte{0, 0, 0, 2, 'Z', 'h', 'i'}); err != nil {
+		t.Fatal(err)
+	}
+	if got := exchange(t, c, `{"op":"hello","protocol":1,"version":"v"}`); got["op"] != "hello" {
+		t.Errorf("reply = %v, want hello", got)
+	}
+}
+
+func TestTheHostHangsUpOnWhatItCannotRead(t *testing.T) {
+	for name, frame := range map[string][]byte{
+		"not JSON":      {0, 0, 0, 1, 'J', '{'},
+		"not an object": {0, 0, 0, 2, 'J', '[', ']'},
+		"null":          {0, 0, 0, 4, 'J', 'n', 'u', 'l', 'l'},
+		"over 1 MiB":    {0, 0x10, 0, 1, 'J'},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c := serve(t)
+			if _, err := c.Write(frame); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := c.Read(make([]byte, 1)); err != io.EOF {
+				t.Errorf("read = %v, want io.EOF", err)
+			}
+		})
+	}
+}
+
+func TestTheHostStopsServingWhenItsContextEnds(t *testing.T) {
+	client, server := net.Pipe()
+	defer client.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		conptyhost.New("host-version").ServeConn(ctx, server)
+	}()
+	exchange(t, client, `{"op":"hello","protocol":1,"version":"v"}`)
+	cancel()
+	<-done
+}

@@ -2,6 +2,7 @@
 package sessionhost
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -15,7 +16,7 @@ import (
 type wireMsg = map[string]any
 
 // The scripted host spells frames out itself, so a fault in the codec cannot agree with itself.
-func readMsg(c net.Conn) (wireMsg, error) {
+func readMsg(c io.Reader) (wireMsg, error) {
 	var head [5]byte
 	if _, err := io.ReadFull(c, head[:]); err != nil {
 		return nil, err
@@ -247,6 +248,63 @@ func TestPipeClientCanceledRequestLeavesTheConnectionWorking(t *testing.T) {
 	}
 	if got := <-callInBackground(t.Context(), c, "b"); got.err != nil || got.value != "second" {
 		t.Errorf("the next call = %q, %v; want second", got.value, got.err)
+	}
+}
+
+func TestPipeClientRequestCanceledMidWriteDoesNotCutItsFrame(t *testing.T) {
+	writing, resume := make(chan struct{}), make(chan struct{})
+	c := connected(t, func(host net.Conn) {
+		// One byte taken and no more: the client is now stuck inside its write.
+		first := make([]byte, 1)
+		if _, err := io.ReadFull(host, first); err != nil {
+			return
+		}
+		close(writing)
+		select {
+		case <-resume:
+		case <-t.Context().Done():
+			return
+		}
+		rest := io.MultiReader(bytes.NewReader(first), host)
+		if m, err := readMsg(rest); err != nil || m["pane"] != "a" {
+			return
+		}
+		if m, err := readMsg(host); err == nil {
+			_ = writeMsg(host, wireMsg{"id": m["id"], "value": "second"})
+		}
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	first := callInBackground(ctx, c, "a")
+	select {
+	case <-writing:
+		cancel()
+	case got := <-first:
+		t.Fatalf("call returned %v before writing", got.err)
+	}
+	if got := <-first; !errors.Is(got.err, context.Canceled) {
+		t.Errorf("the canceled call = %v, want context.Canceled", got.err)
+	}
+	second := callInBackground(t.Context(), c, "b")
+	close(resume)
+	if got := <-second; got.err != nil || got.value != "second" {
+		t.Errorf("the next call = %q, %v; want second", got.value, got.err)
+	}
+}
+
+func TestPipeClientRefusesARequestFieldNamedLikeTheEnvelope(t *testing.T) {
+	c := connected(t, func(host net.Conn) {
+		if m, err := readMsg(host); err == nil {
+			_ = writeMsg(host, wireMsg{"id": m["id"], "value": m["op"]})
+		}
+	})
+	for _, name := range []string{"id", "op", "error"} {
+		if err := c.call(t.Context(), "refused", map[string]any{name: 1}, nil); err == nil {
+			t.Errorf("a request with a field named %q was sent", name)
+		}
+	}
+	if got := <-callInBackground(t.Context(), c, "a"); got.value != "op_under_test" {
+		t.Errorf("the host's first request = %q, %v; want op_under_test", got.value, got.err)
 	}
 }
 

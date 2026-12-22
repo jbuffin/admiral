@@ -46,6 +46,7 @@ Read these when the task touches the area:
 - [`docs/agents/testing.md`](docs/agents/testing.md): what to test and at which layer, the test seams and `$ADMIRAL_HOME` isolation. Read it before writing or changing a test.
 - [`docs/agents/testing/fakes.md`](docs/agents/testing/fakes.md): the fake harnesses and their cue language, the test sources, fake `tailscale` and the faked LAN (the fake `gh` is in `docs/agents/testing/fake-gh.md`). Read it before writing a test that launches a ship or needs one of them.
 - [`docs/bridge-protocol.md`](docs/bridge-protocol.md): the bridge WebSocket messages. Read it before changing the bridge or `web/src/bridgeLink.ts`.
+- [`docs/session-host-protocol.md`](docs/session-host-protocol.md): the frames and messages between the session host and its clients. Read it before changing `internal/conptyhost/` or the pipe client.
 - [`docs/api.md`](docs/api.md): the HTTP and WebSocket shapes a client reads, starting with a ship's conversation. Read it before changing `internal/shipconv/` or a client of it.
 - [`docs/cli.md`](docs/cli.md): every `admiral` command and the setup answers file. Read it before changing `internal/cli/`.
 - [`docs/crew-sharing.md`](docs/crew-sharing.md): publishing crew members to a share repo, public or private, and importing them, with the sidecar, the privacy checks and the update check. Read it before changing crew sharing or the files a fleet's crew directory may hold.
