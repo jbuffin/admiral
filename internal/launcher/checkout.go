@@ -45,8 +45,8 @@ func (g GitCheckouts) Make(home, session, dir string) (path string, err error) {
 		_ = os.RemoveAll(path)
 		return "", fmt.Errorf("%s: %v: %s", what, err, strings.TrimSpace(string(out)))
 	}
-	// Recorded in the clone: the neutral git that later reads it skips the system config, where Git for Windows turns autocrlf on.
-	if out, err := exec.Command("git", "clone", "--shared", "--quiet", "-c", "core.autocrlf=false", "--", dir, path).CombinedOutput(); err != nil {
+	// LF, recorded in the clone: the neutral git that reads it skips the user's and system config, so CRLF files would read as changed.
+	if out, err := exec.Command("git", "clone", "--shared", "--quiet", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "--", dir, path).CombinedOutput(); err != nil {
 		return fail("git clone of "+dir, out, err)
 	}
 	if out, err := exec.Command("git", "-C", path, "checkout", "--quiet", "-b", branch).CombinedOutput(); err != nil {

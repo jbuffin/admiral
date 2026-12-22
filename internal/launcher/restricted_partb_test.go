@@ -131,6 +131,30 @@ func TestAnUntouchedCheckoutHasNothingToPromoteWhereTheUsersGitTurnsAutocrlfOn(t
 	}
 }
 
+func TestAKeptCheckoutKeepsItsGitmodulesWhereTheUsersGitWritesCRLF(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\teol = crlf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	dir, home := t.TempDir(), t.TempDir()
+	commitRepo(t, dir)
+	for name, body := range map[string]string{".gitattributes": "* text=auto\n", ".gitmodules": "[submodule \"x\"]\n\tpath = x\n\turl = ./x\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "second")
+	path, err := GitCheckouts{}.Make(home, "kelp-1", dir)
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if err := checkClonedSubmodules(path, dir); err != nil {
+		t.Errorf("checkClonedSubmodules of an untouched checkout = %v", err)
+	}
+}
+
 func TestARealCheckoutOfADirThatIsNotARepoFailsAndLeavesNoHalfClone(t *testing.T) {
 	t.Parallel()
 	dir, home := t.TempDir(), t.TempDir()
