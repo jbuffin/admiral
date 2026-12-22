@@ -339,7 +339,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 				return g.command(markWords.Replace(strings.Join(args, " ")), depth+1)
 			}
 			if w == "xargs" || w == "parallel" {
-				slots, appends := stdinSlots(w, words[1:len(words)-len(args)])
+				slots, appends := stdinSlots(w, words[1:len(words)-len(args)], args)
 				g.st.repl, g.st.appends = append(slots, g.st.repl...), g.st.appends || appends
 				viaXargs = true // it adds the words it reads from stdin
 			}

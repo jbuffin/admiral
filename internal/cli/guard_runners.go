@@ -275,8 +275,8 @@ func flagTakesNext(t flagTable, a, next string) (name string, last, takes bool) 
 }
 
 // stdinSlots is the replace strings of an xargs or parallel with these flags, and whether it also adds
-// stdin after the words.
-func stdinSlots(w string, flags []string) (slots []string, appends bool) {
+// stdin after the words of cmd.
+func stdinSlots(w string, flags, cmd []string) (slots []string, appends bool) {
 	if w != "xargs" {
 		return nil, true
 	}
@@ -308,7 +308,10 @@ func stdinSlots(w string, flags []string) (slots []string, appends bool) {
 			for j := 1; j < len(a); j++ {
 				switch c := a[j]; {
 				case c == 'I' || c == 'J':
-					slots = append(slots, value(a[j+1:]))
+					v := value(a[j+1:])
+					slots = append(slots, v)
+					// -J replaces only a whole word, and two expansions can't be told apart.
+					appends = appends || c == 'J' && (hasPlaceholder(v) || !slices.Contains(cmd, v))
 					break cluster
 				case c == 'i':
 					v := a[j+1:]

@@ -592,6 +592,25 @@ func TestGuardRefusesStdinWhereXargsPutsIt(t *testing.T) {
 	})
 }
 
+func TestGuardAppendsStdinWhenXargsDoesNotFindTheJString(t *testing.T) {
+	checkRunnerRows(t, []runnerRow{
+		{"a new window", `echo make | xargs -J % tmux new-window`, wantRuleShellScript},
+		{"a shell line", `echo make | xargs -J % tmux run-shell`, wantRuleShellScript},
+		{"a unit", `echo make | xargs -J % systemd-run --user`, wantRuleShellScript},
+		{"a submitted job", `echo make | xargs -J % launchctl submit -l x --`, wantRuleShellScript},
+		{"a locked command", `echo make | xargs -J % flock /tmp/l`, wantRuleShellScript},
+		{"the attached form", `echo make | xargs -J% tmux new-window`, wantRuleShellScript},
+		{"part of a word", `echo make | xargs -J % tmux new-window -n a%`, wantRuleShellScript},
+		{"an expansion", `echo make | xargs -J "$R" tmux new-window -n "$R"`, wantRuleShellScript},
+		{"-I beside it", `echo make | xargs -I{} -J % tmux new-window -n {}`, wantRuleShellScript},
+
+		{"a harmless command with the word", `echo a | xargs -J % cp % dest`, wantAllowed},
+		{"a harmless command without it", `echo a | xargs -J % echo`, wantAllowed},
+		{"a runner with its own command", `echo a | xargs -J % flock /tmp/l make %`, wantAllowed},
+		{"a found word takes stdin's place", `tmux ls -F '#S' | xargs -J % tmux send-keys -t % C-c`, wantAllowed},
+	})
+}
+
 func TestGuardRefusesAnXargsReplaceStringInAnyPlaceThatRuns(t *testing.T) {
 	checkRunnerRows(t, []runnerRow{
 		{"a variable launchctl reads", `xargs -I{} launchctl getenv {}`, wantRuleTokenRead},
