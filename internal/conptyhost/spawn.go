@@ -24,6 +24,8 @@ type Command struct {
 // Process is one pane's program and everything it starts; Write puts bytes into its input.
 type Process interface {
 	io.Writer
+	// Read gives what the pane printed.
+	io.Reader
 	PID() int
 	Resize(sessionhost.Size) error
 	// Stop asks the tree to end and Kill ends it.
@@ -86,6 +88,9 @@ func resolve(name, path string) (string, error) {
 }
 
 func (p *plain) Write(b []byte) (int, error) { return p.stdin.Write(b) }
+
+// Read gives nothing yet.
+func (p *plain) Read([]byte) (int, error) { return 0, io.EOF }
 
 func (p *plain) PID() int { return p.cmd.Process.Pid }
 

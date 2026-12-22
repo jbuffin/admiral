@@ -49,6 +49,12 @@ func (s *stub) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
+// A stub prints nothing; see talker.
+func (s *stub) Read([]byte) (int, error) {
+	<-s.ended
+	return 0, io.EOF
+}
+
 func (s *stub) PID() int                      { return 1 }
 func (s *stub) Resize(sessionhost.Size) error { return nil }
 func (s *stub) Stop() error                   { return s.Kill() }
