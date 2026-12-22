@@ -16,7 +16,7 @@ import (
 const runCrewName = "run-crew"
 
 // CheckPins refuses the pins that need no disk to judge: any pin off a Commodore launch, a bad name, a repeat.
-func CheckPins(skillKind string, names []string) *Error {
+func CheckPins(goos, skillKind string, names []string) *Error {
 	if len(names) == 0 {
 		return nil
 	}
@@ -32,6 +32,9 @@ func CheckPins(skillKind string, names []string) *Error {
 			return refuse(http.StatusBadRequest, "crew member %q is pinned twice", n)
 		}
 		seen[n] = true
+		if lerr := deviceNameRefusal(goos, n); lerr != nil {
+			return lerr
+		}
 	}
 	return nil
 }
@@ -55,7 +58,7 @@ type pinnedFile struct {
 	data []byte
 }
 
-func resolvePins(req Request, dock config.Harness, home, fleetKey, goos string) ([]pinnedFile, error) {
+func resolvePins(req Request, dock config.Harness, home, fleetKey string) ([]pinnedFile, error) {
 	if _, err := fleetCrewDir(home, fleetKey); err != nil {
 		return nil, err
 	}
@@ -70,9 +73,6 @@ func resolvePins(req Request, dock config.Harness, home, fleetKey, goos string) 
 	}
 	var out []pinnedFile
 	for _, name := range req.Crew {
-		if lerr := deviceNameRefusal(goos, name); lerr != nil {
-			return nil, lerr
-		}
 		m, ok := byName[name]
 		if !ok {
 			return nil, refuse(http.StatusBadRequest, "crew member %q not found in the built-in, fleet or repo layer", name)

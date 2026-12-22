@@ -262,12 +262,17 @@ func checkPaths(lines []string, p PublishPaths) *Refusal {
 	if p.Home != "" {
 		home = path.Clean(slashes(p.Home))
 	}
-	var spellings []string
+	var spellings, drives []string
 	for _, root := range roots {
 		if root == "" {
 			continue
 		}
 		root = path.Clean(slashes(root))
+		// A bare "e:" is also the end of words such as "name:", so a drive root is matched as a drive.
+		if driveRoot.MatchString(root) {
+			drives = append(drives, root)
+			continue
+		}
 		spellings = append(spellings, root)
 		under := strings.TrimSuffix(home, "/") + "/"
 		if home != "" && len(root) > len(under) && strings.EqualFold(root[:len(under)], under) {
@@ -284,10 +289,17 @@ func checkPaths(lines []string, p PublishPaths) *Refusal {
 	for i, line := range lines {
 		named := ""
 		folded := strings.ToLower(slashes(line))
+		// A URL's path is no file path, so only the exact spelling counts inside one.
+		outsideURLs := strings.ToLower(slashes(webURL.ReplaceAllString(line, " ")))
 		for _, sp := range spellings {
-			if namesPath(folded, strings.ToLower(sp)) {
+			if namesPath(slashes(line), sp) || namesPath(outsideURLs, strings.ToLower(sp)) {
 				named = sp
 				break
+			}
+		}
+		for _, d := range drives {
+			if named == "" && namesDrive(folded, strings.ToLower(d)) {
+				named = d
 			}
 		}
 		if named == "" {
@@ -332,8 +344,30 @@ var homeShorthands = []string{"~/", "$HOME/", "${HOME}/"}
 // The Windows variables that hold a folder under the user's profile.
 var windowsHomeVariables = []string{"%userprofile%", "%homedrive%%homepath%", "%localappdata%", "%appdata%"}
 
+// The same folders as PowerShell reads them.
+var powerShellHomeVariables = []string{"userprofile", "homepath", "localappdata", "appdata"}
+
 // A Windows profile folder names its user, whoever that is.
 var userFolder = regexp.MustCompile(`(?:^|[^a-z0-9])([a-z]:/+users/+[^/\s"'` + "`" + `<>|:*?]+)`)
+
+var driveRoot = regexp.MustCompile(`^[A-Za-z]:$`)
+
+var webURL = regexp.MustCompile("(?i)https?://[^\\s\"'`<>()]*")
+
+// namesDrive is whether a folded line holds a path on the drive.
+func namesDrive(line, drive string) bool {
+	for from := 0; ; {
+		i := strings.Index(line[from:], drive+"/")
+		if i < 0 {
+			return false
+		}
+		at := from + i
+		if at == 0 || !(line[at-1] >= 'a' && line[at-1] <= 'z' || line[at-1] >= '0' && line[at-1] <= '9') {
+			return true
+		}
+		from = at + 1
+	}
+}
 
 var backslashes = regexp.MustCompile(`\\+`)
 
@@ -347,8 +381,13 @@ func homeShorthand(line string) string {
 			return v
 		}
 	}
-	if namesPath(line, "$env:userprofile") {
-		return "$env:userprofile"
+	for _, name := range powerShellHomeVariables {
+		if v := "$env:" + name; namesPath(line, v) {
+			return v
+		}
+		if v := "${env:" + name + "}"; strings.Contains(line, v) {
+			return v
+		}
 	}
 	for _, sh := range homeShorthands {
 		for from := 0; ; {
@@ -368,6 +407,12 @@ func homeShorthand(line string) string {
 
 // hasSegment is whether an absolute path in line has seg as one of its segments.
 func hasSegment(line, seg string) bool {
+	// Words end at spaces, so a folder name that has one is joined up first.
+	if strings.Contains(seg, " ") {
+		joined := strings.ReplaceAll(seg, " ", "_")
+		line = regexp.MustCompile("(?i)"+regexp.QuoteMeta(seg)).ReplaceAllLiteralString(line, joined)
+		seg = joined
+	}
 	words := strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune("\"'`()[]{}<>,;=:", r) || unicode.IsSpace(r) })
 	for _, w := range words {
 		if !strings.HasPrefix(w, "/") && !strings.HasPrefix(w, `\`) || strings.HasPrefix(w, "//") {

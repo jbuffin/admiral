@@ -733,3 +733,53 @@ func slurp(path string) string {
 	b, _ := os.ReadFile(path)
 	return string(b)
 }
+
+func passesPathLines(t *testing.T, p crewapi.PublishPaths, lines ...string) {
+	t.Helper()
+	for _, line := range lines {
+		if got := crewapi.CheckPublish([]byte(line+"\n"), p); got != nil {
+			t.Errorf("%q: refused: %+v", line, got)
+		}
+	}
+}
+
+func TestCheckPublishMatchesADriveRootOnlyAsADrive(t *testing.T) {
+	t.Parallel()
+	for name, p := range map[string]crewapi.PublishPaths{
+		"search root": {SearchRoots: []string{`E:\`}},
+		"clone root":  {CloneRoot: `E:/`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			passesPathLines(t, p, "name: scout", "note: see the guide:/index", `like e: in prose`)
+			refusesPathLines(t, p, `see E:\repos\api`, `_E:\repos\api_`, `-E:\repos`, `e:/repos`, `open E:\`, `dir="E:\x"`)
+		})
+	}
+}
+
+func TestCheckPublishLeavesAURLThatOnlyFoldsToTheHomeFolder(t *testing.T) {
+	t.Parallel()
+	p := crewapi.PublishPaths{Home: "/Users/ann"}
+	passesPathLines(t, p, "see https://api.github.com/users/ann", "see HTTP://example.com/USERS/ANN/x")
+	refusesPathLines(t, p, "see https://example.com/Users/ann", "open /users/ANN", "see https://example.com/a and /users/ann")
+	refusesPathLines(t, annOnAMac, "see file:///C:/Users/bob")
+}
+
+func TestCheckPublishRefusesThePowerShellSpellingsOfTheHomeFolder(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, annOnAMac,
+		`cd $env:LOCALAPPDATA`,
+		`dir $env:APPDATA\Claude`,
+		`cd $env:HOMEDRIVE$env:HOMEPATH`,
+		`see ${env:USERPROFILE}\notes`,
+		`see ${Env:LocalAppData}`,
+		`see ${env:APPDATA}/x`,
+		`cd ${env:HOMEDRIVE}${env:HOMEPATH}`,
+	)
+}
+
+func TestCheckPublishFindsAHomeFolderWithASpaceInItsName(t *testing.T) {
+	t.Parallel()
+	refusesPathLines(t, crewapi.PublishPaths{Home: `C:\Users\Ann Smith`}, `see F:\profiles\Ann Smith\notes`, "see /srv/ann smith/x")
+	passesPathLines(t, crewapi.PublishPaths{Home: `C:\Users\Ann Smith`}, "ask Ann Smith about it")
+}

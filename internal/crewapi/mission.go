@@ -37,7 +37,7 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 	}
 	dst := filepath.Join(dir, name+".md")
 	// A mission kept before the name rule still counts as kept.
-	if _, err := os.Lstat(dst); crew.ReservedName(name) && errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Lstat(dst); crew.ReservedName(name) && err != nil {
 		return false, &MissionRefusedError{name + " " + reservedText}
 	}
 	tmp, err := os.CreateTemp(dir, ".mission-*.tmp")

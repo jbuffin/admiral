@@ -2,6 +2,7 @@ package crewapi_test
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -168,5 +169,21 @@ func TestUpdateOfAnExistingWindowsDeviceNameImportStillApplies(t *testing.T) {
 	wantStatus(t, "apply", status, 200, out)
 	if got := p.memberBytes("nul"); got != up.text {
 		t.Errorf("member = %q, want the upstream bytes", got)
+	}
+}
+
+func TestKeepMissionRefusesAWindowsDeviceNameItCannotLookUp(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	dir := filepath.Join(home, "fleets", "work", "missions")
+	writeFile(t, filepath.Join(dir, "other.md"), "text")
+	if err := os.Chmod(dir, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	_, err := crewapi.KeepMission(home, "work", "nul", "text")
+	var refused *crewapi.MissionRefusedError
+	if !errors.As(err, &refused) {
+		t.Errorf("KeepMission(nul) = %v, want a *MissionRefusedError", err)
 	}
 }

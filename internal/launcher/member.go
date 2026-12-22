@@ -24,7 +24,7 @@ var memberModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`
 var modelFlag = map[string]string{"claude": "--model", "codex": "-m", "copilot": "--model"}
 
 // CheckMember refuses a member on any launch but Just launch, and a name that is no member name.
-func CheckMember(skillKind, member string) *Error {
+func CheckMember(goos, skillKind, member string) *Error {
 	switch {
 	case member == "":
 		return nil
@@ -33,7 +33,7 @@ func CheckMember(skillKind, member string) *Error {
 	case !crew.ValidName(member):
 		return refuse(http.StatusBadRequest, "crew member name %q is not a lowercase slug of at most 64 characters", member)
 	}
-	return nil
+	return deviceNameRefusal(goos, member)
 }
 
 type memberLaunch struct {
@@ -68,7 +68,7 @@ func deviceNameRefusal(goos, member string) *Error {
 // resolveMember is the one path a ship and a crew boat take to become a crew member: it resolves the
 // member over the layers, picks its harness, applies the model rule and builds its prompt.
 func (l *Launcher) resolveMember(ask memberAsk) (*memberLaunch, *Error) {
-	ask.GOOS = l.goos
+	ask.GOOS = l.GOOS
 	return resolveMember(l.Home, ask)
 }
 

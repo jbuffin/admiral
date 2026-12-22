@@ -19,7 +19,7 @@ func TestLaunchRefusesAShipNamedAfterAWindowsDevice(t *testing.T) {
 func nulMemberLaunch(t *testing.T, goos string) (*Launched, func() []string, error) {
 	t.Helper()
 	l, work, argv := recordingLauncher(t, "claude")
-	l.goos = goos
+	l.GOOS = goos
 	dir := filepath.Join(l.Home, "fleets", "work", "crew")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestABoatOfAnExistingDeviceNameMemberOnWindowsSaysToRenameIt(t *testing.T) 
 	p := newPinRig(t, nil)
 	member(t, p.fleet(), "nul", "triager", "", "Work as nul.")
 	ship := p.ship(t)
-	p.l.goos = "windows"
+	p.l.GOOS = "windows"
 
 	err := p.l.LaunchCrew(p.boat(ship.Session, "nul", ""))
 	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "rename this member") {

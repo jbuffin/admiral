@@ -329,7 +329,7 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	goos   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	GOOS   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration
@@ -410,10 +410,10 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	if req.Drafting && req.Skill.Kind != "skill" {
 		return Checked{}, refuse(http.StatusBadRequest, "a drafting ship needs a skill to draft with")
 	}
-	if lerr := CheckMember(req.Skill.Kind, req.Member); lerr != nil {
+	if lerr := CheckMember(goos, req.Skill.Kind, req.Member); lerr != nil {
 		return Checked{}, lerr
 	}
-	if lerr := CheckPins(req.Skill.Kind, req.Crew); lerr != nil {
+	if lerr := CheckPins(goos, req.Skill.Kind, req.Crew); lerr != nil {
 		return Checked{}, lerr
 	}
 	if _, merr := modelFlags(req.Harness, req.Model, req.Effort); merr != nil {
@@ -485,7 +485,7 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 			if err != nil {
 				return Checked{}, refuse(http.StatusInternalServerError, "could not resolve %s: %v", home, err)
 			}
-			if pins, err = resolvePins(req, dock, abs, fleet.Key, goos); err != nil {
+			if pins, err = resolvePins(req, dock, abs, fleet.Key); err != nil {
 				return Checked{}, asError(err)
 			}
 		}

@@ -254,10 +254,10 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 	if lerr := checkScout(req); lerr != nil {
 		return Ship{}, lerr
 	}
-	if lerr := launcher.CheckMember(req.Skill.Kind, req.Member); lerr != nil {
+	if lerr := launcher.CheckMember(s.Launcher.GOOS, req.Skill.Kind, req.Member); lerr != nil {
 		return Ship{}, lerr
 	}
-	if lerr := launcher.CheckPins(req.Skill.Kind, req.Crew); lerr != nil {
+	if lerr := launcher.CheckPins(s.Launcher.GOOS, req.Skill.Kind, req.Crew); lerr != nil {
 		return Ship{}, lerr
 	}
 	// The wait holds no lock and no reservation, and comes before admit so the cap counts real ships.
