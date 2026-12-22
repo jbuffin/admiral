@@ -22,6 +22,11 @@ type Manifest struct {
 	Command     string   `json:"command"`
 	Args        []string `json:"args"`
 	Icon        string   `json:"icon"`
+	// Windows replaces both Command and Args on Windows.
+	Windows *struct {
+		Command string   `json:"command"`
+		Args    []string `json:"args"`
+	} `json:"windows"`
 }
 
 var errNotInstalled = errors.New("plugin is not installed")
@@ -55,6 +60,8 @@ func LoadManifest(home, name string) (Manifest, string, error) {
 		return Manifest{}, dir, fmt.Errorf("plugin.json names the plugin %q, but its folder is %q", m.Name, name)
 	case strings.TrimSpace(m.Command) == "":
 		return Manifest{}, dir, fmt.Errorf("plugin.json has no command")
+	case m.Windows != nil && strings.TrimSpace(m.Windows.Command) == "":
+		return Manifest{}, dir, fmt.Errorf("plugin.json windows block has no command")
 	case m.Icon != "" && !validIconName(m.Icon):
 		return Manifest{}, dir, fmt.Errorf("plugin.json icon %q must be a .svg or .png file in the plugin folder", m.Icon)
 	}

@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/delay"
 )
 
@@ -78,9 +79,9 @@ type proc struct {
 }
 
 func startProc(key string, m Manifest, dir string, env []string, onNote func(string, json.RawMessage)) (*proc, error) {
-	exe, err := resolveCommand(dir, m.Command)
+	exe, args, err := pluginCommand(computer.GOOS(), dir, m)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("plugin %s: %w", m.Name, err)
 	}
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -92,7 +93,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 		inW.Close()
 		return nil, err
 	}
-	cmd := exec.Command(exe, m.Args...)
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout = inR, outW
@@ -105,7 +106,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	if err != nil {
 		inW.Close()
 		outR.Close()
-		return nil, fmt.Errorf("start %s: %w", exe, err)
+		return nil, fmt.Errorf("plugin %s: start %s: %w", m.Name, exe, err)
 	}
 	p := &proc{key: key, tree: tree, stdin: inW, onNote: onNote, pending: map[int64]chan reply{}, gone: make(chan struct{})}
 	drained := make(chan struct{})
@@ -130,14 +131,18 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 
 // pluginCommand is what a plugin runs on goos: the executable and its arguments.
 func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
-	exe, err := resolveCommand(dir, m.Command)
-	return exe, m.Args, err
+	command, args := m.Command, m.Args
+	if goos == "windows" && m.Windows != nil {
+		command, args = m.Windows.Command, m.Windows.Args
+	}
+	exe, err := resolveCommand(goos, dir, command)
+	return exe, args, err
 }
 
-// resolveCommand finds the executable: a command with a slash is relative to
-// the plugin's folder, one without is looked up on Admiral's PATH.
-func resolveCommand(dir, command string) (string, error) {
-	if strings.Contains(command, "/") {
+// resolveCommand finds the executable: a command that is a path is relative to
+// the plugin's folder, a bare name is looked up on Admiral's PATH.
+func resolveCommand(goos, dir, command string) (string, error) {
+	if strings.Contains(command, "/") || goos == "windows" && strings.Contains(command, `\`) {
 		if !filepath.IsAbs(command) {
 			command = filepath.Join(dir, command)
 		}

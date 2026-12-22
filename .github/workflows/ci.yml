@@ -2,9 +2,9 @@ name: CI
 
 # The Ubuntu and Windows halves of a pull request's gate: make check (build,
 # lint, and the unit tests that need neither tmux nor macOS), every Playwright
-# journey, and the Windows build with the fsguard tests. linux.yml runs every
-# unit test and the Go e2e on Linux with tmux, and macos.yml everything that
-# needs macOS. See AGENTS.md.
+# journey, and the Windows build with the fsguard and plugin command tests.
+# linux.yml runs every unit test and the Go e2e on Linux with tmux, and
+# macos.yml everything that needs macOS. See AGENTS.md.
 on:
   pull_request:
   push:
