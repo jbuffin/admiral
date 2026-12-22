@@ -401,10 +401,16 @@ func (s *Service) dropMoored(session, launched string) []string {
 
 func (s *Service) serveWake(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		KnownClosed []string `json:"known_closed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+		return
+	}
+	// only the request's text: Wake also serves Admiral's own prompts
+	unchecked, refused := s.staleText(w, r, body.Text, body.KnownClosed)
+	if refused {
 		return
 	}
 	got, lerr := s.Wake(r.Context(), r.PathValue("session"), body.Text)
@@ -412,7 +418,7 @@ func (s *Service) serveWake(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, r, lerr)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
+	writeJSON(w, http.StatusCreated, withUnchecked(map[string]any{"ship": got}, unchecked))
 }
 
 // answerPrompt is what Answer review sends for a PR of the record.

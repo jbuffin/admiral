@@ -115,17 +115,25 @@ type closedRig struct {
 
 func newClosedRig(t *testing.T) *closedRig {
 	t.Helper()
-	c := &closedRig{wakeRig: newWakeRig(t, 0), mux: http.NewServeMux(), now: time.Now(),
-		gh: &itemHub{states: map[string]map[string]string{}, noClient: map[string]bool{}}}
-	c.s.ItemGitHubFor = c.gh.client
+	c := &closedRig{wakeRig: newWakeRig(t, 0), mux: http.NewServeMux(), now: time.Now()}
+	c.gh = seedItems(c.s)
 	c.s.itemsNow = func() time.Time { return c.now }
 	c.s.Routes(c.mux)
-	for _, fleet := range []string{"work", "home"} {
-		c.gh.set(fleet, "OPEN", openItemPR, openItemIssue)
-		c.gh.set(fleet, "MERGED", mergedItemPR)
-		c.gh.set(fleet, "CLOSED", droppedItemPR, closedItemIssue)
-	}
 	return c
+}
+
+// seedItems gives s a GitHub where both fleets know the test items, and a clock that stands still.
+func seedItems(s *Service) *itemHub {
+	gh := &itemHub{states: map[string]map[string]string{}, noClient: map[string]bool{}}
+	for _, fleet := range []string{"work", "home"} {
+		gh.set(fleet, "OPEN", openItemPR, openItemIssue)
+		gh.set(fleet, "MERGED", mergedItemPR)
+		gh.set(fleet, "CLOSED", droppedItemPR, closedItemIssue)
+	}
+	now := time.Now()
+	s.ItemGitHubFor = gh.client
+	s.itemsNow = func() time.Time { return now }
+	return gh
 }
 
 type launchAnswer struct {
@@ -181,7 +189,7 @@ func wantStarted(t *testing.T, got launchAnswer) {
 func wantRefused(t *testing.T, got launchAnswer, states map[string]string) {
 	t.Helper()
 	if got.code != http.StatusConflict || got.Cause != launcher.CauseClosedURLs {
-		t.Fatalf("launch = %d %s, want 409 with cause %q", got.code, got.raw, launcher.CauseClosedURLs)
+		t.Fatalf("answer = %d %s, want 409 with cause %q", got.code, got.raw, launcher.CauseClosedURLs)
 	}
 	for u, state := range states {
 		if !regexp.MustCompile(regexp.QuoteMeta(u) + `\W{0,4}(is )?` + state + `\b`).MatchString(got.Error) {
@@ -347,7 +355,7 @@ func TestOnlyAHundredItemsAreLookedUpAndTheRestAreReportedUnchecked(t *testing.T
 	got := c.bot(t, text(all))
 
 	wantStarted(t, got)
-	if len(got.Unchecked) != 1 || got.Unchecked[0].Reason == "" {
+	if len(got.Unchecked) != 1 || got.Unchecked[0].Reason != "only the first 100 are looked up in one launch" {
 		t.Errorf("unchecked_urls = %v, want the one over the cap with a reason", got.Unchecked)
 	}
 	if n := len(c.gh.asked()); n != 100 {
@@ -364,6 +372,11 @@ func TestOneItemWrittenSeveralWaysIsAskedOnceAndNamedAsFirstWritten(t *testing.T
 	got := c.bot(t, map[string]any{"text": "see (" + first + "#issuecomment-1), then " + mergedItemPR + "/files."})
 
 	wantRefused(t, got, map[string]string{first: "merged"})
+	const worded = "nothing was launched, because the launch links what is already merged or closed: " +
+		"https://github.com/Acme/Widgets/issues/21 (merged). Correct the text, or launch again with them in known_closed if they are linked on purpose."
+	if got.Error != worded {
+		t.Errorf("refusal = %q, want %q", got.Error, worded)
+	}
 	if asked := c.gh.asked(); len(asked) != 1 {
 		t.Errorf("GitHub was asked about %q, want the one item once", asked)
 	}
