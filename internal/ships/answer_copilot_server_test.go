@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/permlog"
@@ -35,6 +36,12 @@ type serverRig struct {
 	asked   []string
 	calls   []serverCall
 	outcome conversation.AnswerOutcome
+	// otherOpen is the requests, besides the one asked about, that the server has open prompts for.
+	otherOpen []string
+	// settled is the items whose prompt ended or was answered, as the conversation reader says.
+	settled map[string]bool
+	// during runs inside the server call, in place of the stub's usual reply.
+	during func(ctx context.Context) conversation.AnswerOutcome
 }
 
 func newServerRig(t *testing.T) *serverRig {
@@ -48,12 +55,31 @@ func newServerRig(t *testing.T) *serverRig {
 		h, ok := r.handles[item]
 		return h, ok
 	}
-	r.s.ServerAnswer = func(_ context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
+	r.s.ServerAnswer = func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
 		mark := r.option(sessionhost.OptStopAnswered)
 		r.mu.Lock()
-		defer r.mu.Unlock()
 		r.calls = append(r.calls, serverCall{session, requestID, a, mark})
-		return r.outcome
+		during, out := r.during, r.outcome
+		r.mu.Unlock()
+		if during != nil {
+			return during(ctx)
+		}
+		return out
+	}
+	r.s.ServerItemSettled = func(session, item string) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return r.settled[item]
+	}
+	r.s.ServerPermissionOpen = func(session, except string) bool {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, id := range r.otherOpen {
+			if id != except {
+				return true
+			}
+		}
+		return false
 	}
 	return r
 }
@@ -243,6 +269,167 @@ func TestAnAnswerThatLostTheRaceIsAnsweredInTheTerminalAndSendsAndLogsNothing(t 
 	}
 }
 
+func TestAnAnswerTheServerMayHaveTakenSendsNoKeysAndLogsNothing(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.outcome = conversation.AnswerOutcome{Status: conversation.CannotAnswer, Unsure: true, Reason: "no reply"}
+	r.needsYou(permReason)
+	id := r.stopID()
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	wantReply(t, code, got, map[string]any{"answered": false, "outcome": "unconfirmed"})
+	if keys := r.keysAfter(); keys != "" {
+		t.Errorf("the pane read %q before the marker, want no keys: they could answer the next prompt", keys)
+	}
+	if strings.Contains(r.logFile(), `"ev":"card"`) {
+		t.Errorf("the log = %s, want no card event for an answer nobody confirmed", r.logFile())
+	}
+	if got := r.option(sessionhost.OptStopAnswered); got != id {
+		t.Errorf("the stop's answered mark = %q, want %q: the answer may have been taken", got, id)
+	}
+}
+
+func TestAServerThatAnswersAfterTheWaitIsUnconfirmedAndTheWaitIsTheServicesOwn(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.s.ServerAnswerWait = time.Millisecond
+	r.during = func(ctx context.Context) conversation.AnswerOutcome {
+		<-ctx.Done()
+		return conversation.AnswerOutcome{Status: conversation.CannotAnswer, Unsure: true, Reason: ctx.Err().Error()}
+	}
+	r.needsYou(permReason)
+	code, got := r.permission("allow", "r1:ev-1", "", "")
+	wantReply(t, code, got, map[string]any{"answered": false, "outcome": "unconfirmed"})
+}
+
+func TestTheServerWaitDefaultsToTenSeconds(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	var left time.Duration
+	r.during = func(ctx context.Context) conversation.AnswerOutcome {
+		dl, _ := ctx.Deadline()
+		left = time.Until(dl)
+		return conversation.AnswerOutcome{Status: conversation.Answered}
+	}
+	r.needsYou(permReason)
+	r.permission("allow", "r1:ev-1", "", "")
+	if left <= 5*time.Second || left > DefaultServerAnswerWait {
+		t.Errorf("the server's reply was bounded by %v, want about %v", left, DefaultServerAnswerWait)
+	}
+}
+
+func TestAKeysFallbackIsRefusedWhenThePaneMovedOnToAnotherStop(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.during = func(context.Context) conversation.AnswerOutcome {
+		// The terminal answered and Copilot asked about something else while the server call was out.
+		if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-p", "-t", r.pane, "@admiral-"+sessionhost.OptStopID, "0123456789abcdef").CombinedOutput(); err != nil {
+			t.Errorf("tmux set-option: %v: %s", err, out)
+		}
+		return conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "Request not found"}
+	}
+	r.needsYou(permReason)
+	id := r.stopID()
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	if code != http.StatusConflict {
+		t.Fatalf("the fallback for a stop that moved on = %d %v, want 409", code, got)
+	}
+	if keys := r.keysAfter(); keys != "" {
+		t.Errorf("the pane read %q before the marker, want no keys", keys)
+	}
+}
+
+func TestAKeysFallbackKeepsGoingWhenTheStopIsTheSame(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.outcome = conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "method not found"}
+	r.needsYou(permReason)
+	id := r.stopID()
+	code, got := r.permission("allow", "r1:ev-1", "", id)
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "keys", "fallback": "method not found"})
+	if keys := r.sent("1"); keys != "1" {
+		t.Errorf("the pane read %q, want 1", keys)
+	}
+}
+
+func TestAServerAllowKeepsTheStopWhileAnotherPromptIsOpenAndAKeysAnswerDoesNot(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.otherOpen = []string{"req-2"}
+	r.needsYou(permReason)
+	code, got := r.permission("allow", "r1:ev-1", "", "")
+	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
+	if st, why := r.option("state"), r.reason(); st != "needs_you" || why != permReason {
+		t.Errorf("the pane after a server allow with another prompt open = %s %s, want it still needing the engineer", st, why)
+	}
+	if !strings.Contains(r.logFile(), `"ev":"card"`) {
+		t.Errorf("the log = %s, want the card event all the same", r.logFile())
+	}
+	// The answered prompt itself, still open when the reply came, is not another prompt.
+	r = newServerRig(t)
+	r.otherOpen = []string{"req-1"}
+	r.needsYou(permReason)
+	r.permission("allow", "r1:ev-1", "", "")
+	if st := r.option("state"); st != "working" {
+		t.Errorf("the pane after a server allow with only its own prompt open = %q, want working", st)
+	}
+}
+
+func TestAServerAnswerWithAnotherPromptOpenReleasesItsMarkSoTheOtherCanBeAnswered(t *testing.T) {
+	t.Parallel()
+	for _, choice := range []string{"allow", "deny"} {
+		t.Run(choice, func(t *testing.T) {
+			t.Parallel()
+			r := newServerRig(t)
+			r.otherOpen = []string{"req-2"}
+			r.handles["r1:ev-2"] = conversation.AnswerHandle{Kind: conversation.HandlePermission, RequestID: "req-2", ToolCallID: "tc-2"}
+			r.needsYou(permReason)
+			id := r.stopID()
+			body := func(item string) string {
+				return `{"card":"permission","reason":"permission:Edit","choice":"` + choice + `","item":"` + item + `","stop_id":"` + id + `"}`
+			}
+			if code, msg := r.post(body("r1:ev-1")); code != http.StatusOK {
+				t.Fatalf("the first answer = %d %s, want 200", code, msg)
+			}
+			if got := r.option(sessionhost.OptStopAnswered); got != "" {
+				t.Errorf("the stop's answered mark = %q, want it released while another prompt is open", got)
+			}
+			if st, why := r.option("state"), r.reason(); st != "needs_you" || why != permReason {
+				t.Errorf("the pane = %s %s, want it untouched for the other prompt", st, why)
+			}
+			// The first prompt's completion has been read; the other prompt is answered under the same stop.
+			r.mu.Lock()
+			r.settled = map[string]bool{"r1:ev-1": true}
+			r.mu.Unlock()
+			if code, msg := r.post(body("r1:ev-2")); code != http.StatusOK {
+				t.Errorf("the second prompt's answer under the same stop = %d %s, want 200", code, msg)
+			}
+		})
+	}
+}
+
+func TestARepeatedAnswerForASettledPromptTypesNothingWithOrWithoutAStopId(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.settled = map[string]bool{"r1:ev-1": true}
+	r.needsYou(permReason)
+	id := r.stopID()
+	for _, body := range []string{
+		`{"card":"permission","reason":"permission:Edit","choice":"allow","item":"r1:ev-1","stop_id":"` + id + `"}`,
+		`{"card":"permission","reason":"permission:Edit","choice":"allow","item":"r1:ev-1"}`,
+	} {
+		code, msg := r.post(body)
+		if code != http.StatusOK || !strings.Contains(msg, `"outcome":"answered_in_terminal"`) {
+			t.Errorf("a repeat = %d %s, want 200 answered_in_terminal", code, msg)
+		}
+	}
+	if len(r.sentCalls()) != 0 {
+		t.Errorf("the server saw %d answers, want none", len(r.sentCalls()))
+	}
+	if st := r.option("state"); st != "needs_you" {
+		t.Errorf("the pane's state = %q, want it still needing the engineer", st)
+	}
+}
+
 func TestAnAnswerTheServerCannotTakeFallsBackToKeysAndSendsNoFeedback(t *testing.T) {
 	t.Parallel()
 	r := newServerRig(t)
@@ -388,12 +575,12 @@ func TestAPromptAnsweredInTheTerminalClearsOnlyAPermissionPromptStop(t *testing.
 	t.Parallel()
 	p := newServerRig(t)
 	p.needsYou("question")
-	p.s.TerminalAnswered("alpha")
+	p.s.TerminalAnswered("alpha", false)
 	if st, why := p.option("state"), p.reason(); st != "needs_you" || why != "question" {
 		t.Fatalf("a question's stop after a terminal answer to a permission prompt = %s %s, want it left alone", st, why)
 	}
 	p.needsYou(permReason)
-	p.s.TerminalAnswered("alpha")
+	p.s.TerminalAnswered("alpha", false)
 	if st := p.option("state"); st != "working" {
 		t.Errorf("the pane's state after the clear = %q, want working", st)
 	}
@@ -402,16 +589,92 @@ func TestAPromptAnsweredInTheTerminalClearsOnlyAPermissionPromptStop(t *testing.
 	}
 }
 
-func TestAPromptAnsweredOverTheServerIsNotLoggedAgainWhenItsCompletionIsReported(t *testing.T) {
+func TestADenyTypedInTheTerminalLeavesTheShipNeedingTheEngineer(t *testing.T) {
 	t.Parallel()
 	r := newServerRig(t)
 	r.needsYou(permReason)
-	id := r.stopID()
-	r.prompted("req-1")
-	code, got := r.permission("allow", "r1:ev-1", "", id)
-	wantReply(t, code, got, map[string]any{"answered": true, "sent": "server"})
-	r.s.TerminalAnswered("alpha")
-	if n := strings.Count(r.logFile(), `"ev":"card"`); n != 1 {
-		t.Errorf("the log has %d card events after the completion, want the one the answer wrote: %s", n, r.logFile())
+	r.s.TerminalAnswered("alpha", true)
+	if st, why := r.option("state"), r.reason(); st != "needs_you" || why != "stop" {
+		t.Errorf("the pane after a terminal deny = %s %s, want needs_you stop", st, why)
+	}
+}
+
+func TestATerminalAnswerLeavesTheStopWhileAnotherPromptIsOpenOnTheServer(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.otherOpen = []string{"req-2"}
+	r.needsYou(permReason)
+	r.s.TerminalAnswered("alpha", false)
+	if st, why := r.option("state"), r.reason(); st != "needs_you" || why != permReason {
+		t.Errorf("the pane = %s %s, want the stop left: another prompt opened before the lock", st, why)
+	}
+}
+
+func TestAnAdmiralBotRepeatForASettledPromptTypesNothing(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.settled = map[string]bool{"r1:ev-1": true}
+	r.needsYou(permReason)
+	body := `{"card":"permission","reason":"` + permReason + `","choice":"allow","item":"r1:ev-1","stop_id":"` + r.stopID() + `"}`
+	code, msg := r.postAs("work", "/answer", body)
+	if code != http.StatusOK || !strings.Contains(msg, `"outcome":"answered_in_terminal"`) {
+		t.Errorf("AdmiralBot's repeat = %d %s, want 200 answered_in_terminal", code, msg)
+	}
+	if st := r.option("state"); st != "needs_you" {
+		t.Errorf("the pane's state = %q, want it unchanged: keys would have moved it on", st)
+	}
+}
+
+func TestARepeatTypesNothingWhenTheReaderHasForgottenTheCall(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.needsYou(permReason)
+	body := `{"card":"permission","reason":"permission:Edit","choice":"allow","item":"r1:ev-1"}`
+	if code, msg := r.post(body); code != http.StatusOK {
+		t.Fatalf("the first answer = %d %s", code, msg)
+	}
+	r.mu.Lock()
+	delete(r.handles, "r1:ev-1") // the connection went: no handle, and the reader knows nothing of the call
+	r.mu.Unlock()
+	r.needsYou(permReason)
+	code, msg := r.post(body)
+	if code != http.StatusOK || !strings.Contains(msg, `"outcome":"answered_in_terminal"`) {
+		t.Errorf("the repeat = %d %s, want 200 answered_in_terminal", code, msg)
+	}
+	if st := r.option("state"); st != "needs_you" {
+		t.Errorf("the pane's state = %q, want it unchanged: keys would have moved it on", st)
+	}
+}
+
+func TestARepeatOfAnItemAnsweredByKeysTypesNothing(t *testing.T) {
+	t.Parallel()
+	cases := map[string]func(r *serverRig){
+		"after a fallback": func(r *serverRig) {
+			r.outcome = conversation.AnswerOutcome{Status: conversation.CannotAnswer, Reason: "method not found"}
+		},
+		"with no handle": func(r *serverRig) { r.mu.Lock(); delete(r.handles, "r1:ev-1"); r.mu.Unlock() },
+	}
+	for name, setup := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newServerRig(t)
+			setup(r)
+			r.needsYou(permReason)
+			body := `{"card":"permission","reason":"` + permReason + `","choice":"allow","item":"r1:ev-1"}`
+			if code, msg := r.post(body); code != http.StatusOK || !strings.Contains(msg, `"sent":"keys"`) {
+				t.Fatalf("the first answer = %d %s, want 200 sent keys", code, msg)
+			}
+			r.mu.Lock()
+			delete(r.handles, "r1:ev-1")
+			r.mu.Unlock()
+			r.needsYou(permReason) // another prompt now asks
+			code, msg := r.post(body)
+			if code != http.StatusOK || !strings.Contains(msg, `"outcome":"answered_in_terminal"`) {
+				t.Errorf("the repeat = %d %s, want 200 answered_in_terminal", code, msg)
+			}
+			if st := r.option("state"); st != "needs_you" {
+				t.Errorf("the pane's state = %q, want it unchanged: keys would have moved it on", st)
+			}
+		})
 	}
 }

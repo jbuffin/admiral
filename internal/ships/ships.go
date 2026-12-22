@@ -201,6 +201,8 @@ type Service struct {
 	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
+	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; written under the pane's answer lock.
+	sentAnswers sentAnswers
 	// returning holds the ships a Return to port step is running for.
 	returning sync.Map
 	// handing holds the ships a Hand to Commodore step is running for; hands holds each hand's entry.
@@ -280,9 +282,13 @@ type Service struct {
 	Approving func(session, crew string) bool
 	// ServerHandle is the open permission answer handle for a ship's conversation item, as the client received its id.
 	ServerHandle func(session, itemID string) (conversation.AnswerHandle, bool)
-	// ServerAnswer sends the engineer's answer to the ship's open request.
-	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
-	Outcomes     *outcomes.Writer
+	// ServerItemSettled says whether an item's prompt ended, as the ship's server reader saw it.
+	ServerItemSettled func(session, itemID string) bool
+	// ServerPermissionOpen says whether a permission prompt other than the one named is open on the ship's server.
+	ServerPermissionOpen func(session, except string) bool
+	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
+	ServerAnswerWait time.Duration
+	Outcomes         *outcomes.Writer
 	// originSlug reads a checkout's origin as owner/repo; nil reads it with git.
 	originSlug func(dir string) string
 	originMu   sync.Mutex
@@ -826,8 +832,39 @@ func (s *Service) Asking(session, crew string, asking bool) {
 	}
 }
 
-// TerminalAnswered clears a ship's permission needs-you stop that the terminal answered.
-func (s *Service) TerminalAnswered(session string) {}
+// TerminalAnswered settles a ship's permission needs-you stop after the terminal answered the prompt: an approval clears it, a denial leaves the ship needing the engineer.
+func (s *Service) TerminalAnswered(session string, denied bool) {
+	sess, ok := s.find(session)
+	if !ok || sess.PaneDead || sess.PaneID == "" {
+		return
+	}
+	// Under the answer's lock and on the pane's own options, so a deny or a hook that just wrote a stop is not cleared.
+	mu, _ := s.answering.LoadOrStore(string(sess.PaneID), new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	// A prompt that opened while this waited for the lock still needs the engineer.
+	if s.ServerPermissionOpen != nil && s.ServerPermissionOpen(session, "") {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	state, err := s.readPaneOption(ctx, sessionhost.PaneID(sess.PaneID), "state")
+	if err != nil || state != "needs_you" {
+		return
+	}
+	if reason, err := s.readPaneOption(ctx, sessionhost.PaneID(sess.PaneID), "reason"); err != nil || reason != "notification:permission_prompt" {
+		return
+	}
+	next, why := "working", ""
+	if denied {
+		// The pane sits at its prompt after a deny, as after Admiral's own.
+		next, why = "needs_you", "stop"
+	}
+	if err := s.setShipState(ctx, session, next, why); err == nil {
+		_ = s.Host.SyncSession(ctx, session)
+		s.broadcast()
+	}
+}
 
 func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()

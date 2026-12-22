@@ -68,6 +68,8 @@ type ToolCall struct {
 	Approving bool `json:"approving,omitempty"`
 	// Answerable is set while the ship's ui-server holds an open permission handle for the call.
 	Answerable bool `json:"answerable,omitempty"`
+	// CallID is the harness's id for the call, which a prompt's handle names; it is not served.
+	CallID string `json:"-"`
 }
 
 type Question struct {

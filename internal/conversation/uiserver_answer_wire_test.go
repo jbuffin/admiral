@@ -547,16 +547,22 @@ func TestAnswerThatFitsNoOpenHandleSendsNothing(t *testing.T) {
 	for name, c := range map[string]struct {
 		requestID string
 		answer    conversation.Answer
+		status    conversation.AnswerStatus
+		unsure    bool
 	}{
-		"an unknown request":               {"nope", accept},
-		"a closed handle":                  {rmReq, conversation.ApproveOnce()},
-		"a permission answer for a form":   {colorReq, conversation.ApproveOnce()},
-		"the zero answer":                  {colorReq, conversation.Answer{}},
-		"a tool call id for a request id":  {colorCall, accept},
-		"a user-input answer for the form": {colorReq, conversation.UserInputAnswer("blue", false)},
+		"an unknown request":              {requestID: "nope", answer: accept, status: conversation.CannotAnswer},
+		"a tool call id for a request id": {requestID: colorCall, answer: accept, status: conversation.CannotAnswer},
+		// Nobody saw this prompt end, so it may have been taken elsewhere: no keys for a permission.
+		"an unknown permission request": {requestID: "nope", answer: conversation.ApproveOnce(), status: conversation.CannotAnswer, unsure: true},
+		// The reader saw this one end: someone answered it first.
+		"a closed handle":                  {requestID: rmReq, answer: conversation.ApproveOnce(), status: conversation.LostRace},
+		"a permission answer for a form":   {requestID: colorReq, answer: conversation.ApproveOnce(), status: conversation.CannotAnswer},
+		"the zero answer":                  {requestID: colorReq, status: conversation.CannotAnswer},
+		"a user-input answer for the form": {requestID: colorReq, answer: conversation.UserInputAnswer("blue", false), status: conversation.CannotAnswer},
 	} {
-		if o := outcome(t, answering(r, c.requestID, c.answer)); o.Status != conversation.CannotAnswer || o.Reason == "" {
-			t.Errorf("%s: outcome = %+v, want cannot, with a reason", name, o)
+		o := outcome(t, answering(r, c.requestID, c.answer))
+		if o.Status != c.status || o.Unsure != c.unsure || (o.Status != conversation.LostRace && o.Reason == "") {
+			t.Errorf("%s: outcome = %+v, want status %v and unsure %v, with a reason", name, o, c.status, c.unsure)
 		}
 	}
 	p.detached(cancel)
@@ -649,15 +655,57 @@ func TestAnswerInFlightNeverStopsEventsAndResponsesAreMatchedByID(t *testing.T) 
 	}
 }
 
-func TestAnswerInFlightWhenTheConnectionDropsCannotAnswer(t *testing.T) {
+func TestAnswerInFlightWhenTheConnectionDropsIsUnconfirmed(t *testing.T) {
 	p, r, _, _ := attached(t)
 	p.recorded(colorAsked)
 	p.settle(r)
 	result := answering(r, colorReq, conversation.AcceptElicitation(map[string]any{"color": "blue"}))
 	p.next("session.ui.handlePendingElicitation")
 	p.conn.Close()
-	if o := outcome(t, result); o.Status != conversation.CannotAnswer || o.Reason == "" {
-		t.Errorf("outcome = %+v, want cannot, with a reason", o)
+	if o := outcome(t, result); o.Status != conversation.CannotAnswer || !o.Unsure || o.Reason == "" {
+		t.Errorf("outcome = %+v, want unconfirmed, with a reason", o)
+	}
+}
+
+func TestAnswerThatTheServerRepliesToWithoutASuccessFieldIsUnconfirmed(t *testing.T) {
+	p, r, _, _ := attached(t)
+	p.recorded(colorAsked)
+	p.settle(r)
+	result := answering(r, colorReq, conversation.AcceptElicitation(map[string]any{"color": "blue"}))
+	call := p.next("session.ui.handlePendingElicitation")
+	p.reply(call, map[string]any{})
+	if o := outcome(t, result); o.Status != conversation.CannotAnswer || !o.Unsure || o.Reason == "" {
+		t.Errorf("outcome = %+v, want unconfirmed, with a reason", o)
+	}
+}
+
+func TestAnswerThatTheServerNeverRepliesToIsUnconfirmedWhenItsContextEnds(t *testing.T) {
+	p, r, _, _ := attached(t)
+	p.recorded(colorAsked)
+	p.settle(r)
+	ctx, stop := context.WithCancel(context.Background())
+	out := make(chan conversation.AnswerOutcome, 1)
+	go func() {
+		out <- r.Answer(ctx, colorReq, conversation.AcceptElicitation(map[string]any{"color": "blue"}))
+	}()
+	p.next("session.ui.handlePendingElicitation")
+	stop()
+	if o := outcome(t, out); o.Status != conversation.CannotAnswer || !o.Unsure || o.Reason == "" {
+		t.Errorf("outcome = %+v, want unconfirmed, with a reason", o)
+	}
+}
+
+func TestAnswerThatFailsAfterTheReaderSawTheRequestEndIsALostRace(t *testing.T) {
+	p, r, _, _ := attached(t)
+	p.recorded(rmAsked)
+	p.settle(r)
+	result := answering(r, rmReq, conversation.ApproveOnce())
+	call := p.next("session.permissions.handlePendingPermissionRequest")
+	p.recorded(rmDone) // the terminal answered while the reply was on its way
+	p.settle(r)
+	p.send(map[string]any{"jsonrpc": "2.0", "id": call["id"], "error": map[string]any{"code": -32603, "message": "Request not found"}})
+	if o := outcome(t, result); o.Status != conversation.LostRace {
+		t.Errorf("outcome = %+v, want lost the race: the request ended before the answer failed", o)
 	}
 }
 

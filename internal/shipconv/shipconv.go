@@ -61,8 +61,10 @@ type Service struct {
 
 	// Asking is told when a Codex server starts or stops waiting on a question the observer holds; crew is empty for the ship.
 	Asking func(session, crew string, asking bool)
+	hooks  sync.WaitGroup // the TerminalAnswered calls in flight, which tests wait on
+
 	// TerminalAnswered is told when a permission prompt closes that Admiral did not answer.
-	TerminalAnswered func(session string)
+	TerminalAnswered func(session string, denied bool)
 
 	// LiveFrame gets every frame an observer reads under the ship's or boat's key, for the live usage store; it must not block.
 	LiveFrame func(key string, frame []byte)
@@ -440,7 +442,7 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		if moored && len(stitched.Items) == 0 { // nothing to show: the no-conversation state
 			stitched.State = StateNone
 		}
-		stitched.Items = s.noAnswerChannel(session, crew, stitched.Items)
+		stitched.Items = s.shown(session, crew, stitched.Items)
 		writeJSON(w, http.StatusOK, stitched)
 		return
 	}
@@ -454,10 +456,15 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	status, v := s.pageOf(k, loc, before, page)
 	if p, ok := v.(Page); ok {
-		p.Items = s.noAnswerChannel(session, crew, p.Items)
+		p.Items = s.shown(session, crew, p.Items)
 		v = p
 	}
 	writeJSON(w, status, v)
+}
+
+// shown is a page's items with what the ship's open handles say about them.
+func (s *Service) shown(session, crew string, items []conversation.Item) []conversation.Item {
+	return s.annotated(session, crew, s.noAnswerChannel(session, crew, items))
 }
 
 // noAnswerChannel flags each pending Copilot form that keys can't answer when the ship holds no handle for its call,
@@ -486,6 +493,17 @@ func (s *Service) noAnswerChannel(session, crew string, items []conversation.Ite
 // keysAnswer is a one-field single choice with a key for each option, which the terminal's menu takes as it takes any question.
 func keysAnswer(q *conversation.Question) bool {
 	return len(q.Fields) == 1 && q.Fields[0].Kind == conversation.FieldChoice && len(q.Fields[0].Choices) <= 9
+}
+
+// annotated marks the ship's tool calls that an open permission prompt can answer, in the ids the client holds.
+func (s *Service) annotated(session, crew string, items []conversation.Item) []conversation.Item {
+	if crew != "" {
+		return items
+	}
+	if r := s.serverOf(session); r != nil {
+		return r.Annotate(items, false)
+	}
+	return items
 }
 
 // pageOf reads one page of the conversation at loc; page carries the no-conversation default. An empty k is a read with no ship to remember.
@@ -855,6 +873,16 @@ func (s *Service) poll(w *watch) {
 		w.reset, w.path = true, ""
 		w.reader = conversation.NewReader(conversation.Options{Harness: w.loc.harness})
 	}
+	if w.server != nil && w.crew == "" && s.TerminalAnswered != nil {
+		// Off the poll goroutine: the hook waits for the pane's answer lock, and every ship's pushes share this loop.
+		if terminal, denied := w.server.TerminalClosed(); terminal {
+			s.hooks.Add(1)
+			go func() {
+				defer s.hooks.Done()
+				s.TerminalAnswered(w.session, denied)
+			}()
+		}
+	}
 	items, reset := w.fileItems()
 	if w.server != nil {
 		items = mergeLive(w.server.Changed(), items)
@@ -870,7 +898,12 @@ func (s *Service) poll(w *watch) {
 		// Nothing to fall back to: the view must not keep the dead server's items, a pending question among them.
 		reset, items, w.reset = true, []conversation.Item{}, false
 	}
-	if len(items) == 0 && !reset {
+	wire := prefixed(w.round, items)
+	if w.server != nil && w.crew == "" {
+		wire = w.server.Annotate(wire, true)
+		wire = append(wire, w.server.Restated(prefixed(w.round, append(w.reader.Items(), items...)))...)
+	}
+	if len(wire) == 0 && !reset {
 		return
 	}
 	// The ship may have been dismissed during the read, and the items be newer than that.
@@ -878,7 +911,7 @@ func (s *Service) poll(w *watch) {
 		s.endWatch(w)
 		return
 	}
-	msg := tagged(map[string]any{"type": "conversation", "ship": w.session, "items": prefixed(w.round, items)}, w.crew)
+	msg := tagged(map[string]any{"type": "conversation", "ship": w.session, "items": wire}, w.crew)
 	if reset {
 		msg["reset"] = true
 	}

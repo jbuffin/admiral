@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/conversation"
@@ -345,6 +346,12 @@ type callAnswer struct {
 // maxOtherRunes caps an Other text; Claude's input line is one line, so it stays short.
 const maxOtherRunes = conversation.MaxOtherRunes
 
+// DefaultServerAnswerWait bounds the ui-server's reply to an answer, so a silent server does not hold the pane's answer lock for the whole request.
+const DefaultServerAnswerWait = 10 * time.Second
+
+// maxFeedbackRunes caps the text a deny sends the agent over the ui-server.
+const maxFeedbackRunes = 2000
+
 // cleanOther is the Other text as one line of printable characters: control bytes (an Esc or a newline would drive the menu) become spaces.
 func cleanOther(s string) string {
 	s = strings.Map(func(r rune) rune {
@@ -367,9 +374,9 @@ func (a answerRequest) valid() bool {
 	}
 	switch a.Card {
 	case "permission":
-		return a.Choice == "allow" || a.Choice == "deny"
+		return (a.Choice == "allow" || a.Choice == "deny") && (a.Feedback == "" || a.Choice == "deny") && utf8.RuneCountInString(a.Feedback) <= maxFeedbackRunes
 	case "question":
-		return a.Item != "" && (a.Option >= 1 || len(a.Answers) > 0 || len(a.Fields) > 0)
+		return a.Feedback == "" && a.Item != "" && (a.Option >= 1 || len(a.Answers) > 0 || len(a.Fields) > 0)
 	}
 	return false
 }
@@ -427,6 +434,9 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		log.Printf("admiral: answer to %s refused: %d %s (card %s, reason %.64q)", t.what, status, why, req.Card, req.Reason)
 		writeError(w, status, why)
 	}
+	if s.replySettled(w, r, t, session, req) {
+		return
+	}
 	if req.StopID != "" && t.crew == "" {
 		if t.exited {
 			refuse(http.StatusConflict, t.what+" has exited")
@@ -442,13 +452,26 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	send, no := s.serverRoute(ctx, t, session, &req)
+	send, no := s.serverRoute(ctx, r, t, &req)
 	if no != nil {
 		refuseCode(no.status, no.code, no.why)
 		return
 	}
+	if send == nil && s.replySettled(w, r, t, session, req) {
+		return // the prompt ended between the first check and the lookup
+	}
+	sent, fallback, handleRequest := "keys", "", ""
 	served := false
-	if send != nil {
+	switch {
+	case send == nil:
+	case req.Card == "permission":
+		handleRequest = send.requestID
+		undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
+		var done bool
+		if fallback, done = s.sendPermission(ctx, w, r, t, session, req, send, undo, refuse); done {
+			return
+		}
+	default:
 		undo = s.markStopAnswered(ctx, t, req.StopID, viaOf(r))
 		switch out := s.ServerAnswer(ctx, session, send.requestID, send.answer); {
 		case out.Status == conversation.Answered:
@@ -501,7 +524,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if req.Card == "permission" {
-		if err := s.finishPermission(ctx, t, session, req.Choice); err != nil {
+		if req.Item != "" && t.crew == "" && t.harness == "copilot" {
+			// Keys answered whichever prompt was in front, so a repeat of this item must not type them again.
+			s.sentAnswers.put(session, req.Item, handleRequest, conversation.AnswerOutcome{Status: conversation.Answered})
+		}
+		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", false); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
@@ -509,19 +536,121 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]bool{"answered": true})
+	reply := map[string]any{"answered": true}
+	if req.Card == "permission" {
+		reply["sent"] = sent
+		if fallback != "" {
+			reply["fallback"] = fallback
+		}
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
-// finishPermission is what follows keys sent to a permission prompt: the permission log, then the pane's new state.
-func (s *Service) finishPermission(ctx context.Context, t target, session, choice string) error {
+// replySettled answers a request whose item names a prompt that already ended or that Admiral already answered, and says whether it did: keys would answer whichever prompt is in front now. It is the lost-race reply, or unconfirmed when Admiral's own answer was.
+func (s *Service) replySettled(w http.ResponseWriter, r *http.Request, t target, session string, req answerRequest) bool {
+	if req.Card != "permission" || req.Item == "" || t.crew != "" || t.exited {
+		return false
+	}
+	rec, had := s.sentAnswers.get(session, req.Item)
+	if had && s.ServerHandle != nil {
+		// The same call can be asked again under a new request id: that is a new prompt.
+		if h, open := s.ServerHandle(session, req.Item); open && h.RequestID != rec.request {
+			had = false
+		}
+	}
+	outcome := ""
+	switch {
+	case had && rec.outcome.Unsure:
+		outcome = "unconfirmed"
+	case had, s.ServerItemSettled != nil && s.ServerItemSettled(session, req.Item):
+		outcome = "answered_in_terminal"
+	default:
+		return false
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"answered": false, "outcome": outcome})
+	return true
+}
+
+// permissionRoute is the engineer's own answer for the open permission handle of a ship's item, when the ship's ui-server can take it. Keys can always answer instead.
+func (s *Service) permissionRoute(r *http.Request, t target, req answerRequest) *serverAnswer {
+	if req.Item == "" || viaOf(r) != "" || t.crew != "" || t.exited || s.ServerHandle == nil || s.ServerAnswer == nil {
+		return nil
+	}
+	h, ok := s.ServerHandle(r.PathValue("session"), req.Item)
+	if !ok || h.Kind != conversation.HandlePermission {
+		return nil
+	}
+	a := conversation.ApproveOnce()
+	if req.Choice == "deny" {
+		a = conversation.Reject(req.Feedback)
+	}
+	return &serverAnswer{requestID: h.RequestID, answer: a, keyed: true}
+}
+
+// sendPermission sends a permission answer and replies. When the server certainly did not take it, it is not done and gives why, for the keys to answer.
+func (s *Service) sendPermission(ctx context.Context, w http.ResponseWriter, r *http.Request, t target, session string, req answerRequest, send *serverAnswer, undo func(), refuse func(int, string)) (fallback string, done bool) {
+	wait := s.ServerAnswerWait
+	if wait <= 0 {
+		wait = DefaultServerAnswerWait
+	}
+	sctx, stop := context.WithTimeout(ctx, wait)
+	out := s.ServerAnswer(sctx, session, send.requestID, send.answer)
+	stop()
+	s.sentAnswers.put(session, req.Item, send.requestID, out)
+	switch {
+	case out.Status == conversation.Answered:
+		// Parallel prompts share one stop id, so a stop kept for another open prompt must stay answerable by that stop_id.
+		keep := s.ServerPermissionOpen != nil && s.ServerPermissionOpen(session, send.requestID)
+		if keep {
+			undo()
+		}
+		if err := s.finishPermission(ctx, t, session, req.Choice, "server", send.requestID, keep); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return "", true
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"answered": true, "sent": "server"})
+		return "", true
+	case out.Status == conversation.LostRace || out.Closed:
+		writeJSON(w, http.StatusOK, map[string]any{"answered": false, "outcome": "answered_in_terminal"})
+		return "", true
+	case out.Unsure:
+		// The server may have taken it, so no keys: they could land on the next prompt. The stop stays marked answered.
+		writeJSON(w, http.StatusOK, map[string]any{"answered": false, "outcome": "unconfirmed"})
+		return "", true
+	}
+	if s.replySettled(w, r, t, session, req) {
+		return "", true // the prompt ended while the answer failed
+	}
+	if req.StopID != "" {
+		// The answered mark is this request's own, so only the live id says whether the pane moved on to another prompt.
+		liveID, _, err := s.readStopBinding(ctx, t.pane)
+		switch {
+		case err != nil:
+			refuse(http.StatusConflict, t.what+" could not be read: "+err.Error())
+			return "", true
+		case liveID != req.StopID:
+			// The mark is the old stop's, and the new one must stay unmarked, so no undo.
+			log.Printf("admiral: answer to %s refused: 409 already answered (card %s, reason %.64q)", t.what, req.Card, req.Reason)
+			writeError(w, http.StatusConflict, "already answered")
+			return "", true
+		}
+	}
+	return out.Reason, false
+}
+
+// finishPermission is what follows an answer to a permission prompt: the permission log, then the pane's new state, which keepStop leaves alone because another prompt still needs the engineer.
+func (s *Service) finishPermission(ctx context.Context, t target, session, choice, sent, requestID string, keepStop bool) error {
 	ans := permlog.Allow
 	if choice == "deny" {
 		ans = permlog.Deny
 	}
 	if home, err := filepath.Abs(s.Launcher.Home); err == nil {
-		if err := permlog.Append(home, session, permlog.Event{Ev: "card", Crew: t.crew, Answer: ans}); err != nil {
+		if err := permlog.Append(home, session, permlog.Event{Ev: "card", Crew: t.crew, Answer: ans, Sent: sent, ID: requestID}); err != nil {
 			log.Printf("admiral: permission log of %s: %v", session, err)
 		}
+	}
+	if keepStop {
+		return nil
 	}
 	if choice == "deny" {
 		// The pane sits at its prompt after a deny; Claude's hooks don't say so, and Codex's Interrupt hook says it only after a flush, so write it now.
@@ -727,11 +856,11 @@ func btoi(b bool) int {
 // callOf is the id of the transcript line an item came from: items of one line share it before the `#`.
 func callOf(id string) string { return strings.SplitN(id, "#", 2)[0] }
 
-// serverAnswer is an answer for the open handle of a Copilot form.
+// serverAnswer is an answer for the open handle of a Copilot form or permission.
 type serverAnswer struct {
 	requestID string
 	answer    conversation.Answer
-	// keyed is a one-field single choice, which keys answer when the server can't.
+	// keyed is a permission or a one-field single choice, which keys answer when the server can't.
 	keyed bool
 }
 
@@ -740,10 +869,14 @@ type refusal struct {
 	code, why string
 }
 
-// serverRoute decides how a pending Copilot form is answered: through the ship's --ui-server when it holds the call's
+// serverRoute decides how a permission or a pending Copilot form is answered: through the ship's --ui-server when it holds the call's
 // handle, or a refusal. Both nil means the keys answer it, as they do any other question; a listed value of a one-field
 // choice sent by name is turned into its option number in req for them.
-func (s *Service) serverRoute(ctx context.Context, t target, session string, req *answerRequest) (*serverAnswer, *refusal) {
+func (s *Service) serverRoute(ctx context.Context, r *http.Request, t target, req *answerRequest) (*serverAnswer, *refusal) {
+	if req.Card == "permission" {
+		return s.permissionRoute(r, t, *req), nil
+	}
+	session := r.PathValue("session")
 	if req.Card != "question" || t.harness != "copilot" || s.Questions == nil || len(req.Answers) > 0 {
 		return nil, nil
 	}

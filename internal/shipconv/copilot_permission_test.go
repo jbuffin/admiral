@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,17 +17,67 @@ import (
 
 const permissionCall = "session.permissions.handlePendingPermissionRequest"
 
+func TestACompletionForAPromptThatWasNeverOpenClearsNothing(t *testing.T) {
+	s, ch := openWithHook(t)
+	s.peer.permissionEvent("permission.completed", "req-9", "tc-9")
+	s.peer.settle(s.sub, "after")
+	// The marker below proves the poll that read the completion is done before the check.
+	wantNoMoreTerminalCalls(t, s.f, ch)
+	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
+	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	wantTerminalCall(t, ch)
+	s.peer.settle(s.sub, "end")
+	wantNoMoreTerminalCalls(t, s.f, ch)
+}
+
+func TestATerminalHookThatBlocksDoesNotStopThePushes(t *testing.T) {
+	f := newFixture(t)
+	path := f.seedCopilot()
+	appendTo(t, path, toolStartLine("ev-1", "tc-1"))
+	started, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	f.svc.TerminalAnswered = func(string, bool) {
+		once.Do(func() { close(started) })
+		<-release
+	}
+	t.Cleanup(func() { close(release) })
+	srv := newFakeUIServer(t)
+	f.uiServerShip("pilot", path, srv.port())
+	s := openOn(t, f, srv, path, nil)
+	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
+	s.peer.barrier(s.sub, "read")
+	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
+	select {
+	case <-started:
+	case <-time.After(10 * time.Second):
+		t.Fatal("within 10s: the hook never ran")
+	}
+	s.peer.barrier(s.sub, "still pushing") // the poll goroutine is free while the hook waits for its lock
+}
+
+func TestADenialTypedInTheTerminalIsToldToTheShip(t *testing.T) {
+	s, ch := openWithHook(t)
+	s.peer.permissionEvent("permission.requested", "req-1", "tc-1")
+	s.peer.barrier(s.sub, "read")
+	s.peer.permissionEventWith("permission.completed", "req-1", "tc-1", "denied-interactively-by-user")
+	wantTerminalCallAs(t, ch, "pilot:denied")
+}
+
 func toolStartLine(eventID, callID string) string {
 	return fmt.Sprintf(`{"type":"tool.execution_start","id":%q,"parentId":null,"timestamp":"2026-01-02T03:04:07.000Z","data":{"toolCallId":%q,"toolName":"bash","arguments":{"command":"ls"}}}`+"\n", eventID, callID)
 }
 
 func (p *wirePeer) permissionEvent(typ, requestID, callID string) {
+	p.permissionEventWith(typ, requestID, callID, "approved")
+}
+
+func (p *wirePeer) permissionEventWith(typ, requestID, callID, result string) {
 	data := map[string]any{"requestId": requestID}
 	if typ == "permission.requested" {
 		data["permissionRequest"] = map[string]any{"kind": "shell", "toolCallId": callID, "fullCommandText": "ls"}
 	} else {
 		data["toolCallId"] = callID
-		data["result"] = map[string]any{"kind": "approved"}
+		data["result"] = map[string]any{"kind": result}
 	}
 	p.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid, "event": map[string]any{
 		"type": typ, "ephemeral": true, "id": typ + "-" + requestID, "timestamp": "2026-01-02T03:04:08.000Z", "parentId": nil, "data": data}}})
@@ -267,24 +318,33 @@ func TestACallInAShipWithRoundsIsFoundByItsRoundPrefixedItemOnTheSocketAndTheFir
 // terminalCalls records the ships told a prompt was answered in the terminal; the hook fires from the poll goroutine.
 func terminalCalls(f *fixture) chan string {
 	ch := make(chan string, 8)
-	f.svc.TerminalAnswered = func(session string) { ch <- session }
+	f.svc.TerminalAnswered = func(session string, denied bool) {
+		if denied {
+			session += ":denied"
+		}
+		ch <- session
+	}
 	return ch
 }
 
-func wantTerminalCall(t *testing.T, ch chan string) {
+func wantTerminalCall(t *testing.T, ch chan string) { t.Helper(); wantTerminalCallAs(t, ch, "pilot") }
+
+func wantTerminalCallAs(t *testing.T, ch chan string, want string) {
 	t.Helper()
 	select {
 	case got := <-ch:
-		if got != "pilot" {
-			t.Errorf("TerminalAnswered(%q), want pilot", got)
+		if got != want {
+			t.Errorf("TerminalAnswered = %q, want %q", got, want)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("within 10s: TerminalAnswered was never called")
 	}
 }
 
-func wantNoMoreTerminalCalls(t *testing.T, ch chan string) {
+// wantNoMoreTerminalCalls first waits for the hook calls the poll started, which now run off its goroutine.
+func wantNoMoreTerminalCalls(t *testing.T, f *fixture, ch chan string) {
 	t.Helper()
+	f.svc.hooks.Wait()
 	select {
 	case got := <-ch:
 		t.Errorf("TerminalAnswered(%q) was called again", got)
@@ -311,7 +371,7 @@ func TestAPromptAnsweredInTheTerminalTellsTheShip(t *testing.T) {
 
 	wantTerminalCall(t, ch)
 	s.peer.settle(s.sub, "after")
-	wantNoMoreTerminalCalls(t, ch)
+	wantNoMoreTerminalCalls(t, s.f, ch)
 }
 
 // answerOverServer answers req-1 as the ship's answer endpoint does, with the server's reply.
@@ -335,13 +395,13 @@ func TestAPromptAdmiralAnsweredIsNotReportedAsAnsweredInTheTerminal(t *testing.T
 	}
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 	s.peer.settle(s.sub, "first")
-	wantNoMoreTerminalCalls(t, ch)
+	wantNoMoreTerminalCalls(t, s.f, ch)
 	s.peer.permissionEvent("permission.requested", "req-2", "tc-1")
 	s.peer.permissionEvent("permission.completed", "req-2", "tc-1")
 
 	wantTerminalCall(t, ch) // req-2's: the only prompt the terminal answered
 	s.peer.settle(s.sub, "after")
-	wantNoMoreTerminalCalls(t, ch)
+	wantNoMoreTerminalCalls(t, s.f, ch)
 }
 
 func TestAPromptThatLostTheRaceToTheTerminalIsReportedAsAnsweredThere(t *testing.T) {
@@ -362,10 +422,10 @@ func TestATerminalAnswerLeavesTheStopWhileAnotherPermissionPromptIsOpen(t *testi
 	s.peer.permissionEvent("permission.requested", "req-2", "tc-2")
 	s.peer.permissionEvent("permission.completed", "req-1", "tc-1")
 	s.peer.settle(s.sub, "first")
-	wantNoMoreTerminalCalls(t, ch)
+	wantNoMoreTerminalCalls(t, s.f, ch)
 
 	s.peer.permissionEvent("permission.completed", "req-2", "tc-2")
 	wantTerminalCall(t, ch)
 	s.peer.settle(s.sub, "second")
-	wantNoMoreTerminalCalls(t, ch)
+	wantNoMoreTerminalCalls(t, s.f, ch)
 }
