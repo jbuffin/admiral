@@ -294,7 +294,7 @@ type Service struct {
 	OpenHandle func(session, toolCallID string) (conversation.AnswerHandle, bool)
 	// ServerAnswer sends an answer to a ship's open request through its --ui-server.
 	ServerAnswer func(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome
-	// Approving is whether a Codex ship's app-server is waiting on an approval: a bell then may be for it, not for a question.
+	// Approving is whether a Codex or Copilot ship waits on an approval: a Codex bell then may be for it, not for a question.
 	Approving func(session, crew string) bool
 	// PermissionOpen is whether a permission prompt is open on a ship's server.
 	PermissionOpen func(session string) bool

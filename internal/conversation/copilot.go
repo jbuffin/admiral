@@ -66,13 +66,14 @@ type copilotDecoder struct {
 	turnStart time.Time // of the typed prompt the open turn answers; zero when no turn is open
 	lastTools bool      // the latest top-level model call asked for tools, so the turn goes on
 	sandboxed bool
+	asking    map[string]bool // the ids of the permission prompts not yet completed
 }
 
 func newCopilotDecoder(maxOutput int) *copilotDecoder {
 	if maxOutput <= 0 {
 		maxOutput = DefaultMaxOutput
 	}
-	return &copilotDecoder{maxOutput: maxOutput, calls: map[string]copilotCall{}}
+	return &copilotDecoder{maxOutput: maxOutput, calls: map[string]copilotCall{}, asking: map[string]bool{}}
 }
 
 // readSandbox is apart from copilotData, so telemetry of another shape cannot drop the tool's result.
@@ -168,6 +169,7 @@ func (d *copilotDecoder) endTurn(l copilotLine, at time.Time) []emission {
 // abort ends the open turn, which Copilot records no turn end for, and settles the calls it left running.
 func (d *copilotDecoder) abort(l copilotLine, at time.Time) []emission {
 	out := d.endTurn(l, at)
+	clear(d.asking)
 	var open []copilotCall
 	for id, c := range d.calls {
 		if !c.question {
@@ -212,6 +214,7 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 // permission marks the call a permission prompt is open for, so a card names it and shows what allowing approves.
 func (d *copilotDecoder) permission(l copilotLine) []emission {
 	var p struct {
+		RequestID  string `json:"requestId"`
 		ToolCallID string `json:"toolCallId"`
 		Req        struct {
 			ToolCallID  string `json:"toolCallId"`
@@ -223,6 +226,12 @@ func (d *copilotDecoder) permission(l copilotLine) []emission {
 	}
 	if json.Unmarshal(l.Data, &p) != nil {
 		return nil
+	}
+	// Kept apart from calls, which a subagent's call is never in.
+	if l.Type == "permission.completed" {
+		delete(d.asking, p.RequestID)
+	} else if p.RequestID != "" && len(d.asking) < maxPending {
+		d.asking[p.RequestID] = true
 	}
 	id := p.ToolCallID
 	if l.Type == "permission.requested" {

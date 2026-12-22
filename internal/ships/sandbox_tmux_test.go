@@ -96,6 +96,18 @@ func TestTurningTheSandboxOffWaitsForAPromptTheHooksMissedAndForTheShipToStart(t
 		}
 	}
 
+	// The poll cache has not seen this stop yet.
+	p.needsYou("stop")
+	if err := p.s.setPaneState(context.Background(), p.hostPane(), "needs_you", "notification:permission_prompt"); err != nil {
+		t.Fatal(err)
+	}
+	refused("with a prompt that opened after the last poll")
+	p.needsYou("stop")
+
+	p.s.Approving = func(string, string) bool { return true }
+	refused("with a permission prompt open in the transcript")
+	p.s.Approving = nil
+
 	p.s.ServerPermissionOpen = func(string, string) bool { return true }
 	refused("with a permission prompt open on the ship's server")
 	p.s.ServerPermissionOpen = nil

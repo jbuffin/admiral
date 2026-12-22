@@ -242,16 +242,27 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	mu, _ := s.answering.LoadOrStore(string(t.pane), new(sync.Mutex))
 	mu.(*sync.Mutex).Lock()
 	defer mu.(*sync.Mutex).Unlock()
+	// Not the request's context: a client that hangs up must not leave a half-sent command.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// The poll cache can trail a hook, so the pane's own options are read under the lock.
+	state, err := s.readPaneOption(ctx, t.pane, "state")
+	reason := ""
+	if err == nil {
+		reason, err = s.readPaneOption(ctx, t.pane, "reason")
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, t.what+" could not be read: "+err.Error())
+		return
+	}
 	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
-	if t.needsYou && t.reason != "stop" && t.reason != "not_started" ||
+	if state == "needs_you" && reason != "stop" && reason != "not_started" ||
+		s.Approving != nil && s.Approving(session, "") ||
 		s.ServerPermissionOpen != nil && s.ServerPermissionOpen(session, "") ||
 		s.Questions != nil && len(s.Questions(session, "")) > 0 {
 		writeError(w, http.StatusConflict, t.what+" is waiting on your answer: give it, then turn the sandbox off")
 		return
 	}
-	// Not the request's context: a client that hangs up must not leave a half-sent command.
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
 	if err := s.Host.PasteMessage(ctx, t.pane, "/sandbox disable session"); err != nil {
 		writeError(w, http.StatusBadGateway, "could not send the command: "+err.Error())
 		return

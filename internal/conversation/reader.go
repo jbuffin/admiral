@@ -326,6 +326,12 @@ func (r *Reader) SandboxApplied() bool {
 	return ok && d.sandboxed
 }
 
+// ApprovalPending is whether Copilot's transcript shows a permission prompt still open.
+func (r *Reader) ApprovalPending() bool {
+	d, ok := r.h.dec.(*copilotDecoder)
+	return ok && len(d.asking) > 0
+}
+
 // Refresh reads what was added to f since the last call. A file larger than tailStart
 // is read from tailStart before its end the first time, and at most readBudget bytes
 // are read per call. A file that shrank or was replaced starts over and says Reset.

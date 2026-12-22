@@ -98,3 +98,20 @@ func TestLinuxCopilotShipsCarryNoSandboxWarning(t *testing.T) {
 		t.Errorf("Sandbox on Linux = %+v, want nil", got)
 	}
 }
+
+// Hooks a sandbox has stopped leave the pane saying nothing, so the transcript says whether a prompt is open.
+func TestACopilotPermissionPromptReadsAsAwaitingApprovalUntilItCompletes(t *testing.T) {
+	t.Parallel()
+	f, path, _ := sandboxedShip(t, "windows", "")
+	line := func(kind, data string) string {
+		return `{"type":"permission.` + kind + `","id":"p-` + kind + `","timestamp":"2026-01-02T03:04:08.000Z","data":{"requestId":"r1",` + data + `}}` + "\n"
+	}
+	appendTo(t, path, line("requested", `"permissionRequest":{"toolCallId":"a-subagents-call"}`))
+	if !f.svc.ApprovalPending("pilot", "") {
+		t.Error("ApprovalPending = false with a permission prompt open, want true")
+	}
+	appendTo(t, path, line("completed", `"result":{"kind":"approved"}`))
+	if f.svc.ApprovalPending("pilot", "") {
+		t.Error("ApprovalPending = true after the prompt completed, want false")
+	}
+}

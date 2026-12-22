@@ -426,12 +426,31 @@ func (s *Service) livePending(k string) ([]conversation.Item, bool) {
 	return nil, false
 }
 
-// ApprovalPending is whether the app-server of a Codex ship or boat waits on an approval.
+// ApprovalPending is whether a ship or boat waits on an approval: a Codex one as its app-server says, a Copilot one as
+// its events.jsonl does.
 func (s *Service) ApprovalPending(session, crew string) bool {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	o := s.liveObserver(key(session, crew))
-	return o != nil && o.live.Approving()
+	approving := o != nil && o.live.Approving()
+	s.mu.Unlock()
+	return approving || s.transcriptAsking(session, crew)
+}
+
+func (s *Service) transcriptAsking(session, crew string) bool {
+	loc, ok, none := s.locateBoat(session, crew)
+	if !ok || none || loc.harness != "copilot" {
+		return false
+	}
+	f, info, _, err := loc.open(true)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	r := conversation.NewReader(conversation.Options{Harness: loc.harness})
+	if _, err := r.Refresh(f, info); err != nil {
+		return false
+	}
+	return r.ApprovalPending()
 }
 
 // MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.
