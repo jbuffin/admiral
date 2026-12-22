@@ -201,3 +201,48 @@ type Part struct {
 	Data  []byte  `json:"data"`
 	Last  bool    `json:"last,omitempty"`
 }
+
+// OpJoin turns a fresh connection into one pane's stream.
+const OpJoin = "join"
+
+// The events of a join's stream, after which output frames carry JoinStream.
+const (
+	EventScreen        = "screen"
+	EventSize          = "size"
+	EventGone          = "gone"
+	JoinStream  uint32 = 1
+)
+
+// Screen is a pane as it stands where its join's output starts. Screen and Scrollback are styled rows joined by "\n".
+type Screen struct {
+	Event      string      `json:"event"`
+	Screen     string      `json:"screen"`
+	Scrollback string      `json:"scrollback,omitempty"`
+	Cursor     Cursor      `json:"cursor"`
+	Cols       int         `json:"cols"`
+	Rows       int         `json:"rows"`
+	Modes      ScreenModes `json:"modes"`
+}
+
+// Cursor is where the next character goes; X is Cols when a wrap is pending.
+type Cursor struct {
+	X       int  `json:"x"`
+	Y       int  `json:"y"`
+	Visible bool `json:"visible,omitempty"`
+}
+
+// ScreenModes are the terminal modes a viewer has to start in.
+type ScreenModes struct {
+	Alternate         bool `json:"alternate,omitempty"`
+	ApplicationCursor bool `json:"application_cursor,omitempty"`
+	BracketedPaste    bool `json:"bracketed_paste,omitempty"`
+	Mouse             bool `json:"mouse,omitempty"`
+	Focus             bool `json:"focus,omitempty"`
+}
+
+// SizeChange is a joined pane's new size.
+type SizeChange struct {
+	Event string `json:"event"`
+	Cols  int    `json:"cols"`
+	Rows  int    `json:"rows"`
+}

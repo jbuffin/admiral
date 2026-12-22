@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -24,7 +25,7 @@ type Command struct {
 // Process is one pane's program and everything it starts; Write puts bytes into its input.
 type Process interface {
 	io.Writer
-	// Read gives what the pane printed.
+	// Read gives what the pane printed. It may still have output to give after Wait has returned.
 	io.Reader
 	PID() int
 	Resize(sessionhost.Size) error
@@ -42,9 +43,11 @@ type plain struct {
 	cmd   *exec.Cmd
 	tree  *childproc.Tree
 	stdin io.WriteCloser
+	// output is closed by the read that finds its end.
+	output *os.File
 }
 
-// spawnPlain runs a program with a pipe for input and its output discarded. It has no terminal, so on Windows it serves tests only.
+// spawnPlain runs a program with pipes for input and output. It has no terminal, so on Windows it serves tests only.
 func spawnPlain(c Command) (Process, error) {
 	if len(c.Argv) == 0 {
 		return nil, errors.New("sessionhost: a pane needs a command")
@@ -64,11 +67,21 @@ func spawnPlain(c Command) (Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tree.Start(); err != nil {
+	// One pipe of the host's own, not cmd's: Wait would close cmd's before the last output is read.
+	output, printed, err := os.Pipe()
+	if err != nil {
 		_ = stdin.Close()
+		return nil, err
+	}
+	cmd.Stdout, cmd.Stderr = printed, printed
+	err = tree.Start()
+	_ = printed.Close()
+	if err != nil {
+		_ = stdin.Close()
+		_ = output.Close()
 		return nil, fmt.Errorf("sessionhost: the pane's program did not start: %w", err)
 	}
-	return &plain{cmd, tree, stdin}, nil
+	return &plain{cmd, tree, stdin, output}, nil
 }
 
 // resolve looks a bare name up on the pane's PATH; exec.Command would use the host's.
@@ -89,8 +102,13 @@ func resolve(name, path string) (string, error) {
 
 func (p *plain) Write(b []byte) (int, error) { return p.stdin.Write(b) }
 
-// Read gives nothing yet.
-func (p *plain) Read([]byte) (int, error) { return 0, io.EOF }
+func (p *plain) Read(b []byte) (int, error) {
+	n, err := p.output.Read(b)
+	if err != nil {
+		_ = p.output.Close()
+	}
+	return n, err
+}
 
 func (p *plain) PID() int { return p.cmd.Process.Pid }
 

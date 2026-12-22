@@ -408,7 +408,3 @@ func (h *pipeHost) SyncSession(ctx context.Context, name string) error {
 	}
 	return nil
 }
-
-func (h *pipeHost) Join(context.Context, PaneID) (View, error) {
-	return nil, errors.New("sessionhost: the pipe host cannot join a pane yet")
-}
