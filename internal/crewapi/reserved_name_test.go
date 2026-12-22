@@ -2,12 +2,12 @@ package crewapi_test
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestCreateOfAWindowsDeviceNameIsRefusedOnTheNameFieldAndWritesNothing(t *testing.T) {
@@ -177,10 +177,10 @@ func TestKeepMissionRefusesAWindowsDeviceNameItCannotLookUp(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, "fleets", "work", "missions")
 	writeFile(t, filepath.Join(dir, "other.md"), "text")
-	if err := os.Chmod(dir, 0o600); err != nil {
+	if err := testexe.ChmodDir(dir, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	_, err := crewapi.KeepMission(home, "work", "nul", "text")
 	var refused *crewapi.MissionRefusedError
 	if !errors.As(err, &refused) {
