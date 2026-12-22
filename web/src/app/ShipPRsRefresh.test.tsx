@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { MooredPR, PRDetail, Ship } from './api';
 import { SPINNER_MIN_MS } from './busy';
 import { PRTab } from './ShipPRs';
+import { STUDIO } from './testStations';
 
 // The PR header's Refresh now button: its place, spinner, calls and what the tab shows after.
 
@@ -178,4 +179,15 @@ test('an older poll answer landing after a refresh does not put the stale detail
   await settleSpinner();
   expect(screen.getByText('Renamed on GitHub')).toBeTruthy();
   expect(screen.queryByText('Title of 88')).toBeNull();
+});
+
+test("a tap on another station's ship kicks that station's poller and not this station's", async () => {
+  const U90 = pullURL(90);
+  const { calls } = serve({ [U90]: [detail(U90)] });
+  render(<PRTab ship={{ ...ship('rf-remote', U90), station: STUDIO }} />);
+  await screen.findByText('Title of 90');
+  tap();
+  const posts = () => calls.filter((c) => c.method === 'POST').map((c) => c.path);
+  await waitFor(() => expect(posts()).toContain(`/api/v1/stations/${STUDIO}/moored/refresh`));
+  expect(posts()).not.toContain('/api/v1/moored/refresh');
 });

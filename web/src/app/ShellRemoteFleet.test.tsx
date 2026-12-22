@@ -195,3 +195,28 @@ test("sends no fleet_open to a station that is offline when the socket reopens, 
   });
   await vi.waitFor(() => expect(asked()).toBe(before + 1));
 });
+
+const refreshes = (server: ReturnType<typeof stubServer>) => server.sent.filter((r) => r.endsWith('/moored/refresh'));
+
+test("opening Ships on another station's fleet kicks that station's poller and not this station's", async () => {
+  const page = await show('/app/ships');
+  await opened(page.server);
+  await vi.waitFor(() => expect(refreshes(page.server)).toContain(`POST /api/v1/stations/${STUDIO}/moored/refresh`));
+  expect(refreshes(page.server)).not.toContain('POST /api/v1/moored/refresh');
+});
+
+test("switching from this station's fleet to another station's fleet of the same key kicks each station's poller", async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
+  const page = await boot('/app/ships?fleet=zulu');
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+  await vi.waitFor(() => expect(server.count('POST /api/v1/moored/refresh')).toBe(1));
+  expect(refreshes(server)).toEqual(['POST /api/v1/moored/refresh']);
+
+  page.fleets.chooseFleet(AWAY);
+  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.name).toBe('Far harbor'));
+  await vi.waitFor(() => expect(server.count(`POST /api/v1/stations/${STUDIO}/moored/refresh`)).toBe(1));
+  expect(server.count('POST /api/v1/moored/refresh')).toBe(1);
+});

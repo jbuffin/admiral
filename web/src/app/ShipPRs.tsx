@@ -16,6 +16,7 @@ import { FixButton, FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
 import { PRSections } from './PRDetailSections';
 import { MarkReadyButton, MarkReadySheet, type ReadyLine } from './ReadyForReview';
+import { onStation } from './fleetAddress';
 import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 import { riskStation, useRiskGate } from './RiskSheet';
 
@@ -71,7 +72,7 @@ function useDetails(ship: ShipAddress, urls: string[]): { details: Record<string
     };
   }, [who, key, rereads]);
   const refresh = (url: string) => {
-    void call('POST', '/moored/refresh');
+    void call('POST', onStation(ship.station, '/moored/refresh'));
     return readOne(url, () => mounted.current);
   };
   return { details, failed, reread: () => setRereads((n) => n + 1), refresh };
