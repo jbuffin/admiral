@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // Under launchd the setup terminal sees a minimal PATH, so detection also
@@ -93,7 +95,7 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 				continue
 			}
 			p := filepath.Join(dir, name)
-			if !wrapper[p] && executable(p) {
+			if _, ok := childproc.Executable(p); ok && !wrapper[p] {
 				wrapper[p] = true
 				d.Wrappers = append(d.Wrappers, p)
 			}
@@ -125,16 +127,11 @@ func (d Detection) hasIdentity(dir string) bool {
 // Lookup does not follow a symlink.
 func (d Detection) Lookup(name string) (string, bool) {
 	for _, dir := range d.Dirs {
-		if p := filepath.Join(dir, name); executable(p) {
+		if p, ok := childproc.Executable(filepath.Join(dir, name)); ok {
 			return p, true
 		}
 	}
 	return "", false
-}
-
-func executable(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0
 }
 
 // suggestRoots skips every dot-directory, so identity directories are never entered.

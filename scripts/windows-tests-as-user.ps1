@@ -23,7 +23,7 @@ New-Item -ItemType SymbolicLink -Path "$env:TEMP\link-$PID" -Target $env:TEMP | 
 
 foreach ($b in Get-Content "$Root\builds.json" -Raw | ConvertFrom-Json) {
     Set-Location $b.dir
-    & "$Root\bin\$($b.name).test.exe" '-test.short' '-test.v' '-test.paniconexit0' '-test.timeout=10m' 2>&1 |
+    & "$Root\bin\$($b.name).test.exe" '-test.short' '-test.v' '-test.paniconexit0' '-test.timeout=3m' 2>&1 |
         ForEach-Object { "$_" } | Set-Content "$Root\out\$($b.name).log"
     Set-Content "$Root\out\$($b.name).exit" $LASTEXITCODE
     Write-Host "$($b.name): exit $LASTEXITCODE"

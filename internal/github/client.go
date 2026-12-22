@@ -6,14 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jbuffin/admiral/internal/computer"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/moor"
 )
@@ -732,8 +733,7 @@ func FindGh(env []string) (string, error) {
 			if dir == "" {
 				continue
 			}
-			p := filepath.Join(dir, "gh")
-			if info, err := os.Stat(p); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			if p, ok := childproc.Executable(filepath.Join(dir, "gh")); ok {
 				return p, nil
 			}
 		}
