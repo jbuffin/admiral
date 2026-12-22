@@ -1,10 +1,13 @@
 import { expect, test } from './fixtures';
 import type { Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, appendLines, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, viewPanel, viewTab, withFakeGh } from './shell';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { askBoat, boatAskResolved, boatOf, boatReceived, boatSessionId, boatUIServerCalls, chip, launchCrew, launchShip, line, listShips, appendLines, permissionLog, received, releaseBoat, rowLink, seedCodexBoatTranscript, seedFleets, setBoatState, setReason, setState, shipUIServerCalls, typeInPane, viewPanel, viewTab, withFakeGh } from './shell';
 
 const button = (page: Page, name: string) => viewPanel(page).getByRole('button', { name, exact: true });
 const terminalCard = (page: Page) => viewPanel(page).getByText('Answer this in the terminal');
+const hook = (event: string, extra: object) => `copilothook ${event} ${JSON.stringify({ cwd: '.', hook_event_name: event, ...extra })}`;
 
 async function open(page: Page, admiral: { url: string }, ship: Parameters<typeof rowLink>[1]) {
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
@@ -174,7 +177,6 @@ test('a Copilot crew boat\'s question reaches an answer card for that boat, and 
   await admiral.start({ env: withFakeGh(admiral) });
   const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cues: ['bracketedpaste'] });
   setState(admiral, ship, 'working');
-  const hook = (event: string, extra: object) => `copilothook ${event} ${JSON.stringify({ cwd: '.', hook_event_name: event, ...extra })}`;
   const askUser = { toolName: 'ask_user', toolCallId: 'fake-ask-call', toolArgs: {} };
   await launchCrew(admiral, ship, 'scout', 'reviewer', [
     'record',
@@ -203,4 +205,55 @@ test('a Copilot crew boat\'s question reaches an answer card for that boat, and 
   // The boat's observer attached to the boat's own server, for the boat's own session.
   const sid = boatSessionId(admiral, ship, 'scout');
   await expect.poll(() => boatUIServerCalls(admiral, ship, 'scout')).toEqual(expect.arrayContaining(['connect', `session.resume ${sid}`]));
+});
+
+test('a Copilot permission is denied with a reason through the ship\'s ui-server, and no key reaches the pane', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true, copilotEnv: { FAKE_UI_SERVER: 'protocol' } });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const bash = { toolName: 'bash', toolCallId: 'fake-perm-call', toolArgs: {} };
+  const ship = await launchShip(admiral, {
+    fleet: 'zulu',
+    harness: 'copilot',
+    cue: [
+      'record',
+      'events Harbor work is under way.',
+      'wait attached',
+      'pending_permission rm -rf build',
+      hook('notification', { notification_type: 'permission_prompt', title: 'Permission needed', message: 'Copilot wants to run a command' }),
+      'wait answered',
+      hook('postToolUse', bash),
+      '',
+    ].join('\n'),
+  });
+  await open(page, admiral, ship);
+  // Admiral has asked for what was already pending before the prompt exists, so only a pushed event can bring it.
+  await expect.poll(() => shipUIServerCalls(admiral, ship)).toContain('session.permissions.pendingRequests');
+  writeFileSync(join(admiral.home, 'rec', ship.session, 'attached'), '');
+
+  const reason = viewPanel(page).getByRole('textbox', { name: 'Reason for denying (optional)' });
+  await expect(reason).toBeVisible();
+  await expect(viewPanel(page).locator('.approve-input')).toHaveText('rm -rf build');
+  await expect(viewPanel(page).locator('.card-actions').getByRole('button')).toHaveText(['Allow once', 'Deny']);
+
+  const posted = page.waitForResponse((r) => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/answer'));
+  await reason.fill('Keep the build folder; list it instead.');
+  await button(page, 'Deny').tap();
+  const res = await posted;
+  expect(res.status(), await res.text()).toBe(200);
+  expect(await res.json()).toMatchObject({ answered: true, sent: 'server' });
+
+  const answers = shipUIServerCalls(admiral, ship).filter((l) => l.startsWith('{')).map((l) => JSON.parse(l));
+  expect(answers).toEqual([
+    { method: 'session.permissions.handlePendingPermissionRequest', requestId: 'fake-perm-request', result: { kind: 'reject', feedback: 'Keep the build folder; list it instead.' } },
+  ]);
+  expect(permissionLog(admiral, ship).filter((e) => e.ev === 'card')).toEqual([expect.objectContaining({ answer: 'deny', sent: 'server', id: 'fake-perm-request' })]);
+  await expect(button(page, 'Deny')).toHaveCount(0);
+  await expect(reason).toHaveCount(0);
+
+  // The pane is released only after the answer's response, so Admiral's own state write can't land over the hook's.
+  writeFileSync(join(admiral.home, 'rec', ship.session, 'answered'), '');
+  await expect.poll(async () => (await listShips(admiral)).find((s) => s.session === ship.session)?.status).toBe('underway');
+  // Keys arrive in order, so the marker alone means Admiral sent none before it.
+  typeInPane(admiral, ship, 'end-of-input');
+  await expect.poll(() => received(admiral, ship)).toBe('end-of-input');
 });

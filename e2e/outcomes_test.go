@@ -676,8 +676,11 @@ func TestOutcomeUnwritableDirectoryDoesNotStopLaunching(t *testing.T) {
 	_, yInbox := shipPaths(w.record(y.Session))
 	w.touch(y.Session, "go")
 	w.in.waitStatusList(t, y.Session, "anchored")
-	until(t, "the writer tried the anchored ship's queued `ended`, and failed", func() bool {
-		return strings.Contains(w.in.stderrBuf.String(), "e2e: outcome write failed: ended "+y.Session+"\n")
+	// `usage` is queued from its own goroutine, so one not yet written would land after the repair.
+	until(t, "the writer tried the anchored ship's queued `ended` and `usage`, and failed", func() bool {
+		log := w.in.stderrBuf.String()
+		return strings.Contains(log, "e2e: outcome write failed: ended "+y.Session+"\n") &&
+			strings.Contains(log, "e2e: outcome write failed: usage "+y.Session+"\n")
 	})
 
 	if err := os.Remove(blocker); err != nil {
