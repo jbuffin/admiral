@@ -27,7 +27,11 @@ func TestChildThatClosesItsInput(t *testing.T) {
 
 func TestWritingToAProgramThatClosedItsInputIsErrClosed(t *testing.T) {
 	env := map[string]string{closesInput: "1", "SystemRoot": os.Getenv("SystemRoot")}
-	p, err := spawnPlain(Command{Argv: []string{os.Args[0], "-test.run=^TestChildThatClosesItsInput$"}, Dir: t.TempDir(), Env: env})
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := spawnPlain(Command{Argv: []string{self, "-test.run=^TestChildThatClosesItsInput$"}, Dir: t.TempDir(), Env: env})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -158,7 +158,7 @@ A client treats a code it does not know as a plain error with its message. It st
 
 A lost connection, during the handshake or after it, is `ErrHostUnavailable`.
 
-The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. That one bound covers the whole call, the wait behind another call's dial included. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
+The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. That one bound covers the whole call, the wait behind another call's dial included; a call whose bound ends in that wait is also `ErrHostUnavailable`. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
 
 ## Joins
 
@@ -186,7 +186,7 @@ While a pane has a join it counts as viewed:
 
 - A pane that turned on focus reporting (`?1004`) is sent `ESC [ I` when its first viewer joins and `ESC [ O` when its last one leaves, or when it turns reporting on with no viewer.
 
-The host answers the program's terminal queries, joined or not. A client that shows the output in a terminal must not send that terminal's own replies as input. No kitty graphics upload is answered, so no path in a pane's output is ever opened.
+The host answers the program's terminal queries, joined or not. A client that shows the output in a terminal must not send that terminal's own replies as input. The host never opens a path named in a pane's output.
 
 A BEL sets the pane's `bell` option to a new value, which subscribers see as a `change`. In a window with a `crew-name` whose `harness` is `codex`, it also sets the pane's `reason` to `bell` and `state` to `needs_you`, unless the state is already `needs_you` or `idle`.
 

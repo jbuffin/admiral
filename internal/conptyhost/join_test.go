@@ -301,6 +301,8 @@ func TestAPaneReadsDeadThoughSomethingStillHoldsItsOutputOpen(t *testing.T) {
 func TestASlowJoinIsClosedWithLaggedAndThePaneIsStillRead(t *testing.T) {
 	p := newTalker()
 	j := talking(t, p)
+	// Never fired: this viewer reads its lagged event, however slowly the test runs.
+	j.clock(lagWait)
 	slow, _ := j.dial(j.ctx)
 	t.Cleanup(func() { _ = slow.Close() })
 	_ = slow.SetDeadline(time.Now().Add(joinDeadline))
