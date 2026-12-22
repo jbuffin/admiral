@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -207,7 +208,10 @@ func codexFlags() []string {
 	return append(out, "-c", `tui.notification_method="bel"`)
 }
 
-func WriteBundle(dir string) error {
+func WriteBundle(dir string) error { return writeBundle(runtime.GOOS, dir) }
+
+// writeBundle takes the OS whose launch settings it writes.
+func writeBundle(_ string, dir string) error {
 	root := filepath.Join(dir, "harness")
 	files := map[string]any{
 		filepath.Join(root, "claude-settings.json"):      claudeSettings(),
