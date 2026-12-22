@@ -16,7 +16,7 @@ import (
 )
 
 // The fake keeps one LaunchAgent's state in files, and fails as launchd does when a
-// command doesn't fit that state. Shell builtins and /bin/rm only: PATH holds nothing else.
+// command doesn't fit that state. Shell builtins, /bin/rm and /bin/cp only: PATH holds nothing else.
 const fakeLaunchctl = `#!/bin/sh
 echo "$*" >> "$STATE/calls"
 start() {
@@ -28,7 +28,16 @@ start() {
 missing() { echo "Could not find service" >&2; exit 113; }
 case "$1" in
 print)
+	[ -f "$STATE/wrong-domain" ] && { echo "Could not print domain: 125: Domain does not support specified action" >&2; exit 125; }
 	[ "$2" = "$TARGET" ] && [ -f "$STATE/loaded" ] || missing
+	if [ -f "$STATE/draining" ]; then
+		read n < "$STATE/draining"
+		if [ "$n" -gt 1 ]; then
+			echo $((n - 1)) > "$STATE/draining"
+		else
+			/bin/rm -f "$STATE/draining" "$STATE/loaded" "$STATE/running"
+		fi
+	fi
 	;;
 bootstrap)
 	busy=0
@@ -42,9 +51,14 @@ bootstrap)
 	start
 	;;
 bootout)
+	[ -f "$STATE/wrong-domain" ] && { echo "Boot-out failed: 125: Domain does not support specified action" >&2; exit 125; }
 	[ "$2" = "$TARGET" ] && [ -f "$STATE/loaded" ] || { echo "Boot-out failed: 3: No such process" >&2; exit 3; }
 	[ -f "$STATE/bootout-fails" ] && { echo "Boot-out failed: 1: Operation not permitted" >&2; exit 1; }
-	/bin/rm -f "$STATE/loaded" "$STATE/running"
+	if [ -f "$STATE/drain" ]; then
+		/bin/cp "$STATE/drain" "$STATE/draining"
+	else
+		/bin/rm -f "$STATE/loaded" "$STATE/running"
+	fi
 	;;
 kickstart)
 	kill=
@@ -64,6 +78,7 @@ exit 0
 type launchdService struct {
 	t      *testing.T
 	state  string
+	out    bytes.Buffer
 	plist  string
 	domain string
 	target string
@@ -146,8 +161,8 @@ func (s *launchdService) changes() []string {
 
 func (s *launchdService) run(verb string) error {
 	s.t.Helper()
-	var out bytes.Buffer
-	return Service([]string{verb}, IO{Out: &out, Err: &out})
+	s.out.Reset()
+	return Service([]string{verb}, IO{Out: &s.out, Err: &s.out})
 }
 
 func (s *launchdService) mustRun(verb string) {
@@ -241,6 +256,58 @@ func TestServiceOnAMacStopFailsWhenTheAgentStaysLoaded(t *testing.T) {
 	err := s.run("stop")
 	if err == nil || !strings.Contains(err.Error(), "Operation not permitted") {
 		t.Errorf("stop = %v, want launchctl's bootout failure", err)
+	}
+}
+
+// As under sudo, where both calls address a domain that doesn't hold the job.
+func TestServiceOnAMacStopFailsWhenLaunchctlCannotLook(t *testing.T) {
+	s := newLaunchdService(t, "darwin")
+	s.running()
+	s.set("wrong-domain", "")
+	err := s.run("stop")
+	if err == nil || !strings.Contains(err.Error(), "Boot-out failed: 125") {
+		t.Errorf("stop = %v, want launchctl's bootout failure", err)
+	}
+	if strings.Contains(s.out.String(), "stop done") {
+		t.Errorf("stop claimed success: %q", s.out.String())
+	}
+}
+
+func TestServiceOnAMacStopWaitsForTheAgentToDrain(t *testing.T) {
+	s := newLaunchdService(t, "darwin")
+	s.running()
+	s.set("drain", "3\n")
+	s.mustRun("stop")
+	if s.has("loaded") {
+		t.Error("stop returned while the job was still draining")
+	}
+}
+
+func TestServiceOnAMacStopFailsWhenTheAgentNeverDrains(t *testing.T) {
+	s := newLaunchdService(t, "darwin")
+	s.running()
+	s.set("drain", "1000\n")
+	err := s.run("stop")
+	if err == nil || !strings.Contains(err.Error(), "still loaded") {
+		t.Errorf("stop = %v, want it to say the job is still loaded", err)
+	}
+	if strings.Contains(s.out.String(), "stop done") {
+		t.Errorf("stop claimed success: %q", s.out.String())
+	}
+}
+
+// As after an interrupted stop: the job is gone between looking and kickstarting.
+func TestServiceOnAMacStartAndRestartLoadAnAgentThatVanishes(t *testing.T) {
+	for _, verb := range []string{"start", "restart"} {
+		t.Run(verb, func(t *testing.T) {
+			s := newLaunchdService(t, "darwin")
+			s.running()
+			s.set("draining", "1\n")
+			s.mustRun(verb)
+			if !s.has("running") {
+				t.Errorf("the job is not running after %s: calls = %q", verb, s.changes())
+			}
+		})
 	}
 }
 

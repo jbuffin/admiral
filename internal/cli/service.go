@@ -165,14 +165,28 @@ func stopAgent() error {
 		if try > 0 {
 			serviceSleep(time.Second)
 		}
-		if _, loaded := launchctl("print", target); loaded != nil {
+		out, look := launchctl("print", target)
+		if jobNotFound(look) {
 			return nil
+		}
+		if look != nil {
+			// Any other failure says nothing about the job, so report why it couldn't be stopped.
+			if err == nil {
+				msg, err = out, look
+			}
+			return fmt.Errorf("launchctl bootout: %v: %s", err, msg)
 		}
 	}
 	if err != nil {
 		return fmt.Errorf("launchctl bootout: %v: %s", err, msg)
 	}
 	return fmt.Errorf("launchctl bootout: %s is still loaded", target)
+}
+
+// jobNotFound reports launchctl's exit 113, "Could not find specified service".
+func jobNotFound(err error) bool {
+	var exit *exec.ExitError
+	return errors.As(err, &exit) && exit.ExitCode() == 113
 }
 
 func startAgent(restart bool) error {
@@ -194,7 +208,12 @@ func startAgent(restart bool) error {
 	if restart {
 		args = []string{"kickstart", "-k", target}
 	}
-	if msg, err := launchctl(args...); err != nil {
+	msg, err := launchctl(args...)
+	if jobNotFound(err) {
+		// It was still draining when we looked, and is gone now.
+		return bootstrapAgent(plist)
+	}
+	if err != nil {
 		return fmt.Errorf("launchctl kickstart: %v: %s", err, msg)
 	}
 	return nil
