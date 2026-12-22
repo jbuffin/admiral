@@ -1,0 +1,24 @@
+name: Supersede
+
+# A newer push to a PR cancels its older CI, Linux and macOS runs. Those workflows
+# don't cancel their own: scripts/cancel-superseded-runs.sh says why.
+on:
+  pull_request:
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  cancel-superseded:
+    # A fork's token cannot cancel runs.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh scripts/cancel-superseded-runs.sh "$PR" "$BRANCH"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}

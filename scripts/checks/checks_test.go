@@ -337,6 +337,13 @@ var checkCases = []check{
 			"node_modules/vite/node_modules/fsevents")},
 	},
 	{
+		name:  "workflow-cancel-in-progress",
+		hint:  "let supersede.yml cancel older runs; cancel-in-progress can cancel the run GitHub reads a required check from, which blocks the merge",
+		bad:   map[string]string{".github/workflows/a.yml": "concurrency:\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"},
+		want:  ".github/workflows/a.yml:2:",
+		clean: map[string]string{".github/workflows/a.yml": "# no cancel-in-progress: true here\nconcurrency:\n  cancel-in-progress: false\n"},
+	},
+	{
 		name: "gofmt",
 		hint: "run gofmt -w on these files",
 		bad:  map[string]string{"internal/a b.go": "package a\n\nfunc f( ) {}\n"},
