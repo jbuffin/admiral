@@ -31,12 +31,14 @@ func TestOnlyAWindowsElevatedTokenOrAMacRootUserCountsAsElevated(t *testing.T) {
 func TestAnElevatedRunIsRefusedAndToldWhatToDoInstead(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {""}, {"--listen", "127.0.0.1:7420"}, {"--no-such-flag"}, {"serve"},
-		{"setup"}, {"ships"}, {"nonsense"},
+		{"setup"}, {"doctor"}, {"ships"}, {"nonsense"},
 		{"hook", "PreToolUse"}, {"guard", "pretooluse"}, {"ship-note"}, {"statusline"},
 		{"mcp"}, {"mcp-probe"}, {"codex-pane"}, {"copilot-pane"},
 		{"service"}, {"service", "install"}, {"service", "uninstall"}, {"service", "status"},
 		// With another argument, --version starts the server.
 		{"--version", "extra"},
+		// Both start the server: --listen takes --help as its address, and flags end at "".
+		{"--listen", "--help"}, {"", "--help"},
 		// Help after -- belongs to the command being run.
 		{"lock", "r", "--", "cmd", "--help"},
 	} {
@@ -45,9 +47,9 @@ func TestAnElevatedRunIsRefusedAndToldWhatToDoInstead(t *testing.T) {
 			t.Errorf("admiral %q ran elevated", args)
 			continue
 		}
-		msg := strings.ToLower(err.Error())
-		if !strings.Contains(msg, "normal terminal") || !strings.Contains(msg, "admiral service start") {
-			t.Errorf("admiral %q refused with %q, want it to name a normal terminal and admiral service start", args, err)
+		msg := err.Error()
+		if !strings.Contains(msg, "Admiral runs as you, not as administrator: open a normal terminal") || !strings.Contains(msg, "admiral service start") {
+			t.Errorf("admiral %q refused with %q, want the message that names a normal terminal and admiral service start", args, err)
 		}
 	}
 }

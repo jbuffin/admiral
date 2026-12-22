@@ -53,8 +53,8 @@ func runElevated(t *testing.T, args ...string) (code int, stdout, stderr string)
 }
 
 func refused(stderr string) bool {
-	msg := strings.ToLower(stderr)
-	return strings.Contains(msg, "normal terminal") && strings.Contains(msg, "admiral service start")
+	return strings.Contains(stderr, "Admiral runs as you, not as administrator: open a normal terminal") &&
+		strings.Contains(stderr, "admiral service start")
 }
 
 func TestAnElevatedAdmiralExitsWithTheRefusal(t *testing.T) {
@@ -86,7 +86,7 @@ func TestAnElevatedAdmiralExitsWithTheRefusal(t *testing.T) {
 	}
 }
 
-// A harness blocks the tool call on exit 2 alone; any other code lets it through.
+// Exit 2 is how a PreToolUse hook blocks a call in Claude Code.
 func TestAnElevatedToolCallHookBlocksTheCall(t *testing.T) {
 	for _, args := range [][]string{
 		{"guard", "pretooluse"}, {"hook", "PreToolUse"}, {"hook", "preToolUse"},

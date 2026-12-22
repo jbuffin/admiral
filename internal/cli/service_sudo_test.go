@@ -19,6 +19,14 @@ func underSudo(t *testing.T, sudoUID string) *launchdService {
 	serviceEUID = func() int { return 0 }
 	t.Cleanup(func() { serviceEUID = prev })
 	t.Setenv("SUDO_UID", sudoUID)
+	engineer, prevHome := os.Getenv("HOME"), serviceHomeOf
+	serviceHomeOf = func(uid string) (string, error) {
+		if uid != sudoUID {
+			return "", errors.New("unknown user " + uid)
+		}
+		return engineer, nil
+	}
+	t.Cleanup(func() { serviceHomeOf = prevHome })
 	return s
 }
 
@@ -41,31 +49,37 @@ func TestServiceUnderSudoActsOnTheEngineersAgentOrSaysWhatToRun(t *testing.T) {
 		{"stop", (*launchdService).running, func(s *launchdService) bool { return !s.has("loaded") }},
 		{"restart", (*launchdService).running, func(s *launchdService) bool { return s.starts() == "2" }},
 	} {
-		t.Run(c.verb, func(t *testing.T) {
-			s := underSudo(t, uid)
-			s.domain = "gui/" + uid
-			s.target = s.domain + "/" + ServiceLabel
-			t.Setenv("DOMAIN", s.domain)
-			t.Setenv("TARGET", s.target)
-			c.arm(s)
-			err := s.run(c.verb)
-			wantNoAdmiralHome(t)
-			if err != nil {
-				if !strings.Contains(err.Error(), "admiral service "+c.verb) {
-					t.Errorf("%s = %v, want it done, or an error saying what to run", c.verb, err)
+		// `sudo -H` and `sudo -i` swap HOME for root's.
+		for _, sudo := range []string{"sudo", "sudo -H"} {
+			t.Run(sudo+" "+c.verb, func(t *testing.T) {
+				s := underSudo(t, uid)
+				s.domain = "gui/" + uid
+				s.target = s.domain + "/" + ServiceLabel
+				t.Setenv("DOMAIN", s.domain)
+				t.Setenv("TARGET", s.target)
+				c.arm(s)
+				if sudo == "sudo -H" {
+					t.Setenv("HOME", t.TempDir())
 				}
-				s.wantChanges()
-				return
-			}
-			if !c.did(s) {
-				t.Errorf("%s reported success without doing it: calls = %q", c.verb, s.changes())
-			}
-			for _, call := range s.changes() {
-				if !strings.Contains(call, s.domain) {
-					t.Errorf("%s acted outside the engineer's domain: %q", c.verb, call)
+				err := s.run(c.verb)
+				wantNoAdmiralHome(t)
+				if err != nil {
+					if !strings.Contains(err.Error(), "admiral service "+c.verb) {
+						t.Errorf("%s = %v, want it done, or an error saying what to run", c.verb, err)
+					}
+					s.wantChanges()
+					return
 				}
-			}
-		})
+				if !c.did(s) {
+					t.Errorf("%s reported success without doing it: calls = %q", c.verb, s.changes())
+				}
+				for _, call := range s.changes() {
+					if !strings.Contains(call, s.domain) {
+						t.Errorf("%s acted outside the engineer's domain: %q", c.verb, call)
+					}
+				}
+			})
+		}
 	}
 }
 

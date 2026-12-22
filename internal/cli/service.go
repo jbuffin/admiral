@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -31,6 +32,15 @@ var serviceSleep = time.Sleep
 
 // serviceEUID is who the service commands run as; tests replace it to stand in for sudo.
 var serviceEUID = os.Geteuid
+
+// serviceHomeOf finds a user's home, which under `sudo -H` is not $HOME; tests replace it.
+var serviceHomeOf = func(uid string) (string, error) {
+	u, err := user.LookupId(uid)
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
+}
 
 // fallbackPathFor is what ships inherit when the login shell's PATH can't be read;
 // launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
