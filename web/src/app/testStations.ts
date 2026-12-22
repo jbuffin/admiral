@@ -48,6 +48,7 @@ export function stubStations(paired: Record<string, string | { name: string; onl
 
 /** A WebSocket the test drives; `sent` holds what the page sent on it. */
 export class FakeSocket {
+  static OPEN = 1;
   static all: FakeSocket[] = [];
   /** The sockets of the ships list, and those of a terminal. */
   static ships = () => FakeSocket.all.filter((s) => !/bridge/.test(s.url));

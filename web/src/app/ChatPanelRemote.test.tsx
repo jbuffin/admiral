@@ -1,4 +1,4 @@
-// The chat of another station's fleet: what only that station can do is disabled, and a local fleet's is as before.
+// The chat of another station's fleet: AdmiralBot's terminal opens through that station, what only it can do is disabled, and a local fleet's is as before.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, test, vi } from 'vitest';
@@ -6,6 +6,23 @@ import type { Surface } from './surfaces';
 import { askedStudio, AWAY, boot, FakeSocket, fleet, GONE, OFFLINE_LINE, reachedStudio, settled, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
 import { SELF, ship } from './testStations';
 import type { InboxItem } from './inbox';
+
+// xterm needs a real canvas; the sockets are what these tests look at, and `typed` stands for the person's keys.
+const term = vi.hoisted(() => ({ typed: (_: string) => {} }));
+vi.mock('../terminal', () => ({
+  createTerminal: async () => ({
+    setStdin() {},
+    fit: () => undefined,
+    dispose() {},
+    text: () => '',
+    onData: (fn: (data: string) => void) => (term.typed = fn),
+    size: () => ({ cols: 80, rows: 24 }),
+    join() {},
+    follow() {},
+    write() {},
+    focus() {},
+  }),
+}));
 
 afterEach(stopAll);
 
@@ -49,36 +66,106 @@ test('keeps AdmiralBot settings off on a remote fleet whose config cannot be rea
   for (const line of document.querySelectorAll('.chat-off p')) expect(line.textContent?.trim()).not.toBe('');
 });
 
-test("disables Open terminal on a remote fleet's chat", async () => {
+const FAR_BRIDGE = `/ws/v1/stations/${STUDIO}/chat/zulu/bridge`;
+const farBridges = () => FakeSocket.bridges().filter((s) => new URL(s.url).pathname === FAR_BRIDGE);
+const terminalPath = `/app/chat/${encodeURIComponent(AWAY)}/terminal`;
+
+test("opens AdmiralBot's terminal on a remote fleet's chat through that station", async () => {
   const page = await show(remote);
   await heading('Far harbor');
   const open = await screen.findByRole('button', { name: 'Open terminal' });
-  expect(isDisabled(open)).toBe(true);
+  expect(isDisabled(open)).toBe(false);
   fireEvent.click(open);
-  await reason();
-  expect(page.router.loc.value.path).toBe('/app/chat');
-  expect(FakeSocket.bridges()).toHaveLength(0);
+  expect(page.router.loc.value.path).toBe(terminalPath);
+  await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
+  expect(FakeSocket.bridges()).toHaveLength(1);
 });
 
-test('disables the Open terminal menu item on a phone', async () => {
+test("opens AdmiralBot's terminal from the Open terminal menu item on a phone", async () => {
   const page = await show(remote, { phone: true });
   await heading('Far harbor');
   await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
   fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   const item = await screen.findByRole('menuitem', { name: 'Open terminal' });
-  expect(isDisabled(item)).toBe(true);
+  expect(isDisabled(item)).toBe(false);
   fireEvent.click(item);
-  await reason();
-  expect(page.router.loc.value.path).toBe('/app/chat');
-  expect(FakeSocket.bridges()).toHaveLength(0);
+  expect(page.router.loc.value.path).toBe(terminalPath);
+  await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
+  expect(FakeSocket.bridges()).toHaveLength(1);
 });
 
-test("shows the conversation, not the terminal, at a remote fleet's terminal address", async () => {
-  const page = await show(`/app/chat/${encodeURIComponent(AWAY)}/terminal?fleet=${AWAY}`);
+test("keeps a remote fleet's terminal address on the terminal, and types into that station's AdmiralBot", async () => {
+  const page = await show(`${terminalPath}?fleet=${AWAY}`);
   await heading('Far harbor');
-  await vi.waitFor(() => expect(page.router.loc.value.path).toBe('/app/chat'));
+  await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
+  const bridge = farBridges()[0]!;
+  act(() => {
+    bridge.onopen?.();
+    bridge.receive({ type: 'join', api: 1, size: { cols: 80, rows: 24 }, ship: { state: 'underway' } });
+  });
+  await vi.waitFor(() => expect(bridge.sent).toContainEqual({ type: 'join', api: 1, cols: 80, rows: 24 }));
+  act(() => term.typed('hail'));
+  await vi.waitFor(() => expect(bridge.sent).toContainEqual({ type: 'input', data: 'hail' }));
+  expect(page.router.loc.value.path).toBe(terminalPath);
+  expect(screen.queryByRole('textbox', { name: 'Message AdmiralBot' })).toBeNull();
+});
+
+test('Back to chat on a remote fleet\'s terminal returns to its conversation', async () => {
+  const page = await show(`${terminalPath}?fleet=${AWAY}`);
+  fireEvent.click(await screen.findByRole('button', { name: 'Back to chat' }));
+  expect(page.router.loc.value.path).toBe('/app/chat');
   expect(await screen.findByRole('textbox', { name: 'Message AdmiralBot' })).toBeTruthy();
-  expect(FakeSocket.bridges()).toHaveLength(0);
+});
+
+test('closes the terminal for the offline line when the station drops, and opens none while it is offline', async () => {
+  const page = await show(`${terminalPath}?fleet=${AWAY}`);
+  await vi.waitFor(() => expect(farBridges()).toHaveLength(1));
+  const bridge = farBridges()[0]!;
+  const closed = vi.fn();
+  bridge.close = closed;
+  await act(async () => {
+    page.link.offline.value = GONE;
+  });
+  expect(await screen.findByText(OFFLINE_LINE)).toBeTruthy();
+  expect(closed).toHaveBeenCalled();
+  expect(FakeSocket.bridges()).toHaveLength(1);
+});
+
+describe("a station that cannot carry AdmiralBot's terminal", () => {
+  const lacking = (server: ReturnType<typeof stubServer>) => (server.stations = [studio({ missing: ['fleet-chat-bridge'] })]);
+
+  test('disables Open terminal with the needs-update reason, and opens no socket', async () => {
+    const page = await show(remote, { setup: lacking });
+    await heading('Far harbor');
+    const open = await screen.findByRole('button', { name: 'Open terminal' });
+    await vi.waitFor(() => expect(isDisabled(open)).toBe(true));
+    fireEvent.click(open);
+    await vi.waitFor(() => expect(screen.getByText('Studio needs an update for this')).toBeTruthy());
+    expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+    expect(page.router.loc.value.path).toBe('/app/chat');
+    expect(FakeSocket.bridges()).toHaveLength(0);
+  });
+
+  test('disables the Open terminal menu item on a phone the same way', async () => {
+    const page = await show(remote, { phone: true, setup: lacking });
+    await heading('Far harbor');
+    await screen.findByRole('textbox', { name: 'Message AdmiralBot' });
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    const item = await screen.findByRole('menuitem', { name: 'Open terminal' });
+    await vi.waitFor(() => expect(isDisabled(item)).toBe(true));
+    fireEvent.click(item);
+    await vi.waitFor(() => expect(screen.getByText('Studio needs an update for this')).toBeTruthy());
+    expect(page.router.loc.value.path).toBe('/app/chat');
+    expect(FakeSocket.bridges()).toHaveLength(0);
+  });
+
+  test("shows the conversation, not the terminal, at its terminal address", async () => {
+    const page = await show(`${terminalPath}?fleet=${AWAY}`, { setup: lacking });
+    await heading('Far harbor');
+    await vi.waitFor(() => expect(page.router.loc.value.path).toBe('/app/chat'));
+    expect(await screen.findByRole('textbox', { name: 'Message AdmiralBot' })).toBeTruthy();
+    expect(FakeSocket.bridges()).toHaveLength(0);
+  });
 });
 
 test('asks nothing of any fleet and offers no message box until the station list answers', async () => {
@@ -236,6 +323,11 @@ test("a Following card on a remote fleet's chat links the campaign in that fleet
 });
 
 describe('a local fleet', () => {
+  test('opens its terminal on the local bridge socket', async () => {
+    await show('/app/chat/zulu/terminal?fleet=zulu');
+    await vi.waitFor(() => expect(FakeSocket.bridges().map((s) => new URL(s.url).pathname)).toEqual(['/ws/v1/bridge/_chat-zulu']));
+  });
+
   test('goes to its AdmiralBot settings', async () => {
     const page = await show('/app/chat?fleet=zulu', {
       setup: (server) => (server.local = [fleet('zulu', 'Westwind', { chat: chatOff })]),
