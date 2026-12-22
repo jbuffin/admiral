@@ -1,11 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
@@ -56,6 +58,11 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 		}
 	}
 	skip = append(append([]string{}, skip...), d.Identity...)
+	// Nothing is inside a folder that isn't there, and a dangling link would otherwise skip every folder.
+	skip = slices.DeleteFunc(skip, func(id string) bool {
+		_, err := os.Stat(id)
+		return errors.Is(err, fs.ErrNotExist)
+	})
 	inside := func(p string) bool {
 		for _, id := range skip {
 			// A folder that can't be resolved is skipped too.

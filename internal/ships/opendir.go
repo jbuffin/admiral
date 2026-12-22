@@ -2,7 +2,6 @@ package ships
 
 import (
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -102,7 +101,13 @@ func (s *Service) openDir(dir string, panes []string, head string) string {
 		return dir
 	}
 	own := resolved(dir)
-	counts := func(i int) bool { return i > 0 && real[i] != "" && real[i] != own }
+	counts := func(i int) bool {
+		if i == 0 || real[i] == "" {
+			return false
+		}
+		same, err := pathid.Same(real[i], own)
+		return err != nil || !same
+	}
 	for _, pane := range panes {
 		p, deepest := resolved(pane), -1
 		for i, root := range real {
@@ -140,5 +145,6 @@ func resolved(path string) string {
 }
 
 func inside(root, path string) bool {
-	return root != "" && (path == root || strings.HasPrefix(path, root+string(filepath.Separator)))
+	in, err := pathid.Inside(path, root)
+	return err == nil && in
 }
