@@ -26,6 +26,7 @@ func TestWindowsAJunctionIntoTheHomeIsSeenAsTheHome(t *testing.T) {
 	for _, p := range []string{
 		filepath.Join(junction, "inbox", "_admiral", "p.json"),
 		filepath.Join(junction, "reports", "beta.json"),
+		filepath.Join(junction, "reports", "alpha.json"),
 		filepath.Join(home, "reports", "beta.json"),
 		filepath.Join(home, "inbox", "*", "x.json"),
 		filepath.Join(home, "inbox", "_ADMIRAL", "x.json"),
@@ -35,7 +36,7 @@ func TestWindowsAJunctionIntoTheHomeIsSeenAsTheHome(t *testing.T) {
 		}
 	}
 	for _, p := range []string{
-		filepath.Join(junction, "reports", "alpha.json"),
+		filepath.Join(home, "reports", "alpha.json"),
 		filepath.Join(home, "inbox", "alpha", "note.md"),
 		filepath.Join(dir, "elsewhere", "note.md"),
 	} {
@@ -45,8 +46,8 @@ func TestWindowsAJunctionIntoTheHomeIsSeenAsTheHome(t *testing.T) {
 	}
 }
 
-// Copilot's write request is how a Windows path reaches the ship's own files on a running ship.
-func TestWindowsAWriteRuleReachesTheShipsOwnReportThroughAJunction(t *testing.T) {
+// A junction outside the home can be pointed elsewhere, so a write rule through it answers nothing.
+func TestWindowsAWriteRuleThroughAJunctionIsNotTheShipsOwn(t *testing.T) {
 	dir := t.TempDir()
 	home, junction := filepath.Join(dir, "adm"), filepath.Join(dir, "junction")
 	if err := os.MkdirAll(filepath.Join(home, "reports"), 0o700); err != nil {
@@ -55,8 +56,11 @@ func TestWindowsAWriteRuleReachesTheShipsOwnReportThroughAJunction(t *testing.T)
 	if out, err := exec.Command("cmd", "/c", "mklink", "/J", junction, home).CombinedOutput(); err != nil {
 		t.Fatalf("cannot create a junction: %v: %s", err, out)
 	}
-	for name, want := range map[string]bool{"alpha.json": true, "beta.json": false} {
-		file := filepath.Join(junction, "reports", name)
+	for file, want := range map[string]bool{
+		filepath.Join(home, "reports", "alpha.json"):     true,
+		filepath.Join(junction, "reports", "alpha.json"): false,
+		filepath.Join(junction, "reports", "beta.json"):  false,
+	} {
 		p := writePrompt("write("+file+")", file)
 		if _, ok := matchIn(t, p, home, "alpha"); ok != want {
 			t.Errorf("%s: matched %v, want %v", file, ok, want)

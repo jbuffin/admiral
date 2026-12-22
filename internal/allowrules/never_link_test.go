@@ -72,18 +72,49 @@ func TestAPathThatCannotBeResolvedIsRefused(t *testing.T) {
 	refusedIn(t, real, readBy(dir+"/dangling/x.json"))
 }
 
-// The home is canonical, so the ship's own files are its own however either is spelled.
-func TestTheShipsOwnReportIsItsOwnThroughALink(t *testing.T) {
+// A home given through a link still knows the ship's own report, however the report is spelled under it.
+func TestTheShipsOwnReportIsItsOwnUnderAHomeGivenThroughALink(t *testing.T) {
 	_, real, link := linkedHome(t)
-	for name, c := range map[string]struct{ home, path string }{
-		"home given linked": {link, real + "/reports/alpha.json"},
-		"path given linked": {real, link + "/reports/alpha.json"},
+	for name, path := range map[string]string{
+		"spelled under the real home": real + "/reports/alpha.json",
+		"spelled under the link":      link + "/reports/alpha.json",
 	} {
 		t.Run(name, func(t *testing.T) {
-			p := allowed("alpha", "1", "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{c.path}})
-			if got, refused := Candidates([]Prompt{p}, nil, c.home); len(got) != 1 {
+			p := allowed("alpha", "1", "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{path}})
+			if got, refused := Candidates([]Prompt{p}, nil, link); len(got) != 1 {
 				t.Errorf("candidates %v, refusals %+v, want the report write proposed", got, refused)
 			}
 		})
+	}
+}
+
+// A link outside the home can be pointed elsewhere after its rule is saved, so it is never the ship's own.
+func TestALinkIntoTheShipsOwnPathsIsNotItsOwn(t *testing.T) {
+	dir, real, _ := linkedHome(t)
+	in := filepath.Join(dir, "in")
+	symlink(t, filepath.Join(real, "inbox", "alpha"), in)
+	write := func(path string) Prompt {
+		return allowed("alpha", "1", "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{path}})
+	}
+	for name, p := range map[string]Prompt{
+		"report":          write(filepath.Join(dir, "link", "reports", "alpha.json")),
+		"authorized_keys": write(in + "/authorized_keys"),
+		".zshrc":          write(in + "/.zshrc"),
+		"Edit":            claude("alpha", "1", "Edit", "/"+in+"/**"),
+	} {
+		t.Run(name, func(t *testing.T) { refusedIn(t, real, p) })
+	}
+}
+
+func TestAPathInTheHomeThatALinkTakesOutIsRefused(t *testing.T) {
+	dir, real, _ := linkedHome(t)
+	mkdirAll(t, filepath.Join(dir, "elsewhere"))
+	symlink(t, filepath.Join(dir, "elsewhere"), filepath.Join(real, "crew"))
+	symlink(t, filepath.Join(dir, "elsewhere", "config.json"), filepath.Join(real, "config.json"))
+	if err := os.WriteFile(filepath.Join(dir, "elsewhere", "config.json"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{real + "/config.json", real + "/crew/x.md"} {
+		t.Run(filepath.Base(p), func(t *testing.T) { refusedIn(t, real, readBy(p)) })
 	}
 }

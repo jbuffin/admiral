@@ -269,45 +269,66 @@ const (
 	admiralOther              // anything else in Admiral's home, its proposals included
 )
 
+// admiralPath refuses a path that is in Admiral's home as spelled or as it resolves, unless both are the ship's own:
+// a link outside the home can be pointed elsewhere after its rule is saved, and one inside it can lead out.
 func admiralPath(p string, at place) admiralPlace {
 	if at.home == "" || !filepath.IsAbs(p) {
 		return notAdmiral
 	}
 	// A path that can't be resolved can't be shown to lie outside the home, so it is refused.
-	inside, err := pathid.Inside(p, at.home)
+	home, err := pathid.Resolve(at.home)
 	if err != nil {
 		return admiralOther
 	}
-	if !inside {
+	inside, err := pathid.Inside(p, home)
+	if err != nil {
+		return admiralOther
+	}
+	spelled, under := below(at.home, p)
+	if !under {
+		spelled, under = below(home, p)
+	}
+	if !inside && !under {
 		return notAdmiral
 	}
-	home, homeErr := pathid.Resolve(at.home)
-	real, realErr := pathid.Resolve(p)
-	if homeErr != nil || realErr != nil {
+	// below cleans a ".." by spelling, which says nothing about where one after a link leads.
+	if !inside || !under || strings.Contains(p, "..") {
+		return admiralOther
+	}
+	real, err := pathid.Resolve(p)
+	if err != nil {
 		return admiralOther
 	}
 	// Inside can know the home by file identity under a spelling Rel doesn't, such as another letter case on a Mac.
-	rel, err := filepath.Rel(home, real)
-	if err != nil || !filepath.IsLocal(rel) {
-		return admiralOther
+	if rel, ok := below(home, real); ok && ownFile(spelled, at.ship) && ownFile(rel, at.ship) {
+		return admiralOwn
 	}
+	return admiralOther
+}
+
+// below is p relative to root by spelling alone, and whether it stays inside.
+func below(root, p string) (string, bool) {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+// ownFile is whether rel, a path below Admiral's home, is the ship's report or in its inbox.
+func ownFile(rel, ship string) bool {
 	parts := strings.Split(filepath.ToSlash(rel), "/")
 	// A glob in the segment that picks the ship or the Admiral session could match any of them.
 	for _, seg := range parts[:min(len(parts), 2)] {
 		if strings.ContainsAny(seg, "*?[") {
-			return admiralOther
+			return false
 		}
 	}
 	// Segments compare folded: a case-insensitive disk finds inbox/_ADMIRAL at inbox/_admiral.
 	switch {
-	case at.ship == "" || len(parts) < 2:
-	case len(parts) == 2 && strings.EqualFold(parts[0], "reports") && strings.EqualFold(parts[1], at.ship+".json"):
-		return admiralOwn
-	case len(parts) >= 3 && strings.EqualFold(parts[0], "inbox") && strings.EqualFold(parts[1], at.ship) &&
-		!strings.EqualFold(parts[1], "_admiral"):
-		return admiralOwn
+	case ship == "" || len(parts) < 2:
+		return false
+	case len(parts) == 2:
+		return strings.EqualFold(parts[0], "reports") && strings.EqualFold(parts[1], ship+".json")
 	}
-	return admiralOther
+	return strings.EqualFold(parts[0], "inbox") && strings.EqualFold(parts[1], ship) && !strings.EqualFold(parts[1], "_admiral")
 }
 
 // refusePath refuses a file rule's path unless it stays in the worktree or in the ship's own report and inbox paths.
