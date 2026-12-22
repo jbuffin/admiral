@@ -34,6 +34,7 @@ type Detection struct {
 	Wrappers  []string
 	Identity  []string // ~/.claude*, ~/.codex*, ~/.copilot* entries
 	Suggested []string // folders under ~ that hold git checkouts
+	goos      string   // whose file-name rules the wrappers follow
 }
 
 var harnessNames = []string{"claude", "codex", "copilot"}

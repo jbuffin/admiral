@@ -23,3 +23,17 @@ func TestExecutableTakesAWindowsExtensionWhereThereIsNoExecuteBit(t *testing.T) 
 		t.Errorf("Executable(notes) = %q, true; want a file with no extension refused", got)
 	}
 }
+
+func TestExecutableRefusesAnExtensionOutsidePATHEXT(t *testing.T) {
+	t.Setenv("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+	dir := t.TempDir()
+	for _, name := range []string{"claude.json", "claude.ps1"} {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := Executable(path); ok {
+			t.Errorf("Executable(%s) = %q, true; want it refused", name, got)
+		}
+	}
+}
