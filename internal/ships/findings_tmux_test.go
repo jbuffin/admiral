@@ -163,6 +163,7 @@ func TestAScoutThatLeavesNoFindingsOrAnEmptyFileEndsFailedWithItsReportUntouched
 
 func TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff(t *testing.T) {
 	t.Parallel()
+	needFifo(t)
 	r := scoutRig(t, false)
 	if err := mkfifo(r.findingsPath(), 0o600); err != nil {
 		t.Fatal(err)

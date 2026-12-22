@@ -239,6 +239,9 @@ func TestAnUnsafeRefIsNotReadAndTheNextValidOneIs(t *testing.T) {
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if c.name == "a FIFO" {
+				needFifo(t)
+			}
 			r := newDraftRig(t)
 			c.write(t, r.refOf("saltpaw"))
 			r.endTurn(t, "saltpaw")

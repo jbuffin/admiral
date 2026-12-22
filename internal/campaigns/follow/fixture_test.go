@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,7 +13,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -325,7 +325,9 @@ func (g *fakeGH) hold(key string) *gate {
 	// read and write, so that neither this open nor the script's waits for another end
 	fifo := func(suffix string) *os.File {
 		t.Helper()
-		if err := syscall.Mkfifo(base+suffix, 0o600); err != nil {
+		if err := mkfifo(base+suffix, 0o600); errors.Is(err, errors.ErrUnsupported) {
+			t.Skip("no fifo here:", err)
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		f, err := os.OpenFile(base+suffix, os.O_RDWR, 0)

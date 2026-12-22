@@ -2,9 +2,9 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 	"time"
 
@@ -16,7 +16,9 @@ func TestAWriteWhoseClientSucceededIsNotFailedByAHeldPipe(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	hold := filepath.Join(dir, "hold")
-	if err := syscall.Mkfifo(hold, 0o600); err != nil {
+	if err := mkfifo(hold, 0o600); errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("no fifo here:", err)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	tmux := filepath.Join(dir, "tmux")

@@ -2,6 +2,7 @@
 package follow
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -184,7 +185,9 @@ func ghAlive(t *testing.T, g *fakeGH) (gone func() bool) {
 	t.Helper()
 	dir := t.TempDir()
 	pipe := filepath.Join(dir, "alive")
-	if err := syscall.Mkfifo(pipe, 0o600); err != nil {
+	if err := mkfifo(pipe, 0o600); errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("no fifo here:", err)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	fd, err := syscall.Open(pipe, syscall.O_RDONLY|syscall.O_NONBLOCK, 0)

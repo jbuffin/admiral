@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -182,7 +183,9 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	var gate string
 	w, alpha, bravo := twoFleetWorld(t, func(w *world) {
 		gate = filepath.Join(w.root, "station-gate")
-		if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		if err := mkfifo(gate, 0o600); errors.Is(err, errors.ErrUnsupported) {
+			w.t.Skip("no fifo here:", err)
+		} else if err != nil {
 			w.t.Fatal(err)
 		}
 		w.extra = append(w.extra, "ADMIRAL_E2E_STATION_GATE="+gate)
