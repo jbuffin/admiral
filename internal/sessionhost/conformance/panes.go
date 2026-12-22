@@ -4,6 +4,7 @@ import (
 	"errors"
 	"maps"
 	"reflect"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -93,14 +94,19 @@ func panes(t *testing.T, factory Factory, bot string) {
 			t.Errorf("the crew boat's crew-transcript = %q, want %q", got, windows)
 		}
 
-		paths := []string{"/h/First Last/a.jsonl", "/h/First Last/b.jsonl"}
+		// Only a path with a drive is absolute on Windows.
+		root := "/h/"
+		if runtime.GOOS == "windows" {
+			root = `C:\h\`
+		}
+		paths := []string{root + "First Last/a.jsonl", root + "First Last/b.jsonl"}
 		r.set(sessionhost.PaneTarget(s.pane), set("rollouts", sessionhost.AppendRollout(sessionhost.AppendRollout("", paths[0]), paths[1])))
 		raw, err := r.h.ReadOption(r.ctx, sessionhost.PaneTarget(s.pane), "rollouts")
 		if got := sessionhost.ParseRollouts(raw); err != nil || !slices.Equal(got, paths) {
 			t.Errorf("rollouts read back = %q, %v; want %q", got, err, paths)
 		}
 
-		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}, {Name: "codey", Harness: "codex", Path: "/h/100% %20/c.jsonl"}}
+		boats := []sessionhost.ClosedBoat{{Name: "scout", Harness: "codex", Path: paths[0]}, {Name: "codey", Harness: "codex", Path: root + "100% %20/c.jsonl"}}
 		r.set(sessionhost.SessionTarget(s.name), set(sessionhost.OptClosedCrew, sessionhost.AppendClosed("", boats)))
 		sessions, err := r.h.ReadSessions(r.ctx)
 		i := slices.IndexFunc(sessions, func(ss sessionhost.Session) bool { return ss.Name == s.name })

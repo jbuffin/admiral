@@ -44,7 +44,7 @@ type MemberRefusedError struct{ Msg string }
 func (e *MemberRefusedError) Error() string { return e.Msg }
 
 func safeKey(key string) bool {
-	return key != "" && filepath.IsLocal(key) && !strings.ContainsRune(key, filepath.Separator)
+	return key != "" && filepath.IsLocal(key) && !strings.ContainsAny(key, "/"+string(filepath.Separator))
 }
 
 type scopePlan struct {

@@ -3,6 +3,7 @@ package relay_test
 // An action on another station's ship or Inbox item is carried to the station that owns it.
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -417,7 +418,14 @@ func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
 			// A limit already spent: only a route with the longer one gets an answer.
 			h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{&relay.Relay{Self: selfID, Stations: stations,
 				MergeGuard: func(next http.Handler) http.Handler { return next },
-				Timeout:    time.Nanosecond}}}).Handler()
+				Timeout:    time.Nanosecond,
+				// A coarse timer can let a nanosecond outlast the call, so that limit is already past.
+				Deadline: func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+					if d == time.Nanosecond {
+						return context.WithDeadline(ctx, time.Time{})
+					}
+					return context.WithTimeout(ctx, d)
+				}}}}).Handler()
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(testCtx(t), r.method, under(aID, r.rest), strings.NewReader(`{}`)))
 			want := http.StatusGatewayTimeout

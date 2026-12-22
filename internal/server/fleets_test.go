@@ -155,7 +155,7 @@ func TestFleetSave_EachFieldShowsInTheConfigViewRightAway(t *testing.T) {
 	if w.CloneRoot == nil || *w.CloneRoot != testexe.Abs("/srv/clones") {
 		t.Errorf(testexe.Abs("clone_root = %v, want /srv/clones"), w.CloneRoot)
 	}
-	if len(w.SearchRoots) != 2 || w.SearchRoots[1] != testexe.Abs("/srv/other") || !strings.HasSuffix(w.SearchRoots[0], "/code") {
+	if len(w.SearchRoots) != 2 || w.SearchRoots[1] != testexe.Abs("/srv/other") || !strings.HasSuffix(filepath.ToSlash(w.SearchRoots[0]), "/code") {
 		t.Errorf(testexe.Abs("search_roots = %v, want [<home>/code /srv/other]"), w.SearchRoots)
 	}
 	if !strings.Contains(f.file(), `"~/code"`) {
@@ -189,7 +189,7 @@ func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 	want := strings.ReplaceAll(fleetsFixture, testexe.Abs(`"/srv/work"`), testexe.Abs(`"/srv/new"`))
 	want = strings.ReplaceAll(want, testexe.Abs(`"/srv/work/clones"`), testexe.Abs(`"/srv/new/clones"`))
 	var got, exp any
-	if err := json.Unmarshal([]byte(f.file()), &got); err != nil {
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(f.file(), `\\`, "/")), &got); err != nil {
 		t.Fatalf("config.json is not JSON after the save: %v", err)
 	}
 	_ = json.Unmarshal([]byte(want), &exp)
@@ -271,7 +271,7 @@ func TestConfigView_FleetsCarryOwnersAndTheStoredCloneRoot(t *testing.T) {
 	if got := strings.Join(w.Owners, ","); got != "acme" {
 		t.Errorf("work owners = %v, want [acme]", w.Owners)
 	}
-	if w.CloneRoot == nil || *w.CloneRoot != testexe.Abs("/srv/work/clones") {
+	if w.CloneRoot == nil || filepath.ToSlash(*w.CloneRoot) != filepath.ToSlash(testexe.Abs("/srv/work/clones")) {
 		t.Errorf(testexe.Abs("work clone_root = %v, want /srv/work/clones"), w.CloneRoot)
 	}
 	h := f.fleet("home")
@@ -327,7 +327,7 @@ func TestFleetSave_AFieldLeftOutStaysAsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := cfg.Fleets["work"]
-	if strings.Join(w.Owners, ",") != "x" || strings.Join(w.SearchRoots, ",") != testexe.Abs("/srv/work") ||
+	if strings.Join(w.Owners, ",") != "x" || filepath.ToSlash(strings.Join(w.SearchRoots, ",")) != filepath.ToSlash(testexe.Abs("/srv/work")) ||
 		w.Color != "#112233" || w.CloneRoot != testexe.Abs("/srv/work/clones") {
 		t.Errorf("work in config.json = %+v, want only owners changed", w)
 	}

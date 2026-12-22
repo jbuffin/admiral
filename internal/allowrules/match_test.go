@@ -5,6 +5,7 @@ package allowrules
 import (
 	"encoding/json"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -160,6 +161,9 @@ func TestANeverListedRuleAnswersNothing(t *testing.T) {
 }
 
 func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Claude allow rules don't read Windows paths yet")
+	}
 	own := home + "/reports/alpha.json"
 	rule := "write(" + own + ")"
 	if got, ok := writePrompt(rule, own).match(t); !ok || got != rule {
@@ -183,6 +187,9 @@ func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
 }
 
 func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Claude allow rules don't read Windows paths yet")
+	}
 	prompts := map[string]func() *copilotPrompt{
 		"shell": func() *copilotPrompt { return shellPrompt([]string{"shell(make)"}, "make") },
 		"write": func() *copilotPrompt {

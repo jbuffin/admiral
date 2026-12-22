@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -854,11 +855,11 @@ func TestAppendNoteMakesTheCrewDirectoryAndFileWithPrivateModes(t *testing.T) {
 		t.Errorf("file = %q", got)
 	}
 	for _, p := range []string{f.crewDir(), filepath.Join(f.memDir(), "bosun", "repos", "acme")} {
-		if fi, _ := os.Stat(p); fi.Mode().Perm() != 0o700 {
+		if fi, _ := os.Stat(p); testexe.ModeBits() && fi.Mode().Perm() != 0o700 {
 			t.Errorf("%s mode = %v, want 0700", p, fi.Mode().Perm())
 		}
 	}
-	if fi, _ := os.Stat(path); fi.Mode().Perm() != 0o600 {
+	if fi, _ := os.Stat(path); testexe.ModeBits() && fi.Mode().Perm() != 0o600 {
 		t.Errorf("file mode = %v, want 0600", fi.Mode().Perm())
 	}
 }

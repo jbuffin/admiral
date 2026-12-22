@@ -2,6 +2,7 @@ package crewapi_test
 
 import (
 	"errors"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"os"
 	"path/filepath"
 	"sync"
@@ -23,7 +24,7 @@ func TestKeepMissionCreatesTheMissionsDirectoryAndWritesTheTextOnce(t *testing.T
 		t.Errorf("sweep.md = %q (%v)", b, err)
 	}
 	for _, d := range []string{filepath.Join(home, "fleets"), filepath.Join(home, "fleets", "work"), dir} {
-		if fi, err := os.Stat(d); err != nil || fi.Mode().Perm() != 0o700 {
+		if fi, err := os.Stat(d); err != nil || testexe.ModeBits() && fi.Mode().Perm() != 0o700 {
 			t.Errorf("%s = %v (%v), want mode 0700", d, fi, err)
 		}
 	}

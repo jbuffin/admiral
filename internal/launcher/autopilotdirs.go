@@ -133,7 +133,7 @@ func (c ArgsContext) expand(dir string) string {
 	return dir
 }
 
-func rooted(p string) bool { return filepath.IsAbs(p) || strings.HasPrefix(p, "/") }
+func rooted(p string) bool { return filepath.IsAbs(p) || strings.HasPrefix(filepath.ToSlash(p), "/") }
 
 // plainPath refuses what another spelling could reach: relative, uncleaned, UNC and device paths,
 // and the names Windows rewrites (a trailing dot or space, a stream suffix).

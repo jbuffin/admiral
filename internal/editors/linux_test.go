@@ -30,7 +30,7 @@ func TestVSCodeIsFoundOnLinuxByItsCodeCommandOrItsInstallFolders(t *testing.T) {
 				}
 				return "", exec.ErrNotFound
 			},
-			isDir: func(p string) bool { return p == c.there },
+			isDir: func(p string) bool { return p == filepath.FromSlash(c.there) },
 			home:  home,
 		}
 		if got := installedOnLinux(d); got != c.want {

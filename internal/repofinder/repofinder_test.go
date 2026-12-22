@@ -149,10 +149,10 @@ func TestCloneRoot(t *testing.T) {
 	for _, c := range []struct{ name, cloneRoot, want string }{
 		{"unset: the first search root", "", testexe.Abs("/srv/first")},
 		{"an absolute path is kept", testexe.Abs("/srv/clones"), testexe.Abs("/srv/clones")},
-		{"~/ is the home directory", "~/code/clones", "/home/me/code/clones"},
+		{"~/ is the home directory", "~/code/clones", filepath.Join(testexe.Abs("/srv/me"), "code", "clones")},
 		{"a trailing slash is cleaned", testexe.Abs("/srv/clones/"), testexe.Abs("/srv/clones")},
 	} {
-		if got := repofinder.CloneRoot(c.cloneRoot, roots, "/home/me"); got != c.want {
+		if got := repofinder.CloneRoot(c.cloneRoot, roots, testexe.Abs("/srv/me")); got != c.want {
 			t.Errorf("%s: CloneRoot(%q) = %q, want %q", c.name, c.cloneRoot, got, c.want)
 		}
 	}

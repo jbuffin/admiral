@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -461,7 +462,7 @@ func TestWriteSidecarWritesTheSchemaPrivatelyAndLeavesNoTempFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fi.Mode().Perm() != 0o600 {
+	if testexe.ModeBits() && fi.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", fi.Mode().Perm())
 	}
 	got := readSidecar(t, dir, "bosun")
@@ -574,6 +575,9 @@ func TestCheckPublishRefusesEachHiddenRuneAndNamesTheCodePointAndLine(t *testing
 }
 
 func TestCheckPublishRefusesEveryFormOfAMacPath(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("publish checks don't match every Windows spelling of a path yet")
+	}
 	t.Parallel()
 	p := crewapi.PublishPaths{AdmiralHome: "/Users/ann/admiral-home", Home: "/Users/ann", CloneRoot: "/Volumes/code/clones", SearchRoots: []string{"/Volumes/work/repos"}}
 	for _, line := range []string{

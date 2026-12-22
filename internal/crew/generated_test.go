@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -160,6 +161,9 @@ func TestOnlyLowercaseMDFilesAreMembers(t *testing.T) {
 }
 
 func TestNonUTF8FileNameIsSkippedSilently(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names are UTF-16, so none is invalid UTF-8")
+	}
 	dir := layerDir(t, "repo", map[string]any{"keep.md": memberText("keep", "scribe", "", "Body.")})
 	if err := os.WriteFile(filepath.Join(dir, "bad\xff.md"), []byte("garbage\n"), 0o644); err != nil {
 		t.Skipf("file system refuses non-UTF-8 names: %v", err)

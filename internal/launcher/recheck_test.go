@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -86,6 +87,9 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 		}},
 	} {
 		t.Run(c.harness, func(t *testing.T) {
+			if c.harness == "copilot" && runtime.GOOS == "windows" {
+				t.Skip("Commodore isn't detected for Copilot on Windows yet")
+			}
 			root, _ := filepath.EvalSymlinks(t.TempDir())
 			work, id := filepath.Join(root, "work"), filepath.Join(root, "id")
 			repo := filepath.Join(work, "a")

@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -645,6 +646,9 @@ func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing
 					}
 				}
 				return false
+			}
+			if runtime.GOOS == "windows" && strings.Contains(c.want, "/home/sam/") {
+				t.Skip("Homebrew isn't looked for under a Windows home")
 			}
 			got, ok := FindBrew(look, exists)
 			if got != c.want || ok != c.wantOkay {

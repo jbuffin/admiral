@@ -3,6 +3,8 @@ package ships_test
 import (
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/testexe"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -24,10 +26,11 @@ func TestACopilotBoatHasAConversationFromItsLaunchRecord(t *testing.T) {
 	go h.Run(ctx)
 	<-h.Ready()
 	dir := t.TempDir()
+	sessions := filepath.ToSlash(testexe.Abs("/srv/x")) + "/session-state/"
 	if _, err := h.StartSession(ctx, sessionhost.SessionSpec{Name: "pilot", Dir: dir, Argv: []string{"copilot"}, Options: [][2]string{{"name", "pilot"}}}); err != nil {
 		t.Fatal(err)
 	}
-	record := "1700000000000000000 launch /x/session-state/" + own + "/events.jsonl"
+	record := "1700000000000000000 launch " + sessions + own + "/events.jsonl"
 	boats := []struct {
 		name, harness, record, started string
 		hook                           string
@@ -35,10 +38,10 @@ func TestACopilotBoatHasAConversationFromItsLaunchRecord(t *testing.T) {
 	}{
 		{"bound", "copilot", record, own, "", true},
 		{"strayed", "copilot", record, other, "", false},
-		{"strayed-hooked", "copilot", record, other, "/x/session-state/" + own + "/events.jsonl", false},
+		{"strayed-hooked", "copilot", record, other, sessions + own + "/events.jsonl", false},
 		{"unrecorded", "copilot", "", own, "", false},
-		{"unrecorded-hooked", "copilot", "", own, "/x/session-state/" + own + "/events.jsonl", true},
-		{"startup", "copilot", "1700000000000000000 startup /x/session-state/" + own + "/events.jsonl", own, "", false},
+		{"unrecorded-hooked", "copilot", "", own, sessions + own + "/events.jsonl", true},
+		{"startup", "copilot", "1700000000000000000 startup " + sessions + own + "/events.jsonl", own, "", false},
 		{"claude", "claude", record, own, "", false},
 	}
 	for _, b := range boats {

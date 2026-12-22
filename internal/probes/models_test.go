@@ -74,8 +74,9 @@ func TestRunReturnsWhileAModelListingIsStillRunning(t *testing.T) {
 	r := probes.New(home(t), pass("x"))
 	r.SetModelLister(l)
 	returned := make(chan struct{})
+	fleet := fleetOf(versionScript(t), "9.1.0")
 	go func() {
-		_, _ = r.Run(context.Background(), fleetOf(versionScript(t), "9.1.0"), "claude")
+		_, _ = r.Run(context.Background(), fleet, "claude")
 		close(returned)
 	}()
 	select {

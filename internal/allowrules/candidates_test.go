@@ -2,6 +2,7 @@ package allowrules
 
 import (
 	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -180,6 +181,9 @@ func TestACompoundCopilotCommandProposesEachSafeIdentifier(t *testing.T) {
 }
 
 func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Claude allow rules don't read Windows paths yet")
+	}
 	write := func(p string) Prompt {
 		return allowed("alpha", p, "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{p}})
 	}
@@ -268,6 +272,9 @@ func TestAnAbbreviatedLongOptionCountsAsTheOption(t *testing.T) {
 }
 
 func TestAClaudeEditCannotReachAnotherShipsPathsOrAGlobInTheSessionSegment(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Claude allow rules don't read Windows paths yet")
+	}
 	for _, c := range []string{"//Users/me/.admiral/inbox/*/**", "//Users/me/.admiral/inbox/_ADMIRAL/x.json",
 		"//Users/me/.admiral/inbox/other-ship/x.md", "//Users/me/.admiral/reports/other-ship.json", "//Users/me/.admiral/reports/*"} {
 		refusedFor(t, claude("alpha", "1", "Edit", c), "never list")

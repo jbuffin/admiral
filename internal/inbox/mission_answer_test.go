@@ -2,6 +2,7 @@ package inbox_test
 
 import (
 	"fmt"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,7 +54,7 @@ func TestKeepingAMissionWritesItsTextByteForByteToTheFleetsMissionsDirectory(t *
 			if b, err := os.ReadFile(filepath.Join(r.home, "fleets", "work", "missions", "sweep.md")); err != nil || string(b) != text {
 				t.Errorf("sweep.md = %q (%v), want %q", b, err, text)
 			}
-			if fi, err := os.Stat(r.missionsDir()); err != nil || fi.Mode().Perm() != 0o700 {
+			if fi, err := os.Stat(r.missionsDir()); err != nil || testexe.ModeBits() && fi.Mode().Perm() != 0o700 {
 				t.Errorf("missions dir = %v (%v), want mode 0700", fi, err)
 			}
 			if entries, _ := os.ReadDir(r.missionsDir()); len(entries) != 1 {

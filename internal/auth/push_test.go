@@ -2,6 +2,7 @@ package auth_test
 
 import (
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -332,7 +333,7 @@ func TestSubscriptionsSurviveARestartAndStayOutOfTheDeviceList(t *testing.T) {
 	if rec.Code != 200 || containsAny(rec.Body.String(), sub.Auth(), sub.P256dh()) {
 		t.Fatalf("the device list leaks the subscription's keys or is not served: %d %s", rec.Code, rec.Body)
 	}
-	if fi, err := os.Stat(filepath.Join(home, "devices.json")); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(filepath.Join(home, "devices.json")); err != nil || testexe.ModeBits() && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("devices.json: %v %v, want mode 0600 (it holds auth secrets)", fi, err)
 	}
 }

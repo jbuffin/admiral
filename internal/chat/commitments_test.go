@@ -430,7 +430,7 @@ func TestANilOrderSeamRefusesInsteadOfPanicking(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	home := t.TempDir()
-	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + home + `"],"claude":{"executable":"` + testexe.Program() + `"}}}}`))
+	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + filepath.ToSlash(home) + `"],"claude":{"executable":"` + testexe.Program() + `"}}}}`))
 	(&Service{Home: home, Config: func() *config.Config { return cfg }, Ships: func() []ships.Ship { return nil }}).Routes(mux)
 	spec := fmt.Sprintf(`{"harness":"claude","dir":%q,"text":"x","skill":{"kind":"none"},"source":"tracker","order_id":"T-1","autopilot":true}`, home)
 	body := `{"text":"w","trigger":{"kind":"none"},"action":"launch","launch":` + spec + `}`

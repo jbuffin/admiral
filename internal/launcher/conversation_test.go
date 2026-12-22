@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"path/filepath"
 	"regexp"
 	"testing"
 	"time"
@@ -39,7 +40,7 @@ func TestConversationAnchor(t *testing.T) {
 		if len(flags) != 2 || flags[0] != "--session-id" || !uuidShape.MatchString(flags[1]) {
 			t.Fatalf("%s: flags = %q, want --session-id and a version 4 uuid", c.name, flags)
 		}
-		want := [][2]string{{"transcript", "1700000000000000000 launch " + cfgDir + "/projects/-work-a/" + flags[1] + ".jsonl"}}
+		want := [][2]string{{"transcript", "1700000000000000000 launch " + filepath.Join(cfgDir, "projects", "-work-a", flags[1]+".jsonl")}}
 		if len(pane) != 1 || pane[0] != want[0] {
 			t.Errorf("%s: pane options = %q, want %q", c.name, pane, want)
 		}
@@ -56,7 +57,7 @@ func TestConversationAnchorResumesTheGivenConversation(t *testing.T) {
 	if len(flags) != 2 || flags[0] != "--resume" || flags[1] != id {
 		t.Errorf("flags = %q, want --resume %s and no --session-id", flags, id)
 	}
-	want := [][2]string{{"transcript", "1700000000000000000 launch " + cfgDir + "/projects/-work-a/" + id + ".jsonl"}}
+	want := [][2]string{{"transcript", "1700000000000000000 launch " + filepath.Join(cfgDir, "projects", "-work-a", id+".jsonl")}}
 	if len(pane) != 1 || pane[0] != want[0] {
 		t.Errorf("pane options = %q, want %q", pane, want)
 	}
