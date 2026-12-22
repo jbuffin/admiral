@@ -5,10 +5,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
-
-	"github.com/jbuffin/admiral/internal/childproc"
 )
 
 // The default fleet colors, in order: designs/tokens.json fleet.sequence.
@@ -109,27 +108,24 @@ func expandEnvValue(key, v string) string {
 	return strings.Join(parts, string(os.PathListSeparator))
 }
 
-// resolveExecutable looks a bare name up on the fleet's PATH if it sets one, else on Admiral's.
-func resolveExecutable(exe string, env map[string]string) (string, bool) {
-	if filepath.IsAbs(exe) {
-		return childproc.Executable(exe)
+// findExecutable looks a bare name up on the fleet's PATH if it sets one, else on Admiral's.
+func findExecutable(exe string, env map[string]string) (string, error) {
+	own := func(name string) string {
+		if v, ok := env[name]; ok {
+			return v
+		}
+		return os.Getenv(name)
 	}
-	if strings.ContainsRune(exe, filepath.Separator) {
+	return lookHarness(runtime.GOOS, exe, own("PATH"), own("PATHEXT"), nil)
+}
+
+// resolveExecutable gives back exe as configured when nothing usable is found, so a later install is.
+func resolveExecutable(exe string, env map[string]string) (string, bool) {
+	p, err := findExecutable(exe, env)
+	if err != nil {
 		return exe, false
 	}
-	path, ok := env["PATH"]
-	if !ok {
-		path = os.Getenv("PATH")
-	}
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) { // a relative entry would resolve against whatever the cwd is
-			continue
-		}
-		if p, ok := childproc.Executable(filepath.Join(dir, exe)); ok {
-			return p, true
-		}
-	}
-	return exe, false
+	return p, true
 }
 
 var identityVars = map[string]struct{ env, dir string }{

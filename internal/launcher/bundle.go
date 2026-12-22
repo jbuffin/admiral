@@ -207,21 +207,6 @@ func codexFlags() []string {
 	return append(out, "-c", `tui.notification_method="bel"`)
 }
 
-// The link is replaced at every start, so it follows a rebuilt or moved binary.
-func LinkBinary(dir, exe string) error {
-	bin := filepath.Join(dir, "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		return err
-	}
-	link := filepath.Join(bin, "admiral")
-	tmp := link + ".new"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(exe, tmp); err != nil {
-		return err
-	}
-	return os.Rename(tmp, link)
-}
-
 func WriteBundle(dir string) error {
 	root := filepath.Join(dir, "harness")
 	files := map[string]any{

@@ -3,6 +3,7 @@ package launcher
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 
@@ -76,5 +77,48 @@ func TestStartKeepsASymlinkOffWindows(t *testing.T) {
 	}
 	if got, err := os.Readlink(filepath.Join(home, "bin", "admiral")); err != nil || got != exe {
 		t.Errorf("bin/admiral points at %q, %v; want %s", got, err, exe)
+	}
+}
+
+func TestWindowsStartLeavesTheRunningAdmiralExeAndNamesWhatItCannotInstall(t *testing.T) {
+	home := t.TempDir()
+	if err := linkBinary("windows", home, fakeAdmiral(t, "one"), os.Link); err != nil {
+		t.Fatal(err)
+	}
+	never := func(string, string) error { return syscall.Errno(17) }
+	if err := linkBinary("windows", home, filepath.Join(home, "bin", "admiral.exe"), never); err != nil {
+		t.Errorf("start from bin/admiral.exe itself: %v", err)
+	}
+	installed(t, home, "one")
+	err := linkBinary("windows", home, filepath.Join(home, "gone.exe"), never)
+	if err == nil || !strings.Contains(err.Error(), "admiral.exe") || !strings.Contains(err.Error(), "gone.exe") {
+		t.Errorf("err = %v; want the file and the reason", err)
+	}
+	installed(t, home, "one")
+}
+
+func TestWindowsStartRemovesOnlyItsOwnReplacedBinaries(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ours := "admiral.exe.old-0123456789abcdef"
+	others := []string{"admiral.exe.old", "admiral.exe.old-mine", ours + ".bak"}
+	for _, name := range append([]string{ours}, others...) {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := linkBinary("windows", home, fakeAdmiral(t, "one"), os.Link); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(bin, ours)); !os.IsNotExist(err) {
+		t.Errorf("%s is still there: %v", ours, err)
+	}
+	for _, name := range others {
+		if _, err := os.Stat(filepath.Join(bin, name)); err != nil {
+			t.Errorf("%s was removed: %v", name, err)
+		}
 	}
 }

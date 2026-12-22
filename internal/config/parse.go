@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -133,22 +134,7 @@ func (h Harness) Environ() []string { return overlayEnv(h.Env) }
 
 func (f Fleet) Environ() []string { return overlayEnv(f.Env) }
 
-func overlayEnv(own map[string]string) []string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			env[k] = v
-		}
-	}
-	for k, v := range own {
-		env[k] = v
-	}
-	out := make([]string, 0, len(env))
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	return out
-}
+func overlayEnv(own map[string]string) []string { return mergeEnv(runtime.GOOS, os.Environ(), own) }
 
 // dockOrder is the prototype's order, whatever the file's.
 var dockOrder = []string{"claude", "copilot", "codex"}
@@ -580,7 +566,15 @@ func envMap(path string, raw json.RawMessage) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		env[m.key] = expandEnvValue(m.key, v)
+		key := m.key
+		if runtime.GOOS == "windows" && strings.EqualFold(key, "PATH") {
+			// One variable in any spelling; PATH itself wins over the others.
+			if _, set := env["PATH"]; set && key != "PATH" {
+				continue
+			}
+			key = "PATH"
+		}
+		env[key] = expandEnvValue(key, v)
 	}
 	return env, nil
 }
