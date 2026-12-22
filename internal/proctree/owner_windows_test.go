@@ -34,8 +34,11 @@ func TestHelperListens(t *testing.T) {
 	}
 	fmt.Printf("port %d\n", ln.Addr().(*net.TCPAddr).Port)
 	go func() {
+		var held []net.Conn // a collected connection closes and leaves the table
 		for {
-			if _, err := ln.Accept(); err != nil {
+			c, err := ln.Accept()
+			held = append(held, c)
+			if err != nil {
 				return
 			}
 			fmt.Println("accepted")

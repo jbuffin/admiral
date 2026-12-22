@@ -30,6 +30,7 @@ func TestTheAcceptingProcessDecidesWhoseConnectionItIs(t *testing.T) {
 	paneProcess := proctree.PaneProcess{PID: pane, Created: born[pane]}
 	notOwned := []proctree.Owner{proctree.OwnerOther, proctree.OwnerUnknown}
 	owned, unknown := []proctree.Owner{proctree.OwnerPane}, []proctree.Owner{proctree.OwnerUnknown}
+	foreign := []proctree.Owner{proctree.OwnerOther} // a whole chain that never meets the pane
 
 	for name, c := range map[string]struct {
 		rows   []proctree.TCPRow
@@ -47,8 +48,8 @@ func TestTheAcceptingProcessDecidesWhoseConnectionItIs(t *testing.T) {
 		"the listener and the client's end are the pane's": {rows: append([]proctree.TCPRow{
 			{Local: listen, Remote: ap("0.0.0.0:0"), PID: pane},
 			{Local: dialed, Remote: listen, PID: pane},
-		}, accepted(other)...), pane: paneProcess, want: notOwned},
-		"an unrelated process":            {rows: accepted(other), pane: paneProcess, want: notOwned},
+		}, accepted(other)...), pane: paneProcess, want: foreign},
+		"an unrelated process":            {rows: accepted(other), pane: paneProcess, want: foreign},
 		"the pane's PID, another process": {rows: accepted(pane), pane: proctree.PaneProcess{PID: pane, Created: t0.Add(time.Hour)}, want: notOwned},
 		"no row":                          {pane: paneProcess, want: unknown},
 		"only another client's row": {rows: []proctree.TCPRow{{Local: listen, Remote: ap("127.0.0.1:50001"), PID: server}},

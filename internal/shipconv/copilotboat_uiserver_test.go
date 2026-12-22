@@ -262,9 +262,8 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 		{"only the ship's pane process listens", noProcess, os.Getpid(), false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if !c.dialed && runtime.GOOS == "windows" {
-				t.Skip("Windows can't tell whose server this is without the pane's creation time, so it dials to read")
-			}
+			// This host gives no creation time, so Windows can't tell whose server it is and dials it to read.
+			dialed := c.dialed || runtime.GOOS == "windows"
 			f := newFixture(t)
 			f.svc.owns = nil // the real check, over the pids the host gives
 			h := f.boatHost()
@@ -277,7 +276,7 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 
 			sub.sendOpenBoat("mate")
 			sub.opened("pilot")
-			if c.dialed {
+			if dialed {
 				if _, ok := srv.accepted(5 * time.Second); !ok {
 					t.Fatal("the boat's own --ui-server was never dialed")
 				}

@@ -3,6 +3,7 @@ package shipconv
 // A ship whose --ui-server Admiral can't judge: its conversation is read live and nothing is answered.
 
 import (
+	"net"
 	"net/netip"
 	"testing"
 	"time"
@@ -46,5 +47,42 @@ func TestCopilotUIServerNobodyCanJudgeIsReadAndGivesNoAnswerHandle(t *testing.T)
 				t.Errorf("a server nobody can judge gave an answer handle: %+v", h)
 			}
 		})
+	}
+}
+
+func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
+	r := newRuledShip(t, "shell(go test)")
+	r.f.svc.owns = ownedBy(proctree.OwnerUnknown)
+	r.start(t)
+	peer := r.dialed(t)
+	sub := dial(t, serve(t, r.f))
+	sub.send("conversation_open", "pilot")
+	sub.opened("pilot")
+
+	peer.asks("req-1", nil, "go test")
+	peer.settle(sub, "asked")
+	_, page, _ := r.f.get("pilot", "")
+	for _, it := range page.Items {
+		if h, ok := r.f.svc.OpenHandleOfItem("pilot", it.ID); ok {
+			t.Errorf("item %s of a server nobody can judge gave an answer handle: %+v", it.ID, h)
+		}
+	}
+	// The terminal's answer is reported by the goroutine that applies rules, after anything it sent for this prompt.
+	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
+	wantTerminalCall(t, r.terminal)
+
+	// The client reads this end of file after its own writes, so what is left to read is all it sent.
+	if err := peer.c.(*net.TCPConn).CloseWrite(); err != nil {
+		t.Fatal(err)
+	}
+	for m := peer.read(); m != nil; m = peer.read() {
+		if m["method"] == permissionCall {
+			t.Errorf("a rule answered a server nobody can judge: %v", m)
+		}
+	}
+	select {
+	case card := <-r.cards:
+		t.Errorf("a card says the prompt was answered: %+v", card)
+	default:
 	}
 }
