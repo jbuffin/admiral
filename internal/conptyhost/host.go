@@ -40,7 +40,10 @@ func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 		var op string
 		_ = json.Unmarshal(msg["op"], &op)
 		var id *uint64
-		_ = json.Unmarshal(msg["id"], &id)
+		// A type error leaves id pointing at 0.
+		if json.Unmarshal(msg["id"], &id) != nil {
+			id = nil
+		}
 		var reply any
 		switch {
 		case !greeted && op != pipeproto.OpHello:

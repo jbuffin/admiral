@@ -139,3 +139,22 @@ func TestTheHostStopsServingWhenItsContextEnds(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestTheHostRefusesARequestWithoutANumericID(t *testing.T) {
+	c := serve(t)
+	exchange(t, c, `{"op":"hello","protocol":1,"version":"v"}`)
+	for name, send := range map[string]string{
+		"a string":   `{"id":"abc","op":"x"}`,
+		"negative":   `{"id":-1,"op":"x"}`,
+		"a fraction": `{"id":1.5,"op":"x"}`,
+		"null":       `{"id":null,"op":"x"}`,
+		"no id":      `{"op":"x"}`,
+		"ID":         `{"ID":4,"op":"x"}`,
+	} {
+		got := exchange(t, c, send)
+		failure, _ := got["error"].(map[string]any)
+		if _, echoed := got["id"]; echoed || failure["code"] != "bad_request" {
+			t.Errorf("%s: reply = %v, want bad_request with no id", name, got)
+		}
+	}
+}

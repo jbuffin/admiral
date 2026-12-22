@@ -62,7 +62,7 @@ The reply echoes the `id`:
 - An operation's own fields sit flat beside `id` and `op`, in requests and replies. `id`, `op` and `error` are reserved: no operation may use one of them for a field.
 - A reply for an id the client no longer waits for is dropped.
 
-This protocol has no operations besides `hello`, which is sent once.
+No operation besides `hello` is built yet. A second `hello` gets `bad_request`.
 
 ## Errors
 
@@ -74,7 +74,7 @@ An error reply carries `error` in place of a result:
 
 A request the host cannot give an id to is refused without one.
 
-| Code | Meaning | The client gives | Sent by a protocol 1 host |
+| Code | Meaning | The client gives | Sent yet |
 | --- | --- | --- | --- |
 | `no_session` | no session has that name | `ErrNoSession` | no |
 | `pane_gone` | no such pane | `ErrPaneGone` | no |
