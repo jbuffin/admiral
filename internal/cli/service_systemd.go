@@ -72,6 +72,8 @@ After=network-online.target
 ExecStart=` + unitQuote(s.Program, true) + `
 Restart=on-failure
 RestartSec=2
+# Admiral's tmux server, and the ships in it, must outlive the service.
+KillMode=process
 ` + env.String() + `StandardOutput=append:` + s.Log + `
 StandardError=append:` + s.Log + `
 

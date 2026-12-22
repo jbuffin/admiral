@@ -68,7 +68,7 @@ func TestServiceOnLinuxInstallWritesASystemdUserUnitAndStartsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no unit at the XDG config path: %v", err)
 	}
-	for _, want := range []string{"[Service]", "Restart=on-failure", "ExecStart=", "WantedBy=default.target", `Environment="PATH=`, `Environment="ADMIRAL_HOME=`, "append:"} {
+	for _, want := range []string{"[Service]", "Restart=on-failure", "KillMode=process", "ExecStart=", "WantedBy=default.target", `Environment="PATH=`, `Environment="ADMIRAL_HOME=`, "append:"} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
