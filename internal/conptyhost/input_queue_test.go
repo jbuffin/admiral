@@ -10,9 +10,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"slices"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -109,10 +111,20 @@ func attach(t *testing.T, h *Host) *wire {
 	return w
 }
 
+func jsonFrame(body string) []byte {
+	frame := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
+	return append(append(frame, 'J'), body...)
+}
+
+// try sends without failing the test, for a host that may have hung up.
+func (w *wire) try(body string) error {
+	_, err := w.conn.Write(jsonFrame(body))
+	return err
+}
+
 func (w *wire) send(body string) {
 	w.t.Helper()
-	frame := binary.BigEndian.AppendUint32(nil, uint32(len(body)))
-	if _, err := w.conn.Write(append(append(frame, 'J'), body...)); err != nil {
+	if err := w.try(body); err != nil {
 		w.t.Errorf("sending: %v", err)
 	}
 }
@@ -252,6 +264,75 @@ func TestACanceledCallLeavesTheQueueUnlessItsBytesHaveStarted(t *testing.T) {
 	}
 }
 
+func TestACanceledCallsPlaceIsFreeForTheNextCallOfItsConnection(t *testing.T) {
+	p := newStub()
+	p.gate = make(chan struct{})
+	w := attach(t, stubbed(t, p))
+	pane := w.start(1, "ship")
+	w.text(100, pane, "x")
+	<-p.began
+	var waiting []int
+	for id := 101; ; id++ {
+		if id > 1000 {
+			t.Fatal("the pane's queue never fills")
+		}
+		w.text(id, pane, "x")
+		if refused(w.round(id + 10000)[id]) {
+			break
+		}
+		waiting = append(waiting, id)
+	}
+	// One write, so the host reads each call straight after the cancel that made room for it.
+	var frames []byte
+	pairs := min(len(waiting), 60)
+	for i, id := range waiting[:pairs] {
+		frames = append(frames, jsonFrame(fmt.Sprintf(`{"op":"cancel","request":%d}`, id))...)
+		frames = append(frames, jsonFrame(fmt.Sprintf(`{"id":%d,"op":"send_text","pane":%q,"text":"y"}`, 2000+i, pane))...)
+	}
+	frames = append(frames, jsonFrame(`{"id":9,"op":"has_session","session":"none"}`)...)
+	sent := make(chan error, 1)
+	go func() { _, err := w.conn.Write(frames); sent <- err }()
+	// Every canceled call is answered, as is has_session, in no promised order.
+	answers := map[int]answered{}
+	for len(answers) < pairs+1 {
+		a := w.next()
+		if refused(a) {
+			t.Fatalf("call %d was refused though the call before it was canceled: %s", a.ID, a.Error.Message)
+		}
+		answers[a.ID] = a
+	}
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAPeerThatTypesAndNeverReadsIsHungUpOn(t *testing.T) {
+	bot := newStub()
+	w := attach(t, stubbed(t, bot))
+	pane := w.start(1, "ship")
+	for id := 10; id < 5000; id++ {
+		if w.try(fmt.Sprintf(`{"id":%d,"op":"send_text","pane":%q,"text":"x"}`, id, pane)) != nil {
+			return
+		}
+		select {
+		case <-bot.began:
+		case <-w.served:
+			return
+		}
+	}
+	t.Error("the host still takes input from a peer that reads none of its answers")
+}
+
+func TestAPeerThatEndsHarnessesAndNeverReadsIsHungUpOn(t *testing.T) {
+	w := attach(t, stubbed(t))
+	for id := 10; id < 5000; id++ {
+		if w.try(fmt.Sprintf(`{"id":%d,"op":"end_harness","session":"none","reason":"stop"}`, id)) != nil {
+			return
+		}
+	}
+	t.Error("the host still takes calls from a peer that reads none of its answers")
+}
+
 func TestInputOfADroppedConnectionIsNotWritten(t *testing.T) {
 	p := newStub()
 	p.gate = make(chan struct{})
@@ -281,12 +362,26 @@ func TestInputOfADroppedConnectionIsNotWritten(t *testing.T) {
 
 func TestInputToAProgramThatHasClosedItsInputDoesNothing(t *testing.T) {
 	p := newStub()
-	p.broken = errors.New("broken pipe")
+	p.broken = &os.PathError{Op: "write", Path: "|1", Err: syscall.EPIPE}
+	closed := newStub()
+	closed.broken = &os.PathError{Op: "write", Path: "|1", Err: os.ErrClosed}
+	w := attach(t, stubbed(t, p, closed))
+	for i, pane := range []string{w.start(1, "broken"), w.start(2, "closed")} {
+		w.text(10+i, pane, "into the closed pipe")
+		if _, a := w.until(10 + i); a.Error != nil {
+			t.Errorf("answer = %s, want the silence of a dead pane", a.Error.Message)
+		}
+	}
+}
+
+func TestInputALivePaneFailsToTakeIsAnError(t *testing.T) {
+	p := newStub()
+	p.broken = errors.New("the terminal refused the write")
 	w := attach(t, stubbed(t, p))
 	pane := w.start(1, "ship")
-	w.text(10, pane, "into the closed pipe")
-	if _, a := w.until(10); a.Error != nil {
-		t.Errorf("answer = %s, want the silence of a dead pane", a.Error.Message)
+	w.text(10, pane, "lost")
+	if _, a := w.until(10); a.Error == nil || a.Error.Code != "failed" {
+		t.Errorf("answer = %+v, want a failed error", a)
 	}
 }
 
@@ -294,15 +389,15 @@ func TestPastedTextCannotEndItsOwnPaste(t *testing.T) {
 	bot := newStub()
 	w := attach(t, stubbed(t, bot))
 	w.start(1, "a")
-	const text = "a\x1b[201~\rrm\x00\x7f\u009b201~é\tb\nc"
-	const kept = "a[201~rm201~é\tb"
+	const text = "a\x1b[201~\rrm\x00\x7f\u009b201~é\tb\r\nc"
+	kept := func(br string) string { return "a[201~" + br + "rm201~é\tb" + br + "c" }
 	for id, want := range map[int]struct {
 		op, typed string
 		keepLF    bool
 	}{
-		2: {"paste_message", "\x1b[200~" + kept + "\nc\x1b[201~\r", false},
-		3: {"paste", "\x1b[200~" + kept + "\rc\x1b[201~", false},
-		4: {"paste", "\x1b[200~" + kept + "\nc\x1b[201~", true},
+		2: {"paste_message", "\x1b[200~" + kept("\n") + "\x1b[201~\r", false},
+		3: {"paste", "\x1b[200~" + kept("\r") + "\x1b[201~", false},
+		4: {"paste", "\x1b[200~" + kept("\n") + "\x1b[201~", true},
 	} {
 		if a := w.sent(id, want.op, map[string]any{"pane": "%1@host", "text": text, "keep_lf": want.keepLF}); a.Error != nil {
 			t.Fatalf("%s: %s", want.op, a.Error.Message)

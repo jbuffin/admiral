@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"unicode"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 type wireMsg = map[string]any
@@ -303,6 +305,31 @@ func TestPipeClientRequestCanceledMidWriteDoesNotCutItsFrame(t *testing.T) {
 	if got := <-second; got.err != nil || got.value != "second" {
 		t.Errorf("the next call = %q, %v; want second", got.value, got.err)
 	}
+}
+
+func TestPipeClientNeverSendsACallGivenUpBeforeItLeft(t *testing.T) {
+	first := make(chan wireMsg, 1)
+	c := connected(t, func(host net.Conn) {
+		if m, err := readMsg(host); err == nil {
+			first <- m
+		}
+	})
+	frame, err := pipeproto.Frame(pipeproto.KindJSON, []byte(`{"id":1000,"op":"op_under_test","pane":"given up"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The writer takes the frame and then needs the lock, so the call is given up before it can leave.
+	c.mu.Lock()
+	c.frames <- outgoing{1000, frame}
+	c.abandoned = append(c.abandoned, 1000)
+	c.mu.Unlock()
+	ctx, cancel := context.WithCancel(t.Context())
+	out := callInBackground(ctx, c, "next")
+	if m := <-first; m["pane"] != "next" {
+		t.Errorf("the host heard %v first, want only the next call", m)
+	}
+	cancel()
+	<-out
 }
 
 func TestPipeClientRefusesARequestFieldNamedLikeTheEnvelope(t *testing.T) {

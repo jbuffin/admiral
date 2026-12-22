@@ -143,6 +143,20 @@ func TestAHostThatNeverSaysHelloFailsTheCallAndIsDialedAgain(t *testing.T) {
 	}
 }
 
+func TestAHostThatNeverSaysHelloIsUnavailableToACallWithNoDeadline(t *testing.T) {
+	e := &expiring{}
+	mute := scripted(t, func(host net.Conn) {
+		if _, err := readMsg(host); err == nil {
+			e.expire()
+		}
+	})
+	err := boundedHost(t, e, mute).KillSession(t.Context(), "a")
+	noAnswer(t, "a call with no deadline to a host that never says hello", err)
+	if !errors.Is(err, ErrHostUnavailable) {
+		t.Errorf("error = %v, want ErrHostUnavailable", err)
+	}
+}
+
 func TestACallTheHostNeverAnswersGivesUp(t *testing.T) {
 	e := &expiring{}
 	conn := scripted(t, func(host net.Conn) {
