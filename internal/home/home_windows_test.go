@@ -53,14 +53,15 @@ func openToEveryone(t *testing.T, dir string) {
 	setList(t, dir, "D:(A;OICI;FA;;;"+userSID(t)+")(A;OICI;FA;;;WD)")
 }
 
-// looseDir is a folder of this user's that Everyone can read, as can whatever is made in it.
+// looseDir is a folder of this user's that Everyone can read, as can whatever is made in it. Everyone
+// may not change it, or no home below it would be accepted.
 func looseDir(t *testing.T) string {
 	t.Helper()
 	if err := testexe.OwnNewFiles(); err != nil {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	openToEveryone(t, dir)
+	setList(t, dir, "D:(A;OICI;FA;;;"+userSID(t)+")(A;OICI;0x1200a9;;;WD)")
 	return dir
 }
 
@@ -293,5 +294,146 @@ func TestWindowsAHomeOwnedBySomeoneElseIsRefused(t *testing.T) {
 	}
 	if sets != 0 {
 		t.Errorf("someone else's folder was set %d times", sets)
+	}
+}
+
+func TestWindowsARootedHomeWithNoDriveIsTheOneOnTheCurrentDrive(t *testing.T) {
+	dir := filepath.Join(looseDir(t), "home")
+	// The working folder's drive is the one a rooted path means.
+	t.Chdir(t.TempDir())
+	rooted := dir[len(filepath.VolumeName(dir)):]
+	t.Setenv("ADMIRAL_HOME", rooted)
+	if got := resolve(t); got != rooted {
+		t.Errorf("home %s, want the configured %s", got, rooted)
+	}
+	wantPrivateHome(t, dir)
+}
+
+// From an elevated prompt the default owner is Administrators, which Admiral would then refuse.
+func TestWindowsANewFolderNamesTheUserAsOwner(t *testing.T) {
+	sd, _, err := ownersOnly()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil {
+		t.Fatalf("the descriptor names no owner: %v", err)
+	}
+	if owner.String() != userSID(t) {
+		t.Errorf("owner %s, want the user", owner)
+	}
+}
+
+func TestWindowsMissingFoldersAboveAHomeAreMadePrivate(t *testing.T) {
+	base := looseDir(t)
+	dir := filepath.Join(base, "a", "b", "home")
+	t.Setenv("ADMIRAL_HOME", dir)
+	resolve(t)
+	for _, made := range []string{filepath.Join(base, "a"), filepath.Join(base, "a", "b"), dir} {
+		wantPrivateHome(t, made)
+	}
+}
+
+func mkdir(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func junction(t *testing.T, link, target string) {
+	t.Helper()
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, target).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
+	}
+}
+
+// refusedFor resolves the home at dir and fails unless it is refused for another account's hold on open.
+func refusedFor(t *testing.T, dir, open string) {
+	t.Helper()
+	t.Setenv("ADMIRAL_HOME", dir)
+	_, err := Resolve()
+	if err == nil {
+		t.Fatalf("a home that another account can swap through %s is accepted", open)
+	}
+	if !strings.Contains(err.Error(), "another account can change") || !strings.Contains(err.Error(), filepath.Base(open)) {
+		t.Errorf("the refusal %q does not name %s", err, open)
+	}
+}
+
+func TestWindowsAHomeUnderAFolderAnotherAccountCanChangeIsRefused(t *testing.T) {
+	open := mkdir(t, filepath.Join(looseDir(t), "open"))
+	dir := mkdir(t, filepath.Join(open, "home"))
+	openToEveryone(t, open)
+	before, _, _ := access(t, dir)
+	refusedFor(t, dir, open)
+	if after, _, protected := access(t, dir); protected || !slices.Equal(after, before) {
+		t.Errorf("a refused home's list changed from %v to %v", before, after)
+	}
+}
+
+func TestWindowsAnEntryOnlyForWhatIsInsideAFolderAboveIsIgnored(t *testing.T) {
+	above := mkdir(t, filepath.Join(looseDir(t), "above"))
+	setList(t, above, "D:(A;OICI;FA;;;"+userSID(t)+")(A;OICIIO;FA;;;WD)")
+	dir := filepath.Join(above, "home")
+	t.Setenv("ADMIRAL_HOME", dir)
+	resolve(t)
+	wantPrivateHome(t, dir)
+}
+
+func TestWindowsAJunctionKeptOrLeadingWhereAnotherAccountCanChangeIsRefused(t *testing.T) {
+	for _, name := range []string{"the link is in an open folder", "the target is in an open folder"} {
+		t.Run(name, func(t *testing.T) {
+			base := looseDir(t)
+			open, closed := mkdir(t, filepath.Join(base, "open")), mkdir(t, filepath.Join(base, "closed"))
+			linkIn, targetIn := open, closed
+			if name == "the target is in an open folder" {
+				linkIn, targetIn = closed, open
+			}
+			target, link := mkdir(t, filepath.Join(targetIn, "target")), filepath.Join(linkIn, "home")
+			openToEveryone(t, open)
+			junction(t, link, target)
+			refusedFor(t, link, open)
+		})
+	}
+}
+
+func TestWindowsTheFolderAboveTheDefaultHomeIsNotRead(t *testing.T) {
+	profile := looseDir(t)
+	testexe.SetHome(t, profile)
+	t.Setenv("ADMIRAL_HOME", "")
+	wasProfile, wasRead := userProfile, securityOf
+	t.Cleanup(func() { userProfile, securityOf = wasProfile, wasRead })
+	userProfile = func() (string, error) { return profile, nil }
+	var read []string
+	securityOf = func(path string) (*windows.SECURITY_DESCRIPTOR, error) {
+		read = append(read, path)
+		return wasRead(path)
+	}
+	resolve(t)
+	if len(read) != 1 {
+		t.Errorf("read %v, want only the home", read)
+	}
+}
+
+func TestWindowsTheTokenNamesTheUsersProfile(t *testing.T) {
+	profile, err := userProfile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameFolder(profile)(os.Getenv("USERPROFILE")) {
+		t.Errorf("profile %s, want %s", profile, os.Getenv("USERPROFILE"))
+	}
+}
+
+// The installer owns Windows' folders, so a home under one must not be refused for that owner.
+func TestWindowsTheSystemFolderBelongsToTheInstaller(t *testing.T) {
+	read, err := parentAt(os.Getenv("SystemRoot"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read.owner != installerSID {
+		t.Errorf("owner %s, want %s", read.owner, installerSID)
 	}
 }

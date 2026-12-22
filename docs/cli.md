@@ -2,7 +2,17 @@
 
 `admiral` with no command starts the server. On a terminal with no fleets it first asks whether to run setup (not under launchd, where stdin is not a terminal). The other commands work on `$ADMIRAL_HOME`. Exit codes: 0 ok, 1 error, 2 usage (unknown command, bad flags, `setup --yes` without `--answers`); `admiral crew` adds 4 and 5; `admiral orders add` adds 5 and `admiral chat ask` adds 3 and 4 (below); `admiral lock` adds 75 and 127 and passes on its command's own status.
 
-`$ADMIRAL_HOME` is `~/.admiral` unless you set it (`%USERPROFILE%\.admiral` on Windows). Admiral makes it if it is missing and keeps it to you each time it opens it: mode 0700 on a Mac or Linux. On Windows its access list takes nothing from the folder above and gives full access to you, SYSTEM and Administrators only, and the files and folders inside inherit it. A home made before this, or one you have since opened up, gets that list the next time Admiral opens it, and so do the files inside that inherit from it; a file with an entry of its own keeps that entry, so check old homes for those. The server, and any command that opens the home, refuses with the reason when the folder is owned by another account (one made from an elevated prompt is owned by Administrators), when the list can't be read or set, or when its drive keeps none (FAT, exFAT and some network shares). Set `ADMIRAL_HOME` to a folder of yours on an NTFS drive.
+`$ADMIRAL_HOME` is `~/.admiral` unless you set it (`%USERPROFILE%\.admiral` on Windows). Admiral makes it if it is missing and keeps it to you each time it opens it: mode 0700 on a Mac or Linux. On Windows its access list takes nothing from the folder above and gives full access to you, SYSTEM and Administrators only, and the files and folders inside inherit it. Folders Admiral has to make above it get the same list.
+
+A Windows home made before this, or one you have since opened up, gets that list the next time Admiral opens it, and so do the files inside that inherit from it. A file with an entry of its own keeps that entry, and a file another account made there still belongs to it, so if others could write to an old home, check both who owns the files inside and their entries.
+
+On Windows the server, and most commands, refuse the home with the reason when:
+
+- another account owns it (you are its owner when Admiral makes it, even from an elevated prompt, but one made another way from an elevated prompt can be owned by Administrators);
+- another account can change a folder above it, and so put another folder in its place: it owns that folder, or may delete it, delete what is in it, or change its access list or owner. Admiral checks up to your user profile, or up to the drive's root for a home outside it, and never changes those folders' lists. A folder made at the root of a drive often lets every signed-in account change it;
+- an owner or a list can't be read or set, or the drive keeps none (FAT, exFAT and some network shares).
+
+Set `ADMIRAL_HOME` to a folder inside your user profile, on an NTFS drive, or remove the other account's access to the folder the message names.
 
 | command | what it does |
 | --- | --- |

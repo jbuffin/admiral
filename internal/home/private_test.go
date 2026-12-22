@@ -8,18 +8,25 @@ import (
 	"testing"
 )
 
-const theHome = "/srv/admiral/home"
+const (
+	theHome = "/srv/admiral/home"
+	me      = "S-1-5-21-1-2-3-1001"
+	other   = "S-1-5-21-1-2-3-1002"
+)
 
 // folder is a home as the system would report it; keeps is whether what set writes is still there afterwards.
 type folder struct {
-	foreign, private, keeps bool
-	readErr, setErr         error
-	sets                    []string
+	foreign, private, keeps                        bool
+	targetErr, ownerErr, aboveErr, readErr, setErr error
+	above                                          []parent
+	sets                                           []string
 }
 
 func (f *folder) guard() guard {
 	return guard{
-		owned:   func(string) bool { return !f.foreign },
+		target:  func(dir string) (string, error) { return dir, f.targetErr },
+		owned:   func(string) (bool, error) { return !f.foreign, f.ownerErr },
+		above:   func(string, string) (string, []parent, error) { return me, f.above, f.aboveErr },
 		private: func(string) (bool, error) { return f.private, f.readErr },
 		set: func(dir string) error {
 			f.sets = append(f.sets, dir)
@@ -33,7 +40,7 @@ func (f *folder) guard() guard {
 
 func refusal(t *testing.T, f *folder, says ...string) {
 	t.Helper()
-	err := keepPrivate(theHome, f.guard())
+	err := keepPrivate(theHome, theHome, f.guard())
 	if err == nil {
 		t.Fatal("the home is accepted")
 	}
@@ -46,7 +53,7 @@ func refusal(t *testing.T, f *folder, says ...string) {
 
 func TestAHomeThatIsAlreadyPrivateIsNotSetAgain(t *testing.T) {
 	f := &folder{private: true, keeps: true}
-	if err := keepPrivate(theHome, f.guard()); err != nil {
+	if err := keepPrivate(theHome, theHome, f.guard()); err != nil {
 		t.Fatal(err)
 	}
 	if len(f.sets) != 0 {
@@ -56,7 +63,7 @@ func TestAHomeThatIsAlreadyPrivateIsNotSetAgain(t *testing.T) {
 
 func TestAHomeThatIsNotPrivateIsMadeSo(t *testing.T) {
 	f := &folder{keeps: true}
-	if err := keepPrivate(theHome, f.guard()); err != nil {
+	if err := keepPrivate(theHome, theHome, f.guard()); err != nil {
 		t.Fatal(err)
 	}
 	if !slices.Equal(f.sets, []string{theHome}) {
@@ -81,5 +88,100 @@ func TestAHomeOwnedBySomeoneElseIsRefusedAndLeftAlone(t *testing.T) {
 	refusal(t, f, "owned")
 	if len(f.sets) != 0 {
 		t.Errorf("set %v on someone else's folder", f.sets)
+	}
+}
+
+func TestAHomeWhoseOwnerCannotBeCheckedSaysWhy(t *testing.T) {
+	for name, f := range map[string]*folder{
+		"the path does not resolve": {targetErr: errors.New("the network path was not found")},
+		"the owner cannot be read":  {ownerErr: errors.New("the network path was not found"), foreign: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := keepPrivate(theHome, theHome, f.guard())
+			if err == nil {
+				t.Fatal("the home is accepted")
+			}
+			for _, s := range []string{"cannot check who may open " + theHome, "the network path was not found"} {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("the refusal %q does not say %q", err, s)
+				}
+			}
+			if strings.Contains(err.Error(), "owned") {
+				t.Errorf("the refusal %q blames an owner nobody read", err)
+			}
+		})
+	}
+}
+
+func TestARefusalNamesTheHomeAsConfigured(t *testing.T) {
+	f := &folder{foreign: true}
+	err := keepPrivate(`\admiral`, theHome, f.guard())
+	if err == nil || !strings.Contains(err.Error(), `\admiral is owned`) || strings.Contains(err.Error(), theHome) {
+		t.Errorf("the refusal %q does not name the configured path", err)
+	}
+}
+
+const (
+	changes  = 0x1301BF // Modify: everything but delete child, write DAC and write owner.
+	reads    = 0x1200A9
+	aboveDir = "/srv/admiral"
+	delChild = 0x40
+)
+
+func TestWhoMayChangeAFolderAboveTheHome(t *testing.T) {
+	granting := func(rights uint32) parent {
+		return parent{path: aboveDir, owner: me, grants: []grant{{sid: other, rights: rights}}}
+	}
+	atRoot := func(p parent) parent { p.root = true; return p }
+	for name, c := range map[string]struct {
+		folder  parent
+		refused bool
+	}{
+		"another account may delete it":          {granting(0x10000), true},
+		"another account may delete inside it":   {granting(delChild), true},
+		"another account may rewrite its list":   {granting(0x40000), true},
+		"another account may take it":            {granting(0x80000), true},
+		"another account has generic all":        {granting(0x10000000), true},
+		"another account may modify it":          {granting(changes), true},
+		"another account has generic write":      {granting(0x40000000), false},
+		"another account may read and add to it": {granting(reads | 0x6), false},
+		"another account owns it":                {parent{path: aboveDir, owner: other}, true},
+		"delete on a volume root":                {atRoot(granting(changes)), false},
+		"delete inside a volume root":            {atRoot(granting(delChild)), true},
+		"an entry only for what is made inside":  {parent{path: aboveDir, owner: me, grants: []grant{{sid: other, rights: 0x1F01FF, inheritOnly: true}}}, false},
+		"the user, the system and its installer": {parent{path: aboveDir, owner: installerSID, grants: []grant{
+			{sid: me, rights: 0x1F01FF}, {sid: systemSID, rights: 0x1F01FF}, {sid: adminsSID, rights: 0x1F01FF},
+			{sid: installerSID, rights: 0x1F01FF}, {sid: ownerRightsSID, rights: 0x1F01FF},
+		}}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := &folder{keeps: true, above: []parent{c.folder}}
+			err := keepPrivate(theHome, theHome, f.guard())
+			if !c.refused {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatal("the home is accepted")
+			}
+			for _, s := range []string{theHome, "another account can change " + aboveDir, "remove that account's access", "ADMIRAL_HOME"} {
+				if !strings.Contains(err.Error(), s) {
+					t.Errorf("the refusal %q does not say %q", err, s)
+				}
+			}
+			if len(f.sets) != 0 {
+				t.Errorf("set %v on a home that is refused", f.sets)
+			}
+		})
+	}
+}
+
+func TestAFolderAboveThatCannotBeReadIsRefusedWithTheReason(t *testing.T) {
+	f := &folder{keeps: true, aboveErr: errors.New("read who may change /srv: access is denied")}
+	refusal(t, f, "/srv: access is denied")
+	if len(f.sets) != 0 {
+		t.Errorf("set %v on a home that is refused", f.sets)
 	}
 }
