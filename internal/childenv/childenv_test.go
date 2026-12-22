@@ -4,13 +4,14 @@ import (
 	"errors"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 )
 
 func TestOnlyAWindowsServersChildrenStartFromAFreshBlock(t *testing.T) {
 	process := []string{`ADMIRAL_HOME=C:\admiral`, "ADMIRAL_PORT=4242", "ADMIRAL_SHIP=alpha", "ADMIRAL_AUTOPILOT=1",
 		"CLAUDECODE=1", "HTTPS_PROXY=http://proxy.invalid", `Path=C:\old`, "REPEATED=1", "REPEATED=2"}
-	block := []string{`Path=C:\new`, `USERPROFILE=C:\Users\a`, "Admiral_Port=1"}
+	block := []string{`PATH=C:\new`, `USERPROFILE=C:\Users\a`, "Admiral_Port=1"}
 	for _, c := range []struct {
 		name   string
 		goos   string
@@ -18,7 +19,7 @@ func TestOnlyAWindowsServersChildrenStartFromAFreshBlock(t *testing.T) {
 		want   []string // compared as a set on Windows, exactly elsewhere
 	}{
 		{"a Windows server", "windows", true,
-			[]string{`ADMIRAL_HOME=C:\admiral`, "ADMIRAL_PORT=4242", `Path=C:\new`, `USERPROFILE=C:\Users\a`}},
+			[]string{`ADMIRAL_HOME=C:\admiral`, "ADMIRAL_PORT=4242", `PATH=C:\new`, `USERPROFILE=C:\Users\a`}},
 		{"a command on Windows", "windows", false, process},
 		{"a Mac server", "darwin", true, process},
 		{"a Linux server", "linux", true, process},
@@ -32,13 +33,24 @@ func TestOnlyAWindowsServersChildrenStartFromAFreshBlock(t *testing.T) {
 			})
 			want := c.want
 			if c.goos == "windows" && c.server {
-				got, want = slices.Sorted(slices.Values(got)), slices.Sorted(slices.Values(want))
+				got, want = foldNames(got), foldNames(want)
 			}
 			if !slices.Equal(got, want) {
 				t.Errorf("got %q\nwant %q", got, want)
 			}
 		})
 	}
+}
+
+// Windows matches names in any case, so which spelling reaches the child is free; two of them are not.
+func foldNames(env []string) []string {
+	out := make([]string, len(env))
+	for i, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		out[i] = strings.ToUpper(name) + "=" + value
+	}
+	slices.Sort(out)
+	return out
 }
 
 func TestAdmiralsVariablesAreNotInventedWhenUnset(t *testing.T) {

@@ -39,7 +39,7 @@ func TestARestrictedShipLosesItsCredentialsWhateverTheirCaseOnWindows(t *testing
 		ScrubRestrictedEnv(env)
 		return environ(env)
 	}, "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GIT_CONFIG_PARAMETERS", "GIT_ASKPASS", "SSH_ASKPASS",
-		"SSH_AUTH_SOCK", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0")
+		"SSH_AUTH_SOCK", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", GitGuardLogEnv)
 }
 
 func TestSafeGitDropsGitsVariablesWhateverTheirCaseOnWindows(t *testing.T) {

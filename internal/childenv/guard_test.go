@@ -14,9 +14,23 @@ import (
 
 // Directories, files and functions whose children are not the Windows server's.
 var notTheServers = []string{
-	"internal/childenv/",    // reads the process's environment for everyone else
-	"internal/cli/",         // a person's terminal or a pane, which keep theirs
-	"internal/sessionhost/", // tmux, which Windows has none of
+	"internal/childenv/", // reads the process's environment for everyone else
+	// A person's terminal, a pane or a Unix service manager.
+	"internal/cli/configcmd.go",
+	"internal/cli/copilotpane.go",
+	"internal/cli/lock.go",
+	"internal/cli/service.go",
+	"internal/cli/service_systemd.go",
+	"internal/cli/statusline.go",
+	// tmux, which Windows has none of; a new file here is checked.
+	"internal/sessionhost/crew.go",
+	"internal/sessionhost/dollar.go",
+	"internal/sessionhost/host.go",
+	"internal/sessionhost/server.go",
+	"internal/sessionhost/tmux_client.go",
+	"internal/sessionhost/tmux_endharness.go",
+	"internal/sessionhost/conformance/",
+	"internal/sessionhost/tmuxtest/",
 	"internal/testexe/",
 	"internal/proctree/parent.go",                 // ps, on Unix
 	"internal/shipconv/uiserver.go",               // lsof, on Unix
@@ -80,9 +94,14 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 			var starts []*ast.CallExpr
 			assigned := map[*ast.CallExpr]string{}
 			set := map[string]bool{}
+			commands := map[string]bool{}
+			var environs []*ast.SelectorExpr
 			ast.Inspect(decl, func(n ast.Node) bool {
 				switch n := n.(type) {
 				case *ast.SelectorExpr:
+					if n.Sel.Name == "Environ" {
+						environs = append(environs, n)
+					}
 					switch types.ExprString(n) {
 					case "os.Environ", "syscall.Environ":
 						t.Errorf("%s:%d: %s: start from childenv.Base()", path, fset.Position(n.Pos()).Line, types.ExprString(n))
@@ -95,6 +114,9 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 					for i, rhs := range n.Rhs {
 						if call, ok := rhs.(*ast.CallExpr); ok && i < len(n.Lhs) {
 							assigned[call] = types.ExprString(n.Lhs[i])
+							if s := types.ExprString(call.Fun); s == "exec.Command" || s == "exec.CommandContext" {
+								commands[assigned[call]] = true
+							}
 						}
 					}
 					for _, lhs := range n.Lhs {
@@ -105,6 +127,11 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 				}
 				return true
 			})
+			for _, s := range environs {
+				if commands[types.ExprString(s.X)] {
+					t.Errorf("%s:%d: %s.Environ() is the server's environment when Env is unset", path, fset.Position(s.Pos()).Line, types.ExprString(s.X))
+				}
+			}
 			for _, call := range starts {
 				if !set[assigned[call]] {
 					t.Errorf("%s:%d: %s: set its Env, or it inherits the server's environment",
