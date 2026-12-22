@@ -201,11 +201,25 @@ func writesOutput(words []string) bool {
 		slices.ContainsFunc(words[1:], func(w string) bool { return carries(w, []string{"--output"}) })
 }
 
-// fold spells a path one way for every platform's rules: lower case, and / between its parts.
-func fold(p string) string { return strings.ToLower(strings.ReplaceAll(p, `\`, "/")) }
+// fold spells a path one way for every platform's rules: lower case, and one / between its parts.
+// A ".." stays, so that refusePath still sees it.
+func fold(p string) string {
+	p = strings.ToLower(strings.ReplaceAll(p, `\`, "/"))
+	for strings.Contains(p, "//") || strings.Contains(p, "/./") {
+		p = strings.ReplaceAll(strings.ReplaceAll(p, "/./", "/"), "//", "/")
+	}
+	return p
+}
 
 // programName is the program a word runs, as Windows reads it too: C:\x\GH.EXE is gh.
-func programName(w string) string { return strings.TrimSuffix(path.Base(fold(w)), ".exe") }
+func programName(w string) string {
+	name := path.Base(fold(w))
+	switch ext := path.Ext(name); ext {
+	case ".exe", ".cmd", ".bat", ".com":
+		return strings.TrimSuffix(name, ext)
+	}
+	return name
+}
 
 func refusal(group, what string) string { return "on the never list (" + group + "): " + what }
 

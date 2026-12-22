@@ -43,6 +43,7 @@ func TestAWindowsSpellingOfAProgramIsTheProgram(t *testing.T) {
 		copilotShell("a", "9", `'tools\reg.exe'`),
 		claude("a", "10", "Bash", "git.exe --no-pager push"),
 		claude("a", "11", "Bash", "git.exe branch -D old-work"),
+		codex("a", "13", "npx.cmd cowsay"),
 	} {
 		t.Run(p.Call.Command+string(p.Call.Suggestions)+strings.Join(p.Call.Identifiers, " "), func(t *testing.T) {
 			refusedFor(t, p, "on the never list")
@@ -117,6 +118,20 @@ func TestAFileRuleThatLeavesTheWorktreeByBackslashIsRefused(t *testing.T) {
 	for _, content := range []string{`..\x`, `a\..\..\x`, `\x`} {
 		t.Run(content, func(t *testing.T) {
 			refusedFor(t, claude("a", "1", "Edit", content), "never list ("+NeverOutside+")")
+		})
+	}
+}
+
+func TestADoubledSeparatorOrADotPartDoesNotHideAMark(t *testing.T) {
+	for _, p := range []Prompt{
+		claude("a", "1", "Bash", `mytool 'C:\\w\\.git\\hooks\\pre-commit'`),
+		claude("a", "2", "Bash", "mytool .git//hooks/x"),
+		claude("a", "3", "Bash", "mytool .git/./hooks/x"),
+		claude("a", "4", "Edit", ".git//hooks/x"),
+		claude("a", "5", "Edit", `.git\\hooks\x`),
+	} {
+		t.Run(string(p.Call.Suggestions), func(t *testing.T) {
+			refusedFor(t, p, "never list ("+NeverWiring+")")
 		})
 	}
 }
