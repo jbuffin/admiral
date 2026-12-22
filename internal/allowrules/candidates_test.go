@@ -214,6 +214,14 @@ func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
 	}
 }
 
+func TestACodexPowerShellWrapperByPathIsNotCalledSeveralCommands(t *testing.T) {
+	p := codex("a", "1", `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git log'`)
+	got, refused := Candidates([]Prompt{p}, nil, home)
+	if len(got) != 0 || len(refused) != 1 || refused[0].Reason == "it runs more than one plain command" {
+		t.Errorf("candidates %v, refusals %+v, want one refusal that is true of one wrapped command", got, refused)
+	}
+}
+
 func TestAWholeToolRuleIsNeverProposed(t *testing.T) {
 	for _, p := range []Prompt{claude("a", "1", "Bash", ""), claude("a", "2", "Edit", "**")} {
 		if got, refused := Candidates([]Prompt{p}, nil, home); len(got) != 0 || len(refused) != 1 {
