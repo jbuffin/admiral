@@ -262,11 +262,11 @@ describe('the Limits page', () => {
 });
 
 describe('the navigation on its fleet', () => {
-  test('opens this unit’s pages and keeps the ones that still need the station itself off', async () => {
+  test('opens the pages a station can serve and keeps the ones that still need the station itself off', async () => {
     await openSettings();
     await field('Search root 1');
-    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours']) expect(isDisabled(nav(open)), open).toBe(false);
-    for (const off of ['GitHub', 'Plugin sources', 'Harness capabilities', 'Usage', 'Allow rules']) {
+    for (const open of ['Fleet', 'AdmiralBot', 'Limits and quiet hours', 'Allow rules', 'Usage']) expect(isDisabled(nav(open)), open).toBe(false);
+    for (const off of ['GitHub', 'Plugin sources', 'Harness capabilities']) {
       const link = nav(off);
       expect(isDisabled(link), off).toBe(true);
       fireEvent.click(link);

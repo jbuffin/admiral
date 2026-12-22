@@ -810,10 +810,10 @@ export interface AllowRules {
   rules: AllowRule[];
   skipped: AllowRule[];
 }
-const allowRulesPath = (fleet: LocalFleet, rest = '') => `/fleets/${encodeURIComponent(fleet.key)}/allow-rules${rest}`;
-export const getAllowRules = (fleet: LocalFleet) => call<AllowRules>('GET', allowRulesPath(fleet));
-export const removeAllowRule = (fleet: LocalFleet, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/remove'), { rule });
-export const unskipAllowRule = (fleet: LocalFleet, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/skipped/remove'), { rule });
+const allowRulesPath = (fleet: FleetAddress, rest = '') => fleetPath(fleet, `/allow-rules${rest}`);
+export const getAllowRules = (fleet: FleetAddress) => call<AllowRules>('GET', allowRulesPath(fleet));
+export const removeAllowRule = (fleet: FleetAddress, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/remove'), { rule });
+export const unskipAllowRule = (fleet: FleetAddress, rule: AllowRule) => call<AllowRules>('POST', allowRulesPath(fleet, '/skipped/remove'), { rule });
 
 export type CapabilityStatus = 'passed' | 'failed' | 'not_checked';
 export interface Capability {

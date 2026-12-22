@@ -121,27 +121,23 @@ function PreferencesNav({ current, page }: { current: string; page: PreferencesP
                 <NavLink path={capabilitiesPath(f.key)} current={here && page === 'capabilities'}>
                   Harness capabilities
                 </NavLink>
-                <NavLink path={usagePath(f.key)} current={here && page === 'usage'}>
-                  Usage
-                </NavLink>
               </>
             ) : (
-              ['GitHub', 'Plugin sources', 'Harness capabilities', 'Usage'].map((label) => (
+              ['GitHub', 'Plugin sources', 'Harness capabilities'].map((label) => (
                 <NavOnlyThere key={label} station={f.station!}>
                   {label}
                 </NavOnlyThere>
               ))
             )}
+            <NavLink path={usagePath(ref)} current={here && page === 'usage'}>
+              Usage
+            </NavLink>
             <NavLink path={limitsPath(ref)} current={here && page === 'limits'}>
               Limits and quiet hours
             </NavLink>
-            {own ? (
-              <NavLink path={allowRulesPath(f.key)} current={here && page === 'allow-rules'}>
-                Allow rules
-              </NavLink>
-            ) : (
-              <NavOnlyThere station={f.station!}>Allow rules</NavOnlyThere>
-            )}
+            <NavLink path={allowRulesPath(ref)} current={here && page === 'allow-rules'}>
+              Allow rules
+            </NavLink>
           </div>
         );
       })}
@@ -243,7 +239,7 @@ export function Preferences({ phone }: { phone: boolean }) {
                 <span class="dot" style={{ background: fleetPaint(fleet).fill }} aria-hidden="true" />
                 {fleet.name} fleet
               </p>
-              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'usage' ? <FleetUsagePage key={fleet.key} fleet={fleet} phone={phone} /> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : page === 'allow-rules' ? <AllowRulesPage key={fleet.key} fleet={fleet} /> : page === 'github' ? <GitHubPage key={fleet.key} fleet={fleet} /> : <OrderSources key={fleet.key} fleet={fleet} />}
+              {page === 'fleet' ? <FleetPage key={refOf(fleet)} fleet={fleet} /> : page === 'admiralbot' ? <ChatSettingsPage key={refOf(fleet)} fleet={fleet} /> : page === 'limits' ? <LimitsPage key={refOf(fleet)} fleet={fleet} /> : page === 'usage' ? <FleetUsagePage key={refOf(fleet)} fleet={fleetAddress(fleet)} phone={phone} /> : page === 'allow-rules' ? <AllowRulesPage key={refOf(fleet)} fleet={fleet} /> : !isOwn(fleet) ? <p class="line">{onlyOn(fleet.station!)}.</p> : page === 'capabilities' ? <HarnessCapabilities key={fleet.key} fleet={fleet} /> : page === 'github' ? <GitHubPage key={fleet.key} fleet={fleet} /> : <OrderSources key={fleet.key} fleet={fleet} />}
             </>
           ) : away ? (
             <>

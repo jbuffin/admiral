@@ -84,7 +84,8 @@ export const githubPath = (fleetKey: string) => `/app/preferences/${encodeURICom
 /** The Preferences paths of a fleet take its ref: the bare key on this station, `station:key` on another. */
 export const fleetPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/fleet`;
 
-export const usagePath = (fleetKey: string) => `/app/preferences/${encodeURIComponent(fleetKey)}/usage`;
+/** A fleet's Usage page; takes the fleet's ref. */
+export const usagePath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/usage`;
 
 export const chatSettingsPath = (ref: string) => `/app/preferences/${encodeURIComponent(ref)}/admiralbot`;
 
@@ -177,7 +178,7 @@ export function limitsLink(ref: string, field: string | undefined, fleetSearch: 
 }
 
 /** A fleet's allow rules and skipped proposals. */
-export const allowRulesPath = (fleetKey: string): string => `/app/preferences/${encodeURIComponent(fleetKey)}/allow-rules`;
+export const allowRulesPath = (ref: string): string => `/app/preferences/${encodeURIComponent(ref)}/allow-rules`;
 
 /** The field a Limits page query names, if any. */
 export const limitsFieldOf = (search: string): string | null => new URLSearchParams(search).get('field') || null;
