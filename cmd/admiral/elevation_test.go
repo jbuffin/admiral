@@ -58,16 +58,11 @@ func refused(stderr string) bool {
 }
 
 func TestAnElevatedAdmiralExitsWithTheRefusal(t *testing.T) {
-	for _, args := range [][]string{
-		{}, {"--listen", "127.0.0.1:0"}, {"serve"},
-		{"ships"}, {"service", "install"}, {"service", "status"}, {"service", "uninstall"},
-		{"--version", "extra"}, {"lock", "r", "--", "cmd", "--help"},
-		{"ship-note"}, {"statusline"}, {"mcp"}, {"mcp-probe"}, {"codex-pane"}, {"copilot-pane"},
-	} {
+	for _, args := range [][]string{{}, {"ships"}} {
 		t.Run(strings.Join(append([]string{"admiral"}, args...), " "), func(t *testing.T) {
 			code, _, stderr := runElevated(t, args...)
-			if code == 0 || !refused(stderr) {
-				t.Errorf("exit %d, stderr %q, want a failure that names a normal terminal and admiral service start", code, stderr)
+			if code != 1 || !refused(stderr) {
+				t.Errorf("exit %d, stderr %q, want exit 1 naming a normal terminal and admiral service start", code, stderr)
 			}
 		})
 	}

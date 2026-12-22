@@ -26,6 +26,10 @@ start() {
 	echo $((n + 1)) > "$STATE/starts"
 }
 missing() { echo "Could not find service" >&2; exit 113; }
+# Nobody is signed in, so the login domain doesn't exist.
+if [ -f "$STATE/no-domain" ]; then
+	case "$1" in print|bootstrap|bootout|kickstart) echo "Could not find domain for user gui" >&2; exit 112 ;; esac
+fi
 case "$1" in
 print)
 	[ -f "$STATE/wrong-domain" ] && { echo "Could not print domain: 125: Domain does not support specified action" >&2; exit 125; }
@@ -101,9 +105,9 @@ func newLaunchdService(t *testing.T, goos string) *launchdService {
 		target: domain + "/dev.jasonbuffin.admiral",
 	}
 	testexe.Write(t, filepath.Join(bin, "launchctl"), fakeLaunchctl)
-	prevOS, prevSleep := serviceOS, serviceSleep
-	serviceOS, serviceSleep = goos, func(time.Duration) {}
-	t.Cleanup(func() { serviceOS, serviceSleep = prevOS, prevSleep })
+	prevOS, prevSleep, prevRoot := serviceOS, serviceSleep, rootLaunchctl
+	serviceOS, serviceSleep, rootLaunchctl = goos, func(time.Duration) {}, filepath.Join(bin, "launchctl")
+	t.Cleanup(func() { serviceOS, serviceSleep, rootLaunchctl = prevOS, prevSleep, prevRoot })
 	t.Setenv("HOME", home)
 	t.Setenv("ADMIRAL_HOME", filepath.Join(t.TempDir(), "admiral-home"))
 	t.Setenv("PATH", bin)
@@ -259,7 +263,7 @@ func TestServiceOnAMacStopFailsWhenTheAgentStaysLoaded(t *testing.T) {
 	}
 }
 
-// As under sudo, where both calls address a domain that doesn't hold the job.
+// Exit 125 doesn't say whether the job is loaded.
 func TestServiceOnAMacStopFailsWhenLaunchctlCannotLook(t *testing.T) {
 	s := newLaunchdService(t, "darwin")
 	s.running()
@@ -270,6 +274,32 @@ func TestServiceOnAMacStopFailsWhenLaunchctlCannotLook(t *testing.T) {
 	}
 	if strings.Contains(s.out.String(), "stop done") {
 		t.Errorf("stop claimed success: %q", s.out.String())
+	}
+}
+
+func TestServiceOnAMacWithNobodySignedIn(t *testing.T) {
+	for _, verb := range []string{"stop", "uninstall", "start", "restart"} {
+		t.Run(verb, func(t *testing.T) {
+			s := newLaunchdService(t, "darwin")
+			s.install()
+			s.set("no-domain", "")
+			err := s.run(verb)
+			if verb == "start" || verb == "restart" {
+				if err == nil || !strings.Contains(err.Error(), "Could not find domain") {
+					t.Errorf("%s = %v, want launchctl's message", verb, err)
+				}
+				if strings.Contains(s.out.String(), " done") {
+					t.Errorf("%s claimed success: %q", verb, s.out.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("%s: %v", verb, err)
+			}
+			if _, err := os.Stat(s.plist); errors.Is(err, os.ErrNotExist) != (verb == "uninstall") {
+				t.Errorf("after %s: stat of the plist = %v", verb, err)
+			}
+		})
 	}
 }
 

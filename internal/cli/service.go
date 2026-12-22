@@ -33,6 +33,9 @@ var serviceSleep = time.Sleep
 // serviceEUID is who the service commands run as; tests replace it to stand in for sudo.
 var serviceEUID = os.Geteuid
 
+// rootLaunchctl is what root runs, never what the engineer's PATH names; tests replace it.
+var rootLaunchctl = "/bin/launchctl"
+
 // serviceHomeOf finds a user's home, which under `sudo -H` is not $HOME; tests replace it.
 var serviceHomeOf = func(uid string) (string, error) {
 	u, err := user.LookupId(uid)
@@ -52,7 +55,7 @@ func fallbackPathFor(goos string) string {
 	return prefix + "/bin:" + prefix + "/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 }
 
-// Service runs launchctl on a Mac and systemctl --user on Linux, each from PATH, so tests can put a fake first.
+// Service runs launchctl on a Mac and systemctl --user on Linux, from PATH except as root on a Mac.
 func Service(args []string, std IO) error {
 	if len(args) != 1 {
 		return usagef("%s", Usage("service"))
@@ -121,7 +124,11 @@ func launchdAgent(verb string) (domain, plist string, err error) {
 
 func launchctl(args ...string) (string, error) {
 	var errb bytes.Buffer
-	cmd := exec.Command("launchctl", args...)
+	name := "launchctl"
+	if serviceEUID() == 0 {
+		name = rootLaunchctl
+	}
+	cmd := exec.Command(name, args...)
 	cmd.Stderr = &errb
 	err := cmd.Run()
 	return strings.TrimSpace(errb.String()), err
@@ -210,7 +217,8 @@ func awaitUnload(target, msg string, err error) error {
 			serviceSleep(time.Second)
 		}
 		out, look := launchctl("print", target)
-		if jobNotFound(look) {
+		// A login domain that doesn't exist can hold no job.
+		if jobNotFound(look) || exitedWith(look, 112) {
 			return nil
 		}
 		if look != nil {
@@ -228,9 +236,11 @@ func awaitUnload(target, msg string, err error) error {
 }
 
 // jobNotFound reports launchctl's exit 113, "Could not find specified service".
-func jobNotFound(err error) bool {
+func jobNotFound(err error) bool { return exitedWith(err, 113) }
+
+func exitedWith(err error, code int) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 113
+	return errors.As(err, &exit) && exit.ExitCode() == code
 }
 
 func startAgent(domain, plist string, restart bool) error {
@@ -265,7 +275,7 @@ func serviceUninstall(std IO) error {
 		return err
 	}
 	target := serviceDomain() + "/" + ServiceLabel
-	// A job that isn't loaded makes bootout fail too, so only one still there is an error.
+	// bootout also fails with nothing loaded, so it's an error unless print confirms that.
 	if msg, err := launchctl("bootout", target); err != nil {
 		if err := awaitUnload(target, msg, err); err != nil {
 			return err

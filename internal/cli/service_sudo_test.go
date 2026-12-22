@@ -15,6 +15,8 @@ import (
 func underSudo(t *testing.T, sudoUID string) *launchdService {
 	t.Helper()
 	s := newLaunchdService(t, "darwin")
+	// Root must not look launchctl up on the engineer's PATH.
+	t.Setenv("PATH", t.TempDir())
 	prev := serviceEUID
 	serviceEUID = func() int { return 0 }
 	t.Cleanup(func() { serviceEUID = prev })
@@ -119,6 +121,19 @@ func TestServiceOnAMacUninstallReportsAnAgentItCannotUnload(t *testing.T) {
 	}
 	if strings.Contains(s.out.String(), "no longer start") {
 		t.Errorf("uninstall claimed success: %q", s.out.String())
+	}
+	if _, err := os.Stat(s.plist); err != nil {
+		t.Errorf("uninstall removed the plist of a loaded job: %v", err)
+	}
+
+	unsure := newLaunchdService(t, "darwin")
+	unsure.running()
+	unsure.set("wrong-domain", "")
+	if err := unsure.run("uninstall"); err == nil || !strings.Contains(err.Error(), "Boot-out failed: 125") {
+		t.Errorf("uninstall = %v, want launchctl's bootout failure", err)
+	}
+	if _, err := os.Stat(unsure.plist); err != nil {
+		t.Errorf("uninstall removed a plist it couldn't unload: %v", err)
 	}
 
 	// A job that isn't loaded makes bootout fail too, and there is nothing to report.
