@@ -199,7 +199,7 @@ test('the Needs update badge names a station missing the AdmiralBot terminal', a
   expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe('Needs update: AdmiralBot terminal');
 });
 
-test('the Needs update badge leaves out station-load, which a Windows station lacks for good', async () => {
+test('the Needs update badge leaves out station-load, which a build that reads no load lacks for good', async () => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-load', 'fleet-relay'] })]));
   render(<Stations />);
   const badge = (await findRow('Dock')).querySelector('.station-update')?.textContent;

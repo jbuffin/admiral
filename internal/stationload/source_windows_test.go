@@ -18,6 +18,10 @@ func TestTheWindowsHostReadsItsFiguresFromWin32(t *testing.T) {
 	if m, err := h.Memory(); err != nil || m.Total == 0 {
 		t.Errorf("Memory() = %+v, %v, want a total", m, err)
 	}
+	// MemoryPressure errs without a signal too, so a broken binding shows only here.
+	if _, err := lowMemory(); err != nil {
+		t.Errorf("lowMemory() = %v, want the notification read", err)
+	}
 	if v, err := h.Volume(t.TempDir()); err != nil || v.Total == 0 || v.FSID == 0 {
 		t.Errorf("Volume() = %+v, %v, want a total and the volume's serial number", v, err)
 	}

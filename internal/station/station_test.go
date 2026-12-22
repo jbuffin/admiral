@@ -53,6 +53,7 @@ func TestOnlyAWindowsPCWithAGeneratedNameIsCalledPC(t *testing.T) {
 		{"a generated laptop name", "windows", "LAPTOP-8QJ3M1VD", "unused", nil, "PC"},
 		{"the hostname stands in and is generated", "windows", "", "DESKTOP-4F2K9", failed, "PC"},
 		{"a chosen name", "windows", "Tower", "unused", nil, "Tower"},
+		{"a chosen name with no digit", "windows", "LAPTOP-KITCHEN", "unused", nil, "LAPTOP-KITCHEN"},
 		{"a chosen name that starts like a generated one", "windows", "DESKTOP-IN-ATTIC", "unused", nil, "DESKTOP-IN-ATTIC"},
 		{"a generated name inside a longer one", "windows", "OLD-DESKTOP-4F2K9", "unused", nil, "OLD-DESKTOP-4F2K9"},
 		{"a Mac named that way", "darwin", "LAPTOP-4F2K9", "unused", nil, "LAPTOP-4F2K9"},
