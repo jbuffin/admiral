@@ -68,7 +68,11 @@ func hookCalls(t *testing.T, s settingsFile, exec bool) []string {
 						continue
 					}
 					name := h.Command[strings.LastIndexAny(h.Command, `/\`)+1:]
-					argv = append([]string{strings.TrimSuffix(name, ".exe")}, h.Args...)
+					// Exec form takes a real executable on Windows, so the suffix is spelled out.
+					if name != "admiral.exe" {
+						t.Errorf("%s hook command = %q, want admiral.exe", event, h.Command)
+					}
+					argv = append([]string{"admiral"}, h.Args...)
 				}
 				out = append(out, fmt.Sprintf("%s [%s] %s %q timeout=%d onFailure=%s", event, g.Matcher, h.Type, argv, h.Timeout, h.OnFailure))
 			}

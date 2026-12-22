@@ -2,12 +2,16 @@
 package launcher
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // ruledSettings is the --settings file a launch on goos gets in a repo with one allow rule.
@@ -59,5 +63,30 @@ func TestMacAndLinuxClaudeSettingsAreUnchanged(t *testing.T) {
 				t.Errorf("ruled settings file = %s, want %s", got, want)
 			}
 		})
+	}
+}
+
+func TestRestrictedShipsKeepTheMacAndLinuxHooks(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("restricted settings are written for the host")
+	}
+	raw, err := os.ReadFile(filepath.Join("testdata", "golden", "claude-settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want struct{ Hooks map[string]any }
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	delete(want.Hooks, "SessionStart")
+	for _, level := range []standing.Restricted{standing.DraftFix, standing.Investigate} {
+		var got struct{ Hooks map[string]any }
+		if err := json.Unmarshal(settingsJSON(t, restrictedSettings(level, nestCheckout, "/home/x/admiral", nestTemp, nil)), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got.Hooks, want.Hooks) {
+			t.Errorf("%v hooks = %v, want %v", level, got.Hooks, want.Hooks)
+		}
 	}
 }

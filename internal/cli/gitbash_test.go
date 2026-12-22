@@ -81,9 +81,29 @@ func TestDoctorOnWindowsSaysHowToInstallGit(t *testing.T) {
 	}
 }
 
+// Doctor only warns, so a config it cannot use is no reason to fail either.
+func TestDoctorOnWindowsNeverFails(t *testing.T) {
+	for _, c := range []struct{ name, config string }{
+		{name: "no config.json"},
+		{name: "a config.json that is not JSON", config: "{"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			dir := windowsStation(t, "windows", "")
+			if c.config != "" {
+				writeFile(t, filepath.Join(dir, config.FileName), c.config)
+			}
+			var out bytes.Buffer
+			if err := Doctor(nil, IO{Out: &out, Err: &out}); err != nil {
+				t.Fatalf("Doctor: %v\n%s", err, out.String())
+			}
+		})
+	}
+}
+
 func TestSetupOnWindowsRefusesAClaudeFleetWithoutGitBash(t *testing.T) {
 	answers := `{"fleets":{"work":` + claudeFleet + `}}`
-	existing := `{"version":1,"fleets":{"work":` + claudeFleet + `}}`
+	// Already what setup would write, so a rerun has nothing to change.
+	existing := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":"/nonexistent/claude","env":{"CLAUDE_CONFIG_DIR":"~/.claude"}}}}}`
 	for _, c := range []struct {
 		name     string
 		existing string // config.json before setup, if any
@@ -92,7 +112,7 @@ func TestSetupOnWindowsRefusesAClaudeFleetWithoutGitBash(t *testing.T) {
 	}{
 		{name: "--yes", flags: []string{"--yes"}},
 		{name: "--dry-run", flags: []string{"--dry-run"}},
-		{name: "answering the questions", stdin: "y\n"},
+		{name: "--answers, confirmed at the prompt", stdin: "y\n"},
 		{name: "rerun with nothing to change", existing: existing, flags: []string{"--yes"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -120,7 +140,10 @@ func TestSetupOnWindowsRefusesAClaudeFleetWithoutGitBash(t *testing.T) {
 }
 
 func TestSetupOnWindowsGoesAheadWhenNothingIsMissing(t *testing.T) {
+	const own = `D:\own\bin\bash.exe`
+	withOwn := `{"name":"Work","claude":{"executable":"/nonexistent/claude","env":{"CLAUDE_CODE_GIT_BASH_PATH":"D:\\own\\bin\\bash.exe"}}}`
 	for _, c := range []struct{ name, goos, gitBash, fleet string }{
+		{"the dock names its own Git Bash", "windows", own, withOwn},
 		{"Git Bash installed", "windows", `C:\Program Files\Git\bin\bash.exe`, claudeFleet},
 		{"a fleet without Claude", "windows", "", codexFleet},
 		{"a Mac", "darwin", "", claudeFleet},
