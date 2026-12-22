@@ -52,6 +52,15 @@ func TestCopilotUIServerNobodyCanJudgeIsReadAndGivesNoAnswerHandle(t *testing.T)
 }
 
 func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
+	for _, c := range []struct{ name, unjudged, judged, want string }{
+		{"approved in the terminal", "approved", "denied-interactively-by-user", "pilot:denied"},
+		{"denied in the terminal", "denied-interactively-by-user", "approved", "pilot"},
+	} {
+		t.Run(c.name, func(t *testing.T) { unjudgedSettlesNothing(t, c.unjudged, c.judged, c.want) })
+	}
+}
+
+func unjudgedSettlesNothing(t *testing.T, unjudged, judgedResult, want string) {
 	r := newRuledShip(t, "shell(go test)")
 	var judged atomic.Bool
 	r.f.svc.owns = func(string, int, netip.AddrPort) proctree.Owner {
@@ -74,7 +83,7 @@ func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
 			t.Errorf("item %s of a server nobody can judge gave an answer handle: %+v", it.ID, h)
 		}
 	}
-	peer.permissionEvent("permission.completed", "req-1", callOf("req-1"))
+	peer.permissionEventWith("permission.completed", "req-1", callOf("req-1"), unjudged)
 	// The client reads this end of file after its own writes, so what is left to read is all it sent.
 	if err := peer.c.(*net.TCPConn).CloseWrite(); err != nil {
 		t.Fatal(err)
@@ -84,13 +93,12 @@ func TestCopilotUIServerNobodyCanJudgeGetsNoAllowRuleAnswer(t *testing.T) {
 			t.Errorf("a rule answered a server nobody can judge: %v", m)
 		}
 	}
-	// The next dial can be judged. Its denial must be the first thing the terminal is told: the hooks, not the
-	// unjudged server, say what became of the approval above.
+	// The next dial can be judged and answers the other way, so a report of the answer above would show here first.
 	judged.Store(true)
 	next := r.dialed(t)
 	next.asks("req-2", nil, "rm file")
-	next.permissionEventWith("permission.completed", "req-2", callOf("req-2"), "denied-interactively-by-user")
-	wantTerminalCallAs(t, r.terminal, "pilot:denied")
+	next.permissionEventWith("permission.completed", "req-2", callOf("req-2"), judgedResult)
+	wantTerminalCallAs(t, r.terminal, want)
 	select {
 	case card := <-r.cards:
 		t.Errorf("a card says the prompt was answered: %+v", card)

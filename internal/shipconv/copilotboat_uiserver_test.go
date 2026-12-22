@@ -253,7 +253,7 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 
 func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("the fake host's panes are not real processes, so Windows can't tell who owns the server and dials it either way")
+		t.Skip("the fake host's panes are not real processes, so Windows can't tell who owns the server and dials it either way; TestCopilotBoatUIServerThatChangesHandsAfterTheDialGetsNoSession covers which pane a boat is checked against")
 	}
 	for _, c := range []struct {
 		name             string
