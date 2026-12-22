@@ -215,8 +215,14 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
       <Card title={`${shown.tool} needs your permission`}>
         {input ? <pre class="approve-input">{input}</pre> : null}
         {tool && (input ? tool.summary && tool.summary !== input : true) ? <p class="muted approve-note">{tool.summary ?? tool.name}</p> : null}
+        {/* The form card's shape for an outcome: only one that needs checking alerts and offers the terminal. */}
         {state?.at === 'noted' ? (
-          <p class="muted approve-note">{state.note}</p>
+          <div class="card-actions">
+            <p class="muted q-note approve-note" role={state.note === OUTCOMES.unconfirmed ? 'alert' : 'status'}>
+              {state.note}
+            </p>
+            {state.note === OUTCOMES.unconfirmed && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+          </div>
         ) : (
           <>
             {error ? <p class="alert" role="alert">{error}</p> : null}

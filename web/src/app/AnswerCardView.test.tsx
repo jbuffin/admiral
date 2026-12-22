@@ -285,7 +285,7 @@ test('a prompt the terminal answered first says so and offers nothing more, also
   const { rerender } = render(view(copilotAsking(call), 'card-terminal-won'));
 
   fireEvent.click(allowOnce());
-  expect(await screen.findByText('Answered in the terminal')).toBeTruthy();
+  expect((await screen.findByRole('status')).textContent).toBe('Answered in the terminal');
   expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
 
@@ -450,6 +450,8 @@ test('an answer Copilot did not confirm says to check the terminal and offers no
   fireEvent.click(allowOnce());
   expect((await screen.findByText(line)).className).toContain('muted');
   expect(screen.queryByRole('button', { name: 'Allow once' })).toBeNull();
+  expect(screen.getByRole('alert').textContent).toBe(line);
+  expect(screen.getByRole('button', { name: 'Open terminal' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Deny' })).toBeNull();
 
   rerender(view(copilotAsking(), 'card-unconfirmed'));
