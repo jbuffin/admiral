@@ -2,7 +2,7 @@
 
 The messages between the session host process and what connects to it: the server, the CLI and `admiral hook`. The decision and its reasons are [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md). The frames and message shapes are in `internal/sessionhost/pipeproto`, the client in `internal/sessionhost/pipe_*.go` and the host in `internal/conptyhost`.
 
-The protocol number is **1**. It has sessions, panes, options and events. Joins are added later. Nothing in Admiral connects to a host yet.
+The protocol number is **1**. It has sessions, panes, options, events and joins. Nothing in Admiral connects to a host yet.
 
 A host outlives the server that started it, and its upgrades, so what is written here binds every later Admiral. The protocol only grows.
 
@@ -64,7 +64,8 @@ The reply echoes the `id`:
 - A reply for an id the client no longer waits for is dropped, and so is a message with neither an `id` nor an `event`.
 - A second `hello` gets `bad_request`.
 - A request that is canceled or loses its connection may still have been applied.
-- A request over a frame fails in the client as a `*LimitError`. A reply over a frame is replaced by a `limit` error for that `id`.
+- A request over a frame fails in the client as a `*LimitError`. A `sessions` reply over a frame comes as `part` messages that carry its `id`; join their `data` up to the one marked `last` to get the reply. Any other reply over a frame is replaced by a `limit` error for that `id`.
+- A connection with more than 1,024 replies waiting to be read is closed. An `end_harness` or `kill_session` the host already took still happens.
 
 ## Operations
 
@@ -92,6 +93,7 @@ A host is one server: every pane id is `%N@host`, `N` counts up and is never reu
 | `send_key` | `pane`, `key` | |
 | `capture` | `pane` | `value` |
 | `subscribe`, `sync` | | |
+| `join` | `pane` | the pane's stream, see [Joins](#joins) |
 | `cancel` | `request`; no `id` | none |
 
 An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral-` prefix. The nested shapes are the types in `pipeproto/wire.go`.
@@ -100,13 +102,15 @@ An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral
 
 `read_pane_start_command`, and a live pane's start command, give the arguments as one line: an argument that is empty or holds anything but ASCII letters, digits and `-_./:=@%+,` is single-quoted, and `'` is written `'"'"'`, so splitting the line as a shell does gives the same arguments back, a Windows path included.
 
-A paste carries no control character but newline and tab (U+0080 to U+009F are dropped too), so its text cannot end it early. `paste_message` keeps newlines; `paste` turns each into a carriage return unless `keep_lf`.
+`capture` gives the rows the pane shows, as plain text joined by newlines.
+
+A paste carries no control character but newline and tab (U+0080 to U+009F are dropped too), so its text cannot end it early. A carriage return, alone or before a newline, counts as a newline. `paste_message` keeps newlines; `paste` turns each into a carriage return unless `keep_lf`.
 
 ### Input
 
 `end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first.
 
-Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing.
+Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing. Any other failure to write to it is answered with `failed`.
 
 `{"op": "cancel", "request": 7}` says the client no longer waits for request 7. It has no `id` and no reply of its own. Input still waiting leaves the queue and is never written; input whose bytes have started goes on. Request 7 is still answered once. A `cancel` for an id the host does not hold is ignored. Losing the connection cancels its waiting input the same way.
 
@@ -155,6 +159,35 @@ A client treats a code it does not know as a plain error with its message. It st
 A lost connection, during the handshake or after it, is `ErrHostUnavailable`.
 
 The client always bounds the handshake, and bounds a call whose context has no deadline: 10 seconds, plus `grace_ms` for `end_harness`. A host that does not answer is `ErrNoAnswer`; a handshake that fails this way closes the connection, is also `ErrHostUnavailable`, and the next call dials again.
+
+## Joins
+
+`join {pane}` turns a connection into one pane's stream. It has to be the first request after the handshake, and nothing else is asked of the connection afterwards: a `join` on a connection already in use gets `bad_request`, and whatever the client sends after a `join` is ignored. A client opens one connection for each join and leaves by closing it. A missing pane gets `pane_gone` and the connection stays usable for another request, though no longer for a join.
+
+The host replies `{"id": 1}`, then sends:
+
+1. A `screen` message, split into `part` messages when it is over a frame.
+2. Output frames (`B`, stream id 1) and `size` messages, in the order they happened. The output starts exactly where the screen ends. When the screen was taken in the middle of a character or an escape sequence, the output starts with the part already read.
+
+| `event` | Fields | Meaning |
+| --- | --- | --- |
+| `screen` | `screen`, `scrollback`, `cursor` (`x`, `y`, `visible`), `cols`, `rows`, `modes` (`alternate`, `application_cursor`, `bracketed_paste`, `mouse`, `focus`) | the pane as it stands. A false field may be left out |
+| `size` | `cols`, `rows` | the pane was resized |
+| `gone` | | the pane was removed. The host closes the connection |
+| `lagged` | | the client read too slowly. The host closes the connection, and the client joins again |
+
+`screen` and `scrollback` are rows with SGR styling joined by newlines, without the padding after each row's text. The host keeps 10,000 lines of scrollback and sends at most the last 2,000, and none in the alternate screen. `cursor.x` equals `cols` when the next character wraps.
+
+A pane whose program has exited and which is kept can still be joined: it shows the last screen, and the join stays open.
+
+The host reads a pane whether or not anyone keeps up. It queues at most 16 MiB of output for one join; past that it discards the queue and sends `lagged`.
+
+While a pane has a join it counts as viewed:
+
+- A pane that turned on focus reporting (`?1004`) is sent `ESC [ I` when its first viewer joins and `ESC [ O` when its last one leaves, or when it turns reporting on with no viewer.
+- The host answers the program's terminal queries only while the pane has no join. A viewer's terminal gets the same output and answers them itself.
+
+A BEL sets the pane's `bell` option to a new value, which subscribers see as a `change`.
 
 ## Adding to the protocol
 
