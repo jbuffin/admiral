@@ -10,6 +10,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,6 +28,7 @@ type ServerReader struct {
 	live map[string]*liveText // messageId -> the reply's text so far
 
 	conn        *uiConn                 // set only while a connection that passed its ownership check is up
+	unjudged    bool                    // nobody can tell whose the latest connection is, so its prompts stay hidden
 	handles     map[string]AnswerHandle // by requestId
 	handleCalls map[string]string       // toolCallId -> requestId
 	ends        map[string]HandleEnd    // by requestId
@@ -118,6 +120,9 @@ func (r *ServerReader) feed(session string, msg []byte) {
 		return
 	}
 	if out, ok := r.dec.line(line); ok {
+		if r.unjudged {
+			out = slices.DeleteFunc(out, answerable)
+		}
 		r.h.emit(out)
 	}
 }
@@ -151,9 +156,9 @@ func ObserveUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	return ObserveUIServerChecked(ctx, port, sessionID, r, nil)
 }
 
-// ObserveUIServerChecked is ObserveUIServer with verify run once connect has succeeded and before the session id
-// is sent. If it says no, the connection is dropped and the error is returned. If it says yes, r.Answer sends
-// over this connection when, and only when, it is called.
+// ObserveUIServerChecked is ObserveUIServer with verify run on the connection's own end once connect has succeeded and
+// before the session id is sent. On OwnerPane r.Answer sends over this connection when, and only when, it is called; on
+// OwnerUnknown the session is read and never answered; otherwise the connection is dropped and an error returned.
 func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func(client netip.AddrPort) proctree.Owner) error {
 	return observeUIServer(ctx, port, sessionID, r, verify, handshakeWait)
 }
@@ -174,9 +179,15 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	if err := c.call(br, "connect", map[string]any{}, r, wait); err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	if verify != nil && verify(netip.AddrPort{}) != proctree.OwnerPane {
+	owner := proctree.OwnerPane
+	if verify != nil {
+		owner = verify(conn.LocalAddr().(*net.TCPAddr).AddrPort())
+	}
+	if owner != proctree.OwnerPane && owner != proctree.OwnerUnknown {
 		return errors.New("the listener is not the ship's own")
 	}
+	// Set before session.resume: prompts can arrive ahead of its reply.
+	r.judge(owner == proctree.OwnerUnknown)
 	// disableResume keeps the server from recording a resume of a session the engineer is in.
 	if err := c.call(br, "session.resume", map[string]any{"sessionId": sessionID, "disableResume": true}, r, wait); err != nil {
 		return fmt.Errorf("session.resume: %w", err)
@@ -192,7 +203,7 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 			return fmt.Errorf("%s: %w", method, err)
 		}
 	}
-	if verify != nil {
+	if verify != nil && owner == proctree.OwnerPane {
 		r.attach(c)
 	}
 
@@ -227,6 +238,16 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 		}
 		r.frameApplied()
 	}
+}
+
+// answerable is a tool call or a question: its card is one the engineer answers, so only the file may word it
+// when nobody can judge the server.
+func answerable(e emission) bool { return e.Item.Tool != nil || e.Item.Question != nil }
+
+func (r *ServerReader) judge(unjudged bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unjudged = unjudged
 }
 
 func (r *ServerReader) attach(c *uiConn) {

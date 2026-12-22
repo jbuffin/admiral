@@ -29,5 +29,44 @@ type TCPRow struct {
 // AcceptedOwner judges the process that accepted the connection from client to 127.0.0.1:port.
 func AcceptedOwner(rows []TCPRow, port int, client netip.AddrPort, pane PaneProcess,
 	parent func(int) (int, bool), created func(int) (time.Time, bool)) Owner {
-	return 0
+	server := netip.AddrPortFrom(netip.AddrFrom4([4]byte{127, 0, 0, 1}), uint16(port))
+	for _, r := range rows {
+		if unmapped(r.Local) == server && unmapped(r.Remote) == unmapped(client) {
+			return underPane(r.PID, pane, parent, created)
+		}
+	}
+	return OwnerUnknown
+}
+
+// unmapped writes an IPv4 address the same whether the IPv4 or the IPv6 table held it.
+func unmapped(a netip.AddrPort) netip.AddrPort { return netip.AddrPortFrom(a.Addr().Unmap(), a.Port()) }
+
+// underPane walks up from pid. Each creation time is carried to the next step, so a reused id can't slip in between reads,
+// and only a chain that ends without meeting the pane is someone else's.
+func underPane(pid int, pane PaneProcess, parent func(int) (int, bool), created func(int) (time.Time, bool)) Owner {
+	if pane.PID <= 0 || pane.Created.IsZero() || pid <= 0 {
+		return OwnerUnknown
+	}
+	at, ok := created(pid)
+	if !ok {
+		return OwnerUnknown
+	}
+	for range maxAncestors {
+		if pid == pane.PID && at.Equal(pane.Created) {
+			return OwnerPane
+		}
+		up, ok := parent(pid)
+		if !ok {
+			return OwnerUnknown
+		}
+		if up <= 0 {
+			return OwnerOther
+		}
+		upAt, ok := created(up)
+		if !ok || !upAt.Before(at) {
+			return OwnerUnknown
+		}
+		pid, at = up, upAt
+	}
+	return OwnerUnknown
 }
