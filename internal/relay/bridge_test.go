@@ -115,7 +115,7 @@ func newBridgeStation(t *testing.T, refuse http.HandlerFunc) *bridgeStation {
 	t.Helper()
 	s := &bridgeStation{dials: make(chan bridgeDialSeen, 16), conns: make(chan *wsEnd, 16), feeds: make(chan struct{}, 64)}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/ws/v1/bridge/") {
+		if !strings.HasPrefix(r.URL.Path, "/ws/v1/bridge/") && !strings.HasPrefix(r.URL.Path, "/ws/v1/chat/") {
 			select {
 			case s.feeds <- struct{}{}:
 			default:
@@ -209,6 +209,10 @@ func (bd *bridgeBoard) dial(t *testing.T, path string, header ...string) (*webso
 }
 
 func bridgePath(station, rest string) string { return "/ws/v1/stations/" + station + "/bridge/" + rest }
+
+func chatBridgePath(station, fleet string) string {
+	return "/ws/v1/stations/" + station + "/chat/" + fleet + "/bridge"
+}
 
 // open is a browser's relayed socket and the station's side of it.
 func (bd *bridgeBoard) open(t *testing.T, b *bridgeStation, rest string, header ...string) (browser, upstream *wsEnd) {
@@ -685,4 +689,209 @@ func TestARelayedBridgeClosesWhenItsStationsPairingDoes(t *testing.T) {
 			roundTrip(t, browser, upstream, "after")
 		})
 	}
+}
+
+func TestARelayedChatBridgeDialsTheFleetsChatPathWithTheStationsTokenAlone(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	bd := newBridgeBoard(t, b)
+	c, resp, err := bd.dial(t, chatBridgePath(bID, "w")+"?token=fake-token-browser",
+		"Authorization", "Bearer fake-token-browser", "Cookie", "admiral=fake-cookie-browser")
+	if err != nil {
+		status := 0
+		if resp != nil {
+			status = resp.StatusCode
+		}
+		t.Fatalf("refused with %d: %v", status, err)
+	}
+	browser := newEnd(t, c)
+	go browser.read()
+	upstream := recv(t, testCtx(t), b.conns, "the station accepting the relayed socket")
+	got := b.dialled(t)
+	if got.path != "/ws/v1/chat/w/bridge" {
+		t.Errorf("the station was dialled at %s, want /ws/v1/chat/w/bridge", got.path)
+	}
+	if a := got.header.Get("Authorization"); a != "Bearer "+boardToken {
+		t.Errorf("the station got Authorization %q", a)
+	}
+	if all := got.query + fmt.Sprint(got.header); strings.Contains(all, "fake-token-browser") || strings.Contains(all, "fake-cookie-browser") {
+		t.Errorf("the browser's credentials reached the station: %s", all)
+	}
+	roundTrip(t, browser, upstream, "typing in the chat")
+	b.none(t)
+	bd.bystander.none(t)
+	if len(bd.local) != 0 {
+		t.Errorf("also served here: %s", <-bd.local)
+	}
+}
+
+func TestAChatBridgeForThisStationsOwnIDIsServedHere(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	bd := newBridgeBoard(t, b)
+	c, _, err := bd.dial(t, chatBridgePath(selfID, "w"))
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	browser := newEnd(t, c)
+	go browser.read()
+	if got := recv(t, testCtx(t), bd.local, "the local chat bridge"); got != "/ws/chat/w/bridge" {
+		t.Errorf("the local routes got %s, want /ws/chat/w/bridge", got)
+	}
+	browser.send(t, websocket.MessageText, []byte("ahoy"))
+	browser.want(t, websocket.MessageText, []byte("ahoy"))
+	b.none(t)
+	bd.bystander.none(t)
+}
+
+func TestARefusedRelayedChatBridgeDialsNoOne(t *testing.T) {
+	t.Parallel()
+	type refusal struct {
+		path   string
+		status int
+		header []string
+	}
+	asStation := []string{"X-Test-Station", aID}
+	unknown := strings.Repeat("c", 32)
+	cases := map[string]refusal{
+		"a station on to a third":      {chatBridgePath(bID, "w"), 403, asStation},
+		"a station to this one by ID":  {chatBridgePath(selfID, "w"), 403, asStation},
+		"an unpaired station":          {chatBridgePath(unknown, "w"), 404, nil},
+		"fleet . on a paired station":  {chatBridgePath(bID, "%2E"), 404, nil},
+		"fleet .. on a paired station": {chatBridgePath(bID, "%2E%2E"), 404, nil},
+		"fleet . on this station":      {chatBridgePath(selfID, "%2E"), 404, nil},
+		"fleet .. on this station":     {chatBridgePath(selfID, "%2E%2E"), 404, nil},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newBridgeStation(t, nil)
+			bd := newBridgeBoard(t, b)
+			bd.refused(t, c.path, c.status, c.header...)
+			b.none(t)
+			bd.bystander.none(t)
+			if len(bd.local) != 0 {
+				t.Errorf("served here: %s", <-bd.local)
+			}
+		})
+	}
+}
+
+func TestARequestForAChatBridgeThatIsNotAnUpgradeDialsNoOne(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	bd := newBridgeBoard(t, b)
+	req, err := http.NewRequestWithContext(testCtx(t), http.MethodGet, bd.url+chatBridgePath(bID, "w"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		t.Errorf("a plain GET answered %d, want 426", resp.StatusCode)
+	}
+	b.none(t)
+}
+
+// An older station's auth refuses the new path with 401 before any route runs.
+func TestAStationRefusingTheChatBridgeIsAPlainHTTPAnswer(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ station, want int }{
+		"no such chat session": {http.StatusNotFound, http.StatusNotFound},
+		"an older station":     {http.StatusUnauthorized, http.StatusBadGateway},
+		"forbidden":            {http.StatusForbidden, http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := newBridgeStation(t, func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "text/html")
+				w.WriteHeader(c.station)
+				_, _ = io.WriteString(w, `<script>alert(1)</script>`)
+			})
+			c2, resp, err := newBridgeBoard(t, b).dial(t, chatBridgePath(bID, "w"))
+			if err == nil {
+				_ = c2.CloseNow()
+				t.Fatal("the browser was upgraded though the station refused")
+			}
+			if resp == nil || resp.StatusCode != c.want {
+				t.Fatalf("answered %+v (%v), want %d", resp, err, c.want)
+			}
+			if ct := resp.Header.Get("Content-Type"); ct != "application/json" {
+				t.Errorf("served as %q, want JSON", ct)
+			}
+			if got := b.dialled(t); got.path != "/ws/v1/chat/w/bridge" {
+				t.Errorf("the station was dialled at %s, want /ws/v1/chat/w/bridge", got.path)
+			}
+			b.none(t)
+		})
+	}
+}
+
+// The ship namespace is closed to "_" here as well as on the station, so no stand-in is reached as a ship.
+func TestTheShipBridgeRouteRefusesEverySessionStartingWithAnUnderscore(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"_chat-w", "_chat", "_setup", "_other", "_admiral"} {
+		for target, id := range map[string]string{"paired": bID, "own": selfID} {
+			for what, rest := range map[string]string{"ship": name, "crew boat": name + "/crew/lookout"} {
+				t.Run(name+" "+what+" on "+target, func(t *testing.T) {
+					t.Parallel()
+					b := newBridgeStation(t, nil)
+					bd := newBridgeBoard(t, b)
+					bd.refused(t, bridgePath(id, rest), http.StatusNotFound)
+					b.none(t)
+					bd.bystander.none(t)
+					if len(bd.local) != 0 {
+						t.Errorf("served here: %s", <-bd.local)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestAShipWithAnUnderscoreInsideItsNameStillOpens(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	browser, upstream := newBridgeBoard(t, b).open(t, b, "salt_paw")
+	roundTrip(t, browser, upstream, "a ship named salt_paw")
+	if got := b.dialled(t); got.path != "/ws/v1/bridge/salt_paw" {
+		t.Errorf("the station was dialled at %s", got.path)
+	}
+}
+
+func TestARelayedChatBridgeClosesWhenItsStationIsRemoved(t *testing.T) {
+	t.Parallel()
+	b := newBridgeStation(t, nil)
+	bd := newBridgeBoard(t, b, func(r *relay.Relay) {
+		r.After = func(time.Duration) <-chan time.Time { return nil }
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); bd.relay.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Error("Run did not return after its context ended")
+		}
+	})
+	// Run is watching the pairings once its feed has dialled.
+	recv(t, testCtx(t), b.feeds, "Run's feed dial")
+	c, _, err := bd.dial(t, chatBridgePath(bID, "w"))
+	if err != nil {
+		t.Fatalf("refused: %v", err)
+	}
+	browser := newEnd(t, c)
+	go browser.read()
+	upstream := recv(t, testCtx(t), b.conns, "the station accepting the relayed socket")
+	roundTrip(t, browser, upstream, "before")
+
+	list := bd.stations.PairedStations()
+	bd.stations.set(list[0])
+	browser.closed(t)
+	upstream.closed(t)
 }

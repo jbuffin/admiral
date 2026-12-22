@@ -438,6 +438,9 @@ func parseFleet(path, key string, raw json.RawMessage) (Fleet, error) {
 	return f, nil
 }
 
+// ValidFleetKey reports whether key can name a fleet.
+func ValidFleetKey(key string) bool { return fleetKeyRe.MatchString(key) }
+
 var repoRefRe = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 
 // ValidRepoRef is whether s is <owner>/<name>, each segment of [A-Za-z0-9_.-]+ and neither "." nor "..".

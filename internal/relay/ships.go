@@ -248,8 +248,9 @@ func (r *Relay) shipTarget(w http.ResponseWriter, req *http.Request) (path, raw 
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}
-	// An Admiral-made item is no ship's, and has its own routes; APFS folds case.
-	if strings.EqualFold(session, inbox.AdmiralSession) {
+	// An Admiral-made item is no ship's, and has its own routes; APFS folds case. A "_" session is a stand-in on the
+	// station, a shell rather than a ship.
+	if strings.HasPrefix(session, "_") {
 		writeError(w, http.StatusNotFound, "ship not found")
 		return "", "", false
 	}

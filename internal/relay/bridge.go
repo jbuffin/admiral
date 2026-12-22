@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ func (r *Relay) bridgeRoutes(mux *http.ServeMux) {
 	const bridge = "GET /ws/stations/{id}/bridge/{session}"
 	mux.HandleFunc(bridge, r.serveBridge)
 	mux.HandleFunc(bridge+"/crew/{name}", r.serveBridge)
+	mux.HandleFunc("GET /ws/stations/{id}/chat/{fleet}/bridge", r.serveChatBridge)
 }
 
 // serveBridge relays a bridge socket to the station that runs the ship, passing every message as it is.
@@ -45,6 +47,30 @@ func (r *Relay) serveBridge(w http.ResponseWriter, req *http.Request) {
 		r.serveOwn(w, req, "/ws/bridge"+path, "/ws/bridge"+raw, "this station can't serve its ships yet")
 		return
 	}
+	r.relayBridge(w, req, "/ws/v1/bridge"+raw)
+}
+
+// serveChatBridge relays a bridge socket to a fleet's AdmiralBot terminal; the station names the session from the fleet.
+func (r *Relay) serveChatBridge(w http.ResponseWriter, req *http.Request) {
+	if r.refuseStationCaller(w, req, "a station can't reach a chat through another station") {
+		return
+	}
+	fleet := req.PathValue("fleet")
+	// "." and ".." survive escaping and would name another route.
+	if fleet == "." || fleet == ".." {
+		writeError(w, http.StatusNotFound, "fleet not found")
+		return
+	}
+	if req.PathValue("id") == r.Self {
+		path := "/ws/chat/" + fleet + "/bridge"
+		r.serveOwn(w, req, path, "/ws/chat/"+url.PathEscape(fleet)+"/bridge", "this station can't serve its fleets yet")
+		return
+	}
+	r.relayBridge(w, req, "/ws/v1/chat/"+url.PathEscape(fleet)+"/bridge")
+}
+
+// relayBridge dials target on the station in the path and passes every message between it and the browser.
+func (r *Relay) relayBridge(w http.ResponseWriter, req *http.Request, target string) {
 	station, ok := r.station(w, req.PathValue("id"))
 	if !ok {
 		return
@@ -56,7 +82,7 @@ func (r *Relay) serveBridge(w http.ResponseWriter, req *http.Request) {
 		writeError(w, http.StatusUpgradeRequired, "the bridge socket is a WebSocket")
 		return
 	}
-	upstream, ok := r.dialBridge(w, req.Context(), station, "/ws/v1/bridge"+raw)
+	upstream, ok := r.dialBridge(w, req.Context(), station, target)
 	if !ok {
 		return
 	}
