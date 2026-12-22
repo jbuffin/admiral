@@ -26,6 +26,9 @@ func (h lastSeen) Snapshot() ([]sessionhost.Session, map[string]bool) {
 }
 
 func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
 		t.Fatal("tmux is required:", err)
@@ -49,6 +52,9 @@ func TestClosingACrewBoatOnADeadServerIsAServerError(t *testing.T) {
 }
 
 func TestAnsweringAShipOnADeadServerSaysItCouldNotBeRead(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
 	dir, err := os.MkdirTemp("/tmp", "sa")
 	if err != nil {
 		t.Fatal(err)
