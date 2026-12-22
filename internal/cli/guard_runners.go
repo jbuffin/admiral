@@ -478,6 +478,7 @@ func allTmuxCommands() map[string]tmuxCommand {
 		"select-layout": {alias: "selectl"}, "select-pane": {alias: "selectp"}, "select-window": {alias: "selectw"},
 		"send-prefix": {}, "server-access": {}, "show-buffer": {alias: "showb"}, "show-environment": {alias: "showenv"},
 		"show-hooks": {}, "show-messages": {alias: "showmsgs"}, "show-options": {alias: "show"},
+		"server-info":         {alias: "info"}, // another default command-alias
 		"show-prompt-history": {alias: "showphist"}, "show-window-options": {alias: "showw"}, "start-server": {alias: "start"},
 		"suspend-client": {alias: "suspendc"}, "swap-pane": {alias: "swapp"}, "swap-window": {alias: "swapw"},
 		"switch-client": {alias: "switchc"}, "unbind-key": {alias: "unbind"}, "unlink-window": {alias: "unlinkw"},
@@ -554,7 +555,11 @@ func (h handed) tmuxCommand(words []string) string {
 	if hasPlaceholder(words[0]) || strings.HasPrefix(words[0], "{") {
 		return ruleShellScript
 	}
-	for _, name := range tmuxNames(words[0]) {
+	names := tmuxNames(words[0])
+	if len(names) == 0 {
+		return ruleShellScript // an alias the config or an earlier command defines
+	}
+	for _, name := range names {
 		command := tmuxCommands[name]
 		flags, rest, unknown := readFlags(command.flags, words[1:])
 		// These two type or keep their text as it is, unless a flag says to expand it.
@@ -581,17 +586,7 @@ func (h handed) tmuxJobs(args []string) string {
 	for _, a := range args {
 		for from := strings.Index(a, "#("); from >= 0; from = strings.Index(a, "#(") {
 			a = a[from+2:]
-			end, open := -1, 1
-			for i := 0; i < len(a) && end < 0; i++ {
-				switch a[i] {
-				case '(':
-					open++
-				case ')':
-					if open--; open == 0 {
-						end = i
-					}
-				}
-			}
+			end := jobEnd(a)
 			if end < 0 {
 				return ruleShellScript
 			}
@@ -603,7 +598,23 @@ func (h handed) tmuxJobs(args []string) string {
 	return ""
 }
 
-// expandFormats replaces #{…} and #S with expansions, so a shell parser does not read them as comments.
+// jobEnd is the index of the parenthesis that closes a job whose body starts s, or -1.
+func jobEnd(s string) int {
+	open := 1
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			open++
+		case ')':
+			if open--; open == 0 {
+				return i
+			}
+		}
+	}
+	return -1
+}
+
+// expandFormats replaces formats and jobs with expansions, so a shell parser does not read them as comments.
 func expandFormats(s string) (string, bool) {
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
@@ -612,9 +623,16 @@ func expandFormats(s string) (string, bool) {
 			continue
 		}
 		switch next := s[i+1]; {
-		case next == '#':
-			b.WriteByte('#')
+		case next == '#' || next == ',' || next == '}':
+			b.WriteByte(next)
 			i++
+		case next == '(':
+			end := jobEnd(s[i+2:])
+			if end < 0 {
+				return "", false
+			}
+			b.WriteString(placeholder + splitMark)
+			i += 2 + end
 		case next == '{':
 			open, j := 1, i+2
 			for ; j < len(s) && open > 0; j++ {

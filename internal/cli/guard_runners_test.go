@@ -149,6 +149,13 @@ func TestGuardReadsACommandTmuxRunsInAShell(t *testing.T) {
 		{"a one-letter format in if-shell", `tmux if-shell 'echo #S; gh pr merge 5' ls`, wantRuleGhPrMerge},
 		{"a format in pipe-pane", `tmux pipe-pane 'echo #{pane_id}; gh pr merge 5'`, wantRuleGhPrMerge},
 		{"an unbalanced format", `tmux run-shell 'echo #{pane_id'`, wantRuleShellScript},
+		{"a job does not hide the rest of run-shell", `tmux run-shell 'echo #(date); gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a job does not hide the rest of if-shell", `tmux if-shell 'echo #(date); gh pr merge 5' ls`, wantRuleGhPrMerge},
+		{"a job does not hide the rest of typed formats", `tmux send-keys -F 'echo #(date); gh pr merge 5' Enter`, wantRuleGhPrMerge},
+		{"a job does not hide the rest of a command string", `tmux bind x 'run-shell "echo #(date); gh pr merge 5"'`, wantRuleGhPrMerge},
+		{"an escaped comma does not hide the rest", `tmux run-shell 'echo #,; gh pr merge 5'`, wantRuleGhPrMerge},
+		{"an escaped brace does not hide the rest", `tmux run-shell 'echo #}; gh pr merge 5'`, wantRuleGhPrMerge},
+		{"a command name tmux does not list", `tmux set -s 'command-alias[100]' zz=run-shell \; zz 'gh pr merge 5'`, wantRuleShellScript},
 
 		{"a format job in an option", `tmux set -g status-right '#(gh pr merge 5)'`, wantRuleGhPrMerge},
 		{"a format job in a message", `tmux display -p '#(gh auth token)'`, wantRuleTokenRead},
@@ -196,6 +203,7 @@ func TestGuardReadsACommandTmuxRunsInAShell(t *testing.T) {
 		{"capture-pane", `tmux capture-pane -p -t x`, wantAllowed},
 		{"list-panes", `tmux list-panes -a`, wantAllowed},
 		{"a format message", `tmux display-message -p '#{pane_id}'`, wantAllowed},
+		{"a default alias", `tmux info`, wantAllowed},
 	})
 }
 
