@@ -395,6 +395,15 @@ func (p *peer) answer(id uint64, result pipeproto.Reply, err error) {
 		p.reply(json.RawMessage(body))
 		return
 	}
+	// The session list is the one answer that grows with what the host holds.
+	if err == nil && result.Sessions != nil {
+		for len(body) > 0 {
+			n := min(len(body), partBytes)
+			p.reply(pipeproto.Part{Event: pipeproto.EventPart, ID: &id, Data: body[:n], Last: n == len(body)})
+			body = body[n:]
+		}
+		return
+	}
 	p.reply(refusal(&id, pipeproto.CodeLimit, "the reply is too large to send"))
 }
 

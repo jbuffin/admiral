@@ -49,8 +49,10 @@ type pipeHost struct {
 	parts            []byte
 	listed           map[string]Session
 	isReady, isLost  bool
-	ready            chan struct{}
-	subs             map[chan Event]*pipeSubscriber
+	// ended is set once Run has returned, after which nothing is dialed.
+	ended bool
+	ready chan struct{}
+	subs  map[chan Event]*pipeSubscriber
 }
 
 type pipeSubscriber struct{ lagged bool }
@@ -91,8 +93,11 @@ func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
 	}
 	defer func() { <-h.dialing }()
 	h.mu.Lock()
-	c := h.conn
+	c, ended := h.conn, h.ended
 	h.mu.Unlock()
+	if ended {
+		return nil, errPipeHostEnded()
+	}
 	if c != nil && !c.lost() {
 		return c, nil
 	}
@@ -112,10 +117,16 @@ func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
 		return nil, err
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ended {
+		c.close()
+		return nil, errPipeHostEnded()
+	}
 	h.conn = c
-	h.mu.Unlock()
 	return c, nil
 }
+
+func errPipeHostEnded() error { return unavailable(errors.New("the pipe host has stopped")) }
 
 // Run keeps the sessions and the subscribers current until ctx ends, redialing a lost host.
 func (h *pipeHost) Run(ctx context.Context) {
@@ -128,8 +139,14 @@ func (h *pipeHost) Run(ctx context.Context) {
 		wait = min(max(2*wait, firstRedial), lastRedial)
 		select {
 		case <-ctx.Done():
-		case <-time.After(wait):
+		case <-h.after(wait):
 		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ended = true
+	if h.conn != nil {
+		h.conn.close()
 	}
 }
 

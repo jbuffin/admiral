@@ -195,7 +195,9 @@ type Change struct {
 
 // Part is a slice of one pushed message too big for a frame.
 type Part struct {
-	Event string `json:"event"`
-	Data  []byte `json:"data"`
-	Last  bool   `json:"last,omitempty"`
+	// ID marks the parts of a reply, which belong to one request.
+	ID    *uint64 `json:"id,omitempty"`
+	Event string  `json:"event"`
+	Data  []byte  `json:"data"`
+	Last  bool    `json:"last,omitempty"`
 }
