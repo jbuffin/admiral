@@ -1,15 +1,39 @@
 // Package elevation refuses elevated and root runs of the admiral command.
 package elevation
 
-import "errors"
+import (
+	"errors"
+	"os"
+	"runtime"
 
-var errNotWritten = errors.New("the elevation gate is not written yet")
+	"github.com/jbuffin/admiral/internal/cli"
+)
 
-// Elevated reports whether a process with these facts counts as elevated.
-func Elevated(goos string, euid int, tokenElevated bool) bool { return false }
+var errElevated = errors.New("Admiral runs as you, not as administrator: open a normal terminal, or use `admiral service start`")
 
-// Check refuses an elevated run of every command the gate does not exempt.
-func Check(args []string, elevated bool) error { return errNotWritten }
+// Elevated reports whether a process with these facts counts as elevated. Root on Linux doesn't:
+// containers run Admiral as root.
+func Elevated(goos string, euid int, tokenElevated bool) bool {
+	return goos == "windows" && tokenElevated || goos == "darwin" && euid == 0
+}
 
 // Current reports whether this process counts as elevated.
-func Current() bool { return false }
+func Current() bool { return Elevated(runtime.GOOS, os.Geteuid(), tokenElevated()) }
+
+// Check refuses an elevated run of every command the gate does not exempt.
+func Check(args []string, elevated bool) error {
+	if !elevated || exempt(args) {
+		return nil
+	}
+	return errElevated
+}
+
+func exempt(args []string) bool {
+	if len(args) == 1 && (args[0] == "--version" || args[0] == "help" || cli.IsHelp(args[0])) {
+		return true
+	}
+	if len(args) == 2 && args[0] == "service" && (args[1] == "start" || args[1] == "stop" || args[1] == "restart") {
+		return true
+	}
+	return cli.WantsHelp(args)
+}

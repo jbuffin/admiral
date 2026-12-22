@@ -91,10 +91,34 @@ func servicePlistPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find home directory: %w", err)
 	}
-	return filepath.Join(user, "Library", "LaunchAgents", ServiceLabel+".plist"), nil
+	return plistIn(user), nil
+}
+
+func plistIn(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", ServiceLabel+".plist")
 }
 
 func serviceDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
+
+// launchdAgent is the domain and plist start, stop and restart act on. Under sudo they are the
+// engineer's, never root's.
+func launchdAgent(verb string) (domain, plist string, err error) {
+	if serviceEUID() != 0 {
+		plist, err = servicePlistPath()
+		return serviceDomain(), plist, err
+	}
+	asYourself := fmt.Errorf("can't tell whose service this is; run admiral service %s in a normal terminal, without sudo", verb)
+	uid, err := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32)
+	if err != nil || uid == 0 {
+		return "", "", asYourself
+	}
+	id := strconv.FormatUint(uid, 10)
+	home, err := serviceHomeOf(id)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %v", asYourself, err)
+	}
+	return "gui/" + id, plistIn(home), nil
+}
 
 func launchctl(args ...string) (string, error) {
 	var errb bytes.Buffer
@@ -131,7 +155,7 @@ func serviceInstall(std IO) error {
 	}
 	// A job that isn't loaded makes bootout fail; that's the normal first install.
 	_, _ = launchctl("bootout", serviceDomain()+"/"+ServiceLabel)
-	if err := bootstrapAgent(plist); err != nil {
+	if err := bootstrapAgent(serviceDomain(), plist); err != nil {
 		return err
 	}
 	fmt.Fprintf(std.Out, "Admiral will start at login and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
@@ -139,7 +163,7 @@ func serviceInstall(std IO) error {
 }
 
 // bootstrapAgent loads the LaunchAgent, which starts it.
-func bootstrapAgent(plist string) error {
+func bootstrapAgent(domain, plist string) error {
 	// A job that was running may still be shutting down (Admiral drains for
 	// up to 2 s), and bootstrap fails until it is gone.
 	var msg string
@@ -148,7 +172,7 @@ func bootstrapAgent(plist string) error {
 		if try > 0 {
 			serviceSleep(time.Second)
 		}
-		if msg, err = launchctl("bootstrap", serviceDomain(), plist); err == nil {
+		if msg, err = launchctl("bootstrap", domain, plist); err == nil {
 			return nil
 		}
 	}
@@ -156,11 +180,14 @@ func bootstrapAgent(plist string) error {
 }
 
 func launchdControl(verb string, std IO) error {
-	var err error
+	domain, plist, err := launchdAgent(verb)
+	if err != nil {
+		return err
+	}
 	if verb == "stop" {
-		err = stopAgent()
+		err = stopAgent(domain)
 	} else {
-		err = startAgent(verb == "restart")
+		err = startAgent(domain, plist, verb == "restart")
 	}
 	if err != nil {
 		return err
@@ -170,9 +197,14 @@ func launchdControl(verb string, std IO) error {
 }
 
 // stopAgent unloads the job, since KeepAlive would bring back one that is only killed.
-func stopAgent() error {
-	target := serviceDomain() + "/" + ServiceLabel
+func stopAgent(domain string) error {
+	target := domain + "/" + ServiceLabel
 	msg, err := launchctl("bootout", target)
+	return awaitUnload(target, msg, err)
+}
+
+// awaitUnload takes what bootout said and returns once the job is gone.
+func awaitUnload(target, msg string, err error) error {
 	// bootout can return, or fail, while the job is still draining; a start then would act on a job about to vanish.
 	for try := 0; try < 5; try++ {
 		if try > 0 {
@@ -202,19 +234,15 @@ func jobNotFound(err error) bool {
 	return errors.As(err, &exit) && exit.ExitCode() == 113
 }
 
-func startAgent(restart bool) error {
-	plist, err := servicePlistPath()
-	if err != nil {
-		return err
-	}
+func startAgent(domain, plist string, restart bool) error {
 	if _, err := os.Stat(plist); errors.Is(err, os.ErrNotExist) {
 		return errors.New("the service is not installed; run: admiral service install")
 	} else if err != nil {
 		return err
 	}
-	target := serviceDomain() + "/" + ServiceLabel
+	target := domain + "/" + ServiceLabel
 	if _, err := launchctl("print", target); err != nil {
-		return bootstrapAgent(plist)
+		return bootstrapAgent(domain, plist)
 	}
 	// A loaded job may have exited cleanly, which KeepAlive leaves stopped.
 	args := []string{"kickstart", target}
@@ -224,7 +252,7 @@ func startAgent(restart bool) error {
 	msg, err := launchctl(args...)
 	if jobNotFound(err) {
 		// It was still draining when we looked, and is gone now.
-		return bootstrapAgent(plist)
+		return bootstrapAgent(domain, plist)
 	}
 	if err != nil {
 		return fmt.Errorf("launchctl kickstart: %v: %s", err, msg)
@@ -237,7 +265,13 @@ func serviceUninstall(std IO) error {
 	if err != nil {
 		return err
 	}
-	_, _ = launchctl("bootout", serviceDomain()+"/"+ServiceLabel)
+	target := serviceDomain() + "/" + ServiceLabel
+	// A job that isn't loaded makes bootout fail too, so only one still there is an error.
+	if msg, err := launchctl("bootout", target); err != nil {
+		if err := awaitUnload(target, msg, err); err != nil {
+			return err
+		}
+	}
 	if err := os.Remove(plist); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}

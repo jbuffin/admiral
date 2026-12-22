@@ -86,6 +86,18 @@ func TestAnElevatedAdmiralExitsWithTheRefusal(t *testing.T) {
 	}
 }
 
+// Exit 2 from these would make Claude Code carry on after Stop, or block a compaction.
+func TestAnElevatedHookThatRunsNoToolExitsOne(t *testing.T) {
+	for _, event := range []string{"Stop", "PermissionRequest", "PreCompact", "UserPromptSubmit", "agentStop"} {
+		t.Run(event, func(t *testing.T) {
+			code, _, stderr := runElevated(t, "hook", event)
+			if code != 1 || !refused(stderr) {
+				t.Errorf("exit %d, stderr %q, want exit 1 with the refusal", code, stderr)
+			}
+		})
+	}
+}
+
 // Exit 2 is how a PreToolUse hook blocks a call in Claude Code.
 func TestAnElevatedToolCallHookBlocksTheCall(t *testing.T) {
 	for _, args := range [][]string{

@@ -37,7 +37,7 @@ func wantNoAdmiralHome(t *testing.T) {
 	}
 }
 
-func TestServiceUnderSudoActsOnTheEngineersAgentOrSaysWhatToRun(t *testing.T) {
+func TestServiceUnderSudoActsOnTheEngineersAgent(t *testing.T) {
 	// Not the test's own uid, which the process still has here.
 	uid := strconv.Itoa(os.Getuid() + 1000)
 	for _, c := range []struct {
@@ -61,15 +61,8 @@ func TestServiceUnderSudoActsOnTheEngineersAgentOrSaysWhatToRun(t *testing.T) {
 				if sudo == "sudo -H" {
 					t.Setenv("HOME", t.TempDir())
 				}
-				err := s.run(c.verb)
+				s.mustRun(c.verb)
 				wantNoAdmiralHome(t)
-				if err != nil {
-					if !strings.Contains(err.Error(), "admiral service "+c.verb) {
-						t.Errorf("%s = %v, want it done, or an error saying what to run", c.verb, err)
-					}
-					s.wantChanges()
-					return
-				}
 				if !c.did(s) {
 					t.Errorf("%s reported success without doing it: calls = %q", c.verb, s.changes())
 				}
@@ -81,6 +74,15 @@ func TestServiceUnderSudoActsOnTheEngineersAgentOrSaysWhatToRun(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A variable left in an ordinary shell must not send the commands to another user.
+func TestServiceUnderSudoIsNotAssumedFromSudoUIDAlone(t *testing.T) {
+	s := newLaunchdService(t, "darwin")
+	t.Setenv("SUDO_UID", strconv.Itoa(os.Getuid()+1000))
+	s.running()
+	s.mustRun("stop")
+	s.wantChanges("bootout " + s.target)
 }
 
 func TestServiceAsRootWithNoEngineerToActForSaysWhatToRun(t *testing.T) {

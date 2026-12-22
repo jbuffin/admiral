@@ -57,7 +57,7 @@ func TestAnElevatedRunIsRefusedAndToldWhatToDoInstead(t *testing.T) {
 func TestAnElevatedRunMayUseTheExemptCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"service", "start"}, {"service", "stop"}, {"service", "restart"},
-		{"--version"},
+		{"--version"}, {"help"}, {"--help"}, {"-h"},
 		{"ships", "--help"}, {"fleet", "-h"}, {"service", "--help"}, {"service", "start", "--help"},
 	} {
 		if err := Check(args, true); err != nil {

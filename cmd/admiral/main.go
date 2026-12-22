@@ -36,6 +36,7 @@ import (
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/editors"
+	"github.com/jbuffin/admiral/internal/elevation"
 	"github.com/jbuffin/admiral/internal/fleetmap"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/harnesscaps"
@@ -116,6 +117,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if err := elevation.Check(args, isElevated()); err != nil {
+		return &cli.ExitError{Code: refusalCode(args), Msg: err.Error()}
+	}
 	if len(args) == 1 && args[0] == "--version" {
 		// The version the update check runs with, which the test build takes from its seam; a release's is the stamped one.
 		running := version
@@ -129,14 +133,9 @@ func run(args []string) error {
 		return serve(args)
 	}
 	std := cli.Std()
-	for _, a := range args[1:] {
-		if a == "--" {
-			break // the rest is a command's own arguments
-		}
-		if cli.IsHelp(a) {
-			fmt.Println(cli.Usage(args[0]))
-			return nil
-		}
+	if cli.WantsHelp(args) {
+		fmt.Println(cli.Usage(args[0]))
+		return nil
 	}
 	switch args[0] {
 	case "setup":
