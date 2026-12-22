@@ -199,6 +199,7 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 	f.mu.Lock()
 	f.harness["s"] = "codex"
 	f.starts["s"] = "'/bin/admiral' 'codex-pane' '--socket' '" + fake.sock + "' '--' '/bin/codex' '--fa-codex'"
+	f.liveSock = fake.sock
 	f.mu.Unlock()
 	if withRollout {
 		path := f.codexRollout("s")
@@ -214,7 +215,7 @@ func (f *fixture) liveShip(fake *liveFake, withRollout bool) {
 	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return fake.sock, f.starts["s"]
+		return f.liveSock, f.starts["s"]
 	}
 	f.svc.liveDir = fake.dir
 	f.svc.liveTimeout = 500 * time.Millisecond
@@ -434,12 +435,8 @@ func TestLiveRestartsOnAnotherSocketWhenTheShipsAnswerChanges(t *testing.T) {
 
 	f.mu.Lock()
 	f.starts["s"] = "'/bin/admiral' 'codex-pane' '--socket' '" + second.sock + "' '--' '/bin/codex' '--fa-codex'"
+	f.liveSock = second.sock
 	f.mu.Unlock()
-	f.svc.liveSocket = func(ships.Ship, string) (string, string) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		return second.sock, f.starts["s"]
-	}
 	eventually(t, "the old connection to close and the new socket to be dialled", func() bool {
 		fake.mu.Lock()
 		closed := fake.closed

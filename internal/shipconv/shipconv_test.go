@@ -69,11 +69,13 @@ type fixture struct {
 	svc     *Service
 	options map[string]string
 	starts  map[string]string // the command each ship's pane started with
-	harness map[string]string
-	boats   map[string][]string // each ship's crew boat names
-	dir     string              // every Codex ship's directory
-	lists   map[string]string   // each ship's rollouts list option
-	threads threadLog
+	// liveSock is the socket the live ship's pane records; a test moves it under mu because the service reads it.
+	liveSock string
+	harness  map[string]string
+	boats    map[string][]string // each ship's crew boat names
+	dir      string              // every Codex ship's directory
+	lists    map[string]string   // each ship's rollouts list option
+	threads  threadLog
 }
 
 func newFixture(t *testing.T) *fixture {
