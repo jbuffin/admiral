@@ -13,6 +13,11 @@ const BROWSERS = {
     platform: 'MacIntel',
     brand: 'macOS',
   },
+  linux: {
+    userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36',
+    platform: 'Linux x86_64',
+    brand: 'Linux',
+  },
 };
 
 let term: Term | undefined;
@@ -88,11 +93,19 @@ describe('a Mac browser', () => {
     expect(sent).toEqual(['\x16']);
   });
 
-  // The terminal has never turned Ctrl+Shift+V into input, so the browser keeps it here too.
-  test('leaves Ctrl+Shift+V alone as before', async () => {
+  // xterm.js sends nothing for Ctrl+Shift+V.
+  test('leaves Ctrl+Shift+V to the browser', async () => {
     await openOn('mac');
     const e = ctrlShiftV();
     expect(sent).toEqual([]);
     expect(e.defaultPrevented).toBe(false);
+  });
+});
+
+describe('a Linux browser', () => {
+  test('sends Ctrl+V to the pane', async () => {
+    await openOn('linux');
+    ctrlV();
+    expect(sent).toEqual(['\x16']);
   });
 });
