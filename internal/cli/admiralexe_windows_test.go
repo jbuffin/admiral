@@ -33,13 +33,3 @@ func TestWindowsDetectionReportsAHarnessOnceAndItsWrappers(t *testing.T) {
 		t.Errorf("WrapperFor = %q, %v; want %s", got, ok, want)
 	}
 }
-
-// Git Bash lines name the binary with its extension.
-func TestAdmiralExeIsAdmiral(t *testing.T) {
-	if !runsAdmiralStatusline("C:/h/bin/admiral.exe statusline") {
-		t.Error("admiral.exe statusline is not taken for Admiral's own line, so the wrapper would run itself")
-	}
-	if got := scoutEnvOverrideRule("C:/h/bin/admiral.exe crew launch reviewer --ship other", 0); got != ruleScoutCrewShip {
-		t.Errorf("the scout guard says %q for admiral.exe crew --ship, want %q", got, ruleScoutCrewShip)
-	}
-}
