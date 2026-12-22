@@ -419,3 +419,25 @@ func TestLookupCommodoreWithNoCheckoutIgnoresProjects(t *testing.T) {
 		t.Errorf("LookupCommodore = %+v, want not found: no checkout means user level only", c)
 	}
 }
+
+func TestAProjectPluginIsFoundHoweverItsCheckoutIsSpelled(t *testing.T) {
+	d := newIDs(t)
+	checkout := d.project("app")
+	linked := filepath.Join(d.root, "linked-app")
+	if err := os.Symlink(checkout, linked); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(d.root, "plugin")
+	writePlugin(t, root, "3.5.0", nil)
+	record := func(project string) {
+		d.installed[jbKey] = []map[string]any{{"scope": "project", "projectPath": project, "installPath": root, "version": "3.5.0"}}
+		d.enabled[jbKey] = true
+		d.flush()
+	}
+	record(linked)
+	sameSet(t, "installed", skillindex.Installed("claude", d.environ(), checkout), []string{jbCommod})
+	sameSet(t, "another checkout", skillindex.Installed("claude", d.environ(), d.project("other")), nil)
+
+	record(filepath.Join(d.root, "vanished"))
+	sameSet(t, "a vanished project", skillindex.Installed("claude", d.environ(), filepath.Join(d.root, "vanished")), nil)
+}

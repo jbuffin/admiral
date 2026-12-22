@@ -3,6 +3,8 @@ package usage
 import (
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // Bounds keep a long run's memory flat: the store holds the figures of recent ships only.
@@ -180,11 +182,30 @@ func (s *Store) Forget(ship string) {
 	sf.sessions = nil
 }
 
+// Key is the spelling login's quota is already held under, since two fleets may spell one identity folder differently.
+func (s *Store) Key(login string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.key(login)
+}
+
+func (s *Store) key(login string) string {
+	if _, ok := s.quotas[login]; ok {
+		return login
+	}
+	for held := range s.quotas {
+		if same, err := pathid.Same(held, login); err == nil && same {
+			return held
+		}
+	}
+	return login
+}
+
 // SetQuota replaces a login's quota as the source reported it.
 func (s *Store) SetQuota(login string, q Quota, seen time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.quotas[login] = quotaEntry{cloneQuota(q), seen}
+	s.quotas[s.key(login)] = quotaEntry{cloneQuota(q), seen}
 }
 
 // Quota answers with the login's last-seen windows and their age. A window past its reset time reads as
@@ -192,7 +213,7 @@ func (s *Store) SetQuota(login string, q Quota, seen time.Time) {
 func (s *Store) Quota(login string) (Quota, time.Duration, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	e, ok := s.quotas[login]
+	e, ok := s.quotas[s.key(login)]
 	if !ok {
 		return Quota{}, 0, false
 	}

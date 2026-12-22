@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // skill is an invocation name and the folder holding its SKILL.md. plugin is
@@ -353,6 +354,18 @@ func findSkills(dir string) []skill {
 	return out
 }
 
+// sameProject reports whether a recorded project path is dir; a relative or vanished one matches nothing.
+func sameProject(recorded, dir string) bool {
+	if dir == "" || !filepath.IsAbs(recorded) {
+		return false
+	}
+	if _, err := os.Stat(recorded); err != nil {
+		return false
+	}
+	same, err := pathid.Same(recorded, dir)
+	return err == nil && same
+}
+
 // claudePlugins lists the skills of the installed, enabled plugins, as
 // https://code.claude.com/docs/en/plugins-reference lays them out. Plugins
 // synced from claude.ai are left out: they are not on disk.
@@ -379,7 +392,7 @@ func claudePlugins(env map[string]string, identity, dir string, projectSettings,
 	var out []skill
 	for _, key := range keys {
 		for _, in := range installs(installed.Plugins[key]) {
-			if in.InstallPath == "" || (in.Scope != "" && in.Scope != "user" && in.ProjectPath != dir) {
+			if in.InstallPath == "" || (in.Scope != "" && in.Scope != "user" && !sameProject(in.ProjectPath, dir)) {
 				continue
 			}
 			path := in.InstallPath

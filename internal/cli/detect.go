@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -58,10 +57,10 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 		}
 	}
 	skip = append(append([]string{}, skip...), d.Identity...)
-	// Nothing is inside a folder that isn't there, and a dangling link would otherwise skip every folder.
+	// An identity folder that can't be resolved would otherwise count every folder as inside it.
 	skip = slices.DeleteFunc(skip, func(id string) bool {
-		_, err := os.Stat(id)
-		return errors.Is(err, fs.ErrNotExist)
+		_, err := pathid.Resolve(id)
+		return err != nil
 	})
 	inside := func(p string) bool {
 		for _, id := range skip {

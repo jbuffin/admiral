@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // The default fleet colors, in order: designs/tokens.json fleet.sequence.
@@ -159,6 +161,16 @@ func IdentityDir(harness string, env map[string]string) string {
 	return filepath.Clean(expandHome(dir))
 }
 
+// SameIdentityDir reports whether two identity directories are one folder; one that can't be resolved
+// matches only its own spelling, so a broken link never claims every other fleet's folder.
+func SameIdentityDir(a, b string) bool {
+	if a == b {
+		return true
+	}
+	same, err := pathid.Same(a, b)
+	return err == nil && same
+}
+
 // markSharedIdentities only warns: the config loads anyway.
 func markSharedIdentities(fleets []Fleet) {
 	for i := range fleets {
@@ -172,7 +184,7 @@ func markSharedIdentities(fleets []Fleet) {
 					if ha.Name != hb.Name {
 						continue
 					}
-					if IdentityDir(ha.Name, ha.Env) == IdentityDir(hb.Name, hb.Env) {
+					if SameIdentityDir(IdentityDir(ha.Name, ha.Env), IdentityDir(hb.Name, hb.Env)) {
 						ha.Warnings = append(ha.Warnings,
 							fmt.Sprintf("Shares its configuration directory with fleet %s (%s)", fleets[j].Name, fleets[j].Key))
 					}

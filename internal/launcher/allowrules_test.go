@@ -230,3 +230,36 @@ func TestTheStoreKeepsEachFleetsCodexRulesFileToItsRules(t *testing.T) {
 		t.Errorf("the engineer's own rules file reads %q (%v), want it untouched", b, err)
 	}
 }
+
+func TestFleetsThatSpellOneCodexHomeDifferentlyShareItsRules(t *testing.T) {
+	home, real := t.TempDir(), t.TempDir()
+	linked := filepath.Join(t.TempDir(), "codex")
+	if err := os.Symlink(real, linked); err != nil {
+		t.Fatal(err)
+	}
+	fleet := func(key, dir string) config.Fleet {
+		return config.Fleet{Key: key, Harnesses: []config.Harness{{Name: "codex", Env: map[string]string{"CODEX_HOME": dir}}}}
+	}
+	cfg := &config.Config{Fleets: []config.Fleet{fleet("a", real), fleet("b", linked)}}
+	store := allowrules.Open(home)
+	for key, word := range map[string]string{"a": "alpha", "b": "bravo"} {
+		if err := store.Add(key, allowrules.Rule{Harness: "codex", Pattern: []string{word}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, only := range map[string]string{"a full sync": "", "a launch in the second fleet": linked} {
+		if err := SyncCodexRules(home, cfg, only); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(allowrules.CodexRulesPath(real))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), "alpha") || !strings.Contains(string(got), "bravo") {
+			t.Errorf("%s wrote %q, want both fleets' rules", name, got)
+		}
+		if err := os.Remove(allowrules.CodexRulesPath(real)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

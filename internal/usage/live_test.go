@@ -3,6 +3,7 @@ package usage
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -252,6 +253,25 @@ func TestStoreLastLiveIsTheLatestSessionsFigures(t *testing.T) {
 	s.SetFigures("a-1", "sess-1", dollars(20, 0.4), c.now())
 	if f, ok := s.LastLive("a-1"); !ok || f.Money.Amount != 0.4 {
 		t.Errorf("last live = %+v, ok=%v", f, ok)
+	}
+}
+
+func TestALoginSpelledAnotherWayHasTheSameQuota(t *testing.T) {
+	c := newClock()
+	s := NewStore(c.now)
+	real := t.TempDir()
+	linked := filepath.Join(t.TempDir(), "login")
+	if err := os.Symlink(real, linked); err != nil {
+		t.Fatal(err)
+	}
+	later := c.now().Add(time.Hour).Unix()
+	s.SetQuota(real, Quota{Primary: &Window{UsedPercent: 30, ResetsAt: later}}, c.now())
+	if q, _, ok := s.Quota(linked); !ok || q.Primary.UsedPercent != 30 {
+		t.Fatalf("quota through the link = %+v (%v), want the login's", q.Primary, ok)
+	}
+	s.SetQuota(linked, Quota{Primary: &Window{UsedPercent: 90, ResetsAt: later}}, c.now())
+	if q, _, _ := s.Quota(real); q.Primary.UsedPercent != 90 {
+		t.Errorf("quota = %v, want the newer reading", q.Primary.UsedPercent)
 	}
 }
 

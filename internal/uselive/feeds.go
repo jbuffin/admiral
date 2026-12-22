@@ -60,8 +60,9 @@ func (c *Claude) Poll(ctx context.Context) {
 		if r.Quota == nil || c.Login == nil {
 			continue
 		}
-		if login := c.Login(p.Ship); login != "" && seen.After(c.quotaSeen[login]) {
-			c.quotaSeen[login] = seen
+		login := c.Login(p.Ship)
+		if key := c.Store.Key(login); login != "" && seen.After(c.quotaSeen[key]) {
+			c.quotaSeen[key] = seen
 			c.Store.SetQuota(login, *r.Quota, seen)
 		}
 	}

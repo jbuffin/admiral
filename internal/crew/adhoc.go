@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
@@ -23,8 +24,9 @@ func adHocProblem(dir string) string {
 	if err != nil {
 		return dir + " cannot be resolved"
 	}
+	folds := runtime.GOOS == "darwin" || runtime.GOOS == "windows"
 	for _, part := range strings.Split(real, string(filepath.Separator)) {
-		if strings.EqualFold(part, ".commodore") {
+		if part == ".commodore" || folds && strings.EqualFold(part, ".commodore") {
 			return dir + " is inside a .commodore directory"
 		}
 	}

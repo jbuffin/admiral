@@ -163,6 +163,10 @@ func checkAlternates(clone, objects string) error {
 	if _, err := os.Stat(objects); err != nil {
 		return err
 	}
+	// git reads a relative line against the clone's objects folder, not against this process's directory.
+	if !filepath.IsAbs(lines[0]) {
+		return ErrAlternates
+	}
 	if same, err := pathid.Same(lines[0], objects); err != nil || !same {
 		return ErrAlternates
 	}

@@ -3,11 +3,13 @@ package cli
 import (
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"text/tabwriter"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 func Fleet(args []string, std IO) error {
@@ -199,7 +201,13 @@ func fleetChange(args []string, std IO, create bool) error {
 	if len(roots) > 0 || len(rmRoots) > 0 || create {
 		cur, has := fleet.Get("search_roots")
 		kept := stringsOf(cur, has)
-		kept = slices.DeleteFunc(kept, func(r string) bool { return slices.Contains(rmRoots, r) })
+		home, _ := os.UserHomeDir()
+		kept = slices.DeleteFunc(kept, func(r string) bool {
+			return slices.ContainsFunc(rmRoots, func(rm string) bool {
+				same, err := pathid.Same(expandTilde(rm, home), expandTilde(r, home))
+				return rm == r || err == nil && same
+			})
+		})
 		for _, r := range roots {
 			if !slices.Contains(kept, r) {
 				kept = append(kept, r)

@@ -9,27 +9,53 @@ import (
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
-func TestADanglingIdentityLinkDoesNotHideHarnessesOrRoots(t *testing.T) {
-	userHome := t.TempDir()
-	bin := filepath.Join(userHome, "tools")
-	code := filepath.Join(userHome, "code")
-	for _, dir := range []string{bin, filepath.Join(code, "app", ".git")} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
-		}
+func TestAnIdentityFolderThatCannotBeResolvedHidesNoHarnessOrRoot(t *testing.T) {
+	for name, broken := range map[string]func(t *testing.T, userHome string){
+		"a dangling link": func(t *testing.T, userHome string) {
+			link(t, filepath.Join(userHome, "gone"), filepath.Join(userHome, ".codex-old"))
+		},
+		"a link loop": func(t *testing.T, userHome string) {
+			link(t, filepath.Join(userHome, ".codex-old"), filepath.Join(userHome, ".codex-old"))
+		},
+		"a link into an unreadable folder": func(t *testing.T, userHome string) {
+			if os.Getuid() == 0 {
+				t.Skip("root reads every folder")
+			}
+			locked := filepath.Join(t.TempDir(), "locked")
+			if err := os.MkdirAll(filepath.Join(locked, "codex"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			link(t, filepath.Join(locked, "codex"), filepath.Join(userHome, ".codex-old"))
+			if err := testexe.ChmodDir(locked, 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { testexe.ChmodDir(locked, 0o755) })
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			userHome := t.TempDir()
+			bin := filepath.Join(userHome, "tools")
+			for _, d := range []string{bin, filepath.Join(userHome, "code", "app", ".git")} {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			testexe.Write(t, filepath.Join(bin, "claude"), "#!/bin/sh\n")
+			broken(t, userHome)
+			got := Detect(userHome, bin, filepath.Join(userHome, ".admiral"), nil)
+			if got.Harness["claude"] == "" {
+				t.Error("claude on PATH was not found")
+			}
+			if !slices.ContainsFunc(got.Suggested, func(r string) bool { return filepath.Base(r) == "code" }) {
+				t.Errorf("suggested roots = %v, want code", got.Suggested)
+			}
+		})
 	}
-	claude := filepath.Join(bin, "claude")
-	testexe.Write(t, claude, "#!/bin/sh\n")
-	if err := os.Symlink(filepath.Join(userHome, "gone"), filepath.Join(userHome, ".codex-old")); err != nil {
-		t.Skip("this machine can't make a symlink:", err)
-	}
+}
 
-	d := Detect(userHome, bin, filepath.Join(userHome, ".admiral"), nil)
-
-	if d.Harness["claude"] != claude {
-		t.Errorf("claude = %q, want %q", d.Harness["claude"], claude)
-	}
-	if !slices.Contains(d.Suggested, code) {
-		t.Errorf("suggested roots = %v, want %s among them", d.Suggested, code)
+func link(t *testing.T, target, name string) {
+	t.Helper()
+	if err := os.Symlink(target, name); err != nil {
+		t.Fatal(err)
 	}
 }
