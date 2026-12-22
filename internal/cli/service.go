@@ -26,6 +26,9 @@ const ServiceLabel = "dev.jasonbuffin.admiral"
 
 func runtimeGOOS() string { return runtime.GOOS }
 
+// serviceSleep spaces launchctl retries; tests replace it so none of them waits.
+var serviceSleep = time.Sleep
+
 // fallbackPathFor is what ships inherit when the login shell's PATH can't be read;
 // launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
 func fallbackPathFor(goos string) string {
@@ -117,7 +120,7 @@ func serviceInstall(std IO) error {
 	var msg string
 	for try := 0; try < 4; try++ {
 		if try > 0 {
-			time.Sleep(time.Second)
+			serviceSleep(time.Second)
 		}
 		if msg, err = launchctl("bootstrap", serviceDomain(), plist); err == nil {
 			break
