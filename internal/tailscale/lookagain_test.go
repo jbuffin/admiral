@@ -140,3 +140,13 @@ func TestLookAgainStopsWhenAdmiralShutsDown(t *testing.T) {
 		t.Errorf("looked at %v after shutdown", looks)
 	}
 }
+
+func TestLookAgainOnlyWhenTailscaleWasNotRunning(t *testing.T) {
+	ctx, clock := newLookClock(t)
+	var looks []time.Duration
+	LookAgain(ctx, clock, seen(okStatus, `{}`), comesUp(clock, 0, seen(okStatus, served), &looks))
+
+	if len(looks) != 0 {
+		t.Errorf("looked at %v with Tailscale running and serve missing, want no more looks", looks)
+	}
+}
