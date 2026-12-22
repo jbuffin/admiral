@@ -115,6 +115,8 @@ check_tmux_survived() {
 		echo "tmux server $tmux_pid survived $1"
 	else
 		echo "FAIL: tmux server $tmux_pid did not survive $1 (now $tmux_now)" >&2
+		# Printed here because the unit is uninstalled by the time the script fails.
+		systemctl --user status admiral --no-pager >&2 || true
 		failed=1
 		tmux_pid=$tmux_now
 	fi
