@@ -12,7 +12,7 @@ const REMOTE = `/api/v1/stations/${STUDIO}/fleets/zulu`;
 const ORDERS = { checks: [], guidance: '', preset: 'work', sentences: [{ field: 'ships', sentence: 'Ships ask first.' }], overridden: [] };
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
-test("copies another station's standing orders to that station's other fleets, and turns off the Limits links", async () => {
+test("copies another station's standing orders to that station's other fleets, and opens its Limits page from the sentence links", async () => {
   const server = stubServer();
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor'), fleet('yankee', 'Far reef')];
   server.answers[`${REMOTE}/standing-orders/copy`] = { ...ORDERS, loosens: [] };
@@ -31,9 +31,8 @@ test("copies another station's standing orders to that station's other fleets, a
   await vi.waitFor(() => expect(capabilitiesLoaded.value).toBe(true));
   expect(screen.queryByRole('region', { name: 'Needs the judge' })).toBeNull();
   expect(button('Copy to another fleet').disabled).toBe(false);
-  expect(button('Ships ask first.').disabled).toBe(true);
-  expect(screen.queryByRole('link', { name: 'Ships ask first.' })).toBeNull();
-  expect(screen.getAllByText('Only on Studio itself')).toHaveLength(1);
+  expect(screen.getByRole('link', { name: 'Ships ask first.' }).getAttribute('href')).toBe(`/app/preferences/${STUDIO}%3Azulu/limits?field=ships&fleet=zulu`);
+  expect(screen.queryByText('Only on Studio itself')).toBeNull();
 
   fireEvent.click(button('Copy to another fleet'));
   const targets = screen.getByRole('combobox', { name: 'Copy to' });

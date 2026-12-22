@@ -322,8 +322,9 @@ test("saves a standing order on another station's fleet at that station", async 
   expect(server.sent).not.toContain('PUT /api/v1/fleets/zulu/standing-orders');
 });
 
-test("holds Confirm on another station's draft that changes Limits until they are removed", async () => {
+test("saves another station's draft that changes Limits on that station", async () => {
   const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
   server.answers[`${RELAY}/fleets/zulu/standing-orders/draft`] = {
     draft: { limits: { ceilings: { wall: 1440 } }, checks: ['Run the tests'], guidance: '' },
     sentences: [],
@@ -331,14 +332,20 @@ test("holds Confirm on another station's draft that changes Limits until they ar
     loosens: [],
     problems: [],
   };
-  await boot(`/app/routines/standing-orders?fleet=${AWAY}`);
+  server.answers[`${RELAY}/fleets/zulu/standing-orders`] = { checks: [], guidance: '' };
+  const page = await boot(`/app/routines/standing-orders?fleet=${AWAY}`);
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  const here = page.fleets.fleets.value;
   const { NewStandingOrder } = await import('./FilingForms');
   render(<NewStandingOrder fleet={{ ...fleet('zulu', 'Far harbor'), station: STUDIO } as never} shown={{ checks: [], guidance: '' }} unsaved={false} onFiled={() => {}} />);
   fireEvent.input(screen.getByRole('textbox', { name: 'New standing order' }), { target: { value: 'run for a day' } });
   fireEvent.click(screen.getByRole('button', { name: 'Draft' }));
   const confirm = await screen.findByRole<HTMLButtonElement>('button', { name: /^Confirm/ });
-  expect(confirm.disabled).toBe(true);
-  expect(screen.getByText(/Only on Studio itself\. Remove them/)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Remove change: Ships run for a day' }));
-  await vi.waitFor(() => expect(confirm.disabled).toBe(false));
+  expect(confirm.disabled).toBe(false);
+  expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
+  fireEvent.click(confirm);
+  await vi.waitFor(() => expect(server.puts[`PUT ${RELAY}/fleets/zulu`]).toEqual([{ limits: { ceilings: { wall: 1440 } } }]));
+  await vi.waitFor(() => expect(server.sent).toContain(`PUT ${RELAY}/fleets/zulu/standing-orders`));
+  expect(server.sent).not.toContain('PUT /api/v1/fleets/zulu');
+  expect(page.fleets.fleets.value).toBe(here);
 });

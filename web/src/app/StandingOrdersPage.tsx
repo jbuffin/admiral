@@ -1,17 +1,16 @@
 import { useEffect, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { copyStandingOrders, fetchStandingOrders, saveStandingOrders, type Fleet } from './api';
-import { fleetAddress, fleetRef } from './fleetAddress';
+import { fleetAddress, fleetRef, localFleet, refOf } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
-import { fleets, loadFleets, loadRemoteConfig, remoteFleets } from './fleets';
+import { fleets, fleetSearch, loadFleets, loadRemoteConfig, remoteFleets, settingsReason } from './fleets';
 import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { RoutineTabs } from './RoutineTabs';
-import { onlyOn } from './stations';
-import { go, limitsPath } from './router';
+import { go, limitsLink } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, judgeGap, judgeOff, loosenedSentences, MAX_CHECKS, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, NEEDS_JUDGE, ordersErrorTarget, ordersMessage, ordersPatch, runes, saveFailure, type Sentence } from './standingOrders';
 
 interface Orders {
@@ -184,8 +183,9 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   const guidanceDirty = shown ? guidance !== shown.guidance : false;
   const adding = newCheck.trim();
   const sentences = shown?.sentences ?? [];
-  const link = (field: string) => limitsPath(fleet.key, field);
-  const { station } = fleetAddress(fleet);
+  const blocked = settingsReason(fleetAddress(fleet));
+  const linkSearch = localFleet(fleetAddress(fleet)) ? '' : fleetSearch.value;
+  const link = (field: string) => limitsLink(refOf(fleet), field, linkSearch);
 
   return (
     <main class="panel crew routines standing-orders">
@@ -221,15 +221,16 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
             <ul class="limit-list">
               {sentences.map((s, i) => (
                 <li key={`${s.field}-${i}`}>
-                  {s.field && station ? (
+                  {s.field && blocked ? (
                     <Button variant="link" label={s.sentence} disabled />
                   ) : s.field ? (
                     <a
-                      href={link(s.field)}
+                      href={link(s.field).href}
                       onClick={(e) => {
                         if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
                         e.preventDefault();
-                        go(link(s.field), '');
+                        const to = link(s.field);
+                        go(to.path, to.search);
                       }}
                     >
                       {s.sentence}
@@ -241,7 +242,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                 </li>
               ))}
             </ul>
-            {station && sentences.some((s) => s.field) ? <p class="note">{onlyOn(station)}</p> : null}
+            {blocked && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
           </section>
 
           <section class="orders-group" aria-labelledby="orders-checks">

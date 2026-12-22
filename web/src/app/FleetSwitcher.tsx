@@ -1,10 +1,9 @@
 import { useRef, useState } from 'preact/hooks';
 import { fleetAddress, isLocalFleet, refOf } from './fleetAddress';
-import { activeFleet, activeFleetRef, canOpenSettings, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded } from './fleets';
+import { activeFleet, activeFleetRef, canOpenSettings, chooseFleet, fleetPaint, fleetPending, fleetSearch, listedFleets, loaded, settingsReason } from './fleets';
 import { MenuItem } from './MoreMenu';
 import { StationChip } from './StationPill';
-import { offlineStation } from './shipsLink';
-import { loadStations, needsUpdate, needsUpdateReason, offlineReason, onlyOn, stationName } from './stations';
+import { loadStations, needsUpdate, needsUpdateReason, stationName } from './stations';
 import { isLocal } from './shipAddress';
 import type { Fleet } from './api';
 import { Icon } from './Icon';
@@ -94,7 +93,7 @@ export function FleetSwitcher({ sheet }: { sheet: boolean }) {
           label={`${active.name} fleet settings`}
           onSelect={openSettings}
           disabled={!canOpenSettings(fleetAddress(active))}
-          reason={away ? (offlineStation(away) ? offlineReason(away) : needsUpdate(away, 'openFleet') ? needsUpdateReason(stationName(away)) : onlyOn(away)) : undefined}
+          reason={settingsReason(fleetAddress(active))}
         />
       ) : null}
     </>

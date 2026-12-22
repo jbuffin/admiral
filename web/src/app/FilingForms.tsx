@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { draftRoutine, draftStandingOrders, fetchStandingOrders, saveFleet, saveStandingOrders, type Fleet } from './api';
-import { fleetAddress, localFleet, type FleetAddress } from './fleetAddress';
+import { fleetAddress, localFleet, refOf, type FleetAddress } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { confirmFailure, confirmLabel, confirmOrdersBody, draftedCheckIndex, draftFailure, draftingOff, fieldWords, loosenedLines, joinGuidance, keptLimits, proseError, remainingLoosens, routineProblem, type Kept, type OrdersDraft } from './filing';
-import { fleets, loadFleets } from './fleets';
+import { adoptFleets, fleetSearch, reloadFleets, settingsReason } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
-import { go, limitsPath } from './router';
-import { onlyOn } from './stations';
+import { go, limitsLink } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, ordersErrorTarget, ordersMessage, runes, saveFailure, type Sentence, type StandingOrdersFields } from './standingOrders';
 import type { RoutineField, RoutineForm } from './routines';
 import { formOfRoutine, type Routine } from './routines';
@@ -36,10 +35,10 @@ function settingChange(limits: OrdersDraft['limits'], field: string): string {
   return `${fieldWords(field)}: ${text}`;
 }
 
-const linkTo = (path: string) => (e: MouseEvent) => {
+const linkTo = (path: string, search: string) => (e: MouseEvent) => {
   if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
   e.preventDefault();
-  go(path, '');
+  go(path, search);
 };
 
 /** The input under the intro: Draft files prose through the drafter; with no judge it is a plain form that saves the text as a Check or Guidance. */
@@ -67,7 +66,8 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   }, [fleet.key]);
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
-  const { station } = fleetAddress(fleet);
+  const blocked = settingsReason(fleetAddress(fleet));
+  const toLimits = limitsLink(refOf(fleet), undefined, localFleet(fleetAddress(fleet)) ? '' : fleetSearch.value);
   const plain = draftingOff(judge, offReason !== null);
   const reason = judge?.reason ?? offReason ?? '';
 
@@ -135,23 +135,20 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
 
   const confirm = async (answer: OrdersAnswer) => {
     const address = fleetAddress(fleet);
-    const local = localFleet(address);
     const limits = keptLimits(answer.draft.limits, removed, answer.changes.map((c) => c.field));
-    // Limits are written only on this station.
-    if (limits && !local) return;
     const kept = { checks, guidance: guidance.trim() === '' ? '' : guidance };
     setSaving(true);
     setFailure(null);
     let saved = limitsSaved;
-    if (limits && local) {
-      const r = await saveFleet(local, { limits });
+    if (limits) {
+      const r = await saveFleet(address, { limits });
       if (!r.ok) {
         if (!live.current) return;
         setSaving(false);
         const raw = r.status === undefined ? "Couldn't reach Admiral." : r.error;
         return setFailure({ message: confirmFailure('limits', false, raw), raw, status: r.status, part: 'limits' });
       }
-      fleets.value = r.data;
+      adoptFleets(address, r.data);
       saved = true;
       if (live.current) setLimitsSaved(true);
     }
@@ -246,13 +243,13 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
         ) : null}
         <div class="routine-actions">
           {kind === 'limit' ? (
-            station ? (
+            blocked ? (
               <>
                 <Button label="Open Limits" disabled />
-                <span class="note">{onlyOn(station)}</span>
+                <span class="note">{blocked}</span>
               </>
             ) : (
-              <Button label="Open Limits" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))} />
+              <Button label="Open Limits" href={toLimits.href} onClick={linkTo(toLimits.path, toLimits.search)} />
             )
           ) : (
             <Button label="Save" variant="primary" type="submit" busy={busy} disabled={!prose.trim() || tooLong} />
@@ -265,7 +262,6 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
   const loosens = answer ? remainingLoosens(answer.loosens, removed) : [];
   const keptChecks = checks;
   const nothing = !answer || (keptLimits(answer.draft.limits, removed) === undefined && keptChecks.length === 0 && guidance.trim() === '');
-  const limitsElsewhere = !!station && !!answer && !!keptLimits(answer.draft.limits, removed, answer.changes.map((c) => c.field));
   const problemsOf = (field: string) => (answer?.problems ?? []).filter((p) => p.field === field);
   const limitsFailure = failure?.part === 'limits' && failure.status !== 409 ? errorTarget(failure.raw, fleet.key) : null;
   const ordersTarget = failure?.part === 'orders' ? ordersErrorTarget(failure.raw) : null;
@@ -316,12 +312,12 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
               </ul>
               <p class="note">
                 To change a value,{' '}
-                {station ? (
+                {blocked ? (
                   <>
-                    <Button variant="link" label="open the Limits page" disabled /> ({onlyOn(station)})
+                    <Button variant="link" label="open the Limits page" disabled /> ({blocked})
                   </>
                 ) : (
-                  <a class="touch-link" href={limitsPath(fleet.key)} onClick={linkTo(limitsPath(fleet.key))}>
+                  <a class="touch-link" href={toLimits.href} onClick={linkTo(toLimits.path, toLimits.search)}>
                     open the Limits page
                   </a>
                 )}
@@ -392,15 +388,14 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
             <p class="note error" role="alert">
               {failure.message}{' '}
               {failure.status === 409 ? (
-                <Button label="Reload" onClick={() => { setFailure(null); void loadFleets(); }} />
+                <Button label="Reload" onClick={() => { setFailure(null); void reloadFleets(fleetAddress(fleet)); }} />
               ) : null}
             </p>
           ) : null}
           <Actions class="routine-actions">
-            <Button label={confirmLabel(armed ? loosens.length : 0)} variant="primary" disabled={limitsElsewhere || nothing || checks.some(checkTooLong) || guidanceTooLong(joinGuidance(shown.guidance, guidance))} pending={['fleet', fleet.key, 'confirm-draft']} onClick={tapConfirm} />
+            <Button label={confirmLabel(armed ? loosens.length : 0)} variant="primary" disabled={nothing || checks.some(checkTooLong) || guidanceTooLong(joinGuidance(shown.guidance, guidance))} pending={['fleet', fleet.key, 'confirm-draft']} onClick={tapConfirm} />
             <Button label="Discard draft" onClick={discard} />
           </Actions>
-          {limitsElsewhere ? <p class="note">Limits: {onlyOn(station!)}. Remove them to confirm the rest.</p> : null}
         </section>
       )}
     </div>
