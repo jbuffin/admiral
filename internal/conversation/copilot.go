@@ -183,6 +183,7 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 		Name:    cutTo(data.ToolName, maxToolName, "…"),
 		Summary: sum,
 		Input:   copilotInput(data.ToolName, data.Arguments),
+		CallID:  data.ToolCallID,
 	}})
 }
 

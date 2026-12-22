@@ -29,6 +29,12 @@ type ServerReader struct {
 	ends        map[string]HandleEnd    // by requestId
 	endCalls    map[string]string
 	applied     chan struct{}
+
+	marks        map[string]callMark // call items shown to a client, by the id it has them under
+	handlesMoved bool                // a handle opened, closed or dropped since Restated last looked
+	answering    map[string]bool     // requests Answer is sending now
+	ours         map[string]bool     // requests Answer got the server to take
+	closed       []string            // permission requests closed since TerminalClosed last looked
 }
 
 type liveText struct {

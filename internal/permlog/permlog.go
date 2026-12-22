@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -86,6 +87,7 @@ type Record struct {
 	By       By     `json:"by,omitempty"`
 	Via      Via    `json:"via,omitempty"`
 	Answered string `json:"answered,omitempty"`
+	Sent     string `json:"sent,omitempty"` // server or keys, for an answer made through the card
 }
 
 // Event is one line of the file.
@@ -103,6 +105,8 @@ type Event struct {
 	// answer, and a card's choice
 	Answer Answer `json:"answer,omitempty"`
 	By     By     `json:"by,omitempty"`
+	// card: how the card's answer reached the harness, server or keys
+	Sent string `json:"sent,omitempty"`
 }
 
 // Path is the ship's log, or false for a name that would reach outside the folder.
@@ -299,11 +303,23 @@ func Fold(ship string, evs []Event) []Record {
 	}
 	for i := range out {
 		r := &out[i]
+		// A card that names its request is that prompt's, whoever the log says answered it.
+		if k := slices.IndexFunc(cards, func(c Event) bool { return c.ID == r.ID }); k >= 0 {
+			c := cards[k]
+			r.Via, r.Sent = Card, c.Sent
+			if r.Answer == Open && c.Answer == Deny {
+				r.Answer, r.Answered = Deny, c.At
+			}
+			if r.Answer != Open {
+				r.By = Person
+			}
+			continue
+		}
 		// A card's deny ends Claude Code's turn with no hook to say so, so the card is the answer.
 		if r.Answer == Open {
 			for _, c := range cards {
-				if c.Crew == r.Crew && c.Answer == Deny && !before(c.At, r.At) {
-					r.Answer, r.By, r.Via, r.Answered = Deny, Person, Card, c.At
+				if c.ID == "" && c.Crew == r.Crew && c.Answer == Deny && !before(c.At, r.At) {
+					r.Answer, r.By, r.Via, r.Answered, r.Sent = Deny, Person, Card, c.At, c.Sent
 					break
 				}
 			}
@@ -313,8 +329,8 @@ func Fold(ship string, evs []Event) []Record {
 			continue
 		}
 		for _, c := range cards {
-			if c.Crew == r.Crew && c.Answer == r.Answer && !before(c.At, r.At) && !before(r.Answered, c.At) {
-				r.Via = Card
+			if c.ID == "" && c.Crew == r.Crew && c.Answer == r.Answer && !before(c.At, r.At) && !before(r.Answered, c.At) {
+				r.Via, r.Sent = Card, c.Sent
 				break
 			}
 		}

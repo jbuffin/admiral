@@ -109,6 +109,30 @@ var answerCalls = map[HandleKind]struct{ method, field string }{
 // meanwhile. It cannot answer unless the connection passed its ownership check.
 func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) AnswerOutcome {
 	r.mu.Lock()
+	if r.answering == nil {
+		r.answering, r.ours = map[string]bool{}, map[string]bool{}
+	}
+	r.answering[requestID] = true
+	r.mu.Unlock()
+	out := r.answer(ctx, requestID, a)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.answering, requestID)
+	// A permission the reader saw end was settled by someone else, whatever the failed answer says.
+	if _, ended := r.ends[requestID]; ended && a.kind == HandlePermission && out.Status == CannotAnswer {
+		out = AnswerOutcome{Status: LostRace, Closed: out.Closed}
+	}
+	if out.Status == Answered {
+		if len(r.ours) >= maxPending {
+			clear(r.ours)
+		}
+		r.ours[requestID] = true
+	}
+	return out
+}
+
+func (r *ServerReader) answer(ctx context.Context, requestID string, a Answer) AnswerOutcome {
+	r.mu.Lock()
 	c := r.conn
 	h, open := r.handles[requestID]
 	_, ended := r.ends[requestID]
@@ -117,6 +141,10 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 	case c == nil:
 		return cannot("no checked connection to the ship's server")
 	case !open:
+		// A permission's keys would answer whichever prompt is in front now.
+		if a.kind == HandlePermission && !ended {
+			return unsure("no open prompt for this request")
+		}
 		out := cannot("no open prompt for this request")
 		out.Closed = ended
 		return out
@@ -128,7 +156,7 @@ func (r *ServerReader) Answer(ctx context.Context, requestID string, a Answer) A
 	defer c.forget(id)
 	params := map[string]any{"sessionId": c.session, "requestId": requestID, call.field: a.value}
 	if err := c.send(id, call.method, params, handshakeWait); err != nil {
-		return unsure(err.Error())
+		return unsure(err.Error()) // a failed write may still have reached the server
 	}
 	select {
 	case m := <-reply:
@@ -172,6 +200,11 @@ func outcomeOf(m rpcReply) AnswerOutcome {
 func (r *ServerReader) Handle(toolCallID string) (AnswerHandle, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	return r.handleOf(toolCallID)
+}
+
+// handleOf is Handle with r.mu held.
+func (r *ServerReader) handleOf(toolCallID string) (AnswerHandle, bool) {
 	h, ok := r.handles[r.handleCalls[toolCallID]]
 	return h, ok
 }
@@ -288,6 +321,7 @@ func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 	if r.handles == nil {
 		r.handles, r.handleCalls = map[string]AnswerHandle{}, map[string]string{}
 	}
+	r.handlesMoved = true
 	r.handles[d.RequestID] = AnswerHandle{Kind: kind, RequestID: d.RequestID, ToolCallID: d.ToolCallID,
 		Message: d.Message, RequestedSchema: d.RequestedSchema,
 		PermissionRequest: d.PermissionRequest, PromptRequest: d.PromptRequest,
@@ -298,7 +332,15 @@ func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 }
 
 func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
+	r.handlesMoved = true
 	if h, ok := r.handles[d.RequestID]; ok {
+		// Only a prompt that was open can have been answered in the terminal: a completion for one never seen settles nothing here.
+		if kind == HandlePermission {
+			if len(r.closed) >= maxPending {
+				r.closed = nil
+			}
+			r.closed = append(r.closed, d.RequestID)
+		}
 		if d.ToolCallID == "" {
 			d.ToolCallID = h.ToolCallID
 		}
@@ -318,6 +360,7 @@ func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
 }
 
 func (r *ServerReader) dropHandles() {
+	r.handlesMoved = true
 	clear(r.handles)
 	clear(r.handleCalls)
 }

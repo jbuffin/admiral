@@ -418,7 +418,8 @@ func texts(m map[string]any) []string {
 	var out []string
 	items, _ := m["items"].([]any)
 	for _, it := range items {
-		out = append(out, it.(map[string]any)["text"].(string))
+		tx, _ := it.(map[string]any)["text"].(string) // a tool call has none
+		out = append(out, tx)
 	}
 	return out
 }

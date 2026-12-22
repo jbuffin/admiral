@@ -62,6 +62,27 @@ func (s *Service) OpenHandle(session, toolCallID string) (conversation.AnswerHan
 	return r.Handle(toolCallID)
 }
 
+// OpenHandleOfItem is the open answer handle for a ship's conversation item, by the id a client received.
+func (s *Service) OpenHandleOfItem(session, itemID string) (conversation.AnswerHandle, bool) {
+	r := s.serverOf(session)
+	if r == nil {
+		return conversation.AnswerHandle{}, false
+	}
+	return r.HandleOfItem(itemID)
+}
+
+// ItemSettled says whether the prompt of a ship's conversation item ended, as the reader saw it.
+func (s *Service) ItemSettled(session, itemID string) bool {
+	r := s.serverOf(session)
+	return r != nil && r.ItemSettled(itemID)
+}
+
+// PermissionOpen says whether a permission prompt other than except is open on the ship.
+func (s *Service) PermissionOpen(session, except string) bool {
+	r := s.serverOf(session)
+	return r != nil && r.PermissionOpen(except)
+}
+
 // Answer sends the engineer's answer to a ship's open request.
 func (s *Service) Answer(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
 	r := s.serverOf(session)
