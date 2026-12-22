@@ -26,8 +26,7 @@ func (e *HelpError) Error() string { return Usage(e.Command) }
 // IsHelp's arguments are never a ship name or a value.
 func IsHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "-help" }
 
-// WantsHelp reports a command line that only prints a command's usage. One that starts the
-// server never does, and what follows -- belongs to the command being run.
+// WantsHelp stops at --, since what follows belongs to the command being run.
 func WantsHelp(args []string) bool {
 	if len(args) == 0 || args[0] == "" || args[0][0] == '-' {
 		return false

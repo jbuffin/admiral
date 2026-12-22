@@ -100,8 +100,7 @@ func plistIn(home string) string {
 
 func serviceDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
-// launchdAgent is the domain and plist start, stop and restart act on. Under sudo they are the
-// engineer's, never root's.
+// Under sudo, start, stop and restart act on the engineer's agent, never root's.
 func launchdAgent(verb string) (domain, plist string, err error) {
 	if serviceEUID() != 0 {
 		plist, err = servicePlistPath()

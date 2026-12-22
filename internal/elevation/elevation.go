@@ -11,8 +11,7 @@ import (
 
 var errElevated = errors.New("Admiral runs as you, not as administrator: open a normal terminal, or use `admiral service start`")
 
-// Elevated reports whether a process with these facts counts as elevated. Root on Linux doesn't:
-// containers run Admiral as root.
+// Elevated leaves out root on Linux, where containers run Admiral as root.
 func Elevated(goos string, euid int, tokenElevated bool) bool {
 	return goos == "windows" && tokenElevated || goos == "darwin" && euid == 0
 }
