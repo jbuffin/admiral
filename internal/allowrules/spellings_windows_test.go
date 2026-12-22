@@ -68,6 +68,8 @@ func TestWindowsAGlobOnAUNCPathInACommandIsRefused(t *testing.T) {
 }
 
 func TestWindowsAnOrdinaryCommandWordIsStillProposed(t *testing.T) {
+	// A home on a drive, as these words are.
+	_, adm := admiralDirs(t)
 	for _, cmd := range []string{
 		"pytest tests/x.py::test_a",
 		"git show HEAD:src/x",
@@ -78,13 +80,14 @@ func TestWindowsAnOrdinaryCommandWordIsStillProposed(t *testing.T) {
 		"mytool C:/PROGRA~1/Git/x",
 		"mytool C:/Users/RUNNER~1/x",
 	} {
-		if got, refused := Candidates([]Prompt{claude("a", "1", "Bash", cmd)}, nil, home); len(got) != 1 {
+		if got, refused := Candidates([]Prompt{claude("a", "1", "Bash", cmd)}, nil, adm); len(got) != 1 {
 			t.Errorf("%s: candidates %v, refusals %+v, want it proposed", cmd, got, refused)
 		}
 	}
 }
 
 func TestWindowsAHiddenSpellingInACommandWordIsRefused(t *testing.T) {
+	_, adm := admiralDirs(t)
 	for word, group := range map[string]string{
 		"C:/repo/GIT~1/hooks/x":                   NeverWiring,
 		"C:/repo/.git./hooks/x":                   NeverWiring,
@@ -96,7 +99,7 @@ func TestWindowsAHiddenSpellingInACommandWordIsRefused(t *testing.T) {
 		"~/SSH~1/config":                          NeverSecret,
 	} {
 		t.Run(word, func(t *testing.T) {
-			refusedFor(t, claude("a", "1", "Bash", "mytool '"+word+"'"), "never list ("+group+")")
+			refusedIn(t, adm, claude("a", "1", "Bash", "mytool '"+word+"'"), "never list ("+group+")")
 		})
 	}
 }
