@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -524,7 +525,11 @@ func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
 	if err != nil {
 		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
 	}
-	wrapper := []string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}
+	name := "admiral"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	wrapper := []string{filepath.Join(l.Home, "bin", name), "codex-pane", "--socket", sock, "--"}
 	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
 }
 

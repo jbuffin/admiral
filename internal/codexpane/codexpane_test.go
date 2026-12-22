@@ -30,13 +30,9 @@ import (
 func TestMain(m *testing.M) {
 	switch os.Getenv("CODEXPANE_ROLE") {
 	case "wrapper":
-		owner, err := strconv.Atoi(os.Getenv("CODEXPANE_OWNER"))
-		if err != nil {
-			owner = os.Getuid()
-		}
 		ms, _ := strconv.Atoi(os.Getenv("CODEXPANE_WAIT_MS"))
 		os.Exit(Run(Options{Socket: os.Getenv("CODEXPANE_SOCKET"), Exe: os.Getenv("CODEXPANE_EXE"),
-			Args: os.Args[1:], Owner: owner, Wait: time.Duration(ms) * time.Millisecond}))
+			Args: os.Args[1:], Wait: time.Duration(ms) * time.Millisecond}))
 	case "fake":
 		os.Exit(runFake())
 	case "sleeper":
@@ -627,7 +623,7 @@ func TestStopSignalsNoGroupOfAServerAlreadyReaped(t *testing.T) {
 	exited := make(chan struct{})
 	close(exited)
 	s := &server{tree: tree, exited: exited}
-	s.stop(Options{Socket: filepath.Join(shortTemp(t), "s.sock"), Owner: os.Getuid()})
+	s.stop(Options{Socket: filepath.Join(shortTemp(t), "s.sock")})
 	time.Sleep(100 * time.Millisecond)
 	if !alive(bystander.Process.Pid) {
 		t.Error("stop killed a process group of a server that had already exited")
@@ -693,11 +689,10 @@ func TestUnsafeSocketDirFallsBackToPlainCodex(t *testing.T) {
 
 func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 	parent := shortTemp(t)
-	me := os.Getuid()
 
 	t.Run("a missing one is created with mode 0700", func(t *testing.T) {
 		dir := filepath.Join(parent, "new")
-		if err := EnsureSocketDir(dir, me); err != nil {
+		if err := EnsureSocketDir(dir); err != nil {
 			t.Fatal(err)
 		}
 		if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
@@ -709,7 +704,7 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := EnsureSocketDir(dir, me); err != nil {
+		if err := EnsureSocketDir(dir); err != nil {
 			t.Errorf("EnsureSocketDir = %v, want it accepted", err)
 		}
 	})
@@ -722,7 +717,7 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := os.Symlink(real, link); err != nil {
 			t.Fatal(err)
 		}
-		if err := EnsureSocketDir(link, me); err == nil {
+		if err := EnsureSocketDir(link); err == nil {
 			t.Error("EnsureSocketDir accepted a symlink")
 		}
 	})
@@ -731,8 +726,11 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := os.Mkdir(dir, 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := EnsureSocketDir(dir, me+1); err == nil {
-			t.Error("EnsureSocketDir accepted a directory owned by someone else")
+		was := ownedByUser
+		t.Cleanup(func() { ownedByUser = was })
+		ownedByUser = func(string) bool { return false }
+		if err := EnsureSocketDir(dir); err == nil || !strings.Contains(err.Error(), "not owned") {
+			t.Errorf("EnsureSocketDir = %v, want a directory owned by someone else refused", err)
 		}
 	})
 	t.Run("a wider mode is refused", func(t *testing.T) {
@@ -743,7 +741,7 @@ func TestSocketDirIsPrivateAndOurs(t *testing.T) {
 		if err := testexe.ChmodDir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := EnsureSocketDir(dir, me); err == nil {
+		if err := EnsureSocketDir(dir); err == nil {
 			t.Error("EnsureSocketDir accepted a directory with mode 0755")
 		}
 	})
@@ -818,7 +816,7 @@ func TestUncleanServerExitLeavesNeitherTheLinkNorItsTarget(t *testing.T) {
 			if err := os.Symlink(c.target, link); err != nil {
 				t.Fatal(err)
 			}
-			removeSocket(Options{Socket: link, Owner: os.Getuid()})
+			removeSocket(Options{Socket: link})
 			if _, err := os.Lstat(link); err == nil {
 				t.Error("the link is still there")
 			}
@@ -850,7 +848,7 @@ func TestDaemonDirThatIsOpenToOthersIsLeftAlone(t *testing.T) {
 	if err := os.Symlink(target, link); err != nil {
 		t.Fatal(err)
 	}
-	removeSocket(Options{Socket: link, Owner: os.Getuid()})
+	removeSocket(Options{Socket: link})
 	if _, err := os.Lstat(target); err != nil {
 		t.Error("removed a socket from a daemon directory that group and others can write")
 	}

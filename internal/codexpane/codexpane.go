@@ -19,6 +19,7 @@ import (
 	"strings"
 	"syscall"
 	"time"
+	"unicode"
 
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/fsguard"
@@ -30,34 +31,55 @@ type Options struct {
 	// Exe is the dock's resolved Codex executable: a fleet wrapper may set CODEX_HOME, so the
 	// server and the TUI must both be it, never a `codex` found on PATH.
 	Exe  string
-	Args []string // what follows the exe in the ship's command line
-	// Owner is the uid the socket directory must belong to.
-	Owner int
-	Wait  time.Duration // how long to wait for the server's socket; 0 is 5 s
+	Args []string      // what follows the exe in the ship's command line
+	Wait time.Duration // how long to wait for the server's socket; 0 is 5 s
 }
 
 const defaultWait = 5 * time.Second
 
-// SocketPath is a fresh socket path for one ship launch. /tmp is fixed, not $TMPDIR, to stay
+// SocketPath is a fresh socket path for one ship launch. On Unix /tmp is fixed, not $TMPDIR, to stay
 // under macOS's 104-byte sun_path limit.
 func SocketPath(uid int) (string, error) {
 	return socketPathFor(runtime.GOOS, os.Getenv("LOCALAPPDATA"), uid)
 }
 
-func socketPathFor(_, _ string, uid int) (string, error) {
-	var b [8]byte
-	if _, err := rand.Read(b[:]); err != nil {
+func socketPathFor(goos, localAppData string, uid int) (string, error) {
+	n := 8
+	if goos == "windows" {
+		if localAppData == "" {
+			return "", errors.New("LOCALAPPDATA is not set")
+		}
+		n = 6
+	}
+	b := make([]byte, n)
+	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return fmt.Sprintf("/tmp/admiral-%d/%s.sock", uid, hex.EncodeToString(b[:])), nil
+	if goos == "windows" {
+		return cxDir(localAppData) + `\` + hex.EncodeToString(b) + ".sock", nil
+	}
+	return fmt.Sprintf("/tmp/admiral-%d/%s.sock", uid, hex.EncodeToString(b)), nil
+}
+
+// cxDir holds the Windows sockets. Codex creates it with the only ACL it accepts, so Admiral never does.
+func cxDir(localAppData string) string {
+	return strings.TrimRight(localAppData, `\`) + `\admiral\cx`
 }
 
 // socketTooLong is why path cannot be bound on goos, or "".
-func socketTooLong(_, _ string) string { return "" }
+func socketTooLong(goos, path string) string {
+	// Go on Windows refuses 108 bytes too.
+	if goos == "windows" && len(path) >= 108 {
+		return fmt.Sprintf("the socket path %s is %d bytes, and a Unix socket path must be under 108", path, len(path))
+	}
+	return ""
+}
+
+var ownedByUser = fsguard.OwnedByCurrentUser
 
 // EnsureSocketDir creates dir with mode 0700 if it is missing, and refuses one that is a
-// symlink, belongs to someone else or is open to group or others.
-func EnsureSocketDir(dir string, owner int) error {
+// symlink, belongs to someone else or, outside Windows, is open to group or others.
+func EnsureSocketDir(dir string) error {
 	fi, err := os.Lstat(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		if err = os.Mkdir(dir, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
@@ -68,17 +90,18 @@ func EnsureSocketDir(dir string, owner int) error {
 	if err != nil {
 		return err
 	}
-	return checkDir(dir, fi, owner)
+	return checkDir(dir, fi)
 }
 
-func checkDir(dir string, fi os.FileInfo, owner int) error {
+func checkDir(dir string, fi os.FileInfo) error {
 	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
 		return fmt.Errorf("%s is not a plain directory", dir)
 	}
-	if !fsguard.OwnedBy(fi, owner) {
-		return fmt.Errorf("%s is not owned by uid %d", dir, owner)
+	if !ownedByUser(dir) {
+		return fmt.Errorf("%s is not owned by the current user", dir)
 	}
-	if fi.Mode().Perm()&0o077 != 0 {
+	// Windows reports no real permissions.
+	if runtime.GOOS != "windows" && fi.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%s has mode %o, want 0700", dir, fi.Mode().Perm())
 	}
 	return nil
@@ -219,8 +242,13 @@ func HasNoDaemon(exe string) bool {
 // keep off the real one.
 var daemonDir = func(uid int) string { return fmt.Sprintf("/tmp/codex-daemon-%d", uid) }
 
-// DaemonDir is the directory Codex keeps its sockets in for this user.
-func DaemonDir() string { return daemonDir(os.Getuid()) }
+// DaemonDir is the directory Codex keeps its sockets in for this user. On Windows the listen path is the socket itself.
+func DaemonDir() string {
+	if runtime.GOOS == "windows" {
+		return cxDir(os.Getenv("LOCALAPPDATA"))
+	}
+	return daemonDir(os.Getuid())
+}
 
 // removeSocket deletes the listen path. Codex makes it a symlink to a socket in its own
 // private directory (/tmp/codex-daemon-<uid>/<hash>, /private/tmp on macOS, next to a <hash>.lock),
@@ -235,9 +263,9 @@ func removeSocket(o Options) {
 	if !filepath.IsAbs(target) {
 		target = filepath.Join(filepath.Dir(o.Socket), target)
 	}
-	root := daemonDir(o.Owner)
+	root := daemonDir(os.Getuid())
 	fi, err := os.Lstat(root)
-	if err != nil || checkDir(root, fi, o.Owner) != nil {
+	if err != nil || checkDir(root, fi) != nil {
 		return
 	}
 	real, err := filepath.EvalSymlinks(root)
@@ -257,7 +285,7 @@ func removeSocket(o Options) {
 		if err != nil || fi.Mode()&os.ModeType != p.mode {
 			continue
 		}
-		if fsguard.OwnedBy(fi, o.Owner) {
+		if ownedByUser(p.path) {
 			_ = os.Remove(p.path)
 		}
 	}
@@ -269,14 +297,21 @@ func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *ser
 	if why := socketTooLong(runtime.GOOS, o.Socket); why != "" {
 		return nil, why, 0
 	}
-	if err := EnsureSocketDir(filepath.Dir(o.Socket), o.Owner); err != nil {
+	dir := filepath.Dir(o.Socket)
+	if runtime.GOOS == "windows" {
+		dir = filepath.Dir(dir) // cx is Codex's to make
+	}
+	if err := EnsureSocketDir(dir); err != nil {
 		return nil, err.Error(), 0
 	}
 	_ = os.Remove(o.Socket) // a stale file would make the listen fail
 	args := append([]string{"app-server", "--listen", "unix://" + o.Socket}, serverFlags(o.Args)...)
 	cmd := exec.Command(o.Exe, args...)
-	// stdin and stdout are /dev/null (nil): the server must not draw on or read the TUI's terminal.
-	tree := childproc.New(cmd)
+	// stdin and stdout are /dev/null (nil) and stderr is only kept: the server must not draw on or read the TUI's terminal.
+	said := &tail{}
+	cmd.Stderr = said
+	cmd.WaitDelay = 500 * time.Millisecond // a child of the server may hold stderr open
+	tree := childproc.New(cmd, childproc.NewProcessGroup())
 	if err := tree.Start(); err != nil {
 		return nil, err.Error(), 0
 	}
@@ -294,7 +329,11 @@ func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *ser
 		select {
 		case <-s.exited:
 			s.stop(o)
-			return nil, "app-server exited before it listened", 0
+			why := "app-server exited before it listened"
+			if last := said.lastLines(); last != "" {
+				why += ": " + last
+			}
+			return nil, why, 0
 		case <-deadline:
 			s.stop(o)
 			return nil, fmt.Sprintf("app-server did not listen within %v", wait), 0
@@ -306,6 +345,34 @@ func startServer(o Options, wait time.Duration, sigs <-chan os.Signal) (srv *ser
 		case <-tick.C:
 		}
 	}
+}
+
+// tail keeps the end of what was written to it.
+type tail struct{ b []byte }
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.b = append(t.b, p...)
+	if over := len(t.b) - 2048; over > 0 {
+		t.b = append(t.b[:0], t.b[over:]...)
+	}
+	return len(p), nil
+}
+
+// lastLines is the last few lines, without control characters, which would draw on the terminal.
+func (t *tail) lastLines() string {
+	var lines []string
+	for _, l := range strings.Split(string(t.b), "\n") {
+		l = strings.TrimSpace(strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, l))
+		if l != "" {
+			lines = append(lines, l)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-3):], "; ")
 }
 
 // runTUI runs the exe in the foreground with the terminal passed through and returns its exit
