@@ -90,6 +90,17 @@ func RunModel(t *testing.T, factory Factory) {
 	runTiers(t, factory, "panebot", modelTiers)
 }
 
+// RunModelPrograms is the Model tiers against a host that runs real programs, with no tmux.
+func RunModelPrograms(t *testing.T, factory Factory) {
+	runTiers(t, factory, buildPaneBot(t), modelTiers)
+}
+
+// PaneBot builds the pane program for a case outside the tiers.
+func PaneBot(t *testing.T) string {
+	t.Helper()
+	return buildPaneBot(t)
+}
+
 func runTiers(t *testing.T, factory Factory, bot string, tiers []tier) {
 	for _, tier := range tiers {
 		t.Run(tier.name, func(t *testing.T) { tier.run(t, factory, bot) })

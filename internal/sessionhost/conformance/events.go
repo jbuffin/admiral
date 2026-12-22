@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -38,6 +39,9 @@ func events(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "a session's pane dies by a signal", factory, bot, func(t *testing.T, r *rig) {
+		if r.end == nil && runtime.GOOS == "windows" {
+			t.Skip("Windows ends a killed program with an exit status, never a signal")
+		}
 		ev := r.subscribe()
 		s := r.startShip("sig", true)
 		r.mustSession(s.name)

@@ -70,6 +70,27 @@ func TestTheHostAnswersHello(t *testing.T) {
 	}
 }
 
+func TestTheHostRefusesASecondHelloAndARequestWithNoOperation(t *testing.T) {
+	for name, c := range map[string]struct {
+		send string
+		id   any
+	}{
+		"a second hello":      {`{"op":"hello","protocol":1,"version":"server-version"}`, nil},
+		"an id and no op":     {`{"id":5}`, float64(5)},
+		"an id and a null op": {`{"id":6,"op":null}`, float64(6)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn := serve(t)
+			exchange(t, conn, `{"op":"hello","protocol":1,"version":"server-version"}`)
+			got := exchange(t, conn, c.send)
+			refused, _ := got["error"].(map[string]any)
+			if refused["code"] != "bad_request" || got["id"] != c.id {
+				t.Errorf("reply to %s = %v, want bad_request with id %v", c.send, got, c.id)
+			}
+		})
+	}
+}
+
 func TestTheHostAnswersAnOperationItDoesNotKnowWithUnknownOp(t *testing.T) {
 	c := serve(t)
 	exchange(t, c, `{"op":"hello","protocol":1,"version":"server-version"}`)

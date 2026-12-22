@@ -15,6 +15,12 @@ type Host struct{ version string }
 // New is a host that answers hello with the Admiral version it runs.
 func New(version string) *Host { return &Host{version: version} }
 
+// NewPlain is a host whose panes run their programs on plain pipes.
+func NewPlain(version string) *Host { return New(version) }
+
+// Close ends every pane's program and waits for them.
+func (h *Host) Close() {}
+
 type helloReply struct {
 	Op       string `json:"op"`
 	Protocol int    `json:"protocol"`

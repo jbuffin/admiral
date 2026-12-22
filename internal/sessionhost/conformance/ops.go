@@ -13,7 +13,12 @@ import (
 // catShip starts a ship whose pane runs cat, so text typed into it is echoed once and printed again when Enter ends the line.
 func (r *rig) catShip(name string) ship {
 	r.t.Helper()
-	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: []string{"cat"}})
+	argv := []string{"cat"}
+	// A host with no screen echoes nothing to read, and Windows has no cat.
+	if r.noProgram != "" {
+		argv = []string{r.bot, filepath.Join(r.t.TempDir(), "gate")}
+	}
+	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: argv})
 	if err != nil {
 		r.t.Fatalf("StartSession(%q): %v", name, err)
 	}
@@ -58,7 +63,12 @@ func ops(t *testing.T, factory Factory, bot string) {
 		if got, err := r.h.RestoreSize(r.ctx, s.pane, memo); err != nil || got != base {
 			t.Errorf("RestoreSize to the first memo = %+v, %v; want %+v", got, err, base)
 		}
-		for _, own := range []string{"largest", ""} {
+		sizes := []string{"largest", ""}
+		// A host with no window-size setting of its own has none to restore.
+		if r.setOwnWindowSize == nil {
+			sizes = nil
+		}
+		for _, own := range sizes {
 			r.setOwnWindowSize(r.t, s.pane, own)
 			_, memo, err := r.h.Grow(r.ctx, s.pane, base.Cols+20, base.Rows+10)
 			if err != nil || !memo.Grown {
