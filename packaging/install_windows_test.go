@@ -19,10 +19,12 @@ import (
 	"testing"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // install.ps1 under test must run nothing when dot-sourced, take its elevated
-// answer from Test-Elevated and do its work in Install-Admiral. It reads PREFIX,
+// answer from Test-Elevated, open the user's environment with Open-UserEnvironment
+// and do its work in Install-Admiral. It reads PREFIX,
 // ADMIRAL_ZIP (with .sha256 next to it) and ADMIRAL_RELEASES_URL.
 
 const (
@@ -103,6 +105,9 @@ type installer struct {
 	dir    string
 	prefix string
 	env    map[string]string
+	// userEnv is a throwaway registry key that stands in for HKCU\Environment.
+	userEnvPath string
+	userEnv     registry.Key
 }
 
 func newInstaller(t *testing.T) *installer {
@@ -123,6 +128,15 @@ func newInstaller(t *testing.T) *installer {
 	i.write("fakes/git.cmd", "@exit /b 0\r\n")
 	i.write("fakes/winget.cmd", "@echo %* >> \""+filepath.Join(dir, "winget.log")+"\"\r\n")
 	i.path(filepath.Join(dir, "fakes"))
+	i.userEnvPath = `Software\AdmiralInstallTest-` + filepath.Base(filepath.Dir(dir)) + "-" + filepath.Base(dir)
+	i.userEnv, _, err = registry.CreateKey(registry.CURRENT_USER, i.userEnvPath, registry.ALL_ACCESS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = i.userEnv.Close()
+		_ = registry.DeleteKey(registry.CURRENT_USER, i.userEnvPath)
+	})
 	return i
 }
 
@@ -138,7 +152,7 @@ func (i *installer) write(rel, body string) string {
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		i.t.Fatal(err)
 	}
-	if err := os.WriteFile(p, []byte(body), 0o755); err != nil {
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
 		i.t.Fatal(err)
 	}
 	return p
@@ -186,6 +200,7 @@ func (i *installer) install(elevated bool) (string, error) {
 	}
 	return i.powershell(". " + quote(i.script) + "\r\n" +
 		"function Test-Elevated { " + answer + " }\r\n" +
+		"function Open-UserEnvironment { [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(" + quote(i.userEnvPath) + ") }\r\n" +
 		"try { Install-Admiral } catch { Write-Output $_.ToString(); exit 1 }")
 }
 
@@ -234,6 +249,11 @@ func TestInstallPipedToIexRefusesAnElevatedShellAndLeavesItOpen(t *testing.T) {
 	if err != nil || !strings.Contains(out, "refused: ") || !strings.Contains(strings.ToLower(out), "administrator") || !strings.Contains(out, "still open") {
 		t.Fatalf("irm | iex elevated: %v, want a thrown refusal and a shell still open\n%s", err, out)
 	}
+	// Run as a file it installs too, so it refuses there as well.
+	out, err = i.powershell("try { & " + quote(i.script) + " } catch { Write-Output \"refused: $_\" }")
+	if err != nil || !strings.Contains(out, "refused: ") {
+		t.Fatalf("& install.ps1 elevated: %v, want a thrown refusal\n%s", err, out)
+	}
 	i.wroteNothing()
 }
 
@@ -261,6 +281,57 @@ func TestInstallWithoutGitWarnsAndInstallsNoPackage(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(i.dir, "winget.log")); err == nil {
 		t.Errorf("the script ran winget %s", b)
 	}
+}
+
+func TestInstallAddsItsBinToTheUserPathOnceAndKeepsTheRest(t *testing.T) {
+	for name, kind := range map[string]uint32{"expandable": registry.EXPAND_SZ, "plain": registry.SZ} {
+		t.Run(name, func(t *testing.T) {
+			i := newInstaller(t)
+			i.localZip()
+			const before = `%USERPROFILE%\tools;C:\kept`
+			set := i.userEnv.SetStringValue
+			if kind == registry.EXPAND_SZ {
+				set = i.userEnv.SetExpandStringValue
+			}
+			if err := set("Path", before); err != nil {
+				t.Fatal(err)
+			}
+			out, err := i.install(false)
+			i.installed(out, err)
+			if !strings.Contains(out, "new terminal") {
+				t.Errorf("no word to open a new terminal:\n%s", out)
+			}
+			out, err = i.install(false)
+			i.installed(out, err)
+
+			got, gotKind, err := i.userEnv.GetStringValue("Path")
+			if err != nil || gotKind != kind {
+				t.Fatalf("Path kind %d (%v), want %d", gotKind, err, kind)
+			}
+			added, ok := strings.CutPrefix(got, before+";")
+			if !ok || strings.Contains(added, ";") {
+				t.Fatalf("Path %q, want %q and one more entry", got, before)
+			}
+			want, errWant := os.Stat(filepath.Join(i.prefix, "bin"))
+			have, errHave := os.Stat(added)
+			if errWant != nil || errHave != nil || !os.SameFile(want, have) {
+				t.Errorf("added %q, want %s\\bin", added, i.prefix)
+			}
+		})
+	}
+}
+
+func TestInstallRefusesAZipWithNoChecksum(t *testing.T) {
+	i := newInstaller(t)
+	i.localZip()
+	if err := os.Remove(i.env["ADMIRAL_ZIP"] + ".sha256"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := i.install(false)
+	if err == nil || !strings.Contains(strings.ToLower(out), "checksum") {
+		t.Fatalf("install: %v, want a checksum refusal\n%s", err, out)
+	}
+	i.wroteNothing()
 }
 
 func TestInstallRefusesAZipThatFailsItsChecksum(t *testing.T) {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -18,8 +20,8 @@ const (
 	defaultBase    = "https://api.github.com"
 	releasesPrefix = "https://github.com/jbuffin/admiral/releases/"
 	releasePage    = releasesPrefix + "latest"
-	// A release's JSON is a few KB; anything near this size is not one.
-	maxBody = 1 << 20
+	// A full page of releases with their notes and assets is a few MiB at most.
+	maxBody = 8 << 20
 )
 
 // Clock is the checker's source of time; tests drive it by hand.
@@ -61,7 +63,13 @@ func New(o Options) *Checker {
 	if o.Enabled == nil {
 		o.Enabled = func() bool { return true }
 	}
-	return &Checker{opts: o, install: InstallFor(o.Version, o.Exe)}
+	if o.GOOS == "" {
+		o.GOOS = runtime.GOOS
+	}
+	if o.GOARCH == "" {
+		o.GOARCH = runtime.GOARCH
+	}
+	return &Checker{opts: o, install: InstallForOS(o.GOOS, o.Version, o.Exe)}
 }
 
 // Run blocks until ctx ends.
@@ -77,13 +85,39 @@ func (c *Checker) forget() {
 }
 
 type release struct {
-	TagName string `json:"tag_name"`
-	HTMLURL string `json:"html_url"`
+	TagName    string  `json:"tag_name"`
+	HTMLURL    string  `json:"html_url"`
+	Draft      bool    `json:"draft"`
+	Prerelease bool    `json:"prerelease"`
+	Assets     []asset `json:"assets"`
+}
+
+type asset struct {
+	Name string `json:"name"`
+}
+
+// newest is the first release, GitHub listing them newest first, that carries this platform's file.
+func (c *Checker) newest(releases []release) (release, string, bool) {
+	ext := ".tar.gz"
+	if c.opts.GOOS == "windows" {
+		ext = ".zip"
+	}
+	for _, r := range releases {
+		version, ok := strings.CutPrefix(r.TagName, "v")
+		if !ok || !validVersion(version) || r.Draft || r.Prerelease {
+			continue
+		}
+		file := asset{"admiral-" + version + "-" + c.opts.GOOS + "-" + c.opts.GOARCH + ext}
+		if slices.Contains(r.Assets, file) {
+			return r, version, true
+		}
+	}
+	return release{}, "", false
 }
 
 // check keeps the last good result when this one fails.
 func (c *Checker) check(ctx context.Context) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.opts.BaseURL, "/")+"/repos/jbuffin/admiral/releases/latest", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.opts.BaseURL, "/")+"/repos/jbuffin/admiral/releases?per_page=100", nil)
 	if err != nil {
 		return
 	}
@@ -97,12 +131,12 @@ func (c *Checker) check(ctx context.Context) {
 	if resp.StatusCode != http.StatusOK {
 		return
 	}
-	var rel release
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&rel); err != nil {
+	var releases []release
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&releases); err != nil {
 		return
 	}
-	version, ok := strings.CutPrefix(rel.TagName, "v")
-	if !ok || !validVersion(version) {
+	rel, version, ok := c.newest(releases)
+	if !ok {
 		return
 	}
 	url := rel.HTMLURL

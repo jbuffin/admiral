@@ -899,7 +899,7 @@ export interface UpdateStatus {
   update_available: boolean;
   checked_at: string | null;
   enabled: boolean;
-  install_method: 'homebrew' | 'script' | 'source';
+  install_method: 'homebrew' | 'script' | 'source' | 'winget';
   upgrade_commands: { label: string; command: string }[];
   restart_note: string;
   executable_path: string;

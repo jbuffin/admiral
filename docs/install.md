@@ -72,6 +72,24 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 - **Starting at boot.** A user service runs while you're logged in. On a machine nobody logs in to, run `sudo loginctl enable-linger $USER` once; `admiral service install` prints this note and never runs it.
 - **Naming.** The app calls the machine a *computer* until the server has told it the platform.
 
+## Windows
+
+Windows support is in progress: releases don't carry Windows zips yet, and there is no Windows service. In a PowerShell that is not elevated:
+
+```powershell
+irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
+```
+
+The script takes the newest release with a zip for your machine (amd64 or arm64), checks it against its SHA-256 file and unpacks `admiral.exe` to `%LOCALAPPDATA%\Programs\Admiral\bin`. It adds that folder to your user `PATH`, so open a new terminal. It needs no administrator rights and refuses to run with them. It installs no packages: when Git is missing it prints `winget install Git.Git`.
+
+Set these first, as in `$env:PREFIX='D:\Admiral'`:
+
+- `PREFIX`: puts the binary at `<PREFIX>\bin\admiral.exe`.
+- `ADMIRAL_VERSION`: picks a release.
+- `ADMIRAL_ZIP`: installs a zip you already have; its `.sha256` file goes beside it.
+
+Start Admiral with `admiral` in a terminal. To upgrade, run the script again with the same `PREFIX`, then restart Admiral. A running `admiral.exe` is renamed aside, and a later run deletes it.
+
 ## Upgrade a Homebrew install from the app
 
 On a Homebrew install the update sheet has an **Update** button. It runs `brew update` and then `brew upgrade admiral` on this machine, a Mac or Linuxbrew on Linux, and shows the progress and any error. If that leaves no newer Admiral (the Homebrew tap can lag behind the release), the sheet says so. When the upgrade has finished, **Restart Admiral** appears. Restarting runs the new binary under the same process ID, so a launchd or systemd service stays registered and your ships keep running (they are tmux sessions). The page reloads when the new Admiral answers.

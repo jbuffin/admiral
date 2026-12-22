@@ -233,7 +233,7 @@ func TestAWindowsSourceBuildPullsAndRebuilds(t *testing.T) {
 	got := commandLines(in)
 	// PowerShell doubles a quote inside single quotes.
 	root := `'C:\Users\o''neil\src\admiral'`
-	want := []string{"git -C " + root + " pull", "make -C " + root + " release"}
+	want := []string{"git -C " + root + " pull", "make -C " + root + " release GOOS=windows"}
 	if in.Method != "source" || len(got) < 2 || !equal(got[:2], want) {
 		t.Errorf("method %q commands %q, want source and %q first", in.Method, got, want)
 	}
