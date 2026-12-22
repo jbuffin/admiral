@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked } from '@preact/signals';
 import { call, fetchCampaigns, followCampaign } from './api';
 import type { Campaign } from './campaign';
 import { activeFleetAddress, rememberFleet } from './fleets';
-import { refIn, type FleetAddress } from './fleetAddress';
+import { onStation, refIn, type FleetAddress } from './fleetAddress';
 import { campaignPath, go } from './router';
 import { otherStation } from './shipAddress';
 import { offlineStation, ships } from './shipsLink';
@@ -13,9 +13,12 @@ export const campaignsReadFrom = signal<string[]>([]);
 // The Campaigns list shows the ended campaigns instead of the followed ones.
 export const endedOpen = signal(false);
 
-// A read that overlapped a reorder is dropped, so it can't put the old list order back.
-let writes = 0;
-let unanswered = 0;
+// Per station, a read that overlapped a reorder is dropped, so it can't put the old list order back.
+const writes = new Map<string, number>();
+const unanswered = new Map<string, number>();
+const key = (station?: string) => station ?? '';
+const bump = (m: Map<string, number>, station: string | undefined, by: number) => m.set(key(station), (m.get(key(station)) ?? 0) + by);
+const settled = (station: string | undefined, before: number) => !unanswered.get(key(station)) && (writes.get(key(station)) ?? 0) === before;
 let sending: Promise<unknown> = Promise.resolve();
 
 type Listed = { campaigns: Campaign[] | null };
@@ -41,9 +44,9 @@ function keep(station: string | undefined, list: Campaign[]) {
 const shownStation = () => otherStation({ station: activeFleetAddress.peek()?.station });
 
 async function readHere() {
-  const before = writes;
+  const before = writes.get(key()) ?? 0;
   const r = await fetchCampaigns<Listed>();
-  if (r.ok && before === writes && !unanswered) keep(undefined, r.data.campaigns ?? []);
+  if (r.ok && settled(undefined, before)) keep(undefined, r.data.campaigns ?? []);
 }
 
 // Reads are numbered so an older answer that arrives late can't replace a newer one.
@@ -52,8 +55,9 @@ const applied = new Map<string, number>();
 
 async function readThere(station: string) {
   const mine = ++reads;
+  const before = writes.get(key(station)) ?? 0;
   const r = await fetchCampaigns<Listed>(station);
-  if (!r.ok || shownStation() !== station || mine < (applied.get(station) ?? 0)) return;
+  if (!r.ok || shownStation() !== station || mine < (applied.get(station) ?? 0) || !settled(station, before)) return;
   applied.set(station, mine);
   keep(station, r.data.campaigns ?? []);
   if (!campaignsReadFrom.peek().includes(station)) campaignsReadFrom.value = [...campaignsReadFrom.peek(), station];
@@ -64,26 +68,28 @@ export async function refreshCampaigns() {
   await Promise.all([readHere(), station && !offlineStation(station) ? readThere(station) : undefined]);
 }
 
-/** Shows the campaigns with these ids in this order at once and saves it, as the server does: in the slots they already hold. Answers the refusal, or null. */
-export async function reorderCampaigns(wanted: string[]): Promise<string | null> {
-  const here = campaignList.value.filter((c) => !c.station);
-  const byId = new Map(here.map((c) => [c.id, c]));
+/** Shows the campaigns with these ids in this order at once and saves it on their station, as the server does: in the slots they already hold. Answers the refusal, or null. */
+export async function reorderCampaigns(wanted: string[], station?: string): Promise<string | null> {
+  const listed = campaignList.value.filter((c) => c.station === station);
+  const byId = new Map(listed.map((c) => [c.id, c]));
   // A campaign that ended or left during a drag is not sent.
   const ids = wanted.filter((id) => byId.has(id) && !byId.get(id)!.ended);
   let next = 0;
-  keep(undefined, here.map((c) => (ids.includes(c.id) ? byId.get(ids[next++]!)! : c)));
-  writes++;
-  unanswered++;
+  keep(station, listed.map((c) => (ids.includes(c.id) ? byId.get(ids[next++]!)! : c)));
+  bump(writes, station, 1);
+  bump(unanswered, station, 1);
   // One at a time, so the server ends on the last order sent.
-  const sent = sending.then(() => call<{ campaigns: Campaign[] }>('PUT', '/campaigns/order', { ids }));
+  const sent = sending.then(() => call<{ campaigns: Campaign[] }>('PUT', onStation(station, '/campaigns/order'), { ids }));
   sending = sent;
   const r = await sent;
-  unanswered--;
+  bump(unanswered, station, -1);
+  // A read that began while the order was in flight may have been served before it.
+  bump(writes, station, 1);
   if (!r.ok) {
     await refreshCampaigns();
     return r.error;
   }
-  if (sending === sent) keep(undefined, r.data.campaigns);
+  if (sending === sent) keep(station, r.data.campaigns);
   return null;
 }
 

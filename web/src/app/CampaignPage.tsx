@@ -54,7 +54,6 @@ import { ships } from './shipsLink';
 import { when } from './when';
 import { shipPath, shipKey, otherStation } from './shipAddress';
 import type { FleetAddress } from './fleetAddress';
-import { onlyOn } from './stations';
 import { OfflineFleet, StationPill } from './StationPill';
 
 function Ring({ done, total }: { done: number; total: number }) {
@@ -219,24 +218,10 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
   const [error, setError] = useState('');
   const station = activeFleetAddress.value?.station;
   const unread = !showEnded && !!station && !campaignsReadFrom.value.includes(station);
-  // The fleet a reorder was just tried on; only a station orders its own campaigns.
-  const [refused, setRefused] = useState<string | null>(null);
   const sort = useCardDrag(async (ids) => {
-    if (station) return;
     setError('');
-    setError((await reorderCampaigns(ids)) ?? '');
+    setError((await reorderCampaigns(ids, otherStation({ station }))) ?? '');
   });
-  // Another station's cards never lift: a try at it only says why.
-  const press = (e: PointerEvent, id: string) => {
-    if (!station) return sort.press(e, id);
-    if (e.button === 0 && e.isPrimary && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) setRefused(activeFleetRef.value);
-  };
-  const key = (e: KeyboardEvent, id: string) => {
-    if (!station) return sort.key(e, id);
-    if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
-    e.preventDefault();
-    setRefused(activeFleetRef.value);
-  };
   const held = showEnded ? undefined : sort.held;
   const shown = held ? [...list].sort((a, b) => (held.indexOf(a.id) + 1 || Infinity) - (held.indexOf(b.id) + 1 || Infinity)) : list;
   return (
@@ -259,7 +244,7 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
           {error}
         </p>
       ) : null}
-      <ul class={`camp-cards${showEnded || station ? '' : ' sortable'}${sort.lifted ? ' sorting' : ''}`} ref={sort.list}>
+      <ul class={`camp-cards${showEnded ? '' : ' sortable'}${sort.lifted ? ' sorting' : ''}`} ref={sort.list}>
         {shown.map((c) => (
           <li key={c.id}>
             <a
@@ -269,8 +254,8 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
               data-card={c.id}
               data-lifted={sort.lifted === c.id ? '' : undefined}
               style={{ transform: sort.offset(c.id) ?? '' }}
-              onPointerDown={showEnded ? undefined : (e) => press(e, c.id)}
-              onKeyDown={showEnded ? undefined : (e) => key(e, c.id)}
+              onPointerDown={showEnded ? undefined : (e) => sort.press(e, c.id)}
+              onKeyDown={showEnded ? undefined : (e) => sort.key(e, c.id)}
               onClick={(e) => (!showEnded && sort.swallowed(e, c.id) ? e.preventDefault() : open(e, c))}
             >
               <Ring done={c.progress.closed} total={c.progress.total} />
@@ -282,12 +267,6 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
           </li>
         ))}
       </ul>
-      {/* Below the cards, so showing it on a press can't move the card under the finger. */}
-      {station && !showEnded && refused === activeFleetRef.value ? (
-        <p role="tooltip" class="menu-tip">
-          {onlyOn(station)}
-        </p>
-      ) : null}
     </main>
   );
 }

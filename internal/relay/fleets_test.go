@@ -51,7 +51,7 @@ func fleetCalls() []fleetCall {
 
 		get("campaigns"), get("campaigns/k1"), post("campaigns"), post("campaigns/create"),
 		post("campaigns/k1/launch"), act("campaigns/k1/unfollow"),
-		put("campaigns/k1/max-ships"), put("campaigns/k1/override"), put("campaigns/k1/work-repo"),
+		put("campaigns/k1/max-ships"), put("campaigns/k1/override"), put("campaigns/k1/work-repo"), put("campaigns/order"),
 		get("fleets/their-work/campaigns/search?q=a+b&page=2"), post("fleets/their-work/campaigns/draft"),
 
 		get("sources"), get("sources/gh/page"), get("sources/gh/schema"), get("sources/gh/repos"), get("sources/gh/pr?url=x"),
@@ -247,7 +247,6 @@ func TestARouteOutsideTheFleetTableNeverReachesTheStation(t *testing.T) {
 	b.one(t)
 	for _, c := range []fleetCall{
 		{http.MethodPut, "source-order", `{}`},
-		{http.MethodPut, "campaigns/order", `{}`},
 		{http.MethodPost, "fleets/their-work/campaign-drafts", `{}`},
 		{http.MethodPost, "chat/questions", `{}`},
 		{http.MethodPost, "chat/notes", `{}`},
@@ -276,6 +275,7 @@ func TestAFleetRouteRelaysABodyAsLargeAsTheStationReads(t *testing.T) {
 		{http.MethodPost, "fleets/w/routines", 1 << 20},
 		{http.MethodPut, "fleets/w/standing-orders", 1 << 20},
 		{http.MethodPost, "campaigns", 1 << 20},
+		{http.MethodPut, "campaigns/order", 1 << 20},
 		{http.MethodPost, "sources/gh/orders", 1 << 20},
 		{http.MethodPut, "sources/gh", 1 << 20},
 		{http.MethodPost, "sources", 1 << 20},
@@ -506,4 +506,25 @@ func TestTheHoldFireStopAndCommodoreRoutesAreNotRelayedForAStationCaller(t *test
 			wantNoLocal(t, bd)
 		})
 	}
+}
+
+func TestACampaignOrderAnswerAsLargeAsTheListIsRelayedAndAStationCannotSendIt(t *testing.T) {
+	t.Parallel()
+	t.Run("the whole list is answered", func(t *testing.T) {
+		t.Parallel()
+		body := jsonOf(4 << 20)
+		bd := newBoard(t, newStation(t, answers(http.StatusOK, "application/json", body)))
+		rec := bd.send(t, http.MethodPut, fleetPath(bID, "campaigns/order"), `{"ids":["a"]}`)
+		if rec.Code != http.StatusOK || rec.Body.String() != body {
+			t.Fatalf("answered %d with %d bytes, want the station's %d", rec.Code, rec.Body.Len(), len(body))
+		}
+	})
+	t.Run("a station asking is refused and no one is called", func(t *testing.T) {
+		t.Parallel()
+		b := okStation(t)
+		bd := newBoard(t, b)
+		wantError(t, bd.send(t, http.MethodPut, fleetPath(bID, "campaigns/order"), `{"ids":["a"]}`, "X-Test-Station", aID), http.StatusForbidden)
+		b.none(t)
+		wantNoLocal(t, bd)
+	})
 }
