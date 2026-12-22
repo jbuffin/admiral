@@ -182,7 +182,7 @@ func TestACompoundCopilotCommandProposesEachSafeIdentifier(t *testing.T) {
 
 func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Claude allow rules don't read Windows paths yet")
+		t.Skip("Copilot write rules aren't read with Windows paths yet")
 	}
 	write := func(p string) Prompt {
 		return allowed("alpha", p, "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{p}})

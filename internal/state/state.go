@@ -83,6 +83,8 @@ type KeptShip struct {
 func DockKey(fleet, harness string) string { return fleet + "/" + harness }
 
 type Store struct {
+	// Now stamps a used directory; a test sets it before the first use.
+	Now  func() time.Time
 	path string
 
 	mu    sync.Mutex
@@ -98,7 +100,7 @@ type Store struct {
 
 // A file that is corrupt or has another version is moved to state.json.bad and the store starts empty.
 func Open(dir string) (*Store, error) {
-	s := &Store{path: filepath.Join(dir, FileName), data: file{Version: Version,
+	s := &Store{Now: time.Now, path: filepath.Join(dir, FileName), data: file{Version: Version,
 		Positions: map[string]Position{}, LastDirs: map[string]string{}, DirsUsed: map[string]time.Time{}}}
 	raw, err := os.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -534,7 +536,7 @@ func (s *Store) SetLastDir(fleet, harness, dir string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.data.LastDirs[DockKey(fleet, harness)] = dir
-	s.data.DirsUsed[dir] = time.Now()
+	s.data.DirsUsed[dir] = s.Now()
 	s.changed()
 }
 

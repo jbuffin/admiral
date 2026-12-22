@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"io/fs"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -97,7 +99,11 @@ func TestTheRealCheckoutIsASharedCloneOnItsOwnBranchThatNeverTouchesTheDirsGit(t
 	if got, want := git(t, path, "rev-parse", "HEAD"), git(t, dir, "rev-parse", "HEAD"); got != want {
 		t.Errorf("checkout HEAD = %s, want Dir's committed HEAD %s", got, want)
 	}
-	if b, err := os.ReadFile(filepath.Join(path, "a.txt")); err != nil || strings.ReplaceAll(string(b), "\r\n", "\n") != "committed\n" {
+	b, err := os.ReadFile(filepath.Join(path, "a.txt"))
+	if runtime.GOOS == "windows" {
+		b = bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n"))
+	}
+	if err != nil || string(b) != "committed\n" {
 		t.Errorf("a.txt in the checkout = %q (%v), want the committed file", b, err)
 	}
 	if _, err := os.Stat(filepath.Join(path, "wip.txt")); err == nil {

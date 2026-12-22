@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,6 +60,10 @@ func newFixture(t *testing.T) *fixture {
 	}
 	// Every fixture closes its store: a delayed write must not land while TempDir is being removed.
 	t.Cleanup(func() { _ = f.state.Close() })
+	// A later launch must rank later, and a coarse clock can give two the same time.
+	var used atomic.Int64
+	start := time.Now()
+	f.state.Now = func() time.Time { return start.Add(time.Duration(used.Add(1)) * time.Millisecond) }
 	mux := http.NewServeMux()
 	(&launchorders.Service{Home: f.home, Config: f.cfg, State: f.state, Ships: func() []ships.Ship { return f.ships }}).Routes(mux)
 	f.srv = httptest.NewServer(mux)
@@ -91,9 +96,6 @@ func (f *fixture) repo(rel string, remotes ...string) string {
 
 func (f *fixture) launched(fleet, harness, dir string, at time.Time) {
 	f.state.SetLastDir(fleet, harness, dir)
-	// A later launch must rank later, and a coarse clock can give two the same time.
-	for !time.Now().After(f.state.DirUsed(dir)) {
-	}
 	f.ships = append(f.ships, ships.Ship{Fleet: fleet, Harness: harness, Dir: dir, Status: ships.StatusUnderway, Launched: at.UTC().Format(time.RFC3339)})
 }
 

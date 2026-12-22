@@ -181,7 +181,7 @@ func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 	code, body := f.do(http.MethodPut, "/api/fleets/work", map[string]any{
 		"search_roots": []string{testexe.Abs("/srv/new")}, "owners": []string{"acme"}, "clone_root": testexe.Abs("/srv/new/clones"), "color": "#112233",
 		"name": "Renamed", "key": "other", "env": map[string]string{"FOO": "x"},
-		"claude": map[string]any{"executable": testexe.Program()},
+		"claude": map[string]any{"executable": testexe.Abs("/srv/other/claude")},
 	})
 	if code != http.StatusOK {
 		t.Fatalf("PUT = %d %s, want 200", code, body)
@@ -201,7 +201,7 @@ func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 	}
 	w := f.fleet("work")
 	if w.Name != "Work" || len(w.Docks) != 1 || w.Docks[0].Executable != testexe.Program() {
-		t.Errorf("fleet after the save = %+v, want name Work and the claude dock /bin/echo", w)
+		t.Errorf("fleet after the save = %+v, want name Work and the claude dock still %s", w, testexe.Program())
 	}
 	if code, _ := f.do(http.MethodGet, "/api/config", nil); code != http.StatusOK || f.fleet("home").Name != "Home" {
 		t.Error("the other fleet changed")

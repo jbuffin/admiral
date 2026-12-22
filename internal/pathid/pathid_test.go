@@ -62,7 +62,7 @@ func TestResolveFollowsALinkAboveTheMissingPart(t *testing.T) {
 
 func TestResolveLetsADotDotAfterALinkClimbOutOfTheLinksTarget(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("a .. in a Windows path is not yet resolved through its link")
+		t.Skip("Windows settles .. by spelling before it opens anything")
 	}
 	dir := realDir(t)
 	target := mkdir(t, dir, "a", "b")
@@ -274,7 +274,7 @@ func TestInsideTakesABackslashForAFileNameOffWindows(t *testing.T) {
 
 func TestInsideRefusesADotDotBelowAPartThatDoesNotExist(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("a .. in a Windows path is not yet resolved through its link")
+		t.Skip("Windows settles .. by spelling before it opens anything")
 	}
 	dir := realDir(t)
 	root := mkdir(t, dir, "co")

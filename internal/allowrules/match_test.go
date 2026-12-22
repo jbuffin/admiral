@@ -162,7 +162,7 @@ func TestANeverListedRuleAnswersNothing(t *testing.T) {
 
 func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		t.Skip("Claude allow rules don't read Windows paths yet")
+		t.Skip("Copilot write rules aren't read with Windows paths yet")
 	}
 	own := home + "/reports/alpha.json"
 	rule := "write(" + own + ")"
@@ -187,9 +187,6 @@ func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
 }
 
 func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Claude allow rules don't read Windows paths yet")
-	}
 	prompts := map[string]func() *copilotPrompt{
 		"shell": func() *copilotPrompt { return shellPrompt([]string{"shell(make)"}, "make") },
 		"write": func() *copilotPrompt {
@@ -209,6 +206,9 @@ func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
 	for kind, prompt := range prompts {
 		for name, change := range changes {
 			t.Run(kind+", "+name, func(t *testing.T) {
+				if kind == "write" && runtime.GOOS == "windows" {
+					t.Skip("Copilot write rules aren't read with Windows paths yet")
+				}
 				p := prompt()
 				p.policy = map[string]any{"hostAutoApprovalAllowed": true}
 				p.permission["requestSandboxBypass"], p.prompt["sandboxPathGrant"] = false, nil
