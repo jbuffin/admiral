@@ -86,7 +86,7 @@ The `windows` job in `ci.yml` builds every package's test binary except `e2e/`'s
 
 A test skips on Windows only through a reason that says what is missing. `internal/testexe` has the helpers:
 
-- `NeedPOSIXShell(t)` for a test that runs an `sh` script or a fake written in `sh`. `Write` and `WriteFile` call it themselves.
+- `NeedPOSIXShell(t)` for a test that runs an `sh` script or a fake written in `sh`. `Write` calls it itself.
 - `NeedFileModes(t)` for a test that takes permission away with mode bits, and `ModeBits()` to leave out just an assertion on them.
 - `SetHome(t, dir)` in place of `t.Setenv("HOME", dir)`: Windows reads `USERPROFILE`, and a test that sets only `HOME` reads the real profile there.
 - `Program()` for a program that exists everywhere, and `Abs(path)` for a made-up absolute path, which Windows takes only with a drive.
