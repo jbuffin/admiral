@@ -172,3 +172,19 @@ test('a session that has not started names its folder as plain text, and Open te
   expect(openTerminal).toHaveBeenCalledTimes(1);
   expect(fetchSpy).not.toHaveBeenCalled();
 });
+
+test('a terminal card for a Copilot question says why under its title', () => {
+  const why = "This question has a shape Admiral can't show yet";
+  render(<AnswerCardView card={{ kind: 'terminal', why }} ship={{ session: 'card-why' }} openTerminal={() => undefined} />);
+
+  expect(screen.getByText('Answer this in the terminal')).toBeTruthy();
+  expect(screen.getAllByText(why)).toHaveLength(1);
+  expect(screen.getByRole('button', { name: 'Open terminal' })).toBeTruthy();
+});
+
+test('a terminal card with no why shows only its title and button', () => {
+  render(<AnswerCardView card={{ kind: 'terminal' }} ship={{ session: 'card-no-why' }} openTerminal={() => undefined} />);
+
+  expect(screen.getByText('Answer this in the terminal')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});

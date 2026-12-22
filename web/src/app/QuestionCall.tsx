@@ -1,6 +1,7 @@
 import type { ComponentChildren as ReactNode } from "preact";
+import { signal } from "@preact/signals";
 import { useEffect, useRef, useState } from "preact/hooks";
-import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type Item } from "./api";
+import { call as post, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type CardField, type Item } from "./api";
 import type { AnswerCard, CardQuestion } from "./answerCard";
 import { Actions, Button } from "./Button";
 import { MarkdownView } from "./MarkdownView";
@@ -233,6 +234,8 @@ function Answering({
   const dk = `${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`;
   const [d, setD] = useState<Draft>(() => drafts.get(dk) ?? fresh(qs));
   const [busy, setBusy] = useState(false);
+  // Copilot's server can say the question left the card; Claude's never does.
+  const [left, setLeft] = useState<{ answered: boolean; why: string } | null>(null);
   // Which button sent, so only it spins while the card waits to go.
   const [from, setFrom] = useState("");
   // Set before the first re-render, so a double tap sends once.
@@ -275,6 +278,11 @@ function Answering({
       drafts.delete(dk);
       return;
     }
+    if (res.code === "answered_in_terminal" || res.code === "answer_in_terminal") {
+      drafts.delete(dk);
+      setLeft({ answered: res.code === "answered_in_terminal", why: res.error });
+      return;
+    }
     sending.current = false;
     setBusy(false);
     setFrom("");
@@ -291,6 +299,14 @@ function Answering({
       onClick={() => send(body(), "resend")}
     />
   );
+  if (left)
+    return (
+      <Record
+        views={views}
+        {...(left.answered ? { answeredInTerminal: true } : { note: left.why })}
+        openTerminal={openTerminal}
+      />
+    );
   // After a refusal every question is on one editable form, so a pick can be fixed and the answer sent again.
   if (refused) {
     return (
@@ -411,13 +427,346 @@ function Answering({
   );
 }
 
+/** What a form field holds: the raw values picked (a boolean's is "true" or "false") and its one free-text box (Other, a text or a number). */
+interface Value {
+  picks: string[];
+  text: string;
+}
+interface FormDraft {
+  values: Record<string, Value>;
+  refused: string;
+}
+const formDrafts = new Map<string, FormDraft>();
+// Sends in flight by draft key, so a card that remounts mid-send stays busy and cannot send twice.
+const sendingForms = signal<readonly string[]>([]);
+const setSending = (dk: string, on: boolean) => {
+  const has = sendingForms.peek().includes(dk);
+  if (on === has) return;
+  sendingForms.value = on ? [...sendingForms.peek(), dk] : sendingForms.peek().filter((k) => k !== dk);
+};
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const isChoice = (f: CardField) => f.kind === "choice" || f.kind === "choices";
+const empty = (f: CardField, v: Value) =>
+  f.kind === "boolean" ? v.picks.length === 0 : v.picks.length === 0 && v.text.trim() === "";
+// A number the browser would round, or send as null, is refused rather than posted as another number.
+const validNumber = (f: CardField, t: string) => {
+  const n = Number(t);
+  if (!NUMBER.test(t.trim()) || !Number.isFinite(n)) return false;
+  return f.integer || /^[+-]?\d+$/.test(t.trim()) ? Number.isSafeInteger(n) : true;
+};
+const valid = (f: CardField, v: Value) =>
+  f.kind === "number"
+    ? validNumber(f, v.text)
+    : f.kind === "unknown"
+      ? false
+      : !empty(f, v);
+// An optional field left empty is not sent; a required one must be valid.
+const fieldOk = (f: CardField, v: Value) =>
+  empty(f, v) ? !f.required : valid(f, v);
+
+const answerOf = (f: CardField, v: Value): unknown => {
+  const other = v.text.trim();
+  switch (f.kind) {
+    case "choice":
+      return other || v.picks[0];
+    case "choices":
+      return other ? [...v.picks, other] : v.picks;
+    case "boolean":
+      return v.picks[0] === "true";
+    case "number":
+      return Number(v.text);
+    default:
+      return v.text;
+  }
+};
+
+// The agent writes titles, names and labels, and the copied text may land in a shell: keep each on one plain line.
+const flat = (t: string) => t.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+
+const labelOf = (f: CardField, value: string) =>
+  f.kind === "boolean"
+    ? value === "true"
+      ? "Yes"
+      : "No"
+    : flat(f.choices?.find((c) => c.value === value)?.label ?? "") || value;
+
+/** What the refused answer said, as plain text the engineer can paste into the terminal. */
+const formAnswerText = (fields: CardField[], values: Record<string, Value>) =>
+  fields
+    .filter((f) => !empty(f, values[f.name]))
+    .map((f) => {
+      const v = values[f.name];
+      const other = v.text.trim();
+      const shown =
+        f.kind === "number" || f.kind === "text"
+          ? f.kind === "number"
+            ? other
+            : v.text
+          : f.kind === "boolean"
+            ? labelOf(f, v.picks[0])
+            : [...v.picks.map((x) => labelOf(f, x)), ...(other ? [other] : [])].join(", ");
+      return `${flat(f.title ?? f.name)}: ${shown}`;
+    })
+    .join("\n");
+
+const blankValues = (fields: CardField[]) =>
+  Object.fromEntries(fields.map((f) => [f.name, { picks: [], text: "" }]));
+
+function FieldControl({
+  f,
+  v,
+  busy,
+  update,
+}: {
+  f: CardField;
+  v: Value;
+  busy: boolean;
+  update: (v: Value) => void;
+}) {
+  const name = f.title ?? f.name;
+  if (f.kind === "text")
+    return (
+      <textarea
+        class="q-text-input"
+        aria-label={name}
+        rows={3}
+        maxLength={4000}
+        value={v.text}
+        disabled={busy}
+        onInput={(e) => update({ ...v, text: e.currentTarget.value })}
+      />
+    );
+  if (f.kind === "number")
+    return (
+      <input
+        type="text"
+        inputMode={f.integer ? "numeric" : "decimal"}
+        class="q-other-input"
+        aria-label={name}
+        value={v.text}
+        disabled={busy}
+        onInput={(e) => update({ ...v, text: e.currentTarget.value })}
+      />
+    );
+  const several = f.kind === "choices";
+  const options =
+    f.kind === "boolean"
+      ? [
+          { value: "true", label: "Yes" },
+          { value: "false", label: "No" },
+        ]
+      : (f.choices ?? []);
+  const toggle = (value: string) =>
+    several
+      ? update({
+          ...v,
+          picks: v.picks.includes(value)
+            ? v.picks.filter((x) => x !== value)
+            : [...v.picks, value],
+        })
+      : update({ picks: v.picks[0] === value && f.kind === "boolean" ? [] : [value], text: "" });
+  return (
+    <div
+      class="q-options"
+      role={several ? "group" : "radiogroup"}
+      aria-label={name}
+    >
+      {options.map((o) => {
+        const on = v.picks.includes(o.value);
+        return (
+          <button
+            key={o.value}
+            type="button"
+            class={`card-option${on ? " on" : ""}`}
+            role={several ? "checkbox" : "radio"}
+            aria-checked={on}
+            disabled={busy}
+            onClick={() => toggle(o.value)}
+          >
+            <span>{o.label}</span>
+          </button>
+        );
+      })}
+      {isChoice(f) ? (
+        <div class="q-other">
+          <input
+            type="text"
+            class="q-other-input"
+            placeholder="Other…"
+            aria-label="Other answer"
+            maxLength={500}
+            value={v.text}
+            disabled={busy}
+            onInput={(e) =>
+              update({
+                text: e.currentTarget.value,
+                picks:
+                  several || e.currentTarget.value.trim() === "" ? v.picks : [],
+              })
+            }
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** A pending Copilot form: the message once, every field on one page, then one request with the whole answer. */
+function FormAnswering({
+  card,
+  ship,
+  crew,
+  openTerminal,
+}: {
+  card: Extract<AnswerCard, { kind: "form" }>;
+  ship: ShipAddress;
+  crew?: string;
+  openTerminal?: () => void;
+}) {
+  const dk = `${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`;
+  const fresh = (): FormDraft => ({
+    values: blankValues(card.fields),
+    refused: "",
+  });
+  const [d, setD] = useState<FormDraft>(() => formDrafts.get(dk) ?? fresh());
+  const busy = sendingForms.value.includes(dk);
+  // How the server said the question left the card: answered at the terminal, or not answerable from here.
+  const [left, setLeft] = useState<{ answered: boolean; why: string } | null>(
+    null,
+  );
+  const commit = (n: FormDraft) => {
+    formDrafts.set(dk, n);
+    setD(n);
+  };
+  const { values, refused } = d;
+  const ready = card.fields.every((f) => fieldOk(f, values[f.name]));
+  const send = async () => {
+    if (sendingForms.peek().includes(dk)) return;
+    setSending(dk, true);
+    const fields = Object.fromEntries(
+      card.fields
+        .filter((f) => !empty(f, values[f.name]))
+        .map((f) => [f.name, answerOf(f, values[f.name])]),
+    );
+    const res = await post(
+      "POST",
+      `${shipUrl(ship, crew)}/answer`,
+      { card: "question", reason: card.reason, item: card.item, fields },
+      undefined,
+      relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }),
+    );
+    // A sent answer stays busy until the card goes: the question is still pending until the next read.
+    if (res.ok) {
+      formDrafts.delete(dk);
+      return;
+    }
+    setSending(dk, false);
+    if (res.code === "answered_in_terminal" || res.code === "answer_in_terminal") {
+      formDrafts.delete(dk);
+      setLeft({ answered: res.code === "answered_in_terminal", why: res.error });
+      return;
+    }
+    commit({ ...(formDrafts.get(dk) ?? d), refused: res.error });
+  };
+  if (left?.answered)
+    return (
+      <div class="convo-card q-card q-record">
+        <MarkdownView variant="restricted" src={card.text} class="q-text" />
+        <p class="muted q-note" role="status">
+          Answered in the terminal
+        </p>
+      </div>
+    );
+  if (left)
+    return (
+      <FormRecord
+        text={card.text}
+        fields={card.fields}
+        note={left.why}
+        openTerminal={openTerminal}
+      />
+    );
+  return (
+    <div class={`convo-card q-card${refused ? " q-refused" : ""}`}>
+      {refused ? (
+        <>
+          <p class="muted q-note" role="alert">
+            {refused}
+          </p>
+          <Kept text={formAnswerText(card.fields, values)} />
+        </>
+      ) : null}
+      <MarkdownView variant="restricted" src={card.text} class="q-text" />
+      {card.fields.map((f) => (
+        <div key={f.name} class="q-block">
+          <span class="q-chip">{f.title ?? f.name}</span>
+          <FieldControl
+            f={f}
+            v={values[f.name]}
+            busy={busy}
+            update={(v) =>
+              commit({ ...d, values: { ...values, [f.name]: v } })
+            }
+          />
+        </div>
+      ))}
+      <Actions class="card-actions">
+        <Button
+          label="Send"
+          busy={busy}
+          disabled={busy || !ready}
+          onClick={() => void send()}
+        />
+        {refused && openTerminal ? (
+          <Button label="Open terminal" onClick={openTerminal} />
+        ) : null}
+      </Actions>
+    </div>
+  );
+}
+
+/** A form the card cannot take: its message and fields listed, and the one line saying why. */
+function FormRecord({
+  text,
+  fields,
+  note,
+  openTerminal,
+}: {
+  text: string;
+  fields: CardField[];
+  note: string;
+  openTerminal?: () => void;
+}) {
+  return (
+    <div class="convo-card q-card q-record">
+      <MarkdownView variant="restricted" src={text} class="q-text" />
+      {fields.map((f) => (
+        <div key={f.name} class="q-block">
+          <span class="q-chip">{f.title ?? f.name}</span>
+        </div>
+      ))}
+      <div class="card-actions">
+        <p class="muted q-note" role="alert">
+          {note}
+        </p>
+        {openTerminal ? (
+          <Button label="Open terminal" onClick={openTerminal} />
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function Record({
   views,
   note,
+  answeredInTerminal,
   openTerminal,
 }: {
   views: QuestionView[];
   note?: string;
+  answeredInTerminal?: boolean;
   openTerminal?: () => void;
 }) {
   return (
@@ -425,6 +774,11 @@ function Record({
       {views.map((v) => (
         <ReadOnlyQuestion key={v.id} view={v} />
       ))}
+      {answeredInTerminal ? (
+        <p class="muted q-note" role="status">
+          Answered in the terminal
+        </p>
+      ) : null}
       {note ? (
         <div class="card-actions">
           <p class="muted q-note" role="alert">
@@ -463,5 +817,33 @@ export function QuestionCall({
         openTerminal={openTerminal}
       />
     );
-  return <Record views={questionCallView(items)} openTerminal={openTerminal} />;
+  const q = items[0].question;
+  if (card.kind === "form" && card.item === items[0].id)
+    return <FormAnswering key={`${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`} card={card} ship={ship} crew={crew} openTerminal={openTerminal} />;
+  const why = card.kind === "terminal" ? card.why : undefined;
+  const unanswerable = why ? items.find((i) => i.question?.pending && i.question.unanswerable === why)?.question : undefined;
+  if (unanswerable && why)
+    return unanswerable.fields ? (
+      <FormRecord text={unanswerable.text} fields={unanswerable.fields} note={why} openTerminal={openTerminal} />
+    ) : (
+      <Record views={questionCallView(items)} note={why} openTerminal={openTerminal} />
+    );
+  return <Closed items={items} ship={ship} crew={crew} openTerminal={openTerminal} />;
+}
+
+/** A call that is no longer asking: the read-only record, with a line when a form the engineer had started was answered in the terminal. */
+function Closed({ items, ship, crew, openTerminal }: { items: Item[]; ship: ShipAddress; crew?: string; openTerminal?: () => void }) {
+  const [elsewhere] = useState(() => {
+    const first = items[0];
+    if (first.question?.pending || !first.question?.fields) return false;
+    const prefix = `${shipKey(ship)}|${crew ?? ""}|`;
+    let found = false;
+    for (const k of [...formDrafts.keys()])
+      if (k.startsWith(prefix) && k.endsWith(`:${first.id}`)) {
+        formDrafts.delete(k);
+        found = true;
+      }
+    return found;
+  });
+  return <Record views={questionCallView(items)} answeredInTerminal={elsewhere} openTerminal={openTerminal} />;
 }

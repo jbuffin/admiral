@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CrewBoat, Item, Ship } from './api';
+import type { CrewBoat, CardField, Item, Ship } from './api';
 import { answerCard, cardFor } from './answerCard';
 import type { Conversation } from './conversation';
 
@@ -102,6 +102,13 @@ describe('answerCard: Copilot and Codex keep batches and multi-select in the ter
     expect(needs(reason, conv, { harness }).kind).toBe('terminal');
   });
 
+  it.each([
+    ['a multi-select', multi],
+    ['a batch', batch],
+  ])('says why a Copilot question that is %s is left to the terminal', (_, conv) => {
+    expect(needs('question', conv, { harness: 'copilot' })).toMatchObject({ kind: 'terminal', why: "This question has a shape Admiral can't show yet" });
+  });
+
   it('still gives Copilot and Codex the card for one single-choice question, without Other', () => {
     for (const [harness, reason] of [['copilot', 'question'], ['codex', 'bell']]) {
       const card = needs(reason, ok(ask('q#0', ['A', 'B'])), { harness });
@@ -200,8 +207,8 @@ describe('answerCard: Copilot', () => {
     expect(copilot('question', conv)).toMatchObject({ kind: 'question', reason: 'question', item: 'new', options: ['Red', 'Green', 'Blue'] });
   });
 
-  it('sends notification:elicitation_dialog to the terminal, whatever question is pending', () => {
-    expect(copilot('notification:elicitation_dialog', ok(ask('q', ['A', 'B']))).kind).toBe('terminal');
+  it('sends notification:elicitation_dialog to the terminal when its question is not a form, and says why', () => {
+    expect(copilot('notification:elicitation_dialog', ok(ask('q', ['A', 'B'])))).toMatchObject({ kind: 'terminal', why: "This question has a shape Admiral can't show yet" });
   });
 
   it('ignores a question an earlier turn left pending', () => {
@@ -325,5 +332,66 @@ describe('answerCard: an interrupted turn', () => {
   it('gives no question card for a question the interrupted turn left pending', () => {
     const conv = ok(ask('q#0', ['A', 'B']), { id: 'x', kind: 'interrupted', text: 'Interrupted' });
     expect(needs('question', conv)).toEqual({ kind: 'terminal' });
+  });
+});
+
+describe('answerCard: Copilot forms', () => {
+  const review: CardField[] = [
+    { name: 'action', title: 'Action', kind: 'choice', required: true, choices: ['comment', 'request_changes', 'approve', 'edit', 'none'].map((value) => ({ value, label: value })) },
+    { name: 'edits', title: 'Edits', kind: 'text', required: false },
+  ];
+  const form = (id: string, fields: CardField[], extra: { pending?: boolean; unanswerable?: string } = {}): Item => ({
+    id,
+    kind: 'question',
+    question: { text: 'Post this review?', pending: extra.pending ?? true, fields, ...(extra.unanswerable ? { unanswerable: extra.unanswerable } : {}) },
+  });
+  const copilot = (reason: string, conv: Conversation) => needs(reason, conv, { harness: 'copilot' });
+  const choice = (n: number): CardField => ({ name: 'pick', kind: 'choice', required: true, choices: Array.from({ length: n }, (_, i) => ({ value: `v${i}`, label: `L${i}` })) });
+
+  it.each(['question', 'notification:elicitation_dialog'])('gives a pending review form the form card on %s, not the terminal', (reason) => {
+    expect(copilot(reason, ok(form('f', review)))).toMatchObject({ kind: 'form', reason, item: 'f', text: 'Post this review?', fields: [{ name: 'action' }, { name: 'edits' }] });
+  });
+
+  it('keeps one choice field of nine choices or fewer on the single-choice card', () => {
+    const item = form('f', [choice(9)]);
+    item.question!.options = choice(9).choices!.map((c) => ({ label: c.label }));
+    expect(copilot('question', ok(item))).toMatchObject({ kind: 'question', item: 'f' });
+  });
+
+  it('gives one choice field of ten choices or more the form card', () => {
+    expect(copilot('question', ok(form('f', [choice(10)])))).toMatchObject({ kind: 'form', item: 'f' });
+  });
+
+  it('shows the form of the newest pending call and ignores one an earlier turn left pending', () => {
+    const stale = ok(form('old', review), { id: 'e', kind: 'turn_end' }, { id: 'u', kind: 'user', text: 'next' });
+    expect(copilot('question', stale)).toMatchObject({ kind: 'terminal', why: 'Asked in an earlier turn' });
+  });
+
+  it('gives a form that Admiral cannot answer the terminal state with the form\'s own why', () => {
+    const why = 'Field "when" has a kind Admiral does not know (date)';
+    expect(copilot('question', ok(form('f', review, { unanswerable: why })))).toMatchObject({ kind: 'terminal', why });
+  });
+
+  it('never leaves a Copilot terminal card without a why', () => {
+    const convs: Conversation[] = [
+      ok(),
+      ok(form('a#0', review), form('a#1', review)),
+      ok(form('a#0', review), form('a#1', review, { pending: false })),
+      ok(form('f', review, { unanswerable: 'No way to answer from here' })),
+    ];
+    for (const reason of ['question', 'notification:elicitation_dialog', 'notification:idle_prompt', 'something-new']) {
+      for (const conv of convs) {
+        const card = copilot(reason, conv);
+        if (card.kind === 'terminal') expect(card.why, `${reason} with ${conv.items.length} items`).toBeTruthy();
+      }
+    }
+  });
+
+  it('gives the server\'s reason for a question with no fields, and for one inside a batch', () => {
+    const why = 'The question offers no choices or fields to fill in';
+    const bare: Item = { id: 'f', kind: 'question', question: { text: 'Post?', pending: true, unanswerable: why } };
+    expect(copilot('question', ok(bare))).toMatchObject({ kind: 'terminal', why });
+    expect(copilot('notification:elicitation_dialog', ok(bare))).toMatchObject({ kind: 'terminal', why });
+    expect(copilot('question', ok(form('a#0', review, { unanswerable: why }), form('a#1', review)))).toMatchObject({ kind: 'terminal', why });
   });
 });

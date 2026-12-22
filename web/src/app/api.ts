@@ -292,6 +292,19 @@ export interface Question {
   answer?: string;
   pending: boolean;
   multiSelect?: boolean;
+  /** A Copilot form's fields in schema order. */
+  fields?: CardField[];
+  /** Why Admiral can't answer this form; set means the engineer answers it in the terminal. */
+  unanswerable?: string;
+}
+export type FieldKind = 'choice' | 'choices' | 'boolean' | 'text' | 'number' | 'unknown';
+export interface CardField {
+  name: string;
+  title?: string;
+  kind: FieldKind;
+  required: boolean;
+  integer?: boolean;
+  choices?: { value: string; label: string }[];
 }
 export type ItemKind = 'user' | 'assistant' | 'tool_call' | 'question' | 'turn_end' | 'compaction' | 'notice' | 'round' | 'interrupted';
 export interface Item {
