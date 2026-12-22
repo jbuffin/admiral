@@ -41,7 +41,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
-      - run: go test -count=1 -v ./internal/fsguard/
+      - run: go test -count=1 -v ./internal/fsguard/ ./internal/allowrules/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
