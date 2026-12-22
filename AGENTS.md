@@ -65,7 +65,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
 | `windows` | `go build ./...` and the `internal/fsguard` tests on `windows-2025`: a first step toward Windows PR CI, not all of it |
 
-GitHub decides whether a PR can merge: report one as ready only when `gh pr view <n> --json mergeStateStatus` says `CLEAN`, and explain any other state first. A passing run of every check is not enough, because GitHub reads each check from its newest check suite, and a canceled run there blocks the merge.
+Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 

@@ -12,17 +12,18 @@ import (
 )
 
 const supersededRuns = `{"workflow_runs":[
-{"id":1,"path":".github/workflows/ci.yml","check_suite_id":20,"status":"in_progress","pull_requests":[{"number":7}]},
-{"id":2,"path":".github/workflows/ci.yml","check_suite_id":10,"status":"queued","pull_requests":[{"number":7}]},
-{"id":3,"path":".github/workflows/linux.yml","check_suite_id":11,"status":"in_progress","pull_requests":[{"number":7}]},
-{"id":4,"path":".github/workflows/macos.yml","check_suite_id":12,"status":"in_progress","pull_requests":[{"number":7}]},
-{"id":5,"path":".github/workflows/macos.yml","check_suite_id":22,"status":"completed","pull_requests":[{"number":7}]},
-{"id":6,"path":".github/workflows/linux.yml","check_suite_id":9,"status":"completed","pull_requests":[{"number":7}]},
-{"id":7,"path":".github/workflows/ci.yml","check_suite_id":5,"status":"in_progress","pull_requests":[{"number":8}]},
-{"id":8,"path":".github/workflows/supersede.yml","check_suite_id":4,"status":"in_progress","pull_requests":[{"number":7}]}
+{"id":1,"path":".github/workflows/ci.yml","check_suite_id":20,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":2,"path":".github/workflows/ci.yml","check_suite_id":19,"head_sha":"new","status":"queued","pull_requests":[{"number":7}]},
+{"id":3,"path":".github/workflows/ci.yml","check_suite_id":10,"head_sha":"old","status":"queued","pull_requests":[{"number":7}]},
+{"id":4,"path":".github/workflows/linux.yml","check_suite_id":11,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":5,"path":".github/workflows/linux.yml","check_suite_id":9,"head_sha":"old","status":"completed","pull_requests":[{"number":7}]},
+{"id":6,"path":".github/workflows/macos.yml","check_suite_id":22,"head_sha":"new","status":"completed","pull_requests":[{"number":7}]},
+{"id":7,"path":".github/workflows/macos.yml","check_suite_id":12,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":8,"path":".github/workflows/ci.yml","check_suite_id":5,"head_sha":"old","status":"in_progress","pull_requests":[{"number":8}]},
+{"id":9,"path":".github/workflows/supersede.yml","check_suite_id":4,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]}
 ]}`
 
-func TestSupersededRunsAreCanceledAndTheNewestSuiteIsKept(t *testing.T) {
+func TestOnlyRunsOfAnOlderCommitAreCanceled(t *testing.T) {
 	for _, tc := range []struct {
 		name, statusAfter string
 		wantErr           bool
@@ -49,8 +50,8 @@ esac
 				t.Fatalf("err %v, want an error: %v\n%s", err, tc.wantErr, out)
 			}
 			got, _ := os.ReadFile(filepath.Join(dir, "canceled"))
-			if ids := strings.Join(strings.Fields(string(got)), " "); ids != "2 4" {
-				t.Errorf("canceled %q, want the older ci and macos runs, 2 and 4", ids)
+			if ids := strings.Join(strings.Fields(string(got)), " "); ids != "3 7" {
+				t.Errorf("canceled %q, want the older commit's unfinished runs, 3 and 7", ids)
 			}
 		})
 	}

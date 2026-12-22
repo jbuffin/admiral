@@ -1,8 +1,8 @@
 #!/bin/sh
 # Cancels a pull request's superseded CI runs: for each workflow, every unfinished
-# run but the one with the newest check suite. GitHub reads a required check from
-# the newest suite, and one stack push can start two runs of a workflow for the
-# same commit, so a workflow's own cancel-in-progress may cancel the run that counts.
+# run of an older commit than the newest run's. One stack push can start two runs of
+# a workflow for the same commit, and both must finish: a canceled one stays in the
+# commit's check rollup and turns it red, although the other run passed.
 #
 # Usage: scripts/cancel-superseded-runs.sh <PR number> <head branch>
 # Reads GITHUB_REPOSITORY from Actions and GH_TOKEN for gh.
@@ -17,8 +17,9 @@ superseded=$(printf '%s\n' "$runs" | jq -r --argjson pr "$pr" '
 		| select(.path | test("/(ci|linux|macos)\\.yml"))
 		| select(any(.pull_requests[]; .number == $pr))]
 	| group_by(.path)[]
-	| sort_by(.check_suite_id)[:-1][]
-	| select(.status != "completed")
+	| max_by(.check_suite_id).head_sha as $head
+	| .[]
+	| select(.head_sha != $head and .status != "completed")
 	| .id')
 
 status=0
