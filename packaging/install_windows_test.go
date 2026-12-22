@@ -48,9 +48,18 @@ var (
 	buildErr  error
 )
 
+// needInstall skips under -short: these tests run real PowerShell installs, which CI runs in a step of their own.
+func needInstall(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("runs real PowerShell installs; CI runs them in a step of their own")
+	}
+}
+
 // admiralExe builds the binary the zips carry, once.
 func admiralExe(t *testing.T) []byte {
 	t.Helper()
+	needInstall(t)
 	buildOnce.Do(func() {
 		if buildDir, buildErr = os.MkdirTemp("", "admiral-install-"); buildErr != nil {
 			return
@@ -111,6 +120,7 @@ type installer struct {
 
 func newInstaller(t *testing.T) *installer {
 	t.Helper()
+	needInstall(t)
 	script, err := filepath.Abs("install.ps1")
 	if err != nil {
 		t.Fatal(err)
@@ -171,6 +181,7 @@ func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'
 func eachShell(t *testing.T, test func(t *testing.T, i *installer)) {
 	t.Run("powershell", func(t *testing.T) { test(t, newInstaller(t)) })
 	t.Run("pwsh", func(t *testing.T) {
+		i := newInstaller(t)
 		pwsh, err := exec.LookPath("pwsh")
 		if err != nil {
 			if os.Getenv("CI") != "" {
@@ -178,7 +189,6 @@ func eachShell(t *testing.T, test func(t *testing.T, i *installer)) {
 			}
 			t.Skip("needs PowerShell 7")
 		}
-		i := newInstaller(t)
 		i.shell = pwsh
 		test(t, i)
 	})
@@ -261,13 +271,13 @@ func TestInstallRefusesAnElevatedShellBeforeUnpacking(t *testing.T) {
 }
 
 func TestInstallPipedToIexRefusesAnElevatedShellAndLeavesItOpen(t *testing.T) {
+	i := newInstaller(t)
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		if os.Getenv("CI") != "" {
 			t.Fatal("CI's Windows runner is elevated, and this test needs it")
 		}
 		t.Skip("needs an elevated shell")
 	}
-	i := newInstaller(t)
 	i.localZip()
 	out, err := i.powershell("try { Get-Content -Raw " + quote(i.script) + " | Invoke-Expression } catch { Write-Output \"refused: $_\" }\r\nWrite-Output 'still open'")
 	if err != nil || !strings.Contains(out, "refused: ") || !strings.Contains(strings.ToLower(out), "administrator") || !strings.Contains(out, "still open") {
