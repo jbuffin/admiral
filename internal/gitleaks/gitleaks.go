@@ -15,6 +15,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/computer"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 )
 
@@ -164,7 +165,7 @@ func failed(version, msg string) Result {
 func scrubbed(env []string) []string {
 	kept := make([]string, 0, len(env))
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "GITLEAKS_CONFIG=") || strings.HasPrefix(kv, "GITLEAKS_CONFIG_TOML=") {
+		if k, _, ok := strings.Cut(kv, "="); ok && childenv.Listed([]string{"GITLEAKS_CONFIG", "GITLEAKS_CONFIG_TOML"}, k) {
 			continue
 		}
 		kept = append(kept, kv)

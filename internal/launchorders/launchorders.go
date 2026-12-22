@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crew"
@@ -574,7 +575,7 @@ func (s *Service) serveShipSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 		return
 	}
-	environ := os.Environ()
+	environ := childenv.Base()
 	if fleet, ok := s.Config.Current().Fleet(sh.Fleet); ok {
 		if dock, ok := fleet.Harness(harness); ok {
 			environ = dock.Environ()

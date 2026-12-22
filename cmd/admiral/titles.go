@@ -2,10 +2,10 @@ package main
 
 import (
 	"context"
-	"os"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/judge"
@@ -40,7 +40,7 @@ func newTitler(home string, cfg *config.Manager, shipService *ships.Service, tai
 				}
 				c, ok := supervisor.GitHubClient(fleetKey, h)
 				if !ok {
-					c = github.NewClient(h, "", nil, os.Environ())
+					c = github.NewClient(h, "", nil, childenv.Base())
 				}
 				title, found, err := c.ItemTitle(ctx, canonical)
 				return title, err == nil && found

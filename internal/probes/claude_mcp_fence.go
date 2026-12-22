@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
@@ -160,9 +161,7 @@ func fenceEnv(base []string) []string {
 			env[k] = v
 		}
 	}
-	for _, k := range capabilities.ScrubbedEnv {
-		delete(env, k)
-	}
+	childenv.Delete(env, capabilities.ScrubbedEnv...)
 	out := make([]string, 0, len(env))
 	for k, v := range env {
 		out = append(out, k+"="+v)

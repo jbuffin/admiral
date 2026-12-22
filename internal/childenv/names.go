@@ -1,0 +1,49 @@
+package childenv
+
+import (
+	"slices"
+	"strings"
+)
+
+// SameName reports whether a and b name one variable; Windows ignores case.
+func SameName(a, b string) bool {
+	if system, _ := current(); system == "windows" {
+		return strings.EqualFold(a, b)
+	}
+	return a == b
+}
+
+// HasPrefix reports whether name starts with prefix, matched as SameName does.
+func HasPrefix(name, prefix string) bool {
+	return len(name) >= len(prefix) && SameName(name[:len(prefix)], prefix)
+}
+
+// Listed reports whether name is one of names.
+func Listed(names []string, name string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return SameName(n, name) })
+}
+
+// Has reports whether env holds name in any spelling.
+func Has(env map[string]string, name string) bool {
+	for k := range env {
+		if SameName(k, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// Delete removes every spelling of each name from env.
+func Delete(env map[string]string, names ...string) {
+	for k := range env {
+		if Listed(names, k) {
+			delete(env, k)
+		}
+	}
+}
+
+// Set gives name the value and removes its other spellings.
+func Set(env map[string]string, name, value string) {
+	Delete(env, name)
+	env[name] = value
+}

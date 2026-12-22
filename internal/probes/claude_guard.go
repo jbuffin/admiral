@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
@@ -126,16 +127,15 @@ func probeEnv(base []string, bin, dir, nonce string) []string {
 			env[k] = v
 		}
 	}
-	for _, k := range capabilities.ScrubbedEnv {
-		delete(env, k)
-	}
+	childenv.Delete(env, capabilities.ScrubbedEnv...)
 	path := bin
 	if p := env["PATH"]; p != "" {
 		path += string(os.PathListSeparator) + p
 	}
-	env["PATH"] = path
-	env["ADMIRAL_AUTOPILOT"] = "1"
-	env[NonceEnv], env[DirEnv] = nonce, dir
+	childenv.Set(env, "PATH", path)
+	childenv.Set(env, "ADMIRAL_AUTOPILOT", "1")
+	childenv.Set(env, NonceEnv, nonce)
+	childenv.Set(env, DirEnv, dir)
 	out := make([]string, 0, len(env))
 	for k, v := range env {
 		out = append(out, k+"="+v)

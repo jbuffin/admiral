@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/computer"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
@@ -150,6 +151,8 @@ type Client struct {
 	hotLabels []string
 	env       []string
 
+	// Fresh, when set, is read for every call in place of NewClient's env.
+	Fresh func() []string
 	// Gh overrides the binary; empty means "gh" found on PATH.
 	Gh string
 	// Timeout is the per-call limit; zero means 8 seconds.
@@ -721,7 +724,7 @@ func (c *Client) binary() (string, error) {
 	if c.Gh != "" {
 		return c.Gh, nil
 	}
-	return FindGh(c.env)
+	return FindGh(c.base())
 }
 
 // FindGh finds gh on the PATH in env, which a fleet may set, else on Admiral's own.
@@ -772,14 +775,22 @@ func ghOn(path string) (string, bool) {
 	return "", false
 }
 
+func (c *Client) base() []string {
+	if c.Fresh != nil {
+		return c.Fresh()
+	}
+	return c.env
+}
+
+var droppedEnv = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+	"GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED"}
+
 // environ drops every inherited GitHub token variable, which could override the fleet's account.
 func (c *Client) environ(tokenVar, token string) []string {
-	env := make([]string, 0, len(c.env)+3)
-	for _, kv := range c.env {
-		switch name, _, _ := strings.Cut(kv, "="); name {
-		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-			"GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED":
-		default:
+	base := c.base()
+	env := make([]string, 0, len(base)+3)
+	for _, kv := range base {
+		if name, _, _ := strings.Cut(kv, "="); !childenv.Listed(droppedEnv, name) {
 			env = append(env, kv)
 		}
 	}

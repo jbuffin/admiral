@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
@@ -108,7 +108,7 @@ func (s *Service) ghFor(session, host string) (*ghRun, error) {
 		g.note = "no dock lookup, so gh ran in Admiral's own environment"
 	}
 	if g.env == nil {
-		g.env = os.Environ()
+		g.env = childenv.Base()
 	} else {
 		g.note = ""
 	}

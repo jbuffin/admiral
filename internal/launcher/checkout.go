@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // sandboxPlaceholders are the paths Claude Code 2.1.346's Linux sandbox binds /dev/null over, inside the sandbox only, when the
@@ -46,10 +48,15 @@ func (g GitCheckouts) Make(home, session, dir string) (path string, err error) {
 		return "", fmt.Errorf("%s: %v: %s", what, err, strings.TrimSpace(string(out)))
 	}
 	// LF, recorded in the clone: the neutral git that reads it skips the user's and system config, so CRLF files would read as changed.
-	if out, err := exec.Command("git", "clone", "--shared", "--quiet", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "--", dir, path).CombinedOutput(); err != nil {
+	git := func(args ...string) ([]byte, error) {
+		cmd := exec.Command("git", args...)
+		cmd.Env = childenv.Base()
+		return cmd.CombinedOutput()
+	}
+	if out, err := git("clone", "--shared", "--quiet", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "--", dir, path); err != nil {
 		return fail("git clone of "+dir, out, err)
 	}
-	if out, err := exec.Command("git", "-C", path, "checkout", "--quiet", "-b", branch).CombinedOutput(); err != nil {
+	if out, err := git("-C", path, "checkout", "--quiet", "-b", branch); err != nil {
 		return fail("git checkout -b "+branch, out, err)
 	}
 	if err := ignoreSubmodules(filepath.Join(path, ".git", "config")); err != nil {

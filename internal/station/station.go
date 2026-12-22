@@ -14,6 +14,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 const fileName = "station.json"
@@ -32,7 +34,11 @@ type Lookup struct {
 
 // SystemLookup reads the names of the machine Admiral runs on.
 func SystemLookup() Lookup {
-	run := func(name string, args ...string) ([]byte, error) { return exec.Command(name, args...).Output() }
+	run := func(name string, args ...string) ([]byte, error) {
+		cmd := exec.Command(name, args...)
+		cmd.Env = childenv.Base()
+		return cmd.Output()
+	}
 	return lookupFor(runtime.GOOS, run, os.ReadFile)
 }
 

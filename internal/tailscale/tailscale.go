@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/delay"
 )
 
@@ -119,6 +120,7 @@ func runCLI(ctx context.Context, limit time.Duration, verbose bool, args ...stri
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "tailscale", args...)
+	cmd.Env = childenv.Base()
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	cmd.WaitDelay = time.Second

@@ -22,6 +22,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -782,21 +783,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if err != nil {
 		return nil, err
 	}
-	var unset []string
-	for k, v := range ours {
-		env[k] = v
-	}
-	for _, k := range ownedEnv {
-		if _, ok := ours[k]; !ok {
-			delete(env, k)
-			unset = append(unset, k)
-		}
-	}
+	unset := ownEnv(env, ours)
 	if restricted {
 		unset = append(unset, ScrubRestrictedEnv(env)...)
 		SetRestrictedGitConfig(env, req.Dir)
 		for k, v := range RestrictedTempEnv(tempLink) {
-			env[k] = v
+			childenv.Set(env, k, v)
 		}
 		if l.hostOS() == "linux" {
 			dir, err := InstallGitGuard(l.Home)
@@ -1182,7 +1174,7 @@ func promptFor(harness, skill, kind, note, text string) string {
 func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	env := map[string]string{}
 	for _, kv := range dock.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "TMUX" && k != "TMUX_PANE" {
+		if k, v, ok := strings.Cut(kv, "="); ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
 			env[k] = v
 		}
 	}
@@ -1284,17 +1276,30 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 			return refuse(http.StatusInternalServerError, "could not create %s: %v", d, err)
 		}
 	}
-	env["ADMIRAL_CREW_DIR"] = crewDir
-	env["ADMIRAL_MISSIONS_DIR"] = missionsDir
-	env["ADMIRAL_SHIP"] = session
-	env["ADMIRAL_REPORT"] = report
-	env["ADMIRAL_FINDINGS"] = findings
-	env["ADMIRAL_INBOX"] = inbox + string(os.PathSeparator)
+	for name, value := range map[string]string{"ADMIRAL_CREW_DIR": crewDir, "ADMIRAL_MISSIONS_DIR": missionsDir,
+		"ADMIRAL_SHIP": session, "ADMIRAL_REPORT": report, "ADMIRAL_FINDINGS": findings,
+		"ADMIRAL_INBOX": inbox + string(os.PathSeparator)} {
+		childenv.Set(env, name, value)
+	}
 	return nil
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
 var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, EventShipEnv, SearchRootsEnv, CloneRootEnv}
+
+// ownEnv sets the owned names a launch needs, drops every other spelling of all of them, and returns those to unset.
+func ownEnv(env, ours map[string]string) (unset []string) {
+	for _, k := range ownedEnv {
+		childenv.Delete(env, k)
+		if _, ok := ours[k]; !ok {
+			unset = append(unset, k)
+		}
+	}
+	for k, v := range ours {
+		env[k] = v
+	}
+	return unset
+}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {

@@ -11,6 +11,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -225,15 +226,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	// The ship's own variables and Admiral's, which only the session sets, so a
 	// crew boat of an autopilot ship stays under `admiral guard`.
-	for _, k := range append([]string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", ScoutEnv}, shipEnvNames...) {
-		delete(env, k)
-	}
+	childenv.Delete(env, append([]string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", ScoutEnv}, shipEnvNames...)...)
 	// The ship's session holds the fleet's crew and missions directories and its run layer, which the boat keeps.
-	delete(env, "ADMIRAL_CREW_DIR")
-	delete(env, "ADMIRAL_MISSIONS_DIR")
-	delete(env, "ADMIRAL_RUN_CREW")
-	delete(env, SearchRootsEnv)
-	delete(env, CloneRootEnv)
+	childenv.Delete(env, "ADMIRAL_CREW_DIR", "ADMIRAL_MISSIONS_DIR", "ADMIRAL_RUN_CREW", SearchRootsEnv, CloneRootEnv)
 	if sessionScout != "" {
 		// Passed with -e so a `tmux set-environment -u` on the session cannot strip them.
 		env[ScoutEnv], env["ADMIRAL_AUTOPILOT"], env["ADMIRAL_LOW_STAKES"] = scoutDir, "1", "advisor"
