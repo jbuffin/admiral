@@ -43,6 +43,8 @@ jobs:
       # The tracked symlinks must check out as symlinks.
       - run: git config --global core.symlinks true
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
