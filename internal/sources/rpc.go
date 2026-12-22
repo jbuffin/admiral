@@ -128,6 +128,12 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	return p, nil
 }
 
+// pluginCommand is what a plugin runs on goos: the executable and its arguments.
+func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
+	exe, err := resolveCommand(dir, m.Command)
+	return exe, m.Args, err
+}
+
 // resolveCommand finds the executable: a command with a slash is relative to
 // the plugin's folder, one without is looked up on Admiral's PATH.
 func resolveCommand(dir, command string) (string, error) {
