@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
@@ -11,6 +12,10 @@ import (
 
 // Host and Server calls pass -S and the hooks' bare tmux follows $TMUX, unset here; a stray call lands in this directory, never the engineer's server.
 func TestMain(m *testing.M) {
+	// Windows has no tmux, so there is no server to fence off.
+	if runtime.GOOS == "windows" {
+		os.Exit(m.Run())
+	}
 	dir, err := os.MkdirTemp("/tmp", "shd")
 	if err != nil {
 		log.Fatal(err)
