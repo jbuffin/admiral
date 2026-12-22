@@ -28,6 +28,7 @@ func newLinuxService(t *testing.T) *linuxService {
 		script := "#!/bin/sh\necho \"" + name + " $*\" >> " + s.log + "\n"
 		if name == "systemctl" {
 			script += "[ \"$FAKE_ACTIVE\" = no ] && [ \"$2\" = is-active ] && exit 3\n"
+			script += "[ \"$FAKE_RELOAD\" = fail ] && [ \"$2\" = daemon-reload ] && exit 1\n"
 		}
 		testexe.Write(t, filepath.Join(s.bin, name), script+"exit 0\n")
 	}
@@ -68,7 +69,7 @@ func TestServiceOnLinuxInstallWritesASystemdUserUnitAndStartsIt(t *testing.T) {
 	if err != nil {
 		t.Fatalf("no unit at the XDG config path: %v", err)
 	}
-	for _, want := range []string{"[Service]", "Restart=on-failure", "ExecStart=", "WantedBy=default.target", `Environment="PATH=`, `Environment="ADMIRAL_HOME=`, "append:"} {
+	for _, want := range []string{"[Service]", "Restart=on-failure", "KillMode=process", "ExecStart=", "WantedBy=default.target", `Environment="PATH=`, `Environment="ADMIRAL_HOME=`, "append:"} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
@@ -207,5 +208,77 @@ func TestTheFallbackPathAndStablePathKnowLinuxbrew(t *testing.T) {
 	}
 	if got := update.UsualStablePath("darwin"); got != "/opt/homebrew/opt/admiral/bin/admiral" {
 		t.Errorf("Mac stable path = %q", got)
+	}
+}
+
+const oldUnit = "[Unit]\nDescription=mine\n\n[Service]\nExecStart=\"/opt/admiral\"\nEnvironment=\"ADMIRAL_HOME=/srv/custom\"\n# my own note\n#KillMode=mixed\n\n[Install]\nWantedBy=default.target\n"
+
+const repairedUnit = "[Unit]\nDescription=mine\n\n[Service]\n# Admiral's tmux servers, and the ships in them, must outlive the service.\nKillMode=process\nExecStart=\"/opt/admiral\"\nEnvironment=\"ADMIRAL_HOME=/srv/custom\"\n# my own note\n#KillMode=mixed\n\n[Install]\nWantedBy=default.target\n"
+
+func (s *linuxService) writeUnitFile(body string) {
+	s.t.Helper()
+	if err := os.MkdirAll(filepath.Dir(s.unitPath()), 0o755); err != nil {
+		s.t.Fatal(err)
+	}
+	if err := os.WriteFile(s.unitPath(), []byte(body), 0o644); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *linuxService) unit() string {
+	s.t.Helper()
+	b, err := os.ReadFile(s.unitPath())
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return string(b)
+}
+
+func TestServiceOnLinuxStopAndRestartRepairAUnitWithoutKillMode(t *testing.T) {
+	for _, verb := range []string{"stop", "restart"} {
+		t.Run(verb, func(t *testing.T) {
+			s := newLinuxService(t)
+			s.writeUnitFile(oldUnit)
+			if _, err := s.run(verb); err != nil {
+				t.Fatal(err)
+			}
+			if got := s.unit(); got != repairedUnit {
+				t.Errorf("unit =\n%s\nwant\n%s", got, repairedUnit)
+			}
+			want := "systemctl --user daemon-reload|systemctl --user " + verb + " admiral.service"
+			if got := strings.Join(s.calls(), "|"); got != want {
+				t.Errorf("calls = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestServiceOnLinuxLeavesAUnitThatSetsKillModeAlone(t *testing.T) {
+	s := newLinuxService(t)
+	body := "[Service]\nKillMode = mixed\nExecStart=/opt/admiral\n"
+	s.writeUnitFile(body)
+	if _, err := s.run("restart"); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.unit(); got != body {
+		t.Errorf("unit changed:\n%s", got)
+	}
+	if got := strings.Join(s.calls(), "|"); got != "systemctl --user restart admiral.service" {
+		t.Errorf("calls = %q, want the restart alone", got)
+	}
+}
+
+func TestServiceOnLinuxDoesNotStopWhenTheRepairFails(t *testing.T) {
+	s := newLinuxService(t)
+	s.writeUnitFile(oldUnit)
+	t.Setenv("FAKE_RELOAD", "fail")
+	if _, err := s.run("stop"); err == nil {
+		t.Fatal("stop succeeded though daemon-reload failed")
+	}
+	if got := s.unit(); got != oldUnit {
+		t.Errorf("unit left changed, so the next stop would skip the reload:\n%s", got)
+	}
+	if got := strings.Join(s.calls(), "|"); got != "systemctl --user daemon-reload" {
+		t.Errorf("calls = %q, want the failed reload alone", got)
 	}
 }

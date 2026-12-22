@@ -36,7 +36,7 @@ func TestPackagingS2_FormulaParsesAndDeclaresItsDependencies(t *testing.T) {
 		`depends_on :macos`,
 		`if OS.mac?`,
 		`launchctl kickstart -k gui/`,
-		`systemctl --user restart admiral`,
+		`admiral service restart`,
 		serviceLabel,
 		`admiral setup`,
 		`admiral service install`,

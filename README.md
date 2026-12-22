@@ -92,7 +92,7 @@ Open <http://127.0.0.1:7420> on the machine that runs Admiral. To add an iPad or
 ```sh
 brew upgrade admiral
 launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the service on the new version
-systemctl --user restart admiral                          # Linux
+admiral service restart                                   # Linux
 ```
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).

@@ -1,8 +1,9 @@
 name: Linux
 
-# The Linux half of the merge gate that needs tmux: every unit test, the Go e2e
-# and the packaging checks. It runs on every pull request and push to main; the
-# release calls it before building, and it can be started from the Actions tab.
+# The Linux half of the merge gate that needs tmux: every unit test, the Go e2e,
+# the packaging checks, and a smoke of the built packages and the systemd service.
+# It runs on every pull request and push to main; the release calls it before
+# building, and it can be started from the Actions tab.
 on:
   pull_request:
   push:
@@ -46,3 +47,27 @@ jobs:
       - name: Unload bwrap-userns-restrict
         if: always()
         run: sudo apparmor_parser -R /usr/share/apparmor/extra-profiles/bwrap-userns-restrict || true
+
+  # Builds the release tarballs, installs them with install.sh and Homebrew, and drives the real systemd service.
+  linux-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: make release VERSION=0.0.0
+      # Linux builds no darwin tarball, so its checksum is a placeholder.
+      - name: Render the formula
+        run: |
+          sh packaging/homebrew/render.sh 0.0.0 "$(printf '%064d' 0)" \
+            "$(cut -d ' ' -f 1 dist/admiral-0.0.0-linux-amd64.tar.gz.sha256)" \
+            "$(cut -d ' ' -f 1 dist/admiral-0.0.0-linux-arm64.tar.gz.sha256)" > dist/admiral.rb
+      - run: sh packaging/smoke-linux.sh 0.0.0 amd64

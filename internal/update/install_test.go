@@ -138,7 +138,8 @@ func equal(a, b []string) bool {
 	return true
 }
 
-const wantSystemdRestart = "systemctl --user restart admiral"
+// A script or source install may not be on PATH, or an older admiral may be first on it.
+const wantSystemdRestart = "/home/sam/.local/bin/admiral service restart"
 
 func TestALinuxScriptInstallRestartsThroughSystemd(t *testing.T) {
 	in := InstallForOS("linux", "0.9.1", "/home/sam/.local/bin/admiral")
@@ -159,7 +160,8 @@ func TestALinuxScriptInstallRestartsThroughSystemd(t *testing.T) {
 
 func TestALinuxbrewInstallUpgradesWithBrewThenRestartsThroughSystemd(t *testing.T) {
 	in := InstallForOS("linux", "0.9.1", "/home/linuxbrew/.linuxbrew/Cellar/admiral/0.9.1/bin/admiral")
-	want := []string{"brew upgrade admiral", wantSystemdRestart}
+	// Never the Cellar path, which brew cleanup deletes.
+	want := []string{"brew upgrade admiral", "admiral service restart"}
 	if in.Method != "homebrew" || !equal(commandLines(in), want) {
 		t.Errorf("method %q commands %q, want homebrew and %q", in.Method, commandLines(in), want)
 	}
@@ -172,7 +174,14 @@ func TestAMacInstallStillRestartsThroughLaunchd(t *testing.T) {
 
 func TestALinuxSourceInstallRestartsThroughSystemd(t *testing.T) {
 	in := InstallForOS("linux", "dev", "/home/sam/src/admiral/bin/admiral")
-	if got := commandLines(in); got[len(got)-1] != wantSystemdRestart {
-		t.Errorf("commands %q, want the systemd restart last", got)
+	if got, want := commandLines(in), "/home/sam/src/admiral/bin/admiral service restart"; got[len(got)-1] != want {
+		t.Errorf("commands %q, want %q last", got, want)
+	}
+}
+
+func TestALinuxRestartQuotesAPathThatNeedsIt(t *testing.T) {
+	got := commandLines(InstallForOS("linux", "0.9.1", "/home/sam/my apps/bin/admiral"))
+	if want := "'/home/sam/my apps/bin/admiral' service restart"; got[len(got)-1] != want {
+		t.Errorf("commands %q, want %q last", got, want)
 	}
 }

@@ -23,9 +23,10 @@ type Install struct {
 
 const (
 	restartCommand = "launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral"
-	systemdRestart = "systemctl --user restart admiral"
-	restartNote    = "If Admiral did not start as a service, restart it the way you started it."
-	installScript  = "https://github.com/jbuffin/admiral/releases/latest/download/install.sh"
+	// Not systemctl: admiral first repairs a unit that would end the ships when it stops.
+	systemdRestartArgs = " service restart"
+	restartNote        = "If Admiral did not start as a service, restart it the way you started it."
+	installScript      = "https://github.com/jbuffin/admiral/releases/latest/download/install.sh"
 )
 
 var plainPath = regexp.MustCompile(`^[A-Za-z0-9_./@:+-]+$`)
@@ -62,7 +63,12 @@ func InstallForOS(goos, version, exe string) Install {
 	}
 	restart := restartCommand
 	if goos == "linux" {
-		restart = systemdRestart
+		// A script or source install may not be on PATH; a Cellar path dies with brew cleanup.
+		program := "admiral"
+		if method != "homebrew" && exe != "" {
+			program = quote(exe)
+		}
+		restart = program + systemdRestartArgs
 	}
 	steps = append(steps, Command{"Restart the service", restart})
 	return Install{Method: method, Commands: steps, RestartNote: restartNote}
