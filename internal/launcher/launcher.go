@@ -566,6 +566,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	req, fleet, dock, skill, opts := chk.Req, chk.Fleet, chk.Dock, chk.Skill, chk.Opts
 	mflags, _ := modelFlags(req.Harness, req.Model, req.Effort)
 	pins, memberArgs, memberPrompt, exe := chk.Pins, chk.MemberArgs, chk.MemberPrompt, chk.Exe
+	if _, err := dock.GitBash(l.hostOS(), l.isFile); err != nil {
+		return nil, refuse(http.StatusBadRequest, "%v", err)
+	}
 	l.warn(chk.Warnings)
 	argv := append([]string{exe}, dock.Args...)
 	argv = append(argv, mflags...)
@@ -1192,6 +1195,10 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 		path += string(os.PathListSeparator) + p
 	}
 	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// Every launch has refused a dock without one before it gets here.
+	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
+		env[config.GitBashEnv] = bash
+	}
 	return env
 }
 

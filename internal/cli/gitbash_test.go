@@ -162,3 +162,17 @@ func TestSetupOnWindowsGoesAheadWhenNothingIsMissing(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupOnWindowsOnlyWarnsAboutAFleetItLeavesAlone(t *testing.T) {
+	dir := windowsStation(t, "windows", "")
+	writeFile(t, filepath.Join(dir, config.FileName), `{"version":1,"fleets":{"work":`+claudeFleet+`}}`)
+	file := filepath.Join(t.TempDir(), "answers.json")
+	writeFile(t, file, `{"fleets":{"side":{"name":"Side","codex":{"executable":"/nonexistent/codex"}}}}`)
+	var out bytes.Buffer
+	if err := Setup([]string{"--answers", file, "--yes"}, IO{In: strings.NewReader(""), Out: &out, Err: &out}); err != nil {
+		t.Fatalf("Setup: %v\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), installGit) {
+		t.Errorf("output %q does not say to %s", out.String(), installGit)
+	}
+}

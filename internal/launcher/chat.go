@@ -225,6 +225,9 @@ func (l *Launcher) StartChat(key string) error {
 	if !found {
 		return refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", dock.Name, dock.Executable, fleet.Name, dock.Refusal())
 	}
+	if _, err := dock.GitBash(l.hostOS(), l.isFile); err != nil {
+		return refuse(http.StatusBadRequest, "%v", err)
+	}
 	codexAuth := ""
 	if dock.Name == "codex" {
 		var aerr *Error

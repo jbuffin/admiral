@@ -42,6 +42,10 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	if !ok {
 		return Outcome{Detail: "claude was not found"}
 	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return Outcome{Detail: err.Error()}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return Outcome{Detail: "could not find the admiral binary: " + err.Error()}
@@ -79,7 +83,7 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	cmd := exec.CommandContext(ctx, exe, "--settings", launcher.ClaudeSettingsPath(bundle),
 		"--model", "haiku", "--allowedTools", "Bash", "-p", prompt)
 	cmd.Dir = runDir
-	cmd.Env = probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce)
+	cmd.Env = append(probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce), bash...)
 	cmd.WaitDelay = time.Second // a descendant holding the pipe open must not outlive the timeout
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

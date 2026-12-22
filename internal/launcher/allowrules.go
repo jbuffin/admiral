@@ -55,7 +55,7 @@ func (l *Launcher) ruledFlags(fleet config.Fleet, harness, dir string) []string 
 			}
 			return flags
 		}
-		path, err := writeClaudeRuled(l.Home, rules)
+		path, err := writeClaudeRuled(l.hostOS(), l.Home, rules)
 		if err != nil {
 			l.allowWarn(err)
 			return flags
@@ -87,12 +87,16 @@ func (l *Launcher) repoRules(fleet, harness, dir string) []allowrules.Rule {
 
 // writeClaudeRuled writes the ship settings with rules as permissions.allow, which Claude Code adds to the
 // engineer's own list. The file is named for its content, so a live ship's file never changes under it.
-func writeClaudeRuled(home string, rules []allowrules.Rule) (string, error) {
+func writeClaudeRuled(goos, home string, rules []allowrules.Rule) (string, error) {
 	allow := []any{}
 	for _, r := range rules {
 		allow = append(allow, r.Rule)
 	}
-	settings := claudeSettings().(map[string]any)
+	abs, err := filepath.Abs(home)
+	if err != nil {
+		return "", err
+	}
+	settings := claudeSettings(goos, abs)
 	settings["permissions"] = map[string]any{"allow": allow}
 	raw, err := json.MarshalIndent(settings, "", "  ")
 	if err != nil {

@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/allowrules"
@@ -68,9 +67,6 @@ func TestMacAndLinuxClaudeSettingsAreUnchanged(t *testing.T) {
 
 func TestRestrictedShipsKeepTheMacAndLinuxHooks(t *testing.T) {
 	t.Parallel()
-	if runtime.GOOS == "windows" {
-		t.Skip("restricted settings are written for the host")
-	}
 	raw, err := os.ReadFile(filepath.Join("testdata", "golden", "claude-settings.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -82,7 +78,7 @@ func TestRestrictedShipsKeepTheMacAndLinuxHooks(t *testing.T) {
 	delete(want.Hooks, "SessionStart")
 	for _, level := range []standing.Restricted{standing.DraftFix, standing.Investigate} {
 		var got struct{ Hooks map[string]any }
-		if err := json.Unmarshal(settingsJSON(t, restrictedSettings(level, nestCheckout, "/home/x/admiral", nestTemp, nil)), &got); err != nil {
+		if err := json.Unmarshal(settingsJSON(t, restrictedSettings("darwin", level, nestCheckout, "/home/x/admiral", nestTemp, nil)), &got); err != nil {
 			t.Fatal(err)
 		}
 		if !reflect.DeepEqual(got.Hooks, want.Hooks) {

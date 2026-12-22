@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -164,8 +165,8 @@ func sharedTempDirs() []any {
 // restrictedSettings is the shared hook bundle plus the restricted profile for a ship working in checkout.
 // home is Admiral's own home and alternates the object directories the shared clone reads through, which come
 // from the routine's repository and never from a file the ship can write.
-func restrictedSettings(level standing.Restricted, checkout, home, tempDir string, alternates []string) map[string]any {
-	out := claudeSettings().(map[string]any)
+func restrictedSettings(goos string, level standing.Restricted, checkout, home, tempDir string, alternates []string) map[string]any {
+	out := claudeSettings(goos, home)
 	// The sandbox denies Admiral's home and local binding, so the ship can't follow a campaign and isn't told it can.
 	delete(out["hooks"].(map[string]any), "SessionStart")
 	hosts := make([]any, len(registryAllowlist))
@@ -253,7 +254,7 @@ func RestrictedProfile(level standing.Restricted, checkout, dir, home, tempLink 
 	if err != nil {
 		tempDir = tempLink
 	}
-	return restrictedSettings(level, checkout, realHome, tempDir, objectDirsOf(dir))
+	return restrictedSettings(runtime.GOOS, level, checkout, realHome, tempDir, objectDirsOf(dir))
 }
 
 // RestrictedFlags are the flags that make Claude Code run under the settings file at path.
@@ -412,7 +413,7 @@ func (l *Launcher) restrictedSetup(req Request, session string, argv []string) (
 	if err != nil {
 		return fail(err)
 	}
-	raw, err := json.MarshalIndent(restrictedSettings(req.Restricted, made.checkout, realHome, tempDir, objectDirsOf(req.Dir)), "", "  ")
+	raw, err := json.MarshalIndent(restrictedSettings(l.hostOS(), req.Restricted, made.checkout, realHome, tempDir, objectDirsOf(req.Dir)), "", "  ")
 	if err != nil {
 		return fail(err)
 	}
