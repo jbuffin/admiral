@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func transcriptRow(session, crew, transcript string) string {
@@ -21,8 +23,8 @@ func transcriptRow(session, crew, transcript string) string {
 func TestParseCrewReadsTranscript(t *testing.T) {
 	known := map[string]bool{"ship": true}
 	for _, c := range []struct{ name, in, want string }{
-		{"a valid path, spaces allowed", "/Users/me/My Projects/x/abc.jsonl", "/Users/me/My Projects/x/abc.jsonl"},
-		{"a tmux format", "/a/#{pane_id}.jsonl", ""},
+		{"a valid path, spaces allowed", testexe.Abs("/srv/My Projects/x/abc.jsonl"), testexe.Abs("/srv/My Projects/x/abc.jsonl")},
+		{"a tmux format", testexe.Abs("/srv/#{pane_id}.jsonl"), ""},
 	} {
 		crew := parseCrew([]string{transcriptRow("ship", "mate", c.in)}, known)["ship"]
 		if len(crew) != 1 {
@@ -45,7 +47,7 @@ func TestValidCrewTranscriptPath(t *testing.T) {
 		{"/a/it's.jsonl", false},
 		{"/a/b‮c.jsonl", false},
 	} {
-		if got := ValidCrewTranscriptPath(c.in); got != c.want {
+		if got := validCrewTranscriptPath(c.in, false); got != c.want {
 			t.Errorf("ValidCrewTranscriptPath(%q) = %v, want %v", c.in, got, c.want)
 		}
 	}

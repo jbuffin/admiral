@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func hashed(home, key string) string {
 func TestFleetSocketLowercasesTheKey(t *testing.T) {
 	t.Parallel()
 	got, err := FleetSocket("/h", "Alpha-1_x", []string{"Alpha-1_x", "beta"})
-	if want := "/h/tmux/alpha-1_x.sock"; err != nil || got != want {
+	if want := filepath.Join("/h", "tmux", "alpha-1_x.sock"); err != nil || got != want {
 		t.Errorf("FleetSocket = %q, %v; want %q", got, err, want)
 	}
 }
@@ -43,7 +44,7 @@ func TestFleetSocketHashesKeysThatDifferOnlyInCase(t *testing.T) {
 				t.Errorf("FleetSocket(%q) = %q, want %q", key, got, want)
 			}
 		case "beta", "f-0123456789abcdef":
-			if want := "/h/tmux/" + key + ".sock"; got != want {
+			if want := filepath.Join("/h", "tmux", key+".sock"); got != want {
 				t.Errorf("FleetSocket(%q) = %q, want %q: only a clash is hashed", key, got, want)
 			}
 		}
@@ -69,7 +70,7 @@ func TestFleetSocketRefusesAPathThatCannotFit(t *testing.T) {
 	t.Parallel()
 	home := "/" + strings.Repeat("h", 90)
 	got, err := FleetSocket(home, "alpha", []string{"alpha"})
-	if err == nil || !strings.Contains(err.Error(), home) {
+	if err == nil || !strings.Contains(err.Error(), filepath.FromSlash(home)) {
 		t.Errorf("FleetSocket = %q, %v; want an error naming the path under %s", got, err, home)
 	}
 }
@@ -85,6 +86,9 @@ func TestFleetSocketRejectsAKeyThatIsNotAFleetKey(t *testing.T) {
 
 func TestEnsureTmuxDirCreatesItPrivate(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no tmux, so no tmux directory passes")
+	}
 	home := t.TempDir()
 	got, err := EnsureTmuxDir(home)
 	if want := filepath.Join(home, "tmux"); err != nil || got != want {
@@ -100,6 +104,9 @@ func TestEnsureTmuxDirCreatesItPrivate(t *testing.T) {
 
 func TestEnsureTmuxDirRefusesWhatIsNotAPrivateDirectory(t *testing.T) {
 	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no tmux, so no tmux directory passes")
+	}
 	cases := map[string]func(t *testing.T, path string){
 		"a symlink": func(t *testing.T, path string) {
 			if err := os.Symlink(t.TempDir(), path); err != nil {
