@@ -7,6 +7,7 @@ import (
 
 const (
 	scoutCrewShip = "scout_crew_ship"
+	scoutShips    = "scout_ships"
 	scoutRunner   = "scout_command_runner"
 )
 
@@ -46,6 +47,8 @@ var scoutEnvFormCommands = []struct{ name, cmd, rule string }{
 	{"env TMUX_TMPDIR assignment", `env TMUX_TMPDIR=/tmp/x admiral crew work claude x`, scoutEnvOverride},
 	{"crew --ship", `admiral crew work claude x --ship other`, scoutCrewShip},
 	{"crew --ship=", `admiral crew --ship=other list`, scoutCrewShip},
+	{"ships dismiss", `admiral ships dismiss saltpaw`, scoutShips},
+	{"ships resume all", `/usr/local/bin/admiral ships --all resume`, scoutShips},
 	{"crew through env", `env FOO=1 admiral crew list --ship other`, scoutCrewShip},
 }
 
