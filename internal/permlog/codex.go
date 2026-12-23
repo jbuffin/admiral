@@ -130,8 +130,7 @@ func (t *CodexTracker) Frame(raw []byte) []Event {
 	return nil
 }
 
-// realCommand is what a Windows Codex runs inside its pwsh wrapper, one action to a line. It is "" on another OS, or
-// when any action can't be read, so the log never shows part of a command as the whole.
+// realCommand is "" off Windows or if any action can't be read, so part of a command never shows as the whole.
 func (t *CodexTracker) realCommand(raw json.RawMessage) string {
 	var actions []struct {
 		Command string `json:"command"`
