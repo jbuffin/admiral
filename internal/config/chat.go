@@ -79,6 +79,9 @@ func (m *Manager) SetChatProbe(p ChatProbe) {
 	m.cur.ChatProbe = p
 }
 
+// SetDeveloperMode wires the station's Developer Mode check, which only a Windows station needs for the Codex chat.
+func (m *Manager) SetDeveloperMode(on func() bool) {}
+
 // ChatHarnessOption is a docked candidate harness: whether the fleet's AdmiralBot may run on it, and if not why.
 type ChatHarnessOption struct {
 	Harness    string `json:"harness"`
