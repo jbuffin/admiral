@@ -26,8 +26,13 @@ func TestABuildRecordOutlivesItsShipAndARestart(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	s.ForgetShip("saltpaw")
-	s.KeepShips(nil)
+	// Both drop only a ship they know something of.
+	for _, forget := range []func(){func() { s.ForgetShip("saltpaw") }, func() { s.KeepShips(nil) }} {
+		if err := s.SetFirstLaunch("saltpaw", second.Launched); err != nil {
+			t.Fatal(err)
+		}
+		forget()
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}

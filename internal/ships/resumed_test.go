@@ -15,6 +15,7 @@ func TestTheRunALaunchResumesIsReadFromItsFirstLine(t *testing.T) {
 		{"prose that mentions a resume", "commodore", "Please resume run-7 when you can.", ""},
 		{"words after the run", "commodore", "resume run-7 and then stop", ""},
 		{"a run name that climbs out of a directory", "commodore", "resume run..7", ""},
+		{"a run name that starts like a flag", "commodore", "resume -run-7", ""},
 		{"a launch without Commodore", "none", "resume run-7", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -107,6 +107,7 @@ func (r *resumeRig) wantPRs(t *testing.T, sh Ship, when string, want ...string) 
 // opens has the running ship print the URLs, each a PR it opened just now, and polls until it carries them.
 func (r *resumeRig) opens(t *testing.T, sh Ship, urls ...string) {
 	t.Helper()
+	r.started(t, 1) // before anything ends it, so the harnesses number in launch order
 	for _, u := range urls {
 		r.mine(u, "OPEN", time.Minute)
 	}
@@ -327,6 +328,7 @@ func TestAResumedShipTakesOnlyOpenPRsGitHubConfirmedAndNoOtherShipHolds(t *testi
 
 	second := r.launch(t, resumeRun7, keyIssueA)
 	r.poll()
+	r.wantPRs(t, running, "the running holder", prEleven)
 	r.wantPRs(t, second, "the resumed ship", prSeven)
 }
 
