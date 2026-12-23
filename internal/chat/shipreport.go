@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -83,7 +84,13 @@ func ReportTurnText(c ShipCard, launchText, reportResult string, findingsKept bo
 	return b.String()
 }
 
-func (c ShipCard) id() string { return "ship-" + c.Ship + "-" + c.FirstLaunched + "-" + c.Result }
+func (c ShipCard) id() string {
+	id := "ship-" + c.Ship + "-" + c.FirstLaunched + "-" + c.Result
+	if c.Loss > 1 {
+		id += "-" + strconv.Itoa(c.Loss) // a ship lost again posts another card
+	}
+	return id
+}
 
 func oneLine(s string, n int) string { return cut(strings.Join(strings.Fields(s), " "), n) }
 
