@@ -185,12 +185,11 @@ func TestTurningTailscaleModeOffMovesOnlyWhereTheDefaultIsTheLAN(t *testing.T) {
 	}
 }
 
-// New-NetFirewallRule requires -DisplayName, so the match leaves room for it ahead of these parameters.
-const firewallRule = "-Direction Inbound -Protocol TCP -LocalPort 7499 -Profile Private -Action Allow"
+const firewallRule = `New-NetFirewallRule -DisplayName "Admiral" -Direction Inbound -Protocol TCP -LocalPort 7499 -Profile Private -Action Allow`
 
 func printsFirewallCommand(lines string) bool {
 	for _, line := range strings.Split(lines, "\n") {
-		if strings.Contains(line, "New-NetFirewallRule") && strings.Contains(line, firewallRule) {
+		if strings.TrimSpace(line) == firewallRule {
 			return true
 		}
 	}
@@ -213,6 +212,14 @@ func TestStartupPrintsTheFirewallCommandForLANModeOnWindows(t *testing.T) {
 			t.Errorf("startup lines want the ts.net URL and the firewall command:\n%s", got)
 		}
 	})
+}
+
+func TestStartupOnLoopbackRecommendsTailscaleThenListenOnWindows(t *testing.T) {
+	got := otherDeviceLines("windows", "127.0.0.1:7499", "7499", false, tailscale.Report{})
+	ts, listen := strings.Index(got, "Tailscale mode"), strings.Index(got, "--listen 0.0.0.0:7499")
+	if !strings.Contains(got, "not reachable") || ts < 0 || listen < ts {
+		t.Errorf("startup lines want not reachable, then Tailscale mode, then --listen:\n%s", got)
+	}
 }
 
 func TestStartupPrintsNoFirewallCommandForTailscaleModeOnLoopback(t *testing.T) {

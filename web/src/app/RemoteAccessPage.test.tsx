@@ -109,3 +109,11 @@ test.each([
   expect(confirm.textContent).toContain('Turn off stops Admiral from answering tailnet devices');
   expect.soft(confirm.textContent!.includes('onto this network')).toBe(onNetwork);
 });
+
+test('on windows an address set by --listen is not called reachable or not', async () => {
+  setPlatform('windows');
+  vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: true, checks: [] } });
+  render(<RemoteAccess />);
+  expect((await screen.findByText(/Tailscale mode is off\./)).textContent).toBe('Tailscale mode is off.');
+});

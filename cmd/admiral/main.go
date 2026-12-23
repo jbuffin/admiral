@@ -257,13 +257,34 @@ func pairingBase(goos, port string, bound func() string, cfg func() *config.Conf
 			return base
 		}
 	}
+	if goos == "windows" {
+		host, _, _ := net.SplitHostPort(bound())
+		if loopbackHost(host) {
+			return "http://127.0.0.1:" + port
+		}
+		if specificHost(host) {
+			return "http://" + net.JoinHostPort(host, port)
+		}
+	}
 	if ip, ok := server.LANIPv4(); ok {
 		return "http://" + net.JoinHostPort(ip, port)
 	}
 	return "http://127.0.0.1:" + port
 }
 
-// listenAddr: an explicit --listen always wins; otherwise Tailscale mode keeps Admiral off the LAN,
+// loopbackHost is whether a listen host answers this computer only.
+func loopbackHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// specificHost is whether a listen host names one address, not every one.
+func specificHost(host string) bool {
+	ip := net.ParseIP(host)
+	return host != "" && (ip == nil || !ip.IsUnspecified())
+}
+
+// listenAddr: an explicit --listen always wins; otherwise Windows and Tailscale mode keep Admiral off the LAN,
 // and so does a config that couldn't be read, since it may have turned the mode on.
 func listenAddr(goos, explicit string, cfg *config.Config, unreadable bool) string {
 	port := "7420"
@@ -277,7 +298,8 @@ func listenAddr(goos, explicit string, cfg *config.Config, unreadable bool) stri
 	switch {
 	case explicit != "":
 		return explicit
-	case unreadable || cfg.Remote.Tailscale:
+	// Loopback never raises the Windows Firewall prompt.
+	case goos == "windows" || unreadable || cfg.Remote.Tailscale:
 		return "127.0.0.1:" + port
 	}
 	return "0.0.0.0:" + port
@@ -304,6 +326,9 @@ func resolveListen(goos string, cfg *config.Manager, explicit string, offer func
 }
 
 func listenHelp(goos string) string {
+	if goos == "windows" {
+		return "address to listen on, host:port (default 127.0.0.1:7420, which no other device reaches; 0.0.0.0:7420 opens the local network)"
+	}
 	return "address to listen on, host:port (default 0.0.0.0:7420, or 127.0.0.1:7420 with Tailscale mode on)"
 }
 
@@ -1117,21 +1142,38 @@ func serve(args []string) error {
 // otherDeviceLines is what startup says about reaching Admiral from other devices; port is the bound one.
 func otherDeviceLines(goos, listenOn, port string, tsMode bool, ts tailscale.Report) string {
 	bindHost, _, _ := net.SplitHostPort(listenOn)
-	ip, hasIP := server.LANIPv4()
+	lines := deviceURLLines(goos, bindHost, port, tsMode, ts)
+	if goos == "windows" && !loopbackHost(bindHost) {
+		// Only printed: Admiral never elevates and never reads the firewall.
+		lines += fmt.Sprintf("To let other devices through Windows Firewall, run this in an administrator PowerShell:\n"+
+			"  New-NetFirewallRule -DisplayName \"Admiral\" -Direction Inbound -Protocol TCP -LocalPort %s -Profile Private -Action Allow\n", port)
+	}
+	return lines
+}
+
+func deviceURLLines(goos, bindHost, port string, tsMode bool, ts tailscale.Report) string {
+	const pairHint = "To pair a device, run: admiral pair\n"
 	switch {
 	case tsMode && ts.URL != "":
 		lines := fmt.Sprintf("On other devices: %s\n", ts.URL)
 		if c, bad := ts.Failed(); bad {
 			lines += fmt.Sprintf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
 		}
-		return lines + "To pair a device, run: admiral pair\n"
+		return lines + pairHint
 	case tsMode:
 		c, _ := ts.Failed()
 		return fmt.Sprintf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+	case goos == "windows" && loopbackHost(bindHost):
+		return fmt.Sprintf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n"+
+			"Recommended: turn on Tailscale mode, with admiral setup or under Remote access in Preferences.\n"+
+			"For the local network instead, start Admiral with --listen 0.0.0.0:%s\n", bindHost, port, port)
+	case goos == "windows" && specificHost(bindHost):
+		return fmt.Sprintf("On other devices: http://%s/\n", net.JoinHostPort(bindHost, port)) + pairHint
 	case bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::":
 		return fmt.Sprintf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n", bindHost, port)
-	case hasIP:
-		return fmt.Sprintf("On other devices: http://%s:%s/\nTo pair a device, run: admiral pair\n", ip, port)
+	}
+	if ip, ok := server.LANIPv4(); ok {
+		return fmt.Sprintf("On other devices: http://%s:%s/\n", ip, port) + pairHint
 	}
 	return cli.NoNetworkAddressLine(port) + "\n"
 }
