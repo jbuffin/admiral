@@ -20,6 +20,7 @@ const deadline = 30 * time.Second
 
 // serving is a host core behind in-memory connections, replaceable as a restarted host is.
 type serving struct {
+	new   func(version string) *conptyhost.Host
 	mu    sync.Mutex
 	host  *conptyhost.Host
 	conns []net.Conn
@@ -28,9 +29,15 @@ type serving struct {
 
 func newServing(t *testing.T) *serving {
 	t.Helper()
+	return newServingOf(t, conptyhost.NewPlain)
+}
+
+// newServingOf is newServing with the constructor of the hosts it serves.
+func newServingOf(t *testing.T, newHost func(version string) *conptyhost.Host) *serving {
+	t.Helper()
 	// Made first so it is removed last, after the host has ended the programs that sit in it.
 	t.TempDir()
-	s := &serving{host: conptyhost.NewPlain("host-version")}
+	s := &serving{new: newHost, host: newHost("host-version")}
 	t.Cleanup(func() {
 		s.drop()
 		s.mu.Lock()
@@ -97,7 +104,7 @@ func (s *serving) drop() {
 func (s *serving) crash() {
 	s.mu.Lock()
 	old := s.host
-	s.host = conptyhost.NewPlain("host-version")
+	s.host = s.new("host-version")
 	s.mu.Unlock()
 	s.drop()
 	old.Close()

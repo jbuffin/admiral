@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -367,12 +368,26 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		r.join(s.pane, "input to a viewed pane")
 		// Longer than one tmux command carries.
 		want := "\x1b[A\x00\xff;'\"$-é" + strings.Repeat("0123456789", 2000) + "end"
+		// A pseudoconsole takes its input as UTF-8, so a byte that is not reaches the program as U+FFFD.
+		console := runtime.GOOS == "windows" && r.noTerminal == ""
+		if console {
+			want = strings.Replace(want, "\xff", "", 1)
+		}
 		if err := r.h.SendBytes(r.ctx, s.pane, []byte(want)); err != nil {
 			t.Fatalf("SendBytes: %v", err)
 		}
 		s.await("the raw bytes", func() bool { return len(s.received()) >= len(want) })
 		if got := s.received(); got != want {
 			t.Errorf("the pane received %d bytes starting %.60q, want %d starting %.60q", len(got), got, len(want), want)
+		}
+		if console {
+			if err := r.h.SendBytes(r.ctx, s.pane, []byte("<\xff>")); err != nil {
+				t.Fatalf("SendBytes: %v", err)
+			}
+			s.await("the invalid byte", func() bool { return strings.HasSuffix(s.received(), ">") && len(s.received()) > len(want) })
+			if got := s.received()[len(want):]; got != "<\ufffd>" {
+				t.Errorf("an invalid byte arrived as %q, want %q", got, "<\ufffd>")
+			}
 		}
 	})
 
@@ -453,6 +468,27 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		rows := strings.Split(r.join(s.pane, "a long history").Snapshot().Scrollback, "\n")
 		if len(rows) != 2000 {
 			t.Errorf("the snapshot's scrollback has %d rows, from %q to %q, want 2000", len(rows), rows[0], rows[len(rows)-1])
+		}
+	})
+
+	sub(t, "a pane that grows keeps its scrollback", factory, bot, func(t *testing.T, r *rig) {
+		r.needTerminal()
+		s := r.startTerm("grown")
+		s.do("lines 200")
+		s.await("the last row", func() bool { return strings.Contains(s.capture(), "<row 200>") })
+		if _, err := r.h.Resize(r.ctx, s.pane, 120, 40); err != nil {
+			t.Fatalf("Resize: %v", err)
+		}
+		s.await("the pane program to see 120x40", func() bool { return slices.Contains(s.lines("winch "), "120x40") })
+		s.do("print <grown>")
+		s.await("output after the grow", func() bool { return strings.Contains(s.capture(), "<grown>") })
+		now := r.join(s.pane, "a grown pane's history").Snapshot()
+		var want []string
+		for i := 1; i <= 200; i++ {
+			want = append(want, fmt.Sprintf("<row %d>", i))
+		}
+		if got := regexp.MustCompile(`<row \d+>`).FindAllString(now.Scrollback+"\n"+now.Screen, -1); !slices.Equal(got, want) {
+			t.Errorf("the grown pane holds %d rows, %q, want rows 1 to 200 once each in order", len(got), got)
 		}
 	})
 
