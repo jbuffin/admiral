@@ -122,6 +122,27 @@ test.each(['Conversation', 'Terminal', 'PR', 'Agents'])('a lost ship is marked L
   expect(document.querySelector('.ship-view-head')?.textContent).toContain(' Lost');
 });
 
+const FAILED = /harness exited before the conversation started/;
+
+test.each([
+  ['a ship of this station', SELF, 1],
+  ['a harness that exited cleanly', SELF, 0],
+  ['another station’s ship', STUDIO, 1],
+])('a failed Resume is said on the page of %s, with the exit code', (_, station, code) => {
+  open(lost({ recover: 'fresh', resume_failed: true, failed_exit: code }, station));
+  expect(screen.getByText(FAILED).textContent).toContain(`(exit code ${code})`);
+});
+
+test('a failed Resume with no known exit code is said without one', () => {
+  open(lost({ recover: 'fresh', resume_failed: true }));
+  expect(screen.getByText(FAILED).textContent).not.toContain('exit code');
+});
+
+test('a lost ship whose server sends nothing about a failed Resume says nothing of one', () => {
+  open(lost({ recover: 'fresh' }));
+  expect(screen.queryByText(FAILED)).toBeNull();
+});
+
 test('a ship with no offer says in a line why it cannot come back', () => {
   open(lost({ recover: undefined }));
   expect(text()).toMatch(/resum|relaunch/i);

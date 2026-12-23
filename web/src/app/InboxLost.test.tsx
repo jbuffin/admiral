@@ -90,6 +90,14 @@ test('the entry lists each lost ship with its own action and Dismiss', async () 
   expect(offered('Cable')).toEqual(['Dismiss']);
 });
 
+test('the list says on a ship’s own row that bringing it back failed', async () => {
+  await open([lost('s-a', 'Able', 'resume'), { ...lost('s-b', 'Baker', 'fresh'), resume_failed: true, failed_exit: 3 }]);
+  const peek = openEntry();
+  const failed = /harness exited before the conversation started \(exit code 3\)/;
+  expect(rowOf(peek, 'Baker').getByText(failed)).toBeTruthy();
+  expect(rowOf(peek, 'Able').queryByText(failed)).toBeNull();
+});
+
 test('a ship resumed from the list posts for that ship only', async () => {
   const posts = await open([lost('s-a', 'Able', 'resume'), lost('s-b', 'Baker', 'resume')]);
   fireEvent.click(rowOf(openEntry(), 'Baker').getByRole('button', { name: 'Resume' }));

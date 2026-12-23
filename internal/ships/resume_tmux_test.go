@@ -420,6 +420,9 @@ func TestARefusedResumeLeavesTheShipLost(t *testing.T) {
 			if got := r.offered(t, sh.Session); got != tc.offer {
 				t.Errorf("recover after the refusal = %q, want %q", got, tc.offer)
 			}
+			if got, _ := r.listed(sh.Session); got.ResumeFailed || got.FailedExit != nil {
+				t.Errorf("listed resume_failed = %v, failed_exit = %v: nothing started, so no harness exited", got.ResumeFailed, got.FailedExit)
+			}
 			if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 0 {
 				t.Errorf("woken outcomes = %v, want none", woken)
 			}
@@ -477,6 +480,9 @@ func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 			}
 			if o := r.offered(t, sh.Session); o != "fresh" {
 				t.Errorf("recover = %q, want fresh after a Resume failed", o)
+			}
+			if !got.ResumeFailed || got.FailedExit == nil || *got.FailedExit != status {
+				t.Errorf("listed resume_failed = %v, failed_exit = %v, want true and %d", got.ResumeFailed, got.FailedExit, status)
 			}
 			if rec, ok := r.launchRecord(t, sh.Name); !ok || !rec.LostAt.Equal(lostAtNoon) {
 				t.Errorf("record = %+v (%v), want it kept with the first lost_at", rec, ok)

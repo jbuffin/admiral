@@ -138,6 +138,11 @@ export function LostNotes({ ship }: { ship: Ship }) {
   return (
     <>
       {ship.recover ? null : <p class="lost-note">It ran with limits Admiral can't rebuild, so it can't be resumed or relaunched.</p>}
+      {ship.resume_failed ? (
+        <p class="lost-note">
+          Bringing it back didn't work: its harness exited before the conversation started{ship.failed_exit === undefined ? '' : ` (exit code ${ship.failed_exit})`}.
+        </p>
+      ) : null}
       {error ? (
         <p class="launch-error" role="alert">
           {error}
