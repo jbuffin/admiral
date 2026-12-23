@@ -2,7 +2,6 @@
 package conformance
 
 import (
-	"os/exec"
 	"slices"
 	"testing"
 	"time"
