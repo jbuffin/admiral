@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
@@ -77,7 +78,7 @@ type State struct {
 
 // StateOf classifies the Commodore a detected lookup found; detected is false when it found none.
 // latest is the newest version known, or "" when none is.
-func StateOf(c skillindex.Commodore, detected bool, latest string) State {
+func StateOf(c skillindex.Commodore, detected bool, latest, goos string) State {
 	s := State{State: StateOK, Latest: latest}
 	switch {
 	case !detected:
@@ -92,10 +93,13 @@ func StateOf(c skillindex.Commodore, detected bool, latest string) State {
 	return s
 }
 
+// Refusal is why goos can't run the looked-up Commodore, or "" when it can.
+func Refusal(c skillindex.Commodore, detected bool, goos string) string { return "" }
+
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
 	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), "")
-	return StateOf(c, detected, "")
+	return StateOf(c, detected, "", computer.GOOS())
 }
 
 // Version is the version of the Commodore plugin in the dock's identity, or "" when there is none or it names none.

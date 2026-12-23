@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/commodore"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -368,7 +369,7 @@ type looseState struct {
 
 func detectLoose(d config.Harness, latest string) looseState {
 	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
-	return looseState{State: commodore.StateOf(c, detected, latest), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+	return looseState{State: commodore.StateOf(c, detected, latest, computer.GOOS()), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
 }
 
 func (s *Service) latest() string {
