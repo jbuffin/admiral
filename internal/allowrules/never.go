@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // The never list's groups, as a refusal names them.
@@ -85,6 +87,13 @@ var neverList = slices.Concat(
 		"defaults", "git hook", "git init", "admiral setup", "admiral service", "admiral config", "admiral fleet",
 		"admiral pair", "admiral devices", "admiral hook", "admiral guard", "admiral mcp", "admiral statusline",
 		"admiral update", "admiral completion", "admiral codex-pane", "admiral copilot-pane", "gh extension install", "gh alias set", "gh config set"),
+	// PowerShell cmdlets with their default aliases, and Windows programs, judged on every platform.
+	nv(NeverDelete, "remove-item", "del", "erase", "rd", "ri"),
+	nv(NeverNetwork, "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "certutil", "bitsadmin", "winget"),
+	nv(NeverInterpreter, "invoke-expression", "iex", "start-process", "saps", "start", "cmd", "wsl"),
+	nv(NeverOutside, "set-content", "sc", "robocopy"),
+	nv(NeverSecret, "cmdkey"),
+	nv(NeverWiring, "set-executionpolicy", "reg", "schtasks", "icacls"),
 )
 
 // interpreterStems catch the versioned names of interpreters, such as python3.12 or node22.
@@ -113,7 +122,7 @@ func refuseShell(r shellRule, at place) string {
 	for i, w := range r.words {
 		words[i] = strings.ToLower(w)
 	}
-	words[0] = path.Base(words[0])
+	words[0] = programName(words[0])
 	for _, stem := range interpreterStems {
 		if strings.HasPrefix(words[0], stem) {
 			return refusal(NeverInterpreter, words[0])
@@ -167,7 +176,7 @@ func refuseCommandText(identifier, text string) string {
 	for i, w := range words {
 		lower[i] = strings.ToLower(w)
 	}
-	lower[0] = path.Base(lower[0])
+	lower[0] = programName(lower[0])
 	// A wrapper runs a command the never list would not see, and another path may be another binary.
 	if program, _, _ := strings.Cut(identifier, " "); !strings.EqualFold(program, words[0]) {
 		return "the command does not start with the program the rule names"
@@ -188,8 +197,28 @@ func refuseCommandText(identifier, text string) string {
 
 // writesOutput is whether a git command names --output, which writes a file wherever it points.
 func writesOutput(words []string) bool {
-	return strings.EqualFold(path.Base(words[0]), "git") &&
+	return programName(words[0]) == "git" &&
 		slices.ContainsFunc(words[1:], func(w string) bool { return carries(w, []string{"--output"}) })
+}
+
+// fold spells a path one way for every platform's rules: lower case, and one / between its parts.
+// A ".." stays, so that refusePath still sees it.
+func fold(p string) string {
+	p = strings.ToLower(strings.ReplaceAll(p, `\`, "/"))
+	for strings.Contains(p, "//") || strings.Contains(p, "/./") {
+		p = strings.ReplaceAll(strings.ReplaceAll(p, "/./", "/"), "//", "/")
+	}
+	return p
+}
+
+// programName is the program a word runs, as Windows reads it too: C:\x\GH.EXE is gh.
+func programName(w string) string {
+	name := path.Base(fold(w))
+	switch ext := path.Ext(name); ext {
+	case ".exe", ".cmd", ".bat", ".com":
+		return strings.TrimSuffix(name, ext)
+	}
+	return name
 }
 
 func refusal(group, what string) string { return "on the never list (" + group + "): " + what }
@@ -218,15 +247,16 @@ func carries(word string, flags []string) bool {
 
 var secretMarks = []string{".ssh", ".aws", ".gnupg", ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".kube",
 	".docker", ".config/gh", ".config/gcloud", ".azure", "id_rsa", "id_ed25519", "id_ecdsa", ".env", ".pem", ".p12",
-	".pfx", ".key", "credential", "secret", "token", "keychain", "password", "passwd"}
+	".pfx", ".key", "credential", "secret", "token", "keychain", "password", "passwd", "github cli"}
 
 var wiringMarks = []string{".claude", ".codex", ".copilot", ".git/hooks", ".git/config", ".gitconfig", ".admiral",
 	"admiral.rules", "allow-rules.json", "settings.json", "permissions-config.json", ".bashrc", ".zshrc", ".profile",
-	".zprofile", ".bash_profile", ".zshenv", "launchagents"}
+	".zprofile", ".bash_profile", ".zshenv", "launchagents", "profile.ps1", "documents/powershell",
+	"documents/windowspowershell", "start menu/programs/startup"}
 
 // refusePathWord refuses an argument that names a secret or Admiral's or a harness's wiring.
 func refusePathWord(w string, at place) string {
-	lw := strings.ToLower(w)
+	lw := fold(w)
 	for _, m := range secretMarks {
 		if strings.Contains(lw, m) {
 			return refusal(NeverSecret, w)
@@ -253,31 +283,66 @@ const (
 	admiralOther              // anything else in Admiral's home, its proposals included
 )
 
+// admiralPath refuses a path that is in Admiral's home as spelled or as it resolves, unless both are the ship's own:
+// a link outside the home can be pointed elsewhere after its rule is saved, and one inside it can lead out.
 func admiralPath(p string, at place) admiralPlace {
 	if at.home == "" || !filepath.IsAbs(p) {
 		return notAdmiral
 	}
-	rel, err := filepath.Rel(filepath.Clean(at.home), filepath.Clean(p))
-	if err != nil || rel == ".." || strings.HasPrefix(rel, "../") {
+	// A path that can't be resolved can't be shown to lie outside the home, so it is refused.
+	home, err := pathid.Resolve(at.home)
+	if err != nil {
+		return admiralOther
+	}
+	inside, err := pathid.Inside(p, home)
+	if err != nil {
+		return admiralOther
+	}
+	spelled, under := below(at.home, p)
+	if !under {
+		spelled, under = below(home, p)
+	}
+	if !inside && !under {
 		return notAdmiral
 	}
-	parts := strings.Split(rel, "/")
+	// below cleans a ".." by spelling, which says nothing about where one after a link leads.
+	if !inside || !under || strings.Contains(p, "..") {
+		return admiralOther
+	}
+	real, err := pathid.Resolve(p)
+	if err != nil {
+		return admiralOther
+	}
+	// Inside can know the home by file identity under a spelling Rel doesn't, such as another letter case on a Mac.
+	if rel, ok := below(home, real); ok && ownFile(spelled, at.ship) && ownFile(rel, at.ship) {
+		return admiralOwn
+	}
+	return admiralOther
+}
+
+// below is p relative to root by spelling alone, and whether it stays inside.
+func below(root, p string) (string, bool) {
+	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(p))
+	return rel, err == nil && filepath.IsLocal(rel)
+}
+
+// ownFile is whether rel, a path below Admiral's home, is the ship's report or in its inbox.
+func ownFile(rel, ship string) bool {
+	parts := strings.Split(filepath.ToSlash(rel), "/")
 	// A glob in the segment that picks the ship or the Admiral session could match any of them.
 	for _, seg := range parts[:min(len(parts), 2)] {
 		if strings.ContainsAny(seg, "*?[") {
-			return admiralOther
+			return false
 		}
 	}
 	// Segments compare folded: a case-insensitive disk finds inbox/_ADMIRAL at inbox/_admiral.
 	switch {
-	case at.ship == "" || len(parts) < 2:
-	case len(parts) == 2 && strings.EqualFold(parts[0], "reports") && strings.EqualFold(parts[1], at.ship+".json"):
-		return admiralOwn
-	case len(parts) >= 3 && strings.EqualFold(parts[0], "inbox") && strings.EqualFold(parts[1], at.ship) &&
-		!strings.EqualFold(parts[1], "_admiral"):
-		return admiralOwn
+	case ship == "" || len(parts) < 2:
+		return false
+	case len(parts) == 2:
+		return strings.EqualFold(parts[0], "reports") && strings.EqualFold(parts[1], ship+".json")
 	}
-	return admiralOther
+	return strings.EqualFold(parts[0], "inbox") && strings.EqualFold(parts[1], ship) && !strings.EqualFold(parts[1], "_admiral")
 }
 
 // refusePath refuses a file rule's path unless it stays in the worktree or in the ship's own report and inbox paths.
@@ -292,10 +357,11 @@ func refusePath(rel, abs string, at place) string {
 		}
 		return refusal(NeverOutside, abs)
 	}
-	if rel == "" || strings.HasPrefix(rel, "~") || strings.HasPrefix(rel, "$") || strings.HasPrefix(rel, "/") {
+	slashed := fold(rel)
+	if rel == "" || strings.HasPrefix(rel, "~") || strings.HasPrefix(rel, "$") || strings.HasPrefix(slashed, "/") {
 		return refusal(NeverOutside, rel)
 	}
-	for _, part := range strings.Split(rel, "/") {
+	for _, part := range strings.Split(slashed, "/") {
 		if part == ".." {
 			return refusal(NeverOutside, rel)
 		}
