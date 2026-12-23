@@ -64,7 +64,8 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     steps:
-      - run: apt-get update && apt-get install -y --no-install-recommends gh jq make procps python3 tmux
+      # gawk: the fake harness pipes keystrokes through awk, and the image's mawk buffers them.
+      - run: apt-get update && apt-get install -y --no-install-recommends gawk gh jq make procps python3 tmux
       - uses: actions/checkout@v4
       # Root in the container doesn't own the checkout, and make build reads the commit from git.
       - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
