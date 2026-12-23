@@ -237,7 +237,8 @@ func (s *Service) askInherited(ctx context.Context, gh moor.GitHub, runs []runAs
 		if len(runs[i].inherit) == 0 {
 			continue
 		}
-		for _, u := range s.inheritedToAsk(runs[i], fleet, gh.Host(), route) {
+		runs[i].inherit = s.inheritedToAsk(runs[i], fleet, gh.Host(), route)
+		for _, u := range runs[i].inherit {
 			if !slices.Contains(urls, u) {
 				urls = append(urls, u)
 			}
@@ -289,7 +290,7 @@ func (s *Service) join(run runAsk, answer map[string]moor.Status, now afloatShip
 	rs := s.runState(run.sess)
 	held := s.heldElsewhere(run.sess.Name, now)
 	got := map[string]moor.Status{}
-	for _, u := range run.inherit { // those not asked have no answer
+	for _, u := range run.inherit {
 		st, ok := answer[u]
 		if ok && st.State == "MERGED" {
 			rs.merged[u] = true // for good, unlike a closed one, which can reopen

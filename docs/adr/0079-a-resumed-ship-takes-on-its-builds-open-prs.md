@@ -10,7 +10,7 @@ A running ship carries the PRs its tool results name that GitHub confirms the fl
 
 **A ship launched to resume a build inherits the open PRs that Admiral itself confirmed for the earlier ships of that build that are over.**
 
-- **A launch record.** Each fresh launch writes to `state.json` what it was asked to build, taken from the launch request: fleet, skill, order issues and the Commodore run named. It is keyed by session and first launch and outlives the ship. Admiral adds the PRs it confirmed: a transcript candidate accepted for a running ship, or one the ship inherited. A ship that rewrote its fleet records and inherits nothing.
+- **A launch record.** Each fresh launch writes to `state.json` what it was asked to build, taken from the launch request: fleet, skill, order issues and the Commodore run named. It is keyed by session and first launch and outlives the ship. Admiral adds the PRs it confirmed: a transcript candidate accepted for a running ship, or one the ship inherited. A ship whose fleet option no longer matches its record adds nothing to it and inherits nothing.
 - **A resume** is a Commodore launch whose first line is `resume <run-name>`, alone or after the Commodore skill token. Prose that mentions resuming is not one.
 - **The same build** is an earlier launch in the same fleet that names the same run (with a repository in common when both have issues), or that names no run and has the same non-empty set of issues.
 - **Only from a ship that is over**, and never a PR another ship that is not over holds. An anchored ship is over. When Admiral cannot read every session, it takes nothing and the next poll tries again.
