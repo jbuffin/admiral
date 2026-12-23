@@ -43,6 +43,7 @@ jobs:
       - run: go build ./...
       - run: go test -count=1 -v ./internal/fsguard/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
+      - run: go test -count=1 -v ./packaging/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
