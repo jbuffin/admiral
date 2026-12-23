@@ -7,7 +7,8 @@ lines=$(git grep -nE '\.Rename\(' -- '*.go' ':!*_test.go' ':!internal/savefile' 
 	':!internal/crewapi/members.go' \
 	':!internal/crewapi/sharing.go' \
 	':!internal/launcher/rename_other.go' \
-	':!internal/sessionhost/conformance/internal/panebot')
+	':!internal/sessionhost/conformance/internal/panebot' \
+	':!internal/testexe/build.go')
 status=$?
 [ "$status" -le 1 ] || exit 2
 # Moving a corrupt file aside to .bad is not a save.

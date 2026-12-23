@@ -10,46 +10,16 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/coder/websocket"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
-
-var botDir string
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if botDir != "" {
-		_ = os.RemoveAll(botDir)
-	}
-	os.Exit(code)
-}
-
-// buildBot builds the conformance suite's pane program once for the package run.
-var buildBot = sync.OnceValues(func() (string, error) {
-	dir, err := os.MkdirTemp("", "bridgebot")
-	if err != nil {
-		return "", err
-	}
-	botDir = dir
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		goBin = filepath.Join(runtime.GOROOT(), "bin", "go")
-	}
-	out := filepath.Join(dir, "panebot")
-	cmd := exec.Command(goBin, "build", "-o", out, "github.com/jbuffin/admiral/internal/sessionhost/conformance/internal/panebot")
-	if b, err := cmd.CombinedOutput(); err != nil {
-		return "", fmt.Errorf("building panebot: %v: %s", err, b)
-	}
-	return out, nil
-})
 
 // paneRig is a running SessionHost with one ship whose pane runs panebot, behind a bridge.
 type paneRig struct {
@@ -68,10 +38,7 @@ func newPaneRig(t *testing.T) *paneRig {
 	if testing.Short() {
 		t.Skip("needs tmux")
 	}
-	bot, err := buildBot()
-	if err != nil {
-		t.Fatal(err)
-	}
+	bot := testexe.Build(t, "github.com/jbuffin/admiral/internal/sessionhost/conformance/internal/panebot")
 	r := newRig(t)
 	r.sock = filepath.Join(r.dir, "tmux.sock") // where a host over r.dir keeps its station
 	h := sessionhost.Start(r.dir, func() []string { return nil })
@@ -93,6 +60,7 @@ func newPaneRig(t *testing.T) *paneRig {
 	if err := os.WriteFile(p.commands, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var err error
 	p.pane, err = h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "ship", Dir: t.TempDir(),
 		Options: [][2]string{{"name", "ship"}}, Argv: []string{bot, "-tty", p.commands, p.report}, Anchor: true})
 	if err != nil {

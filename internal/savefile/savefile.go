@@ -33,12 +33,15 @@ type Options struct {
 
 // Write replaces path through a dot-prefixed temp file beside it. It does not follow a link at path or make directories.
 func Write(path string, data []byte, o Options) error {
+	unlock := forkLock(o.Mode)
 	// Short, and without the target's name, so a long name stays under the limit.
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".save-*.tmp")
 	if err != nil {
+		unlock()
 		return err
 	}
 	err = fill(tmp, data, o)
+	unlock()
 	if err == nil {
 		err = Rename(tmp.Name(), path, o.Clock)
 	}
@@ -51,11 +54,14 @@ func Write(path string, data []byte, o Options) error {
 // WriteIn is Write for a name inside root.
 func WriteIn(root *os.Root, name string, data []byte, o Options) error {
 	tmp := filepath.Join(filepath.Dir(name), ".save-"+strconv.FormatUint(rand.Uint64(), 36)+".tmp")
+	unlock := forkLock(o.Mode)
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
+		unlock()
 		return err
 	}
 	err = fill(f, data, o)
+	unlock()
 	if err == nil {
 		err = RenameIn(root, tmp, name, o.Clock)
 	}
@@ -63,6 +69,15 @@ func WriteIn(root *os.Root, name string, data []byte, o Options) error {
 		_ = root.Remove(tmp)
 	}
 	return err
+}
+
+// A process forked while an executable is open for writing inherits it, and running that file then fails as busy.
+func forkLock(mode fs.FileMode) (unlock func()) {
+	if mode&0o111 == 0 {
+		return func() {}
+	}
+	syscall.ForkLock.RLock()
+	return syscall.ForkLock.RUnlock
 }
 
 // fill writes and closes f, since Windows cannot rename a file that is still open.
