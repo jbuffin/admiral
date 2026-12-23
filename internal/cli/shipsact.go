@@ -27,7 +27,7 @@ func shipAct(port, dir, verb, name string, std IO) error {
 		return err
 	}
 	if _, err := sendJSONWithin(shipActTimeout, http.MethodPost, base, "/api/ships/"+url.PathEscape(ship.Session)+"/"+verb, nil); err != nil {
-		return err
+		return errors.New(printable(err.Error())) // a refusal can carry an order source's text
 	}
 	fmt.Fprintf(std.Out, "%s: %s\n", printable(ship.Name), shipActs[verb])
 	return nil

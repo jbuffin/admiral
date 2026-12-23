@@ -152,6 +152,16 @@ func TestShipsSaysWhyALostShipCouldNotBeActedOn(t *testing.T) {
 	}
 }
 
+func TestShipsPrintsARefusalWithoutItsControlCharacters(t *testing.T) {
+	newLostServer(t, map[string]answer{"/api/ships/bravo/relaunch": {http.StatusConflict, `{"error":"bad \u001b[31m order"}`}})
+
+	out, err := runShips("relaunch", "Bravo")
+
+	if err == nil || strings.ContainsRune(out+err.Error(), 0x1b) || !strings.Contains(out+err.Error(), "order") {
+		t.Errorf("ships relaunch = %q %q, want the refusal with no escape in it", out, err)
+	}
+}
+
 func TestShipsDoesNothingForANameThatIsNotOneShip(t *testing.T) {
 	for _, c := range []struct {
 		name string
