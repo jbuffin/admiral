@@ -214,9 +214,9 @@ Relaunch fresh: starts a lost ship whose `recover` is `fresh` over, in a new con
 
 - A Resume that did not start may have left its session open. It is closed first; if it cannot be, the relaunch is refused.
 - A crew member ship reads its member again, as it is now.
-- The ship's order is read again. A stack ship and another station's order launch from the launch record instead. An order that cannot be read refuses the relaunch.
+- The ship's order is read again. A stack ship and another station's order launch from the launch record instead. An order that cannot be read refuses the relaunch of a ship that was never woken; a woken ship's wake context says instead that the order's text isn't available.
 - A woken ship is sent its latest wake again, with a freshly written wake context.
-- The report and inbox the earlier conversation left are copied first, then cleared as a launch clears them. The prompt gets a line saying the earlier conversation was lost, naming only the copies made, after the skill, note and text and before the closing steps. A ship launched with no text gets no line and starts idle.
+- The report and inbox the earlier conversation left are copied first, then cleared as a launch clears them. The prompt of a ship that was never woken gets a line saying the earlier conversation was lost, naming the copies made, or those already in its worktree, after the skill, note and text and before the closing steps. A ship launched with no text gets no line and starts idle. A woken ship gets no line: its wake context names the copies.
 - A drafting ship is told where its campaign reference is. A ship in a worktree needs that worktree: a missing one refuses the relaunch.
 
 Errors: as Resume, and `409` for a ship that offers `resume` or only Dismiss, for an order that cannot be read and for a record that lacks what its launch or wake said (the message says to dismiss the ship), and the launch's own refusal for a crew member or pin that is gone. A refused relaunch leaves the ship lost and writes no outcome. A harness that exits before its first hook leaves the ship lost again, offering `fresh`, and writes `ended` with `reason` `resume_failed`.
