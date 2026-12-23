@@ -302,6 +302,26 @@ func TestAResumedShipLeavesAPRThatALostShipWasLaunchedOn(t *testing.T) {
 	r.wantPRs(t, second, "once that ship is dismissed", prSeven)
 }
 
+func TestAResumedShipTakesAPRThatAnAnchoredShipWasLaunchedOn(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.anchor(t, first)
+	onIt := r.mustLaunch(t, commodore("look at "+prSeven))
+	r.poll()
+	r.wantPRs(t, onIt, "the ship launched on the PR", prSeven)
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.s.checkLaunches(context.Background())
+	r.anchor(t, onIt)
+
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+	r.poll()
+	r.wantPRs(t, second, "while the ship on the PR is anchored", prSeven)
+}
+
 func TestALostShipKeepsItsFirstLaunchWhileTheLaunchRecordsCannotBeRead(t *testing.T) {
 	t.Parallel()
 	r := newResumeRig(t)
