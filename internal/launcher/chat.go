@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -106,23 +107,7 @@ func writeChatFile(root *os.Root, rel string, data []byte) error {
 	if err := mkdirsIn(root, filepath.Dir(rel)); err != nil {
 		return err
 	}
-	tmp := rel + ".tmp"
-	_ = root.Remove(tmp)
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = root.Rename(tmp, rel)
-	}
-	if err != nil {
-		_ = root.Remove(tmp)
-	}
-	return err
+	return savefile.WriteIn(root, rel, data, savefile.Options{})
 }
 
 func mkdirsIn(root *os.Root, dirPath string) error {

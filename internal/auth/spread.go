@@ -7,10 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // Holds payloads that may carry secrets, so it is never served or logged.
@@ -92,7 +93,7 @@ func (a *Auth) HandleChange(kind string, apply ApplyChange) {
 }
 
 func (a *Auth) loadChanges() error {
-	b, err := os.ReadFile(filepath.Join(a.home, changesFile))
+	b, err := savefile.ReadFile(filepath.Join(a.home, changesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

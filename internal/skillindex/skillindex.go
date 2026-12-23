@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // skill is an invocation name and the folder holding its SKILL.md. plugin is
@@ -271,7 +272,7 @@ type manifest struct {
 
 func readManifest(root string) (manifest, bool) {
 	var m manifest
-	data, err := os.ReadFile(filepath.Join(root, ".claude-plugin", "plugin.json"))
+	data, err := savefile.ReadFile(filepath.Join(root, ".claude-plugin", "plugin.json"))
 	if err != nil || json.Unmarshal(data, &m) != nil {
 		return m, false
 	}
@@ -367,7 +368,7 @@ func claudePlugins(env map[string]string, identity, dir string, projectSettings,
 	var installed struct {
 		Plugins map[string]json.RawMessage `json:"plugins"`
 	}
-	data, err := os.ReadFile(filepath.Join(root, "installed_plugins.json"))
+	data, err := savefile.ReadFile(filepath.Join(root, "installed_plugins.json"))
 	if err != nil || json.Unmarshal(data, &installed) != nil {
 		return nil
 	}
@@ -435,7 +436,7 @@ func enabledPlugins(identity, dir string, projectSettings bool) map[string]bool 
 		files = append(files, filepath.Join(dir, ".claude", "settings.json"), filepath.Join(dir, ".claude", "settings.local.json"))
 	}
 	for _, f := range files {
-		data, err := os.ReadFile(f)
+		data, err := savefile.ReadFile(f)
 		if err != nil {
 			continue
 		}

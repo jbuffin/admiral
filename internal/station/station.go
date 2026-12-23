@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const fileName = "station.json"
@@ -124,12 +125,12 @@ type stored struct {
 // Load returns the identity kept under home, making its ID on first use.
 func Load(home string, lookup Lookup) (Identity, error) {
 	path := filepath.Join(home, fileName)
-	body, err := os.ReadFile(path)
+	body, err := savefile.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		err = create(path)
 		// Another process may have made the file first; its ID is the one that stays.
 		if err == nil || errors.Is(err, fs.ErrExist) {
-			body, err = os.ReadFile(path)
+			body, err = savefile.ReadFile(path)
 		}
 	}
 	if err != nil {

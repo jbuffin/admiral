@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/needcard"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // The states and places a need card reads.
@@ -63,7 +64,7 @@ type needStore struct {
 func (s *Service) needs() *needStore {
 	s.needOnce.Do(func() {
 		n := &needStore{path: filepath.Join(s.Home, "need-cards.json"), recs: map[string]*needRec{}, pending: map[string]bool{}, poke: make(chan struct{}, 1)}
-		if b, err := os.ReadFile(n.path); err == nil && json.Unmarshal(b, &n.recs) != nil {
+		if b, err := savefile.ReadFile(n.path); err == nil && json.Unmarshal(b, &n.recs) != nil {
 			// Kept aside so the next save cannot overwrite what the engineer may repair.
 			n.recs = map[string]*needRec{}
 			if err := os.Rename(n.path, n.path+".bad"); err != nil {
@@ -79,10 +80,7 @@ func (s *Service) needs() *needStore {
 func (n *needStore) save() {
 	b, err := json.Marshal(n.recs)
 	if err == nil {
-		tmp := n.path + ".tmp"
-		if err = os.WriteFile(tmp, b, 0o600); err == nil {
-			err = os.Rename(tmp, n.path)
-		}
+		err = savefile.Write(n.path, b, savefile.Options{})
 	}
 	if err != nil {
 		log.Printf("admiral: need cards: %v", err)

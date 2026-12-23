@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // ValidName reports whether s is a member name: a lowercase slug of at most 64 characters.
@@ -23,7 +25,7 @@ func ReadFile(layerDir string, m Member) ([]byte, error) {
 		return nil, errors.New("file resolves outside its layer directory")
 	}
 	real := realPath(named)
-	f, err := os.Open(real)
+	f, err := savefile.Open(real)
 	if err != nil {
 		return nil, err
 	}
