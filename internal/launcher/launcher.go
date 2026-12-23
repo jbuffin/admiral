@@ -339,6 +339,8 @@ type Launcher struct {
 	// checks have passed: the chat service withdraws that fleet's old chat questions there.
 	BeforeChat func(fleet string)
 	Config     func() *config.Config
+	// rollouts holds where each Codex thread's rollout was last found.
+	rollouts sync.Map
 	// A kept session's name is never picked, so a launch cannot clear its inbox.
 	Kept func(session string) bool
 	// A name another station's ship holds is never picked, so one list never shows two ships under it.

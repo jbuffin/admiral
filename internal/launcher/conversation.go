@@ -89,6 +89,11 @@ func IsConversationID(id string) bool { return conversationID.MatchString(id) }
 var conversationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func checkResume(req Request, dock config.Harness) *Error {
+	return checkResumeWith(req, dock, func() string { return transcriptPath(req, dock, req.ResumeConversation) })
+}
+
+// checkResumeWith is checkResume with the caller's way of finding the transcript, asked once all else has passed.
+func checkResumeWith(req Request, dock config.Harness, find func() string) *Error {
 	if req.ResumeConversation == "" {
 		return nil
 	}
@@ -96,7 +101,7 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if why := ResumeRefusal(req.Harness, req.ResumeConversation, dock.Args, req.ExtraArgs, ownCheckout); why != "" {
 		return refuse(http.StatusBadRequest, "%s", why)
 	}
-	path := transcriptPath(req, dock, req.ResumeConversation)
+	path := find()
 	if req.Harness == "codex" && path == "" {
 		return noRollout()
 	}
@@ -153,13 +158,34 @@ func (l *Launcher) CanResume(req Request) *Error {
 		return lerr
 	}
 	req.Dir = l.runDir(req)
-	if lerr := checkResume(req, dock); lerr != nil {
+	var path string
+	find := func() string { path = l.knownTranscript(req, dock); return path }
+	if lerr := checkResumeWith(req, dock, find); lerr != nil {
 		return lerr
 	}
-	if _, err := os.Stat(transcriptPath(req, dock, req.ResumeConversation)); errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return noConversation()
 	}
 	return nil
+}
+
+// knownTranscript is transcriptPath that searches Codex's tree for a rollout once: the ship list asks on every pass.
+// The launch itself searches again.
+func (l *Launcher) knownTranscript(req Request, dock config.Harness) string {
+	if req.Harness != "codex" {
+		return transcriptPath(req, dock, req.ResumeConversation)
+	}
+	key := config.IdentityDir(req.Harness, dock.Env) + "\x00" + req.ResumeConversation
+	if known, ok := l.rollouts.Load(key); ok {
+		if _, err := os.Stat(known.(string)); err == nil {
+			return known.(string)
+		}
+	}
+	path := transcriptPath(req, dock, req.ResumeConversation)
+	if path != "" {
+		l.rollouts.Store(key, path)
+	}
+	return path
 }
 
 func wantsWorktree(req Request) bool {
@@ -204,7 +230,6 @@ func noConversation() *Error {
 }
 
 // anchorLaunch is conversationAnchor, refusing a resume whose rollout went away since the check: it would start a new conversation.
-
 func anchorLaunch(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string, lerr *Error) {
 	flags, pane = conversationAnchor(req, dock, now)
 	if req.Harness == "codex" && req.ResumeConversation != "" && len(flags) == 0 {
@@ -225,10 +250,7 @@ func transcriptPath(req Request, dock config.Harness, id string) string {
 
 // ResumePath is ConversationPath for a harness that is already running in dir, or resuming in it: it names its project after the real directory.
 func ResumePath(harness, configDir, dir, id string) string {
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
-		dir = real
-	}
-	return ConversationPath(harness, configDir, dir, id)
+	return ConversationPath(harness, configDir, resolvedDir(dir), id)
 }
 
 // ConversationPath is where a Claude ship running in dir, or a Copilot ship, keeps conversation id under its config dir.

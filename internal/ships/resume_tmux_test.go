@@ -4,6 +4,8 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -21,6 +23,7 @@ import (
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const lostNote = "Admiral lost this session at 2026-01-02 15:04 (the Mac restarted or tmux stopped) and resumed it in the same conversation. Background tasks, Monitors and crew boats from before are gone."
@@ -424,13 +427,34 @@ func TestARefusedResumeLeavesTheShipLost(t *testing.T) {
 
 func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 	t.Parallel()
-	for _, status := range []int{0, 3} {
-		t.Run("exit "+strconv.Itoa(status), func(t *testing.T) {
+	for _, tc := range []struct {
+		harness string
+		status  int
+	}{{"claude", 0}, {"claude", 3}, {"codex", 1}} {
+		status := tc.status
+		t.Run(tc.harness+" exit "+strconv.Itoa(status), func(t *testing.T) {
 			t.Parallel()
 			r := newWakeRig(t, 0)
+			codexHome := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(r.home, "bin"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			fleet := &r.s.Launcher.Config().Fleets[0]
+			fleet.Harnesses = append(fleet.Harnesses, config.Harness{Name: "codex", Executable: fleet.Harnesses[0].Executable, Found: true,
+				Env: map[string]string{"CODEX_HOME": codexHome}})
+			// Stands in for `admiral codex-pane`, so the fake harness runs as Codex.
+			testexe.Write(t, filepath.Join(r.home, "bin", "admiral"), "#!/bin/sh\nshift 4\nexec \"$@\"\n")
 			pass, _ := r.running(t)
-			sh := r.mustLaunch(t, nil)
-			r.writeTranscript(t, sh)
+			sh := r.mustLaunch(t, func(q *launcher.Request) { q.Harness = tc.harness })
+			if tc.harness == "claude" {
+				r.writeTranscript(t, sh)
+			} else { // a new Codex ship learns its thread from a hook, which this fake never runs
+				const thread = "01a1cc45-4c41-7913-b762-947f749d8821"
+				rec, _ := r.launchRecord(t, sh.Name)
+				r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Conversation = thread })
+				writeTranscript(t, filepath.Join(codexHome, "sessions", "2026", "11", "11", "rollout-2026-11-11T15-22-11-"+thread+".jsonl"),
+					fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, thread, resolved(rec.Dir)))
+			}
 			r.loses(t, pass, sh)
 			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.LostAt = lostAtNoon })
 			r.mustResume(t, sh.Session)
@@ -594,5 +618,33 @@ func TestAResumedWokenStackShipIsStillAStackShip(t *testing.T) {
 
 	if rec, _ := r.launchRecord(t, sh.Name); !rec.Stack || rec.OrderID != stack {
 		t.Errorf("record after Resume: stack %v order %q, want the stack's", rec.Stack, rec.OrderID)
+	}
+}
+
+func TestAResumedShipKeepsItsPRsAndWhichOfThemItReviews(t *testing.T) {
+	t.Parallel()
+	const own, theirs = "https://github.com/acme/widgets/pull/7", "https://github.com/acme/widgets/pull/8"
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.writeTranscript(t, sh)
+	if err := r.s.setSessionOptions(context.Background(), sh.Session, map[string]string{"prs": own + "," + theirs, "reviewing": theirs}); err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	r.loses(t, pass, sh)
+	r.mustResume(t, sh.Session)
+	pass()
+
+	got, ok := r.listed(sh.Session)
+	if !ok {
+		t.Fatal("the resumed ship is not listed")
+	}
+	reviews := map[string]bool{}
+	for _, pr := range got.PRs {
+		reviews[pr.URL] = pr.Reviewing
+	}
+	if want := map[string]bool{own: false, theirs: true}; !maps.Equal(reviews, want) {
+		t.Errorf("resumed ship's PRs (url: reviewing) = %v, want %v", reviews, want)
 	}
 }

@@ -21,7 +21,6 @@ import (
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
@@ -191,15 +190,9 @@ func (s *Service) observe(ctx context.Context) {
 	}
 	var writes []write
 	var endings []ending
-	var failed []sessionhost.Session
-	resuming := map[string]moor.LaunchRecord{}
-	for _, r := range s.launchRecords() {
-		if !r.Resuming.IsZero() {
-			resuming[r.Session] = r
-		}
-	}
 	live := map[string]bool{}
 	sessions, lost := s.Host.Snapshot()
+	failed := s.failedResumes(ctx, sessions) // before the lock: a Codex ship's answer is a tmux read
 	s.mu.Lock()
 	for _, sess := range sessions {
 		live[sess.Name] = true
@@ -209,11 +202,7 @@ func (s *Service) observe(ctx context.Context) {
 		}
 		tr.seen = true
 		tr.sock = sess.Socket
-		if _, busy := s.relaunchingLost.Load(sess.Name); busy {
-			continue
-		}
-		if r, ok := resuming[sess.Name]; ok && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
-			failed = append(failed, sess)
+		if _, busy := s.relaunchingLost.Load(sess.Name); busy || failed[sess.Name].PaneDead {
 			continue
 		}
 		at := now

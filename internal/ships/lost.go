@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -217,6 +218,12 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			r.Status, r.Reason, r.Ended, r.LostAt = state, reason, sess.PaneDead, time.Time{}
 			r.PRs = splitResources(o["prs"]) // what it carries by now
 			r.Title, r.Link = o["title"], o["link"]
+			if prs := o["prs"]; prs != "" { // what it carries by now, for a Resume
+				r.PRs, r.Reviewing = strings.Split(prs, ","), nil
+				if o["reviewing"] != "" {
+					r.Reviewing = strings.Split(o["reviewing"], ",")
+				}
+			}
 			boats := slices.Clone(r.CrewBoats)
 			if started { // the boats of before the loss are gone once the ship has had its note
 				r.Resuming, r.ResumeStopped, boats = time.Time{}, false, nil

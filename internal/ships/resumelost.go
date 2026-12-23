@@ -157,6 +157,11 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 		return Ship{}, s.resumeRefused(session, lerr)
 	}
 	s.releaseWhenListed(got.Session, release)
+	if len(rec.Reviewing) > 0 {
+		if err := s.setSessionOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(rec.Reviewing, ",")}); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
+		}
+	}
 	if req.Prompt == "" {
 		s.stopResumed(rec)
 		if sess, ok := s.find(session); ok {
@@ -232,6 +237,24 @@ func (s *Service) resumePending(session string) bool {
 	}
 	r, ok := s.launchRecord(session)
 	return ok && !r.Resuming.IsZero()
+}
+
+// failedResumes is each Resume, by session, whose harness has exited without starting its conversation.
+func (s *Service) failedResumes(ctx context.Context, sessions []sessionhost.Session) map[string]sessionhost.Session {
+	resuming := map[string]moor.LaunchRecord{}
+	for _, r := range s.launchRecords() {
+		if !r.Resuming.IsZero() {
+			resuming[r.Session] = r
+		}
+	}
+	failed := map[string]sessionhost.Session{}
+	for _, sess := range sessions {
+		_, busy := s.relaunchingLost.Load(sess.Name)
+		if r, ok := resuming[sess.Name]; ok && !busy && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
+			failed[sess.Name] = sess
+		}
+	}
+	return failed
 }
 
 // failResume ends a Resume whose harness exited before its conversation started: the ship is lost as it was.
