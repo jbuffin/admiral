@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -80,7 +81,7 @@ func (s *fleetChat) turns(f func(t *turnState)) {
 			Delivered []string     `json:"delivered"`
 			Reported  []string     `json:"reported"`
 		}
-		b, err := os.ReadFile(s.turnsPath())
+		b, err := savefile.ReadFile(s.turnsPath())
 		switch {
 		case errors.Is(err, os.ErrNotExist):
 		case err != nil:
@@ -105,26 +106,7 @@ func (s *fleetChat) saveTurnsLocked(t *turnState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), turnsFile+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(b)
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(path, b, savefile.Options{Sync: true})
 }
 
 // EnqueueTurn queues a turn that can't act for the fleet's chat under a stable id; it only records, TurnTick delivers.

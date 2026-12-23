@@ -209,7 +209,7 @@ func TestLaunchEnvNamesGitBashOnWindows(t *testing.T) {
 		{name: "Linux", goos: "linux"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			l := &Launcher{Home: t.TempDir(), Tmux: "/usr/bin/tmux", goos: c.goos, isFile: has}
+			l := &Launcher{Home: t.TempDir(), Tmux: "/usr/bin/tmux", GOOS: c.goos, isFile: has}
 			got := l.shipEnv(config.Harness{Name: "claude", Env: c.dock})["CLAUDE_CODE_GIT_BASH_PATH"]
 			if !strings.EqualFold(strings.ReplaceAll(got, "/", `\`), c.want) {
 				t.Errorf("CLAUDE_CODE_GIT_BASH_PATH = %q, want %q", got, c.want)

@@ -26,6 +26,22 @@ func (e *HelpError) Error() string { return Usage(e.Command) }
 // IsHelp's arguments are never a ship name or a value.
 func IsHelp(arg string) bool { return arg == "-h" || arg == "--help" || arg == "-help" }
 
+// WantsHelp stops at --, since what follows belongs to the command being run.
+func WantsHelp(args []string) bool {
+	if len(args) == 0 || args[0] == "" || args[0][0] == '-' {
+		return false
+	}
+	for _, a := range args[1:] {
+		if a == "--" {
+			return false
+		}
+		if IsHelp(a) {
+			return true
+		}
+	}
+	return false
+}
+
 var usages = map[string]string{
 	"setup":        "usage: admiral setup [--answers <file> --yes] [--dry-run]",
 	"fleet":        "usage: admiral fleet list | add <key> --name <name> [flags] | edit <key> [flags] | check [<key>] | default [<key>]\nflags: --color --harness --executable <h>=<path> --arg <h>=<arg> --env <h>=<NAME>=<value> --unset-env <h>=<NAME> --search-root --remove-search-root",

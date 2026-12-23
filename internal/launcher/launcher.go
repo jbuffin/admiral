@@ -24,6 +24,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/repofinder"
@@ -145,6 +147,8 @@ type Request struct {
 	PR string `json:"-"`
 	// WokenVia stamps the `woken` event with the actor that woke the ship, apart from the ship's own via.
 	WokenVia string `json:"-"`
+	// BotSent is where AdmiralBot's words are in a wake's prompt, for the `woken` record.
+	BotSent *conversation.Sent `json:"-"`
 	// Via is "admiralbot" when AdmiralBot made the launch, and the ship carries it.
 	Via string `json:"-"`
 	// FirstLaunched is the ship's first launch stamp, carried through a wake or a hand; empty on a fresh launch.
@@ -332,7 +336,7 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	goos   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	GOOS   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
 	isFile func(string) bool // whether the host has a file; nil asks the disk, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
@@ -389,6 +393,10 @@ type Checked struct {
 // CheckSpec runs every refusal of Launch that needs no live capacity, so a launch recorded for later is judged by the same rules.
 // A clone request has no checkout yet: the checks that read one are left to the launch after the clone.
 func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
+	return checkSpec(cfg, home, req, runtime.GOOS)
+}
+
+func checkSpec(cfg *config.Config, home string, req Request, goos string) (Checked, *Error) {
 	fleet, ok := cfg.Fleet(req.Fleet)
 	if !ok {
 		return Checked{}, refuse(http.StatusNotFound, "fleet %q not found", req.Fleet)
@@ -410,10 +418,10 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 	if req.Drafting && req.Skill.Kind != "skill" {
 		return Checked{}, refuse(http.StatusBadRequest, "a drafting ship needs a skill to draft with")
 	}
-	if lerr := CheckMember(req.Skill.Kind, req.Member); lerr != nil {
+	if lerr := CheckMember(goos, req.Skill.Kind, req.Member); lerr != nil {
 		return Checked{}, lerr
 	}
-	if lerr := CheckPins(req.Skill.Kind, req.Crew); lerr != nil {
+	if lerr := CheckPins(goos, req.Skill.Kind, req.Crew); lerr != nil {
 		return Checked{}, lerr
 	}
 	if _, merr := modelFlags(req.Harness, req.Model, req.Effort); merr != nil {
@@ -491,7 +499,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		}
 		if req.Member != "" {
 			got, lerr := resolveMember(home, memberAsk{Name: req.Member, Fleet: fleet, Explicit: req.Harness, Default: req.Harness,
-				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs})
+				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs, GOOS: goos})
 			if lerr != nil {
 				return Checked{}, lerr
 			}
@@ -571,7 +579,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
 		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
 	}
-	chk, lerr := CheckSpec(l.Config(), l.Home, req)
+	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
 		return nil, lerr
 	}
@@ -627,6 +635,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	promoted := req.StartFrom != nil
 	if !restricted {
 		flags = l.ruledFlags(fleet, req.Harness, req.Dir)
+	}
+	if req.Harness == "codex" && !codexSets(argv, codexUpdateKey) {
+		// The update prompt takes a ship's first Enter.
+		flags = append(flags, "-c", codexUpdateKey+"=false")
 	}
 	if (restricted || evented || promoted) && l.Checkouts == nil {
 		return nil, refuse(http.StatusServiceUnavailable, "event ships cannot be launched: no checkout maker is configured")
@@ -747,7 +759,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			}
 		}()
 		if wt != "" {
+			checkout := req.Dir
 			req.Dir = wt
+			if req.Harness == "codex" && !codexSets(argv, "projects") &&
+				codexMayTrust(env, argv, checkout, wt, req.Session != "") {
+				argv = append(argv, codexTrustFlags(wt)...)
+			}
 			if localOnly {
 				opts = append(opts, [2]string{"branch", "admiral/" + session})
 			}
@@ -1061,6 +1078,9 @@ func (l *Launcher) nameFor(req Request, branchDir string) (name, session string,
 	if req.Session == "" {
 		name, err = l.pickNameIn(branchDir)
 		return name, Slug(name), err
+	}
+	if req.Round == 0 && crew.ReservedName(req.Session) {
+		return "", "", refuse(http.StatusBadRequest, "%s is a name Windows reserves for a device; pick another", req.Session)
 	}
 	sessions, _, err := l.liveNames()
 	if err != nil {
