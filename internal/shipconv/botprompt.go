@@ -160,7 +160,9 @@ func olderInFile(loc where) func(string) ([]conversation.Item, bool, bool) {
 		}
 		defer f.Close()
 		items, _, err := conversation.Page(f, info, conversation.Options{Harness: loc.harness}, id, math.MaxInt)
-		return items, conversation.Whole(info.Size()), err == nil
+		// A window cut short of the file's start can hold nothing before id, and asking again reads the same.
+		whole := conversation.Whole(info.Size())
+		return items, whole, err == nil && (whole || len(items) > 0)
 	}
 }
 

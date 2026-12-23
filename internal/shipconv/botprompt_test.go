@@ -262,6 +262,20 @@ func TestBotPromptAtTheTopOfAPageIsJudgedAgainstTheEarlierOne(t *testing.T) {
 	wantShown(t, "earlier page", partGet(t, f, "s/conversation?before="+newest[0].ID), card(words))
 }
 
+func TestBotPromptWithNothingReadableBeforeItIsServedAsTyped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := newBotRig(t, f)
+	const words = "Update the docs."
+	r.nextSent("s", words, botDay)
+	// A line longer than the window the server reads leaves the item with nothing readable before it.
+	appendTo(t, f.path("zz"), claudeLine("assistant", "a-0", botDay, strings.Repeat("x", 9<<20))+
+		claudeLine("user", "u-bot", botDay.Add(2*time.Second), words))
+	f.ship("s", f.path("zz"))
+
+	wantShown(t, "the page", partGet(t, f, "s/conversation"), plain(words))
+}
+
 func TestBotPromptAndWakeTextPushedFromTheFileAreMarked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
