@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -71,7 +72,7 @@ func StationID(r *http.Request) (string, bool) {
 }
 
 func (a *Auth) loadStations() error {
-	b, err := os.ReadFile(filepath.Join(a.home, stationsFile))
+	b, err := savefile.ReadFile(filepath.Join(a.home, stationsFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

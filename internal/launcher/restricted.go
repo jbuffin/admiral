@@ -12,11 +12,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/neutralgit"
 	"github.com/jbuffin/admiral/internal/promote"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 
@@ -91,26 +91,7 @@ func InstallGitGuard(home string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	// A process forked while this file is open for writing inherits it, and running the guard then fails as busy.
-	syscall.ForkLock.RLock()
-	tmp, err := os.CreateTemp(dir, ".git.*")
-	if err != nil {
-		syscall.ForkLock.RUnlock()
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.WriteString(GitGuardScript)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	syscall.ForkLock.RUnlock()
-	if err == nil {
-		err = os.Chmod(tmp.Name(), 0o755)
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), filepath.Join(dir, "git"))
-	}
-	if err != nil {
+	if err := savefile.Write(filepath.Join(dir, "git"), []byte(GitGuardScript), savefile.Options{Mode: 0o755}); err != nil {
 		return "", err
 	}
 	return dir, nil
@@ -444,19 +425,7 @@ func writeFileAtomic(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return savefile.Write(path, b, savefile.Options{})
 }
 
 // writeEventFile writes the raw event under the checkout's .admiral/untrusted, and refuses a link in the way:
