@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 func wakeDir(home string) string { return filepath.Join(dir(home), "wake") }
@@ -38,7 +39,7 @@ func ReadWake(home, name string) (WakeState, error) {
 	if err := refuseLink(path); err != nil {
 		return WakeState{}, err
 	}
-	b, err := os.ReadFile(path)
+	b, err := savefile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return WakeState{}, nil
 	}
@@ -75,23 +76,7 @@ func WriteWake(home, name string, s WakeState) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(d, ".wake-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(b, '\n'))
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(path, append(b, '\n'), savefile.Options{})
 }
 
 // RemoveWake deletes the ship's wake state; one already gone is no error.

@@ -12,13 +12,14 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/jbuffin/admiral/internal/pathid"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // codexPlugins lists the skills of the plugins in config.toml, read from the
 // highest version directory of Codex's plugin cache. blocking lists the
 // turned-off ones too.
 func codexPlugins(identity string, blocking bool) []skill {
-	data, err := os.ReadFile(filepath.Join(identity, "config.toml"))
+	data, err := savefile.ReadFile(filepath.Join(identity, "config.toml"))
 	if err != nil {
 		return nil
 	}
@@ -96,7 +97,7 @@ func VersionLess(a, b string) bool {
 // cache_path is inside installed-plugins. A plugin is off when its entry or the
 // user's settings.json says so; blocking lists those too.
 func copilotPlugins(identity string, blocking bool) []skill {
-	data, err := os.ReadFile(filepath.Join(identity, "config.json"))
+	data, err := savefile.ReadFile(filepath.Join(identity, "config.json"))
 	if err != nil {
 		return nil
 	}
@@ -112,7 +113,7 @@ func copilotPlugins(identity string, blocking bool) []skill {
 		return nil
 	}
 	enabled := map[string]bool{}
-	if s, err := os.ReadFile(filepath.Join(identity, "settings.json")); err == nil {
+	if s, err := savefile.ReadFile(filepath.Join(identity, "settings.json")); err == nil {
 		var settings struct {
 			EnabledPlugins map[string]bool `json:"enabledPlugins"`
 		}

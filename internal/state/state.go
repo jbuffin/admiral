@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const FileName = "state.json"
@@ -102,7 +104,7 @@ type Store struct {
 func Open(dir string) (*Store, error) {
 	s := &Store{path: filepath.Join(dir, FileName), data: file{Version: Version,
 		Positions: map[string]Position{}, LastDirs: map[string]string{}, DirsUsed: map[string]time.Time{}}}
-	raw, err := os.ReadFile(s.path)
+	raw, err := savefile.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}
@@ -582,22 +584,5 @@ func (s *Store) flush(closing bool) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), FileName+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if werr == nil {
-		werr = tmp.Sync() // on disk before the rename makes it the file
-	}
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return errors.Join(werr, cerr)
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path)
+	return savefile.Write(s.path, append(raw, '\n'), savefile.Options{Sync: true})
 }

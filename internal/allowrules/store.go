@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // FileName is the store in $ADMIRAL_HOME.
@@ -88,7 +89,7 @@ func (s *Store) path() string { return filepath.Join(s.home, FileName) }
 // load reads the file; a missing file is an empty store.
 func (s *Store) load() (*file, error) {
 	f := &file{Fleets: map[string]*Fleet{}}
-	raw, err := os.ReadFile(s.path())
+	raw, err := savefile.ReadFile(s.path())
 	if errors.Is(err, fs.ErrNotExist) {
 		return f, nil
 	}
@@ -221,22 +222,5 @@ func (s *Store) update(change func(*file) bool) (bool, error) {
 
 // WriteFile replaces path through a temp file beside it, mode 0600.
 func WriteFile(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr == nil {
-		werr = os.Rename(tmp.Name(), path)
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return werr
+	return savefile.Write(path, data, savefile.Options{Sync: true})
 }
