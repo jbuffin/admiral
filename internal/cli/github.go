@@ -26,7 +26,7 @@ const (
 	githubUnknownRereads = 5
 )
 
-var githubPRArg = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/([1-9][0-9]{0,8})$`)
+var githubPRArg = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/0*([0-9]{1,9})$`)
 
 // GitHub reads pull requests and the GraphQL limit through the gh of whoever runs it.
 func GitHub(args []string, std IO) error { return githubCommand(args, std, cadence.Real{}) }
