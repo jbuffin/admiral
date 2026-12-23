@@ -91,6 +91,7 @@ func (s *Service) Poll(ctx context.Context, wg *sync.WaitGroup) {
 			continue
 		}
 		seed, ok := s.Seed(sh.Session)
+		seed.FirstPrompt, _ = ships.CutMessage(seed.FirstPrompt) // the marker is not part of a title
 		if !ok || strings.TrimSpace(seed.FirstPrompt) == "" {
 			continue
 		}
