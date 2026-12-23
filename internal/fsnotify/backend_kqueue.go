@@ -26,6 +26,11 @@ type kqueue struct {
 
 	// afterClose lets a test act as the Add that is handed a just-closed descriptor.
 	afterClose func(fd int)
+
+	// addMu is held from reading a watch's flags to registering them: a stale read would take NOTE_WRITE off a watch just added.
+	addMu sync.Mutex
+	// beforeRewatch lets a test act as the Add that lands between the two.
+	beforeRewatch func()
 }
 
 type (
@@ -270,7 +275,9 @@ func (w *kqueue) AddWith(name string, opts ...addOpt) error {
 		return fmt.Errorf("%w: %s", xErrUnsupported, with.op)
 	}
 
+	w.addMu.Lock()
 	_, err := w.addWatch(name, noteAllEvents, false)
+	w.addMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -653,7 +660,9 @@ func (w *kqueue) sendCreateIfNew(path string, fi os.FileInfo) error {
 	}
 
 	// Like watchDirectoryFiles, but without doing another ReadDir.
+	w.addMu.Lock()
 	path, err := w.internalWatch(path, fi)
+	w.addMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -666,6 +675,9 @@ func (w *kqueue) internalWatch(name string, fi os.FileInfo) (string, error) {
 		// mimic Linux providing delete events for subdirectories, but preserve
 		// the flags used if currently watching subdirectory
 		info, _ := w.watches.byPath(name)
+		if w.beforeRewatch != nil {
+			w.beforeRewatch()
+		}
 		return w.addWatch(name, info.dirFlags|unix.NOTE_DELETE|unix.NOTE_RENAME, true)
 	}
 

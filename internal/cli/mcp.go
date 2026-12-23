@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
@@ -1079,7 +1080,7 @@ func MCP(args []string, std IO) error {
 	token := os.Getenv("ADMIRAL_ACTOR_TOKEN")
 	if f := os.Getenv("ADMIRAL_ACTOR_TOKEN_FILE"); token == "" && f != "" {
 		// Codex's argv is public on the host, so its chat hands the token over as a 0600 file.
-		b, err := os.ReadFile(f)
+		b, err := savefile.ReadFile(f)
 		if err != nil {
 			return usagef("admiral mcp could not read ADMIRAL_ACTOR_TOKEN_FILE: %v", err)
 		}

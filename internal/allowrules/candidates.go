@@ -3,10 +3,12 @@ package allowrules
 import (
 	"encoding/json"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/standing"
 )
@@ -188,15 +190,26 @@ func refuseClaude(tool, content string, at place) string {
 	case tool == "Read" || tool == "Edit" || tool == "Write" || tool == "MultiEdit" || tool == "NotebookEdit":
 		// Claude Code reads //path as absolute, /path as relative to the settings file, and a bare path as relative.
 		switch {
+		case colonDrive.MatchString(content):
+			// The never list speaks first, so a marked path keeps its group.
+			if why := refusePathWord(content[1:], at); why != "" {
+				return why
+			}
+			return "Claude Code never matches a drive written with a colon: write it as //" + strings.ToLower(content[2:3]) + "/"
 		case strings.HasPrefix(content, "//"):
-			return refusePath("", content[1:], at)
+			return refusePath("", drivePath(content[1:]), at)
 		case strings.HasPrefix(content, "/"):
 			return refusal(NeverOutside, content)
+		case len(filepath.VolumeName(content)) == 2:
+			// C:\x and C:/x on Windows. A UNC path stays relative, so judging it opens no share.
+			return refusePath("", content, at)
 		}
 		return refusePath(content, "", at)
 	}
 	return "no narrow rule form for " + tool
 }
+
+var colonDrive = regexp.MustCompile(`^//[A-Za-z]:`)
 
 // claudeShell reads a Bash rule's content: "cmd:*" and "cmd *" allow every command that starts with cmd.
 func claudeShell(content string) (shellRule, bool) {
@@ -227,15 +240,19 @@ func copilotRules(rec permlog.Record, at place) ([]drawn, string) {
 		}
 		return out, ""
 	case "write":
-		if len(c.Paths) != 1 || !path.IsAbs(c.Paths[0]) {
-			// A relative write(name) would match that name in every directory.
+		if c.PromptKind == "path" {
+			return nil, "Copilot asks for the folder first, and no write rule answers that"
+		}
+		// A relative write(name) would match that name in every directory. The never list speaks first.
+		if len(c.Paths) != 1 || !filepath.IsAbs(c.Paths[0]) && (!path.IsAbs(c.Paths[0]) || refusePathWord(c.Paths[0], at) == "") {
 			return nil, "Copilot named no single absolute file"
 		}
 		p := c.Paths[0]
 		reason := refusePath("", p, at)
-		if c.Cwd != "" && strings.HasPrefix(p, strings.TrimSuffix(c.Cwd, "/")+"/") && !strings.Contains(p, "..") &&
-			strings.HasPrefix(reason, "on the never list ("+NeverOutside+")") {
-			reason = "a write rule names one absolute file, which no other checkout of the repo shares"
+		if c.Cwd != "" && !strings.Contains(p, "..") && strings.HasPrefix(reason, "on the never list ("+NeverOutside+")") {
+			if inside, err := pathid.Inside(p, c.Cwd); err == nil && inside {
+				reason = "a write rule names one absolute file, which no other checkout of the repo shares"
+			}
 		}
 		return []drawn{{Rule: Rule{Harness: "copilot", Repo: rec.Repo, Rule: "write(" + p + ")"}, reason: reason}}, ""
 	case "url":
@@ -260,6 +277,18 @@ var plainWord = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 var longFlag = regexp.MustCompile(`^--[a-z][a-z0-9-]*$`)
 var programWord = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._+-]*$`)
 
+// firstWord is a command's first word, quoted or bare, read without judging what follows it.
+func firstWord(s string) string {
+	s = strings.TrimSpace(s)
+	if s != "" && (s[0] == '"' || s[0] == '\'') {
+		if word, _, found := strings.Cut(s[1:], s[:1]); found {
+			return word
+		}
+	}
+	word, _, _ := strings.Cut(s, " ")
+	return word
+}
+
 // codexRule is the command's argv as a prefix rule, up to its first argument that isn't a plain word or a long option
 // without a value: a short option, an option with =value, a path or a number ends it.
 func codexRule(rec permlog.Record, at place) ([]drawn, string) {
@@ -272,6 +301,10 @@ func codexRule(rec permlog.Record, at place) ([]drawn, string) {
 		words, ok = splitWords(words[2])
 	}
 	if !ok {
+		// A PowerShell wrapper's quoting is no bash, so only its program can be read.
+		if name := programName(firstWord(rec.Call.Command)); name == "pwsh" || name == "powershell" {
+			return nil, refusal(NeverInterpreter, name)
+		}
 		return nil, "it runs more than one plain command"
 	}
 	if !programWord.MatchString(words[0]) {
