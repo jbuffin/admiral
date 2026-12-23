@@ -155,6 +155,8 @@ export interface FixOffer {
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
 export interface Ship {
+  /** Set while the harness's command sandbox is on. */
+  sandbox?: { platform: string; cause?: 'saved' | 'policy' };
   /** The 32-hex ID of the station the ship runs on. */
   station?: string;
   /** The station whose order the ship works, when that is not the one it runs on. */

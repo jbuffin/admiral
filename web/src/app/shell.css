@@ -197,6 +197,7 @@ a { color: inherit; text-decoration: none; }
 .badge img { width: 70%; height: 70%; object-fit: contain; }
 .fleet-tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--font-size-meta); color: var(--color-text2); }
 .note.warning { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--color-needs-line); border-radius: var(--shape-radius-sm); background: var(--color-needs-bg); color: var(--color-text); }
+.note.sandbox > p { margin: 0 0 4px; }
 .note.error, .note.error-text { color: var(--color-needs); }
 .source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .move { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
