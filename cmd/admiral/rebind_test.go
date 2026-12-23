@@ -205,13 +205,13 @@ func (c *heldConn) Close() error {
 func (h *heldListener) bind(port string, refusal syscall.Errno) func(string) (net.Listener, error) {
 	return func(addr string) (net.Listener, error) {
 		if h.busy() {
-			return nil, refused(addr, refusal)
+			return nil, bindRefused(addr, refusal)
 		}
 		return net.Listen("tcp", "127.0.0.1:"+port)
 	}
 }
 
-func refused(addr string, refusal syscall.Errno) error {
+func bindRefused(addr string, refusal syscall.Errno) error {
 	return &net.OpError{Op: "listen", Net: "tcp", Addr: tcpAddr(addr), Err: refusal}
 }
 
@@ -486,7 +486,7 @@ func startWaiting(t *testing.T, fromHost, toHost string) *waitingRig {
 		if addr == r.free {
 			return net.Listen("tcp", "127.0.0.1:"+port)
 		}
-		return nil, refused(addr, wsaEADDRINUSE)
+		return nil, bindRefused(addr, wsaEADDRINUSE)
 	}
 	r.l.narrowed = func() { r.narrowed++ }
 	r.tick = handClock(r.l)
