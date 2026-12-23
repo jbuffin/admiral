@@ -110,7 +110,7 @@ export interface StackShape {
   stack_number?: number;
   prs: string[];
 }
-export type ShipStatus = 'needs_you' | 'standing_by' | 'underway' | 'moored' | 'anchored' | 'sailing_off';
+export type ShipStatus = 'needs_you' | 'standing_by' | 'underway' | 'moored' | 'anchored' | 'sailing_off' | 'lost';
 export interface MooredPR {
   url: string;
   state: string;

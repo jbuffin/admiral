@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -687,6 +688,9 @@ func TestDismissingALostShipRemovesItAndFreesItsNameAndOrder(t *testing.T) {
 	pass()
 	pass()
 	r.wantLost(t, sh)
+	if err := moor.WriteWake(r.home, "Saltpaw", moor.WakeState{PRs: map[string]moor.PRWake{"https://github.com/o/r/pull/1": {}}}); err != nil {
+		t.Fatal(err)
+	}
 	if !r.s.Exists(sh.Session) {
 		t.Error("a lost ship does not exist")
 	}
@@ -703,6 +707,9 @@ func TestDismissingALostShipRemovesItAndFreesItsNameAndOrder(t *testing.T) {
 		t.Errorf("the dismissed ship is still listed as %q", got.Status)
 	}
 	r.wantNoRecord(t, sh, "after Dismiss")
+	if got, err := moor.ReadWake(r.home, "Saltpaw"); err != nil || !reflect.DeepEqual(got, moor.WakeState{}) {
+		t.Errorf("wake state after Dismiss = %+v, %v, want none", got, err)
+	}
 	r.s.Outcomes.Flush()
 	if got := outcomeLines(t, r.home, sh.Session, "dismissed"); len(got) != 1 {
 		t.Errorf("dismissed outcomes = %v, want one", got)
@@ -771,5 +778,38 @@ func TestOneFleetsLostServerDoesNotStopAnotherFleetsLossBeingSeen(t *testing.T) 
 	}
 	if ended := lost("alpha"); len(ended) != 1 || ended[0]["reason"] != "lost" {
 		t.Errorf("alpha's ended = %v, want one, lost", ended)
+	}
+}
+
+func TestALaunchRecordFollowsACodexShipsThread(t *testing.T) {
+	t.Parallel()
+	const thread = "01a1cc45-4c41-7913-b762-947f749d8821"
+	r := newDraftRig(t)
+	codexHome := t.TempDir()
+	cfg := r.s.Launcher.Config()
+	cfg.Fleets[0].Harnesses = append(cfg.Fleets[0].Harnesses, config.Harness{Name: "codex", Env: map[string]string{"CODEX_HOME": codexHome}})
+	o := r.options(t, "saltpaw")
+	dir, err := filepath.EvalSymlinks(o["dir"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.s.saveLaunch(moor.LaunchRecord{Record: moor.Record{Name: "saltpaw", Session: "saltpaw", Harness: "codex", Launched: o["launched"]}})
+	if err := r.s.State.SetCodexThread("saltpaw", o["launched"], thread); err != nil {
+		t.Fatal(err)
+	}
+	path := writeTranscript(t, filepath.Join(codexHome, "sessions", "2026", "11", "11", "rollout-2026-11-11T15-22-11-"+thread+".jsonl"),
+		fmt.Sprintf(`{"type":"session_meta","payload":{"id":%q,"cwd":%q,"timestamp":"2026-11-11T20:20:56.023Z"}}`, thread, dir))
+	for option, value := range map[string]string{"@admiral-harness": "codex", "@admiral-fleet": "work", "@admiral-transcript": "1 startup " + path} {
+		if out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "set-option", "-p", "-t", "saltpaw", option, value).CombinedOutput(); err != nil {
+			t.Fatalf("set-option: %v: %s", err, out)
+		}
+	}
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.s.updateLaunches()
+
+	if rec, ok := r.s.launchRecord("saltpaw"); !ok || rec.Conversation != thread {
+		t.Errorf("conversation = %q, want the ship's thread %s", rec.Conversation, thread)
 	}
 }

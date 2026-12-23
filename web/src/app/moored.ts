@@ -191,7 +191,7 @@ function stackAgainOf(ship: Ship, layers: Order[], viewer: string | undefined): 
 const actionOf = (ship: Ship, order: Order, station?: string): RowAgain => (worksOrderOf(ship, station) ? againOf(ship, order) : null);
 
 /** Row order: ships that work the station's order before those only shown on it; in each, a moored ship whose PR needs you again, then needs_you, standing_by, underway, moored. */
-const STATUS_RANK = { needs_you: 1, standing_by: 2, underway: 3, moored: 4 };
+const STATUS_RANK = { needs_you: 1, standing_by: 2, underway: 3, moored: 4, lost: 5 };
 // Wider than every status rank, so a ship that works the order always sorts before one only shown on it.
 const OFF_ORDER_STEP = Object.keys(STATUS_RANK).length;
 const rankOf = (s: Ship, again: RowAgain | undefined, station?: string): number => (again ? 0 : STATUS_RANK[s.status as 'moored'] + (worksOrderOf(s, station) ? 0 : OFF_ORDER_STEP));

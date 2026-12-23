@@ -113,12 +113,18 @@ function SessionTerminal({ ship, boat, remote }: { ship: Ship; boat?: CrewBoat; 
   );
 }
 
-// A moored ship has no session, so there is no bridge to join.
+// A moored or lost ship has no session, so there is no bridge to join.
 function TerminalTab({ ship, boat, remote }: { ship: Ship; boat?: CrewBoat; remote: boolean }) {
   if (ship.status === 'moored')
     return (
       <div class="term-keys">
         <span class="term-note">A moored ship has no session until it's woken.</span>
+      </div>
+    );
+  if (ship.status === 'lost')
+    return (
+      <div class="term-keys">
+        <span class="term-note">A lost ship has no session.</span>
       </div>
     );
   return <SessionTerminal ship={ship} boat={boat} remote={remote} />;
@@ -229,7 +235,7 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
       return;
     }
     // Only a running Claude, Codex or Copilot ship has a transcript still to come; a boat is followed once its transcript is recorded.
-    const f = followConversation(latest.current, setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' });
+    const f = followConversation(latest.current, setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' && latest.current.status !== 'lost' });
     follow.current = f;
     return f.stop;
   }, [who, boatName, boatHasConversation, moored]);

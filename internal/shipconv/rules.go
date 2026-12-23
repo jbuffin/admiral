@@ -53,7 +53,7 @@ func (s *Service) reconcileRules(reads map[string]ruleRead) {
 	want := map[string]where{}
 	fleets, unreadable := map[string][]allowrules.Rule{}, map[string]bool{}
 	for _, sh := range list() {
-		if sh.Harness != "copilot" || sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored {
+		if sh.Harness != "copilot" || sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored || sh.Status == ships.StatusLost {
 			continue
 		}
 		rules, read := fleets[sh.Fleet]

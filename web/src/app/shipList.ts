@@ -13,9 +13,10 @@ export const GROUP_TITLES: Record<VisibleStatus, string> = {
   underway: 'Underway',
   moored: 'Moored',
   anchored: 'Anchored',
+  lost: 'Lost',
 };
 
-const ORDER: VisibleStatus[] = ['needs_you', 'standing_by', 'underway', 'moored', 'anchored'];
+const ORDER: VisibleStatus[] = ['needs_you', 'standing_by', 'underway', 'moored', 'anchored', 'lost'];
 
 /** A fleet is on one station, and fleet keys of two stations are unrelated, so a ship belongs to a fleet by station and key together: the fleet it runs in, or the fleet that launched it across a link. */
 export function groupShips(ships: Ship[], fleetKey: string, station = ''): ShipGroup[] {

@@ -61,7 +61,7 @@ func (s *Service) codexPanes() map[string]codexPane {
 	}
 	out := map[string]codexPane{}
 	for _, sh := range list() {
-		ended := sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored
+		ended := sh.Status == ships.StatusAnchored || sh.Status == ships.StatusSailingOff || sh.Status == ships.StatusMoored || sh.Status == ships.StatusLost
 		if sh.Harness == "codex" && !ended {
 			out[sh.Session] = codexPane{sh: sh, launched: sh.Launched}
 		}

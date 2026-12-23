@@ -34,6 +34,11 @@ const GLYPHS: Record<VisibleStatus | 'ready', preact.ComponentChildren> = {
       <path d="M5.2 8.2 7.2 10.2 10.9 6" stroke="#fff" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round" />
     </>
   ),
+  lost: (
+    <g fill="none" stroke="currentColor">
+      <circle cx="8" cy="8" r="6.5" stroke-width="1.6" stroke-dasharray="3 2.1" />
+    </g>
+  ),
   anchored: (
     <g fill="none" stroke="currentColor">
       <circle cx="8" cy="8" r="6.5" stroke-width="1.6" />
