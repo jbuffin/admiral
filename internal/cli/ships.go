@@ -196,7 +196,7 @@ func Attach(args []string, std IO) error {
 		return err
 	}
 	if computer.GOOS() == "windows" {
-		return errors.New("admiral attach isn't available on Windows: open the ship in the dashboard")
+		return errors.New("admiral attach has no Windows form yet: ships there run in Admiral's own host, not tmux. Open the ship in the dashboard")
 	}
 	dir, err := admiralHome()
 	if err != nil {
