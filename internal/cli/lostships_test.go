@@ -50,6 +50,7 @@ func newLostServer(t *testing.T, answers map[string]struct {
 				ship("bravo", "Bravo", "work", "lost"),
 				ship("twin", "Twin", "work", "lost"),
 				ship("twin-2", "Twin", "home", "lost"),
+				ship("cove", "Cove", "work", "anchored"),
 			}})
 			return
 		}
@@ -98,7 +99,11 @@ func TestShipsActsOnOneLostShipByItsNameUnquoted(t *testing.T) {
 	for verb, code := range map[string]int{"resume": http.StatusCreated, "relaunch": http.StatusCreated, "dismiss": http.StatusOK} {
 		t.Run(verb, func(t *testing.T) {
 			path := "/api/ships/saltpaw-ii/" + verb
-			s := newLostServer(t, map[string]answer{path: {code, `{"ship":{"session":"saltpaw-ii","name":"Saltpaw II"}}`}})
+			body := `{"ship":{"session":"saltpaw-ii","name":"Saltpaw II"}}`
+			if verb == "dismiss" {
+				body = `{"dismissed":"saltpaw-ii"}`
+			}
+			s := newLostServer(t, map[string]answer{path: {code, body}})
 
 			out, err := runShips(verb, "Saltpaw", "II")
 
@@ -109,6 +114,27 @@ func TestShipsActsOnOneLostShipByItsNameUnquoted(t *testing.T) {
 				t.Errorf("sent %v, want POST %s", got, path)
 			}
 		})
+	}
+}
+
+func TestShipsDismissesAnAnchoredShipAsTheRouteDoes(t *testing.T) {
+	const path = "/api/ships/cove/dismiss"
+	s := newLostServer(t, map[string]answer{path: {http.StatusOK, `{"dismissed":"cove"}`}})
+
+	out, err := runShips("dismiss", "Cove")
+
+	if got := s.posted(); err != nil || !slices.Equal(got, []string{"POST " + path}) {
+		t.Errorf("ships dismiss Cove = %v, sent %v, printed %q; want POST %s", err, got, out, path)
+	}
+}
+
+func TestShipsNamesIncludeLostShipsForCompletion(t *testing.T) {
+	newLostServer(t, nil)
+
+	out, err := runShips("--names")
+
+	if err != nil || linesNaming(out, "Saltpaw II") != 1 {
+		t.Errorf("ships --names = %v, printed %q; want the lost ship Saltpaw II", err, out)
 	}
 }
 
