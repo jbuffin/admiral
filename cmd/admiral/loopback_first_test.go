@@ -65,7 +65,7 @@ func TestPairingBaseFollowsWhereAdmiralListens(t *testing.T) {
 	for _, c := range []struct{ name, goos, bound, want string }{
 		{"windows default", "windows", "127.0.0.1:7420", "http://127.0.0.1:7420"},
 		{"windows every address", "windows", "0.0.0.0:7420", "http://192.0.2.7:7420"},
-		{"windows LAN address", "windows", "192.0.2.7:7420", "http://192.0.2.7:7420"},
+		{"windows LAN address", "windows", "192.0.2.9:7420", "http://192.0.2.9:7420"},
 		{"mac default", "darwin", "0.0.0.0:7420", "http://192.0.2.7:7420"},
 		{"linux default", "linux", "0.0.0.0:7420", "http://192.0.2.7:7420"},
 	} {
@@ -214,7 +214,7 @@ func TestStartupPrintsTheFirewallCommandForLANModeOnWindows(t *testing.T) {
 	})
 }
 
-func TestStartupOnLoopbackRecommendsTailscaleThenListenOnWindows(t *testing.T) {
+func TestStartupPrintsTailscaleThenListenAdviceOnLoopbackOnWindows(t *testing.T) {
 	got := otherDeviceLines("windows", "127.0.0.1:7499", "7499", false, tailscale.Report{})
 	ts, listen := strings.Index(got, "Tailscale mode"), strings.Index(got, "--listen 0.0.0.0:7499")
 	if !strings.Contains(got, "not reachable") || ts < 0 || listen < ts {
