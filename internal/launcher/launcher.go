@@ -621,6 +621,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if !restricted {
 		flags = l.ruledFlags(fleet, req.Harness, req.Dir)
 	}
+	if req.Harness == "codex" && !codexSets(argv, codexUpdateKey) {
+		// The update prompt takes a ship's first Enter.
+		flags = append(flags, "-c", codexUpdateKey+"=false")
+	}
 	if (restricted || evented || promoted) && l.Checkouts == nil {
 		return nil, refuse(http.StatusServiceUnavailable, "event ships cannot be launched: no checkout maker is configured")
 	}
@@ -740,7 +744,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			}
 		}()
 		if wt != "" {
+			checkout := req.Dir
 			req.Dir = wt
+			if req.Harness == "codex" && !codexSets(argv, "projects") &&
+				codexMayTrust(env, argv, checkout, wt, req.Session != "") {
+				argv = append(argv, codexTrustFlags(wt)...)
+			}
 			if localOnly {
 				opts = append(opts, [2]string{"branch", "admiral/" + session})
 			}
