@@ -42,10 +42,11 @@ func wakePRsText(prs []moor.PR) string {
 	return wakePRsHead + strings.Join(lines, "\n") + "\n\nRun `admiral github prs " + strings.Join(urls, " ") + wakePRsTail
 }
 
-// githubPRURL is GitHub's own owner, repo and number charset, so free text in a ship's report cannot reach the prompt.
-var githubPRURL = regexp.MustCompile(`^https://github\.com/[A-Za-z0-9-]+/[A-Za-z0-9._-]+/pull/[0-9]+$`)
+// PRURL keeps free text out of the wake prompt and the query of `admiral github prs`, which share it so the command takes
+// every URL a prompt lists; its groups are owner, repo and the number without leading zeros.
+var PRURL = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/0*([0-9]{1,9})$`)
 
-func plainPRURL(u string) bool { return githubPRURL.MatchString(u) }
+func plainPRURL(u string) bool { return PRURL.MatchString(u) }
 
 // wakePRReasons are Admiral's own merge reason codes; true means the wake line lists the code, false that its own fields already word it.
 var wakePRReasons = map[string]bool{

@@ -3,6 +3,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,6 +64,8 @@ type ghPR struct {
 	draft                        bool
 	head, base, sha, rollup      string
 	checks                       []ghCheck
+	// lastCommit is the oid the rollup belongs to when it lags sha.
+	lastCommit string
 	// missing is "pr" or "repo" for NOT_FOUND; refused is any other error on this PR, at refusedAt under it.
 	missing, refused, refusedAt string
 }
@@ -257,10 +260,10 @@ func (f *ghFake) answerPRs(query string, aliases [][]string) ghReply {
 			fail("FORBIDDEN", p.refused, alias, "pullRequest")
 		default:
 			node := p.node(u, m[4], first)
-			if p.refused != "" {
+			if p.refusedAt != "" {
 				node[p.refusedAt] = nil
 				if p.refusedAt == "statusCheckRollup" {
-					node["commits"] = map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"statusCheckRollup": nil}}}}
+					node["commits"] = map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": p.sha, "statusCheckRollup": nil}}}}
 				}
 				fail("FORBIDDEN", p.refused, alias, "pullRequest", p.refusedAt)
 			}
@@ -315,9 +318,10 @@ func (p ghPR) node(url, number string, first int) map[string]any {
 			"pageInfo": map[string]any{"hasNextPage": len(p.checks) > first}, "nodes": nodes}}
 	}
 	n, _ := strconv.Atoi(number)
+	oid := cmp.Or(p.lastCommit, p.sha)
 	return map[string]any{"url": url, "number": n, "state": p.state, "isDraft": p.draft, "headRefName": p.head, "baseRefName": p.base,
 		"headRefOid": p.sha, "mergeable": p.mergeable, "mergeStateStatus": p.mergeState, "statusCheckRollup": rollup,
-		"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": p.sha, "statusCheckRollup": rollup}}}}}
+		"commits": map[string]any{"nodes": []any{map[string]any{"commit": map[string]any{"oid": oid, "statusCheckRollup": rollup}}}}}
 }
 
 // selected keeps only the fields the query names, so one it forgot to ask for is missing as it would be from GitHub.

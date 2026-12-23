@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/cadence"
+	"github.com/jbuffin/admiral/internal/ships"
 )
 
 const (
@@ -29,7 +31,7 @@ var (
 )
 
 var githubFields = fmt.Sprintf(`fragment pr on PullRequest { state isDraft headRefName baseRefName headRefOid mergeable mergeStateStatus
-commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: %d) {
+commits(last: 1) { nodes { commit { oid statusCheckRollup { state contexts(first: %d) {
 pageInfo { hasNextPage } checkRunCountsByState { state count } statusContextCountsByState { state count }
 nodes { __typename ... on CheckRun { name status conclusion } ... on StatusContext { context state } } } } } } } }`, githubContexts)
 
@@ -47,13 +49,13 @@ type githubPR struct {
 	FailingChecks     []string `json:"failingChecks"`
 	PendingChecks     []string `json:"pendingChecks"`
 	CheckNamesCut     bool     `json:"checkNamesCut"`
-	Error             string   `json:"error,omitempty"`
-	// pendingCounted covers the checks past the ones named.
-	pendingCounted bool
+	// PendingCheckCount is set only when more checks are pending than are named.
+	PendingCheckCount int    `json:"pendingCheckCount,omitempty"`
+	Error             string `json:"error,omitempty"`
 }
 
 func (p githubPR) pending() bool {
-	return p.pendingCounted || len(p.PendingChecks) > 0 || p.StatusCheckRollup == "PENDING" || p.StatusCheckRollup == "EXPECTED"
+	return p.PendingCheckCount > 0 || len(p.PendingChecks) > 0 || p.StatusCheckRollup == "PENDING" || p.StatusCheckRollup == "EXPECTED"
 }
 
 // githubReader reads for one run of the command and waits out the hourly limit.
@@ -61,7 +63,7 @@ type githubReader struct {
 	clock    cadence.Clock
 	errOut   io.Writer
 	interval time.Duration
-	// refusedSince is the first refusal since a read last answered.
+	// refusedSince is the first refusal since every pull request was last read.
 	refusedSince time.Time
 	said         bool
 }
@@ -85,32 +87,40 @@ func (r *githubReader) pause(reset time.Time) error {
 	return nil
 }
 
-// pullRequests answers in the order of urls, which the caller has checked against githubPRArg.
+// pullRequests answers in the order of urls, which the caller has checked against ships.PRURL. After a limit wait it
+// starts over, so no pull request in the answer was read before the wait.
 func (r *githubReader) pullRequests(urls []string) ([]githubPR, error) {
-	var all []githubPR
-	for batch := range slices.Chunk(urls, githubBatch) {
-		for {
-			prs, err := readBatch(batch)
-			if errors.Is(err, errHourlyLimit) {
-				l, lerr := readLimit()
-				if lerr != nil && !errors.Is(lerr, errHourlyLimit) {
-					return nil, lerr
-				}
-				if l.Remaining > 0 {
-					l.ResetAt = time.Time{}
-				}
-				if err := r.pause(l.ResetAt); err != nil {
-					return nil, err
-				}
-				continue
+	for {
+		prs, err := readBatches(urls)
+		if errors.Is(err, errHourlyLimit) {
+			l, lerr := readLimit()
+			if lerr != nil && !errors.Is(lerr, errHourlyLimit) {
+				return nil, lerr
 			}
-			if err != nil {
+			if l.Remaining > 0 {
+				l.ResetAt = time.Time{}
+			}
+			if err := r.pause(l.ResetAt); err != nil {
 				return nil, err
 			}
-			r.refusedSince = time.Time{}
-			all = append(all, prs...)
-			break
+			continue
 		}
+		if err != nil {
+			return nil, err
+		}
+		r.refusedSince = time.Time{}
+		return prs, nil
+	}
+}
+
+func readBatches(urls []string) ([]githubPR, error) {
+	var all []githubPR
+	for batch := range slices.Chunk(urls, githubBatch) {
+		prs, err := readBatch(batch)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, prs...)
 	}
 	return all, nil
 }
@@ -119,7 +129,7 @@ func readBatch(urls []string) ([]githubPR, error) {
 	var q strings.Builder
 	q.WriteString("query {")
 	for i, u := range urls {
-		m := githubPRArg.FindStringSubmatch(u)
+		m := ships.PRURL.FindStringSubmatch(u)
 		fmt.Fprintf(&q, " p%d: repository(owner: %q, name: %q) { pullRequest(number: %s) { ...pr } }", i, m[1], m[2], m[3])
 	}
 	q.WriteString(" } ")
@@ -142,14 +152,14 @@ func readBatch(urls []string) ([]githubPR, error) {
 		if e.Type == "NOT_FOUND" && len(e.Path) <= 2 {
 			problems[alias] = "not found"
 		} else {
-			problems[alias] = titleLine(e.Message)
+			problems[alias] = cmp.Or(titleLine(e.Message), "GitHub refused this pull request")
 		}
 	}
 
 	prs := make([]githubPR, len(urls))
 	for i, u := range urls {
 		alias := fmt.Sprintf("p%d", i)
-		if problem := problems[alias]; problem != "" {
+		if problem, failed := problems[alias]; failed {
 			prs[i] = githubPR{URL: u, FailingChecks: []string{}, PendingChecks: []string{}, Error: problem}
 			continue
 		}
@@ -175,6 +185,7 @@ type githubNode struct {
 	Commits                                                                  struct {
 		Nodes []struct {
 			Commit struct {
+				Oid               string
 				StatusCheckRollup *struct {
 					State    string
 					Contexts struct {
@@ -198,16 +209,22 @@ func (n *githubNode) pr(url string) githubPR {
 		BaseRefName: titleLine(n.BaseRefName), HeadRefOid: titleLine(n.HeadRefOid), Mergeable: titleLine(n.Mergeable),
 		MergeStateStatus: titleLine(n.MergeStateStatus), FailingChecks: []string{}, PendingChecks: []string{}}
 	for _, c := range n.Commits.Nodes {
+		// The list can lag a push, and an older commit's checks say nothing about this head.
+		if c.Commit.Oid != n.HeadRefOid {
+			p.StatusCheckRollup = "PENDING"
+			continue
+		}
 		rollup := c.Commit.StatusCheckRollup
 		if rollup == nil {
 			continue
 		}
 		p.StatusCheckRollup = titleLine(rollup.State)
 		p.CheckNamesCut = rollup.Contexts.PageInfo.HasNextPage
+		counted := 0
 		for _, s := range slices.Concat(rollup.Contexts.CheckRunCountsByState, rollup.Contexts.StatusContextCountsByState) {
 			switch s.State {
 			case "IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "EXPECTED":
-				p.pendingCounted = p.pendingCounted || s.Count > 0
+				counted += s.Count
 			}
 		}
 		for _, x := range rollup.Contexts.Nodes {
@@ -223,6 +240,9 @@ func (n *githubNode) pr(url string) githubPR {
 			case state != "SUCCESS" && state != "NEUTRAL" && state != "SKIPPED":
 				p.FailingChecks = append(p.FailingChecks, name+" ("+state+")")
 			}
+		}
+		if p.CheckNamesCut && counted > len(p.PendingChecks) {
+			p.PendingCheckCount = counted
 		}
 	}
 	return p

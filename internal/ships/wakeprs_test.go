@@ -79,3 +79,9 @@ func TestWakePRProblemsDropsReasonCodesAdmiralDoesNotOwn(t *testing.T) {
 		t.Errorf("unknown reason reached the prompt: %q", got)
 	}
 }
+
+func TestWakePRsTextLeavesOutANumberTheGitHubCommandRefuses(t *testing.T) {
+	if got := wakePRsText([]moor.PR{openPR("https://github.com/a/r/pull/1234567890")}); got != "" {
+		t.Errorf("wake text lists a number admiral github prs refuses: %q", got)
+	}
+}

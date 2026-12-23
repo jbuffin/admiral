@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/cadence"
+	"github.com/jbuffin/admiral/internal/ships"
 )
 
 const (
@@ -25,8 +25,6 @@ const (
 	// GitHub works mergeability out in the background, and sometimes never does.
 	githubUnknownRereads = 5
 )
-
-var githubPRArg = regexp.MustCompile(`^https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)/pull/0*([0-9]{1,9})$`)
 
 // GitHub reads pull requests and the GraphQL limit through the gh of whoever runs it.
 func GitHub(args []string, std IO) error { return githubCommand(args, std, cadence.Real{}) }
@@ -82,7 +80,7 @@ func githubPRs(args []string, std IO, r *githubReader) error {
 		return usagef("%s", Usage("github"))
 	}
 	for _, u := range urls {
-		if !githubPRArg.MatchString(u) {
+		if !ships.PRURL.MatchString(u) {
 			return usagef("%q is not a pull request URL on github.com\n%s", u, Usage("github"))
 		}
 	}
@@ -215,6 +213,9 @@ func (p githubPR) line() string {
 	}
 	if len(p.PendingChecks) > 0 {
 		parts = append(parts, "pending: "+strings.Join(p.PendingChecks, ", "))
+	}
+	if p.PendingCheckCount > 0 {
+		parts = append(parts, strconv.Itoa(p.PendingCheckCount)+" checks pending")
 	}
 	if p.CheckNamesCut {
 		parts = append(parts, "check names cut at "+strconv.Itoa(githubContexts))

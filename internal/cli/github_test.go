@@ -697,3 +697,119 @@ func TestGitHubFailsAtOnceOnAnyOtherRefusal(t *testing.T) {
 		}
 	}
 }
+
+func TestGitHubPRsRereadsEveryBatchAfterALimitWait(t *testing.T) {
+	for name, args := range map[string][]string{"once": {"prs"}, "watch": {"prs", "--watch"}} {
+		t.Run(name, func(t *testing.T) {
+			f := newGHFake(t)
+			for n := 1; n <= 31; n++ {
+				if n == 1 {
+					args = append(args, f.pr(n, greenPR(), redPR()))
+				} else {
+					args = append(args, f.pr(n, greenPR()))
+				}
+			}
+			f.prRefusals = []ghRefusal{{}, hourly}
+
+			r := f.run(args...)
+
+			wantReads(t, f, 30, 1, 30, 1)
+			lines := linesFor(r.out, "https://github.com/acme/widgets/pull/1")
+			if len(lines) == 0 {
+				t.Fatalf("no line for the first PR in %q", r.out)
+			}
+			for _, line := range lines {
+				wantIn(t, "the first PR's line", line, "FAILURE")
+			}
+		})
+	}
+}
+
+func TestGitHubPRsGivesUpWhenALaterBatchIsAlwaysRefused(t *testing.T) {
+	f := newGHFake(t)
+	args := []string{"prs"}
+	for n := 1; n <= 31; n++ {
+		args = append(args, f.pr(n, greenPR()))
+	}
+	for range 10 {
+		f.prRefusals = append(f.prRefusals, ghRefusal{}, hourly)
+	}
+	f.limit = func(now time.Time) (int, int, time.Time) { return 5000, 0, now.Add(20 * time.Minute) }
+
+	r := f.run(args...)
+
+	wantExit(t, r, 1)
+	wantIn(t, "the reason", strings.ToLower(r.says()), "rate limit")
+	wantElapsed(t, f, 60*time.Minute, 70*time.Minute)
+}
+
+func TestGitHubPRsCountsThePendingChecksItCannotName(t *testing.T) {
+	f := newGHFake(t)
+	cut := redPR()
+	cut.checks = []ghCheck{checkRun("job-000", "FAILURE")}
+	for i := 1; i < 100; i++ {
+		cut.checks = append(cut.checks, checkRun(fmt.Sprintf("job-%03d", i), "SUCCESS"))
+	}
+	done := cut
+	cut.checks = append(slices.Clone(cut.checks), checkRun("job-100", "QUEUED"), commitStatus("job-101", "PENDING"))
+	done.checks = append(slices.Clone(done.checks), checkRun("job-100", "SUCCESS"))
+	a, b := f.pr(1, cut), f.pr(2, done)
+
+	r := f.run("prs", a, b)
+
+	wantIn(t, "the line with unnamed pending checks", lineFor(t, r, a), "2 checks pending")
+	wantNotIn(t, "the line with nothing pending", lineFor(t, r, b), "pending")
+	got := jsonPRs(t, f.run("prs", "--json", a, b))
+	if got[0]["pendingCheckCount"] != float64(2) || got[1]["pendingCheckCount"] != nil {
+		t.Errorf("pendingCheckCount = %v and %v, want 2 and absent", got[0]["pendingCheckCount"], got[1]["pendingCheckCount"])
+	}
+}
+
+func TestGitHubPRsKeepsAnErrorWithNothingPrintableToSay(t *testing.T) {
+	for name, message := range map[string]string{"empty": "", "control characters": "\x01"} {
+		t.Run(name, func(t *testing.T) {
+			f := newGHFake(t)
+			p := greenPR()
+			p.refused, p.refusedAt = message, "statusCheckRollup"
+			a := f.pr(1, p)
+			// An empty message leaves the fake no words for gh to print, as with GitHub.
+			r := f.run("prs", "--watch", a)
+
+			wantExit(t, r, 1)
+			wantIn(t, "its line", lineFor(t, ghRun{out: nonEmptyLines(r.out)[0]}, a), "GitHub refused")
+		})
+	}
+}
+
+func TestGitHubPRsNeverPassesAnOlderCommitsChecks(t *testing.T) {
+	lagging := greenPR()
+	lagging.lastCommit = "0000000000000000000000000000000000000000"
+	bare := barePR()
+	bare.lastCommit = lagging.lastCommit
+	for name, stale := range map[string]ghPR{"green": lagging, "no checks": bare} {
+		t.Run(name, func(t *testing.T) {
+			f := newGHFake(t)
+			a := f.pr(1, stale)
+			line := lineFor(t, f.run("prs", a), a)
+			wantIn(t, "the line", line, "PENDING")
+			wantNotIn(t, "the line", line, "SUCCESS", "checks none")
+
+			b := f.pr(2, stale, stale, stale, stale, redPR())
+			r := f.run("prs", "--watch", b)
+			wantExit(t, r, 1)
+		})
+	}
+}
+
+func TestGitHubPRsReadsANumberWithLeadingZeros(t *testing.T) {
+	f := newGHFake(t)
+	a := f.pr(7, greenPR())
+
+	r := f.run("prs", "https://github.com/acme/widgets/pull/007")
+
+	wantExit(t, r, 0)
+	wantIn(t, "the line", r.out, "pull/007", "SUCCESS")
+	if got := f.asked(); len(got) != 1 || got[0][0] != a {
+		t.Errorf("asked for %v, want %s", got, a)
+	}
+}
