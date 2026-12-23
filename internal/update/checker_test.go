@@ -74,10 +74,57 @@ type rig struct {
 	checker  *Checker
 }
 
-func tag(tagName string) func(w http.ResponseWriter) {
-	return func(w http.ResponseWriter) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": tagName, "html_url": "https://github.com/jbuffin/admiral/releases/tag/" + tagName, "body": "<script>alert(1)</script>"})
+// platforms are every platform a release can carry a file for.
+var platforms = []string{"darwin-arm64", "linux-amd64", "linux-arm64", "windows-amd64", "windows-arm64"}
+
+// github answers like GitHub's releases API: reply is the list, and /latest is its first full release.
+func github(w http.ResponseWriter, req *http.Request, reply func(http.ResponseWriter)) {
+	if !strings.HasSuffix(req.URL.Path, "/latest") {
+		reply(w)
+		return
 	}
+	rec := httptest.NewRecorder()
+	reply(rec)
+	var all []map[string]any
+	if rec.Code == http.StatusOK && json.Unmarshal(rec.Body.Bytes(), &all) == nil {
+		for _, r := range all {
+			if r["draft"] != true && r["prerelease"] != true {
+				_ = json.NewEncoder(w).Encode(r)
+				return
+			}
+		}
+	}
+	w.WriteHeader(rec.Code)
+	_, _ = w.Write(rec.Body.Bytes())
+}
+
+// files are a release's assets for platforms: each one's archive and its checksum.
+func files(tagName string, platforms ...string) []map[string]any {
+	out := []map[string]any{}
+	for _, p := range platforms {
+		ext := ".tar.gz"
+		if strings.HasPrefix(p, "windows-") {
+			ext = ".zip"
+		}
+		name := "admiral-" + strings.TrimPrefix(tagName, "v") + "-" + p + ext
+		for _, n := range []string{name, name + ".sha256"} {
+			out = append(out, map[string]any{"name": n, "browser_download_url": "https://github.com/jbuffin/admiral/releases/download/" + tagName + "/" + n})
+		}
+	}
+	return out
+}
+
+func rel(tagName string, assets []map[string]any) map[string]any {
+	return map[string]any{"tag_name": tagName, "html_url": "https://github.com/jbuffin/admiral/releases/tag/" + tagName, "body": "<script>alert(1)</script>", "assets": assets}
+}
+
+// list serves releases newest first, as GitHub does.
+func list(releases ...map[string]any) func(w http.ResponseWriter) {
+	return func(w http.ResponseWriter) { _ = json.NewEncoder(w).Encode(releases) }
+}
+
+func tag(tagName string) func(w http.ResponseWriter) {
+	return list(rel(tagName, files(tagName, platforms...)))
 }
 
 func fail(code int) func(w http.ResponseWriter) {
@@ -97,17 +144,23 @@ func (r *rig) serve(f func(w http.ResponseWriter)) { r.reply.Store(&f) }
 // start runs a checker for the running version and executable, with the check on and the releases server answering tag v0.9.2.
 func start(t *testing.T, version, exe string) *rig {
 	t.Helper()
+	return startOn(t, "darwin", "arm64", version, exe)
+}
+
+// startOn is start for a checker on goos and goarch.
+func startOn(t *testing.T, goos, goarch, version, exe string) *rig {
+	t.Helper()
 	r := &rig{t: t, clock: &fakeClock{now: time.Date(2026, 11, 17, 9, 0, 0, 0, time.UTC)}, changed: make(chan struct{}, 1)}
 	r.enabled.Store(true)
 	r.serve(tag("v0.9.2"))
 	r.releases = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.requests.Add(1)
 		r.last.Store(req)
-		(*r.reply.Load())(w)
+		github(w, req, *r.reply.Load())
 	}))
 	t.Cleanup(r.releases.Close)
 	c := New(Options{BaseURL: r.releases.URL, Client: r.releases.Client(), Clock: r.clock, Version: version, Exe: exe,
-		Enabled: r.enabled.Load, Changed: r.changed})
+		GOOS: goos, GOARCH: goarch, Enabled: r.enabled.Load, Changed: r.changed})
 	r.checker = c
 	r.mux = http.NewServeMux()
 	c.Routes(r.mux)
@@ -225,12 +278,12 @@ func TestTheFirstCheckComesAboutAMinuteAfterStartThenEveryTwelveHours(t *testing
 	}
 }
 
-func TestACheckAsksTheLatestReleaseEndpointAndSaysWhoIsAsking(t *testing.T) {
+func TestACheckAsksTheReleaseListAndSaysWhoIsAsking(t *testing.T) {
 	r := start(t, "0.9.1", exe)
 	r.tick()
 	req := r.last.Load()
-	if req.Method != "GET" || req.URL.Path != "/repos/jbuffin/admiral/releases/latest" {
-		t.Errorf("request %s %s, want GET /repos/jbuffin/admiral/releases/latest", req.Method, req.URL.Path)
+	if req.Method != "GET" || req.URL.Path != "/repos/jbuffin/admiral/releases" {
+		t.Errorf("request %s %s, want GET /repos/jbuffin/admiral/releases", req.Method, req.URL.Path)
 	}
 	if req.Header.Get("User-Agent") == "" || strings.Contains(req.Header.Get("User-Agent"), "Go-http-client") {
 		t.Errorf("User-Agent %q, want one that names Admiral (GitHub rejects requests without one)", req.Header.Get("User-Agent"))
@@ -352,12 +405,12 @@ func TestAMajorTenIsNewerThanMajorNine(t *testing.T) {
 func TestAnOversizedResponseIsTreatedAsAFailedCheck(t *testing.T) {
 	r := start(t, "0.9.1", exe)
 	r.serve(func(w http.ResponseWriter) {
-		fmt.Fprint(w, `{"tag_name":"v9.9.9","pad":"`)
+		fmt.Fprint(w, `[{"tag_name":"v9.9.9","assets":[{"name":"admiral-9.9.9-darwin-arm64.tar.gz"},{"name":"admiral-9.9.9-linux-amd64.tar.gz"},{"name":"admiral-9.9.9-linux-arm64.tar.gz"}],"pad":"`)
 		chunk := strings.Repeat("a", 1<<20)
 		for range 8 {
 			fmt.Fprint(w, chunk)
 		}
-		fmt.Fprint(w, `"}`)
+		fmt.Fprint(w, `"}]`)
 	})
 	r.tick()
 	r.nextWait()
@@ -369,7 +422,7 @@ func TestAnOversizedResponseIsTreatedAsAFailedCheck(t *testing.T) {
 func TestAReleaseUrlThatIsNotAnHttpsLinkIsNotPassedOn(t *testing.T) {
 	r := start(t, "0.9.1", exe)
 	r.serve(func(w http.ResponseWriter) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v0.9.2", "html_url": "javascript:alert(1)"})
+		list(map[string]any{"tag_name": "v0.9.2", "html_url": "javascript:alert(1)", "assets": files("v0.9.2", platforms...)})(w)
 	})
 	r.tick()
 	r.waitFor(func() bool { return r.status().LatestVersion != nil }, "the release to be reported")
@@ -382,7 +435,7 @@ func TestAReleaseUrlOutsideTheProjectsReleasesIsReplacedByTheTagsPage(t *testing
 	for _, u := range []string{"https://evil.example/releases/v0.9.2", "https://github.com/other/repo/releases/tag/v0.9.2", "https://github.com/jbuffin/admiral-evil/releases/x"} {
 		r := start(t, "0.9.1", exe)
 		r.serve(func(w http.ResponseWriter) {
-			_ = json.NewEncoder(w).Encode(map[string]any{"tag_name": "v0.9.2", "html_url": u})
+			list(map[string]any{"tag_name": "v0.9.2", "html_url": u, "assets": files("v0.9.2", platforms...)})(w)
 		})
 		r.tick()
 		r.waitFor(func() bool { return r.status().LatestVersion != nil }, "the release to be reported")
@@ -430,7 +483,7 @@ func TestACheckThatIsOffAtStartNeverMakesTheFirstRequest(t *testing.T) {
 	r.serve(tag("v0.9.2"))
 	r.releases = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		r.requests.Add(1)
-		(*r.reply.Load())(w)
+		github(w, req, *r.reply.Load())
 	}))
 	t.Cleanup(r.releases.Close)
 	c := New(Options{BaseURL: r.releases.URL, Client: r.releases.Client(), Clock: r.clock, Version: "0.9.1", Exe: exe,
@@ -492,5 +545,81 @@ func TestTurningTheCheckBackOnRunsACheckWithoutWaitingTwelveHours(t *testing.T) 
 	r.waitFor(func() bool { return r.status().UpdateAvailable }, "the update after turning the check on")
 	if !r.status().Enabled {
 		t.Error("the route still says off")
+	}
+}
+
+// checked starts a checker on goos and goarch, serves reply and returns the status once that check is over.
+func checked(t *testing.T, goos, goarch string, reply func(http.ResponseWriter)) status {
+	t.Helper()
+	r := startOn(t, goos, goarch, "0.9.1", exe)
+	r.serve(reply)
+	r.tick()
+	r.nextWait()
+	return r.status()
+}
+
+func TestTheNewestReleaseWithThisPlatformsFileIsTheUpdate(t *testing.T) {
+	for _, c := range []struct{ goos, goarch string }{{"windows", "amd64"}, {"windows", "arm64"}, {"linux", "amd64"}, {"darwin", "arm64"}} {
+		t.Run(c.goos+"-"+c.goarch, func(t *testing.T) {
+			own := c.goos + "-" + c.goarch
+			var others []string
+			for _, p := range platforms {
+				if p != own {
+					others = append(others, p)
+				}
+			}
+			s := checked(t, c.goos, c.goarch, list(rel("v0.9.4", files("v0.9.4", others...)), rel("v0.9.3", files("v0.9.3", own))))
+			if latest(s) != "0.9.3" || !s.UpdateAvailable {
+				t.Errorf("latest %s, update %v: want 0.9.3, the newest release with a %s file", latest(s), s.UpdateAvailable, own)
+			}
+			if s.ReleaseURL != "https://github.com/jbuffin/admiral/releases/tag/v0.9.3" {
+				t.Errorf("release_url %q, want the page of v0.9.3", s.ReleaseURL)
+			}
+		})
+	}
+}
+
+func TestWithNoReleaseCarryingThisPlatformsFileThereIsNoUpdate(t *testing.T) {
+	sumOnly := files("v0.9.2", "windows-amd64")[1:]
+	for name, assets := range map[string][]map[string]any{
+		"only a Mac build":             files("v0.9.2", "darwin-arm64"),
+		"only the other architecture":  files("v0.9.2", "windows-arm64"),
+		"the checksum without the zip": sumOnly,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := checked(t, "windows", "amd64", list(rel("v0.9.2", assets)))
+			if s.LatestVersion != nil || s.UpdateAvailable {
+				t.Errorf("latest %s, update %v: want no update", latest(s), s.UpdateAvailable)
+			}
+		})
+	}
+}
+
+func TestADraftOrPrereleaseIsNeverTheUpdate(t *testing.T) {
+	for _, mark := range []string{"draft", "prerelease"} {
+		t.Run(mark, func(t *testing.T) {
+			early := rel("v0.9.3", files("v0.9.3", "windows-amd64"))
+			early[mark] = true
+			macOnly := rel("v0.9.4", files("v0.9.4", "darwin-arm64"))
+			s := checked(t, "windows", "amd64", list(early, macOnly, rel("v0.9.2", files("v0.9.2", "windows-amd64"))))
+			if latest(s) != "0.9.2" {
+				t.Errorf("latest %s, want 0.9.2: a %s doesn't count", latest(s), mark)
+			}
+		})
+	}
+}
+
+func TestAReleaseListOfRealSizeIsRead(t *testing.T) {
+	// GitHub's notes and asset records put a hundred releases over 1 MiB.
+	releases := []map[string]any{}
+	for i := 100; i > 0; i-- {
+		v := fmt.Sprintf("v0.9.%d", i+1)
+		releases = append(releases, rel(v, files(v, "darwin-arm64")))
+		releases[len(releases)-1]["body"] = strings.Repeat("a", 20<<10)
+	}
+	releases[1]["assets"] = files("v0.9.100", "windows-amd64")
+	s := checked(t, "windows", "amd64", list(releases...))
+	if latest(s) != "0.9.100" {
+		t.Errorf("latest %s, want 0.9.100 out of a 2 MiB list", latest(s))
 	}
 }

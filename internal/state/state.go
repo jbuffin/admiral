@@ -12,6 +12,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const FileName = "state.json"
@@ -47,6 +49,8 @@ type file struct {
 	// Keyed per claim, so a second launch of one order never overwrites the first's.
 	SentOrders         map[string]SentOrder           `json:"sent_orders,omitempty"`
 	AdmiralBotMessages map[string][]AdmiralBotMessage `json:"admiralbot_messages,omitempty"` // by tmux session
+	// Outlives its ship, so ForgetShip and KeepShips leave it and PruneBuildRecords drops it.
+	BuildRecords map[string]BuildRecord `json:"build_records,omitempty"` // by session and first launch
 }
 
 // SentOrder is an order launched on another station, held until that station's ship for it ends.
@@ -102,7 +106,7 @@ type Store struct {
 func Open(dir string) (*Store, error) {
 	s := &Store{Now: time.Now, path: filepath.Join(dir, FileName), data: file{Version: Version,
 		Positions: map[string]Position{}, LastDirs: map[string]string{}, DirsUsed: map[string]time.Time{}}}
-	raw, err := os.ReadFile(s.path)
+	raw, err := savefile.ReadFile(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}
@@ -135,6 +139,7 @@ func Open(dir string) (*Store, error) {
 	s.data.CodexThreads = f.CodexThreads
 	s.data.SentOrders = f.SentOrders
 	s.data.AdmiralBotMessages = f.AdmiralBotMessages
+	s.data.BuildRecords = f.BuildRecords
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}
@@ -580,22 +585,5 @@ func (s *Store) flush(closing bool) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), FileName+".tmp*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(raw, '\n'))
-	if werr == nil {
-		werr = tmp.Sync() // on disk before the rename makes it the file
-	}
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil {
-		_ = os.Remove(tmp.Name())
-		return errors.Join(werr, cerr)
-	}
-	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), s.path)
+	return savefile.Write(s.path, append(raw, '\n'), savefile.Options{Sync: true})
 }

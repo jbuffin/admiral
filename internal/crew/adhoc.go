@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 func adHocWarning(code, file, field, message string) Diagnostic {
@@ -30,7 +32,7 @@ func namesThisRun(path, layerDir, runID string) bool {
 	if !within(path, layerDir) {
 		return false
 	}
-	f, err := os.Open(path)
+	f, err := savefile.Open(path)
 	if err != nil {
 		return false
 	}
