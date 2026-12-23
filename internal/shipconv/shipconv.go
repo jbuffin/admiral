@@ -49,6 +49,8 @@ type codexThreads interface {
 }
 
 type Service struct {
+	goos string // the station's OS; empty is this process's
+
 	Ships  *ships.Service
 	Config func() *config.Config
 
@@ -143,6 +145,7 @@ type where struct {
 	configDir    string
 	harness      string // of the ship, or of the boat
 	port         int    // of the pane's --ui-server, zero when it has none
+	sandboxArg   bool   // the launch passed --sandbox
 	pane         string // the ship's own pane, or the boat's
 }
 
@@ -277,6 +280,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
 	row, _ := s.rowOf(sh.Session)
 	w.pane = row.PaneID
+	_, w.sandboxArg = transcriptfs.StartFlag(startCmd, "--sandbox")
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 	return w, true, none
 }

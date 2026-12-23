@@ -33,9 +33,20 @@ func RefuseHookArgs(harness string, args []string) error {
 		if i+1 < len(args) {
 			next = args[i+1]
 		}
+		if err := refuseSandbox(harness, a); err != nil {
+			return err
+		}
 		if bad := hookArg(harness, a, next); bad != "" {
 			return fmt.Errorf("--arg %q is refused: it would override or disable Admiral's hooks, run a subcommand or leave this machine", bad)
 		}
+	}
+	return nil
+}
+
+// refuseSandbox gives Copilot's --sandbox its own reason: it is a flag the engineer may well mean to pass.
+func refuseSandbox(harness, arg string) error {
+	if harness == "copilot" && (arg == "--sandbox" || strings.HasPrefix(arg, "--sandbox=")) {
+		return fmt.Errorf("--arg %q is refused: Copilot's sandbox stops Admiral's hooks from reporting the ship", arg)
 	}
 	return nil
 }
