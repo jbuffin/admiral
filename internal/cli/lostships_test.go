@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type lostServer struct {
@@ -245,9 +245,7 @@ func TestShipsListsALostShipAsLost(t *testing.T) {
 func TestBashCompletionOffersShipNamesToTheLostShipCommands(t *testing.T) {
 	bin := t.TempDir()
 	fake := "#!/bin/sh\n[ \"$1 $2\" = \"ships --names\" ] && printf 'Saltpaw II\\nBravo\\n'\n"
-	if err := os.WriteFile(filepath.Join(bin, "admiral"), []byte(fake), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testexe.Write(t, filepath.Join(bin, "admiral"), fake)
 	for _, verb := range []string{"resume", "relaunch", "dismiss"} {
 		script := bashCompletion + `COMP_WORDS=(admiral ships ` + verb + ` ""); COMP_CWORD=3; _admiral; printf '%s\n' "${COMPREPLY[@]}"`
 		cmd := exec.Command("bash", "--norc", "-c", script)
