@@ -58,6 +58,9 @@ jobs:
           name: windows-test-logs
           path: C:\admiral-tests\out
           if-no-files-found: ignore
+      # These two need the runner's admin: an elevated shell is refused, and the real integrity level is read.
+      - run: go test -count=1 -v ./packaging/
+      - run: go test -count=1 -v ./internal/elevation/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.

@@ -434,6 +434,28 @@ func (s *Service) ApprovalPending(session, crew string) bool {
 	return o != nil && o.live.Approving()
 }
 
+// CopilotPromptOpen is whether Enter in a Copilot ship's pane could answer a prompt, as its server or its transcript
+// says. A transcript that cannot be read counts as open.
+func (s *Service) CopilotPromptOpen(session string) bool {
+	if r := s.serverOf(session); r != nil && r.PromptOpen() {
+		return true
+	}
+	loc, ok, none := s.locate(session)
+	if !ok || none {
+		return true
+	}
+	f, info, _, err := loc.open(true)
+	if err != nil || f == nil {
+		return true
+	}
+	defer f.Close()
+	r := conversation.NewReader(conversation.Options{Harness: loc.harness})
+	if _, err := r.Refresh(f, info); err != nil {
+		return true
+	}
+	return r.ApprovalPending()
+}
+
 // MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.
 func (s *Service) MayAnswer(session, crew string) (may, live bool) {
 	s.mu.Lock()
