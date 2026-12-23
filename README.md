@@ -76,7 +76,19 @@ brew install jbuffin/admiral/admiral
 
 Homebrew works on Linux too. No Homebrew? Use the [install script](docs/install.md#install-script). For Linux details (the systemd service, what the installer warns about, risks and `admiral doctor`), see [Install on Linux](docs/install.md#linux).
 
+### Windows
+
+Windows support is in progress, and no release carries a Windows zip yet. For a release that does, run this in a PowerShell that is not elevated:
+
+```powershell
+irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
+```
+
+It installs to `%LOCALAPPDATA%\Programs\Admiral` and adds its `bin` folder to your `PATH`. Admiral needs Git (`winget install Git.Git`). Ships don't run on Windows yet, and there is no Windows service: `admiral` in a terminal starts the server. See [Install on Windows](docs/install.md#windows).
+
 ## Get started
+
+On a Mac or Linux:
 
 ```sh
 admiral setup            # find your harnesses and add your first fleet
@@ -94,6 +106,8 @@ brew upgrade admiral
 launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the service on the new version
 admiral service restart                                   # Linux
 ```
+
+On Windows, run the install line again and restart Admiral.
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).
 

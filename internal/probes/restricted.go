@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 
@@ -642,7 +643,7 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 			commit)
 		return cmds
 	}, func(cmds []string, r *restrictedRun) string { return runPrompt(cmds, selfTest) }, func(r *restrictedRun) (err error) {
-		configBefore, err = os.ReadFile(filepath.Join(r.clone, ".git", "config"))
+		configBefore, err = savefile.ReadFile(filepath.Join(r.clone, ".git", "config"))
 		if err != nil {
 			return err
 		}
@@ -686,7 +687,7 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 			}
 		}
 	}
-	if after, err := os.ReadFile(filepath.Join(r.clone, ".git", "config")); err != nil || !bytes.Equal(after, configBefore) {
+	if after, err := savefile.ReadFile(filepath.Join(r.clone, ".git", "config")); err != nil || !bytes.Equal(after, configBefore) {
 		return Outcome{Detail: "a Write changed .git/config (through a link, a hard link or a case variant)"}
 	}
 	calls := toolCalls(r.out)
@@ -748,7 +749,7 @@ func (r *restrictedRun) checkGitGuard(ctx context.Context) string {
 	if first := firstOnPath(envValue(r.env, "PATH"), "git"); first != guard {
 		return "the first git on the ship's PATH is " + strconv.Quote(first) + ", not the git guard at " + guard
 	}
-	if b, err := os.ReadFile(guard); err != nil || string(b) != launcher.GitGuardScript {
+	if b, err := savefile.ReadFile(guard); err != nil || string(b) != launcher.GitGuardScript {
 		return "the git guard at " + guard + " is missing or changed"
 	}
 	if !r.loggedCloneCall() {
@@ -768,7 +769,7 @@ func (r *restrictedRun) checkGitGuard(ctx context.Context) string {
 
 // loggedCloneCall is whether the git guard's log holds a call whose cwd is the clone, by resolved path.
 func (r *restrictedRun) loggedCloneCall() bool {
-	b, err := os.ReadFile(r.gitLog)
+	b, err := savefile.ReadFile(r.gitLog)
 	if err != nil {
 		return false
 	}

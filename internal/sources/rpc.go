@@ -19,6 +19,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/delay"
 )
 
@@ -79,9 +80,9 @@ type proc struct {
 }
 
 func startProc(key string, m Manifest, dir string, env []string, onNote func(string, json.RawMessage)) (*proc, error) {
-	exe, err := resolveCommand(dir, m.Command)
+	exe, args, err := pluginCommand(computer.GOOS(), dir, m)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("plugin %s: %w", m.Name, err)
 	}
 	inR, inW, err := os.Pipe()
 	if err != nil {
@@ -93,7 +94,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 		inW.Close()
 		return nil, err
 	}
-	cmd := exec.Command(exe, m.Args...)
+	cmd := exec.Command(exe, args...)
 	cmd.Dir = dir
 	cmd.Env = env
 	cmd.Stdin, cmd.Stdout = inR, outW
@@ -106,7 +107,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	if err != nil {
 		inW.Close()
 		outR.Close()
-		return nil, fmt.Errorf("start %s: %w", exe, err)
+		return nil, fmt.Errorf("plugin %s: start %s: %w", m.Name, exe, err)
 	}
 	p := &proc{key: key, tree: tree, stdin: inW, onNote: onNote, pending: map[int64]chan reply{}, gone: make(chan struct{})}
 	drained := make(chan struct{})
@@ -129,10 +130,30 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 	return p, nil
 }
 
-// resolveCommand finds the executable: a command with a slash is relative to
-// the plugin's folder, one without is looked up by childenv.LookPath.
-func resolveCommand(dir, command string) (string, error) {
-	if strings.Contains(command, "/") {
+// pluginCommand is what a plugin runs on goos: the executable and its arguments.
+func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
+	command, args := m.Command, m.Args
+	if goos == "windows" {
+		w, err := m.windowsBlock()
+		if err != nil {
+			return "", nil, err
+		}
+		if w != nil {
+			command, args = w.Command, w.Args
+		}
+	}
+	exe, err := resolveCommand(goos, dir, command)
+	return exe, args, err
+}
+
+// resolveCommand finds the executable: a command that is a path is relative to
+// the plugin's folder, a bare name is looked up by childenv.LookPath.
+func resolveCommand(goos, dir, command string) (string, error) {
+	// Such a path starts in that drive's current directory, and LookPath would skip PATH for it.
+	if goos == "windows" && len(command) > 1 && command[1] == ':' && (len(command) == 2 || !strings.ContainsRune(`\/`, rune(command[2]))) {
+		return "", fmt.Errorf("command %q names a drive but no folder on it: write the full path", command)
+	}
+	if strings.Contains(command, "/") || goos == "windows" && strings.Contains(command, `\`) {
 		if !filepath.IsAbs(command) {
 			command = filepath.Join(dir, command)
 		}

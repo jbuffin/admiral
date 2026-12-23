@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/repokey"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // RepoKey is the repo an allow rule names, the same key the permission log records.
@@ -101,7 +102,7 @@ func writeClaudeRuled(home string, rules []allowrules.Rule) (string, error) {
 	raw = append(raw, '\n')
 	sum := sha256.Sum256(raw)
 	path := filepath.Join(home, "harness", "claude-settings-"+hex.EncodeToString(sum[:8])+".json")
-	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, raw) {
+	if old, err := savefile.ReadFile(path); err == nil && bytes.Equal(old, raw) {
 		return path, nil
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {

@@ -25,6 +25,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/bridge"
+	"github.com/jbuffin/admiral/internal/cadence"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/chat"
@@ -36,6 +37,7 @@ import (
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/editors"
+	"github.com/jbuffin/admiral/internal/elevation"
 	"github.com/jbuffin/admiral/internal/fleetmap"
 	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/harnesscaps"
@@ -116,6 +118,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if err := elevation.Check(args, isElevated()); err != nil {
+		return &cli.ExitError{Code: refusalCode(args), Msg: err.Error()}
+	}
 	if len(args) == 1 && args[0] == "--version" {
 		// The version the update check runs with, which the test build takes from its seam; a release's is the stamped one.
 		running := version
@@ -129,14 +134,9 @@ func run(args []string) error {
 		return serve(args)
 	}
 	std := cli.Std()
-	for _, a := range args[1:] {
-		if a == "--" {
-			break // the rest is a command's own arguments
-		}
-		if cli.IsHelp(a) {
-			fmt.Println(cli.Usage(args[0]))
-			return nil
-		}
+	if cli.WantsHelp(args) {
+		fmt.Println(cli.Usage(args[0]))
+		return nil
 	}
 	switch args[0] {
 	case "setup":
@@ -261,6 +261,23 @@ func pairingBase(port string, cfg func() *config.Config) string {
 		return "http://" + net.JoinHostPort(ip, port)
 	}
 	return "http://127.0.0.1:" + port
+}
+
+// tailscaleLines is what startup says about other devices with Tailscale mode on.
+func tailscaleLines(rep tailscale.Report) string {
+	c, bad := rep.Failed()
+	// Funnel outranks an earlier failed check: it makes Admiral public.
+	if rep.Funnel {
+		c, _ = rep.Check(tailscale.CheckFunnel)
+	}
+	if rep.URL == "" {
+		return fmt.Sprintf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+	}
+	lines := fmt.Sprintf("On other devices: %s\n", rep.URL)
+	if bad {
+		lines += fmt.Sprintf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
+	}
+	return lines + "To pair a device, run: admiral pair\n"
 }
 
 // listenAddr: an explicit --listen always wins; otherwise Tailscale mode keeps Admiral off the LAN,
@@ -861,6 +878,8 @@ func serve(args []string) error {
 	probeRunner.SetModelLister(modelLists)
 	tails := convService.Tails()
 	shipService.Tail = tails.Tail
+	shipService.Sandbox = tails.Sandbox
+	shipService.SandboxedAt = tails.SandboxedAt
 	shipService.Candidates = convService.PRCandidates
 	shipService.KeepCandidates = convService.KeepCandidates
 	titler := newTitler(dir, cfg, shipService, tails, supervisor)
@@ -869,6 +888,7 @@ func serve(args []string) error {
 	shipService.OpenHandle = convService.OpenHandle
 	shipService.ServerAnswer = convService.Answer
 	shipService.Approving = convService.ApprovalPending
+	shipService.CopilotPromptOpen = convService.CopilotPromptOpen
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerItemSettled = convService.ItemSettled
@@ -1082,15 +1102,8 @@ func serve(args []string) error {
 	bindHost, _, _ := net.SplitHostPort(listenOn)
 	ip, hasIP := server.LANIPv4()
 	switch {
-	case tsMode && ts.URL != "":
-		fmt.Printf("On other devices: %s\n", ts.URL)
-		if c, bad := ts.Failed(); bad {
-			fmt.Printf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
-		}
-		fmt.Println("To pair a device, run: admiral pair")
 	case tsMode:
-		c, _ := ts.Failed()
-		fmt.Printf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+		fmt.Print(tailscaleLines(ts))
 	case bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::":
 		fmt.Printf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n", bindHost, port)
 	case hasIP:
@@ -1098,6 +1111,27 @@ func serve(args []string) error {
 		fmt.Println("To pair a device, run: admiral pair")
 	default:
 		fmt.Println(cli.NoNetworkAddressLine(port))
+	}
+
+	if c, ok := ts.Check(tailscale.CheckRunning); ok && !c.OK {
+		looking, stopLooking := context.WithCancel(bg)
+		background.Add(1)
+		go func() {
+			defer background.Done()
+			defer stopLooking()
+			late := tailscale.LookAgain(looking, cadence.Real{}, ts, func(ctx context.Context) tailscale.Report {
+				// With the mode turned off since startup, Admiral runs no tailscale.
+				if !cfg.Current().Remote.Tailscale {
+					stopLooking()
+					return ts
+				}
+				return tailscale.Inspect(ctx, port)
+			})
+			// A look that shutdown interrupted reports nothing true.
+			if lines := tailscaleLines(late); looking.Err() == nil && lines != tailscaleLines(ts) {
+				fmt.Print(lines)
+			}
+		}()
 	}
 
 	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
