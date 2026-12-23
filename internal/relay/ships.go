@@ -43,6 +43,7 @@ type stationRoute struct {
 	slow         bool
 	wait         time.Duration // the answer timeout for this route, whatever its slow flag says
 	merges       bool          // passes this station's merge guard first
+	outdated     bool          // an older station's merge-guard refusal means it lacks the route's feature
 	icon         bool          // the answer is a plugin's image, not JSON
 	unready      string        // the 503 when this station has no routes of its own to serve it
 	// rewrite is the body to forward, or the refusal it writes.
@@ -118,6 +119,7 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 	}
 	r.launchRoutes(mux)
 	r.fleetRoutes(mux)
+	r.updateRoutes(mux)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	for _, route := range itemRoutes {
 		session := "{session}"
@@ -363,7 +365,11 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 		return 0, nil, nil, false
 	}
 	if what := olderRefusal(answer); route.merges && resp.StatusCode == http.StatusForbidden && what != "" {
-		writeError(w, http.StatusBadGateway, station.Name+" refused this "+what+"; it may need an update")
+		msg := station.Name + " refused this " + what + "; it may need an update"
+		if route.outdated && what == "merge" {
+			msg = station.Name + " needs an update for this"
+		}
+		writeError(w, http.StatusBadGateway, msg)
 		return resp.StatusCode, nil, nil, false
 	}
 	// A 401 passed on would tell the browser it is signed out of this Admiral.

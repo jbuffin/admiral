@@ -618,7 +618,7 @@ func serve(args []string) error {
 	}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
@@ -1021,6 +1021,7 @@ func serve(args []string) error {
 	}
 	s.Modules = append(s.Modules, stationRelay)
 	upgrader.MergeGuard = s.MergeGuard
+	upgrader.StationOf = s.StationOf
 	shipService.MergeGuard = s.MergeGuard
 	shipService.StationOf = s.StationOf
 	riskService.MergeGuard = s.MergeGuard
