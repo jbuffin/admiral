@@ -280,9 +280,9 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		v := r.join(s.pane, "the snapshot and the stream")
 		snap := v.Snapshot()
 		at := highest(snap.Screen)
-		v.readUntil("counting that went on after the Join", func(out string) bool { return highest(snap.Screen+out) >= at+100 })
+		v.readUntil("counting that went on after the Join", func(out string) bool { return highest(replayed(snap, out)) >= at+100 })
 		s.do("stop")
-		v.readUntil("the end of the counting", func(out string) bool { return strings.Contains(out, "<end>") })
+		v.readUntil("the end of the counting", func(out string) bool { return strings.Contains(replayed(snap, out), "<end>") })
 
 		if len(counts(snap.Scrollback)) == 0 {
 			t.Errorf("the snapshot's scrollback has none of the counting: %q", snap.Scrollback)
