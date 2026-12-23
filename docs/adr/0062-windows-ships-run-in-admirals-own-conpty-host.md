@@ -49,9 +49,10 @@ The rest of that ticket's answer is easy to change and lives in its resolution.
 
 ## Amendment (2026-12-23)
 
-- **The emulator is `tuios.dev/vt` as published, not a fork.** The host grows a main-screen pane the way conhost does with a step of its own: when the cursor is on the last row and the pane gets taller or wider, it moves the cursor up one, makes the pane at least one row taller, puts the cursor back, then sets the size. What the program printed for the old height and the host reads after that is scrolled off when the repaint first positions the cursor, so those lines are kept. History is still lost in these cases:
+- **The emulator is `tuios.dev/vt` as published, not a fork.** The host grows a main-screen pane the way conhost does with a step of its own: when the cursor is on the last row and the pane gets taller or wider, it moves the cursor up one, makes the pane at least one row taller, puts the cursor back, then sets the size. What the program printed for the old height and the host reads after that is scrolled off when the repaint first positions the cursor, so those lines are normally kept. History is still lost in these cases:
   - A one-row pane, or a pane grown while the alternate screen is active, loses up to as many lines as it grew by.
   - A pane widened while the alternate screen is active loses at most the lines its screen held.
   - A widened pane loses the wrapped line that the top of its screen cut in two, because conhost repaints only the end of it.
+  - Lines still on their way when a pane grows can be lost if the output that holds them positions the cursor, if the pane grows again before its repaint, or if it gets narrower as it gets taller. One grow loses at most as many lines as the rows it grew by. Before the host scrolled them off, real conhost lost 1 line in each of 10 grows made while its program printed; these remaining cases are not measured.
   - A viewer attached while its pane grows can miss, in its own scrollback, the lines still on their way, because the new size reaches it before them. Joining again gets them.
 - **A pane's input and output are UTF-8.** Windows gives a program U+FFFD for input that is not UTF-8, so such sequences are lost. The oldest mouse encoding past column 95 is one.
