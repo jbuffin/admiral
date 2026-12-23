@@ -271,6 +271,9 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	defer func() { stop(); <-ran }()
 	go func() { defer close(ran); f.s.Run(ctx) }()
 
+	if endA == nil {
+		waitUntil(t, "the startup to record alpha", func() bool { _, ok := f.s.launchRecord("alpha"); return ok })
+	}
 	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
 	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })
 	if endA != nil {
@@ -296,15 +299,27 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	if rec := f.postJSON("/api/ships/beta/messages", `{"text":"still here"}`); rec.Code != http.StatusOK {
 		t.Errorf("a write to beta = %d %s, want 200", rec.Code, rec.Body)
 	}
+	stop()
+	<-ran
 	f.s.Outcomes.Close()
 	logs, _ := filepath.Glob(filepath.Join(f.home, "outcomes", "*"))
+	var alpha []string
 	for _, p := range logs {
 		b, _ := os.ReadFile(p)
-		for _, name := range []string{"alpha", "beta"} {
-			if strings.Contains(string(b), `"`+name+`"`) {
-				t.Errorf("%s holds an outcome for %s: a dead server's ships are not closed ships", p, name)
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, `"alpha"`) {
+				alpha = append(alpha, line)
+			}
+			if strings.Contains(line, `"beta"`) {
+				t.Errorf("%s holds an outcome for beta, whose server lives: %s", p, line)
 			}
 		}
+	}
+	switch {
+	case endA != nil && len(alpha) > 0:
+		t.Errorf("outcomes for alpha = %v, want none: its `ended` was already recorded", alpha)
+	case endA == nil && (len(alpha) != 1 || !strings.Contains(alpha[0], `"event":"ended"`) || !strings.Contains(alpha[0], `"reason":"lost"`)):
+		t.Errorf("outcomes for alpha = %v, want one `ended` with reason lost", alpha)
 	}
 }
 
