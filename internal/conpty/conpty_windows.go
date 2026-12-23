@@ -38,10 +38,12 @@ type Pane struct {
 	port  windows.Handle
 	ended atomic.Bool
 
-	// mu guards the two handles, each 0 once closed; a closed one must not reach Windows again.
+	// mu guards the fields below; a handle is 0 once closed, and a closed one must not reach Windows again.
 	mu      sync.Mutex
 	console windows.Handle
 	job     windows.Handle
+	// killed are processes Kill ended, which may leave the job before they have finished exiting.
+	killed []windows.Handle
 }
 
 const attributeJobList = 0x0002000D // PROC_THREAD_ATTRIBUTE_JOB_LIST, which x/sys lacks.
@@ -268,7 +270,15 @@ func (p *Pane) Kill() error {
 	if p.job == 0 {
 		return nil
 	}
-	return windows.TerminateJobObject(p.job, 1)
+	running := openProcesses(p.job)
+	if err := windows.TerminateJobObject(p.job, 1); err != nil {
+		for _, process := range running {
+			_ = windows.CloseHandle(process)
+		}
+		return err
+	}
+	p.killed = append(p.killed, running...)
+	return nil
 }
 
 // Wait is called once; it ends whatever the program left, and returns its exit status when nothing is left.
@@ -283,7 +293,13 @@ func (p *Pane) Wait() int {
 	p.mu.Lock()
 	_ = windows.CloseHandle(p.job)
 	p.job = 0
+	killed := p.killed
+	p.killed = nil
 	p.mu.Unlock()
+	for _, process := range killed {
+		_, _ = windows.WaitForSingleObject(process, windows.INFINITE)
+		_ = windows.CloseHandle(process)
+	}
 	_ = windows.CloseHandle(p.port)
 	_ = windows.CloseHandle(p.process)
 	return int(status)
