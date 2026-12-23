@@ -19,7 +19,7 @@ import (
 	"mvdan.cc/sh/v3/syntax"
 )
 
-// The reasons name no command, so a refusal never repeats text the ship wrote.
+// The reasons name no command, so a refusal never repeats text the ship wrote; see unmappedReason for the one that does.
 const guardReason = "Autopilot ships leave reviews PENDING. The engineer submits them from the inbox."
 
 // mergeReason is what the agent reads when the guard refuses a merge, or a write
@@ -117,11 +117,11 @@ func Guard(args []string, std IO) error {
 		_, _ = io.WriteString(std.Err, probeReason+"\n")
 		return &GuardDenied{Rule: ruleProbe, Reason: probeReason}
 	}
-	tool, rule := guardDecision(raw)
+	tool, rule, reason := guardDecision(raw)
 	if rule == "" {
 		return nil
 	}
-	return deny(tool, rule, reasonFor(rule))
+	return deny(tool, rule, reason)
 }
 
 const (
@@ -175,7 +175,16 @@ func recordGuardDenied(tool, rule string) {
 }
 
 // guardDecision refuses a payload it cannot read.
-func guardDecision(raw []byte) (tool, rule string) {
+func guardDecision(raw []byte) (tool, rule, reason string) {
+	st := &guardState{feeders: map[*syntax.Stmt]string{}}
+	tool, rule = guardRule(raw, st)
+	if rule == "" {
+		return tool, "", ""
+	}
+	return tool, rule, st.reason(rule)
+}
+
+func guardRule(raw []byte, st *guardState) (tool, rule string) {
 	var p struct {
 		ToolName  string          `json:"tool_name"`
 		ToolInput json.RawMessage `json:"tool_input"`
@@ -192,7 +201,7 @@ func guardDecision(raw []byte) (tool, rule string) {
 		if json.Unmarshal(p.ToolInput, &in) != nil || in.Command == nil {
 			return p.ToolName, ruleUnparsed
 		}
-		g := guardCheck{cwd: p.Cwd, st: &guardState{feeders: map[*syntax.Stmt]string{}}}
+		g := guardCheck{cwd: p.Cwd, st: st}
 		if rule := g.command(*in.Command, 0); rule != "" {
 			return p.ToolName, rule
 		}
@@ -578,14 +587,17 @@ func (g guardCheck) readFile(name string) (string, bool) {
 	if name == "/dev/stdin" || strings.HasPrefix(name, "/dev/fd/") {
 		return "", false
 	}
+	written := name
 	if rest, ok := strings.CutPrefix(name, "~/"); ok {
 		home := os.Getenv("HOME")
 		if home == "" && hostGOOS == "windows" {
+			g.st.unmapped = written
 			return "", false
 		}
 		name = filepath.Join(home, rest)
 	}
 	if unmappable(hostGOOS, name) {
+		g.st.unmapped = written
 		return "", false
 	}
 	if !filepath.IsAbs(name) {

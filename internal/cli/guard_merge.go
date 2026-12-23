@@ -33,6 +33,9 @@ type guardState struct {
 	fedStmts map[*syntax.Stmt]bool
 	repl     []string // the strings an xargs replaces with its stdin
 	appends  bool     // an xargs also adds stdin after the words
+	// What a Windows-only refusal was about, for its reason.
+	otherShell bool
+	unmapped   string
 }
 
 // mcpMergeTool matches the MCP tools whose name has merge or enqueue in it: the

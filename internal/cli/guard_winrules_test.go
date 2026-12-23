@@ -145,6 +145,104 @@ func TestWindowsGuardAllowsWhatNeedsNoOtherShell(t *testing.T) {
 	runRows(t, rows)
 }
 
+// A program word can start with a variable and still say what it runs.
+func TestWindowsGuardRefusesAShellBehindAVariable(t *testing.T) {
+	guardOn(t, "windows")
+	var rows []guardTestCase
+	for _, cmd := range []string{
+		`"$SYSTEMROOT/System32/cmd.exe" //c dir`, `"$PWD/deploy.ps1"`, `./$x.ps1`, `"$S\cmd.exe" //c dir`,
+		`"$D/$X"`, `cm$Y //c dir`, `env "$SYSTEMROOT/System32/cmd.exe" //c dir`,
+		`"$S/cmd.exe" api user`, `"$D/$X" pr view 5`, `$GH api user`,
+	} {
+		rows = append(rows, cmdRow(cmd, cmd, wantRuleShellScript))
+	}
+	rows = append(rows,
+		cmdRow("a lint script in the home folder", `"$HOME/bin/lint"`, wantAllowed),
+		cmdRow("a review keeps its own rule", `"$D/$X" api repos/o/r/pulls/12/reviews -f event=APPROVE`, wantRuleGhApiEvent),
+	)
+	runRows(t, rows)
+}
+
+func TestWindowsGuardSaysWhatToDoInstead(t *testing.T) {
+	guardOn(t, "windows")
+	rooted := rootedFile(t, `{"body":"x"}`)
+	const reviews = "gh api repos/o/r/pulls/12/reviews --input "
+	for _, c := range []struct {
+		name, cmd, rule string
+		want            []string
+	}{
+		{"another shell", `npm.cmd test`, wantRuleShellScript, []string{"can't check", "Bash tool", "npm.cmd"}},
+		{"a shell behind a variable", `"$PWD/deploy.ps1"`, wantRuleShellScript, []string{"can't check", "Bash tool"}},
+		{"a rooted body", reviews + rooted, wantRuleGhApiEvent, []string{rooted, "relative", "C:/"}},
+		{"a rooted body on stdin", reviews + "- < " + rooted, wantRuleGhApiEvent, []string{rooted, "C:/"}},
+		{"a rooted query", "gh api graphql -F query=@" + rooted + "$X", "graphql_merge", []string{rooted + "…", "C:/"}},
+		{"a rooted script", "bash " + rooted, wantRuleShellScript, []string{rooted, "C:/"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput(c.cmd)}.payload(t), "1")
+			checkRule(t, err, c.rule)
+			for _, w := range c.want {
+				if !strings.Contains(stderr, w) {
+					t.Errorf("stderr = %q, want it to say %q", stderr, w)
+				}
+			}
+		})
+	}
+}
+
+// A file the guard failed to map says nothing about a refusal for something else.
+func TestWindowsGuardKeepsTheUsualReasonForOtherRefusals(t *testing.T) {
+	guardOn(t, "windows")
+	rooted := rootedFile(t, "x")
+	for _, cmd := range []string{"cat < " + rooted + "; gh pr merge 5", "gh pr merge 5 < " + rooted} {
+		err, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput(cmd)}.payload(t), "1")
+		checkRule(t, err, "gh_pr_merge")
+		if stderr != mergeReason+"\n" {
+			t.Errorf("stderr for %q = %q, want the merge reason", cmd, stderr)
+		}
+	}
+}
+
+func TestWindowsGuardRefusesProgramsThatHideACommand(t *testing.T) {
+	guardOn(t, "windows")
+	var rows []guardTestCase
+	for _, name := range []string{
+		"conhost", "openconsole", "mintty", "git-bash", "git-cmd", "wt", "forfiles", "wmic", "schtasks", "runas", "at",
+		"busybox", "wslg", "ubuntu", "ubuntu2204", "ubuntu22.04", "ubuntu-24.04.exe", "debian", "powershell_ise",
+	} {
+		rows = append(rows, cmdRow(name, name+" x", wantRuleShellScript))
+	}
+	for _, cmd := range []string{`ubuntu-advantage status`, `explorer .`, `msiexec /i x.msi`, `tmux new -s debian`} {
+		rows = append(rows, cmdRow(cmd, cmd, wantAllowed))
+	}
+	runRows(t, rows)
+}
+
+// Windows drops trailing dots and spaces from a name, and keeps a short 8.3 name for a long one.
+func TestWindowsGuardReadsNamesAsWindowsDoes(t *testing.T) {
+	guardOn(t, "windows")
+	runRows(t, []guardTestCase{
+		cmdRow("a trailing dot", `cmd. //c dir`, wantRuleShellScript),
+		cmdRow("dots after .exe", `cmd.exe. //c dir`, wantRuleShellScript),
+		cmdRow("a trailing space", `"cmd " //c dir`, wantRuleShellScript),
+		cmdRow("a script with a trailing dot", `./deploy.ps1.`, wantRuleShellScript),
+		cmdRow("gh with a trailing dot", `gh.exe. auth token`, "token_read"),
+		cmdRow("a short name", `/c/Windows/System32/WINDOW~1/v1.0/POWERS~1.EXE`, wantRuleShellScript),
+		cmdRow("a tilde in an argument", `git diff HEAD~1`, wantAllowed),
+		cmdRow("a tilde behind env", `env git show HEAD~1`, wantAllowed),
+		cmdRow("gh.com", `gh.com pr review 12 --approve`, "gh_pr_review"),
+		{name: "the source builtin", tool: "Bash", input: bashInput(`. ./x.sh`),
+			files: map[string]string{"x.sh": "gh pr review 12 --approve\n"}, want: "gh_pr_review"},
+	})
+}
+
+func TestWindowsGuardDoesNotReadAHomeFileWithoutHome(t *testing.T) {
+	guardOn(t, "windows")
+	t.Setenv("HOME", "")
+	runRows(t, []guardTestCase{{name: "a ~/ body", input: bashInput(`gh api repos/o/r/pulls/12/reviews --input ~/body.json`),
+		files: map[string]string{"body.json": `{"body":"x"}`}, want: wantRuleGhApiEvent}})
+}
+
 func TestMacAndLinuxGuardAnswersAreUnchanged(t *testing.T) {
 	for _, goos := range []string{"darwin", "linux"} {
 		t.Run(goos, func(t *testing.T) {
@@ -152,6 +250,8 @@ func TestMacAndLinuxGuardAnswersAreUnchanged(t *testing.T) {
 			var rows []guardTestCase
 			for _, cmd := range []string{
 				`start notepad`, `cmd //c dir`, `pwsh -File x.ps1`, `powershell -Command ls`, `wsl ls`, `./deploy.ps1`, `x.bat`,
+				`"$SYSTEMROOT/System32/cmd.exe" //c dir`, `"$PWD/deploy.ps1"`, `npm.cmd test`,
+				`conhost x`, `at x`, `ubuntu2204 x`, `cmd. //c dir`, `POWERS~1.EXE`,
 				`GH.EXE pr merge 5`, `GH.EXE auth token`, `ENV.EXE gh auth token`, `"C:\tools\gh.exe" auth token`, `echo $gh_token`, `printenv Github_Token`,
 			} {
 				rows = append(rows, cmdRow(cmd, cmd, wantAllowed))
@@ -165,6 +265,10 @@ func TestMacAndLinuxGuardAnswersAreUnchanged(t *testing.T) {
 				rows = append(rows, cmdRow("a rooted --input", "gh api repos/o/r/pulls/12/reviews --input "+file, wantAllowed))
 			}
 			runRows(t, rows)
+			_, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput("bash missing.sh")}.payload(t), "1")
+			if stderr != opaqueReason+"\n" {
+				t.Errorf("stderr = %q, want the usual reason", stderr)
+			}
 		})
 	}
 }

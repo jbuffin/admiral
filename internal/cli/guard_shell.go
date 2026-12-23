@@ -284,27 +284,38 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 	return g.runWords(c, words, redirs, line, depth, false)
 }
 
+// expandedProgram checks a call whose program word holds an expansion.
+func (g guardCheck) expandedProgram(c *syntax.CallExpr, words []string, line *lineText) string {
+	if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
+		return g.gh(words[1:], line)
+	}
+	if r := line.span(c); r != "" || !onlyExpansion(words[0]) {
+		return r
+	}
+	if r := line.wholeRule(); r != "" {
+		return r
+	}
+	return ruleShellScript // a command held in a variable: the guard cannot see what it is
+}
+
 func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
 	outer, outerAppends := g.st.repl, g.st.appends
 	defer func() { g.st.repl, g.st.appends = outer, outerAppends }()
+	g.st.unmapped = "" // an earlier call's file is not why this one is refused
 	for len(words) > 0 {
 		if viaXargs && slices.ContainsFunc(g.st.repl, func(r string) bool { return strings.Contains(words[0], r) }) {
 			return ruleShellScript // stdin names the program
 		}
 		if hasPlaceholder(words[0]) {
-			if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
-				return g.gh(words[1:], line)
-			}
-			if r := line.span(c); r != "" || !onlyExpansion(words[0]) {
+			if r := g.expandedProgram(c, words, line); r != "" || !hiddenShell(hostGOOS, words[0]) {
 				return r
 			}
-			if r := line.wholeRule(); r != "" {
-				return r
-			}
-			return ruleShellScript // a command held in a variable: the guard cannot see what it is
+			g.st.otherShell = true
+			return ruleShellScript
 		}
 		w, args := strings.TrimPrefix(programName(hostGOOS, words[0]), "="), words[1:] // =gh is zsh's path lookup
 		if otherShell(hostGOOS, w) {
+			g.st.otherShell = true
 			return ruleShellScript
 		}
 		h := handed{g, c, redirs, line, depth + 1, viaXargs}

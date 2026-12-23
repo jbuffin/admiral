@@ -821,7 +821,9 @@ func (c scoutCheck) scriptFile(name string, depth int) string {
 	if hasPlaceholder(name) {
 		return ruleScoutWrite
 	}
-	if !filepath.IsAbs(name) {
+	// readFile resolves ~/ and refuses a rooted path on Windows; joined onto cwd, either would name another file.
+	asWritten := unmappable(hostGOOS, name) || hostGOOS == "windows" && strings.HasPrefix(name, "~/")
+	if !asWritten && !filepath.IsAbs(name) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return ruleScoutWrite
 		}
