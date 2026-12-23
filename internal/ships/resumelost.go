@@ -436,6 +436,7 @@ func (s *Service) markResumeFailed(sess sessionhost.Session) (marked, closing bo
 	r.LostAt, r.Resuming, r.Ended = r.Resuming, time.Time{}, false
 	r.ResumeFailed, r.ResumeStopped = true, false
 	r.FailedExit, r.FailedAt = &code, time.Now().UTC().Truncate(time.Second)
+	r.FailedSignal = sess.Signal
 	err := s.saveLaunch(r)
 	s.recordsMu.Unlock()
 	if err != nil {

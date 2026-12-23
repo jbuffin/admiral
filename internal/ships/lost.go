@@ -513,6 +513,9 @@ func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) [
 		sh.Recover = s.recovery(r, records)
 		// A refusal sets the record's ResumeFailed too, and there no harness ran.
 		sh.ResumeFailed, sh.FailedExit = r.FailedExit != nil, r.FailedExit
+		if r.FailedSignal != "" {
+			sh.FailedExit = nil
+		}
 		out = append(out, sh)
 	}
 	return out
