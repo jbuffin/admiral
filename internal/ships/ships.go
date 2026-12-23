@@ -939,28 +939,20 @@ func (s *Service) keepShips(live map[string]bool, launches int) {
 		return
 	}
 	ships := maps.Clone(live)
-	for _, r := range records {
-		ships[r.Session] = true
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.launching > 0 || s.launches != launches {
 		return
 	}
-	for session := range s.waking {
-		ships[session] = true
-	}
-	for session := range s.relaunching {
-		ships[session] = true
-	}
-	for session, at := range s.unseen {
-		if live[session] || time.Since(at) >= listedWithin {
-			delete(s.unseen, session)
-			continue
-		}
-		ships[session] = true
-	}
+	s.addUnlisted(ships, live, records)
 	s.State.KeepShips(ships)
+	if s.Host.ReadAll() {
+		// An anchored ship is still listed and polled, so its record stays until its session goes.
+		over := func(b state.Build) bool { return !s.stillAround(ships, b) }
+		if err := s.State.PruneBuilds(over, time.Now()); err != nil {
+			fmt.Fprintf(s.log(), "admiral: old launch records cannot be pruned: %v\n", err)
+		}
+	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
 
@@ -1305,6 +1297,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
+		s.recordBuild(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
 	if own && !stack {

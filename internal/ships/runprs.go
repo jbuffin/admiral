@@ -52,6 +52,8 @@ type runAsk struct {
 	raw   []string // printed in tool results
 	cands []string // raw, filtered and not yet judged; set per fleet
 	order []string // the PRs the order check judges this poll; set per fleet
+
+	inherit []string // PRs of earlier ships of its build that are over; filtered per fleet
 }
 
 // runState is the live ship's state, replaced when the session is a later launch; the caller holds mooredMu.
@@ -123,7 +125,7 @@ func (s *Service) carriesPRs(sess sessionhost.Session) bool {
 }
 
 // runningAsks lists the live ships GitHub is asked about, by fleet; it reads candidates before taking mooredMu because Candidates re-enters Get.
-func (s *Service) runningAsks() map[string][]runAsk {
+func (s *Service) runningAsks() (map[string][]runAsk, afloatShips) {
 	var ships []sessionhost.Session
 	cands := map[string][]string{}
 	for _, sess := range s.sessions() {
@@ -142,6 +144,7 @@ func (s *Service) runningAsks() map[string][]runAsk {
 		}
 		s.KeepCandidates(names)
 	}
+	inherit, afloat := s.inheritable(ships)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	live := map[string]bool{}
@@ -150,18 +153,18 @@ func (s *Service) runningAsks() map[string][]runAsk {
 		live[sess.Name] = true
 		s.runState(sess)
 		urls := s.carried(sess)
-		if len(urls)+len(cands[sess.Name]) == 0 && !s.orderPending(sess) {
+		if len(urls)+len(cands[sess.Name])+len(inherit[sess.Name]) == 0 && !s.orderPending(sess) {
 			continue
 		}
 		f := sess.Options["fleet"]
-		out[f] = append(out[f], runAsk{sess: sess, urls: urls, raw: cands[sess.Name]})
+		out[f] = append(out[f], runAsk{sess: sess, urls: urls, raw: cands[sess.Name], inherit: inherit[sess.Name]})
 	}
 	for name := range s.running {
 		if !live[name] {
 			delete(s.running, name)
 		}
 	}
-	return out
+	return out, afloat
 }
 
 // freshCandidates is the ship's printed URLs worth asking about, on the client's host and routed to the fleet, capped at maxFreshPerPoll.
@@ -186,12 +189,14 @@ func (s *Service) freshCandidates(run runAsk, fleet string, host string, route f
 }
 
 // storeRun keeps an answer for a live ship and reports whether a candidate joined its carried PRs; a candidate whose ask fails is rejected after maxCandidateTries.
-func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status, candFailed map[string]bool) bool {
+// confirmed is the joined candidates a later ship may inherit.
+func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status, candFailed map[string]bool) (added bool, confirmed []string) {
+	build, recorded := s.buildOf(run.sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	rs := s.runState(run.sess)
 	launched, err := time.Parse(time.RFC3339, run.sess.Options["launched"])
-	added := s.judgeOrder(rs, run, answer, candAnswer, candFailed)
+	added = s.judgeOrder(rs, run, answer, candAnswer, candFailed)
 	for _, u := range run.cands {
 		if slices.Contains(rs.found, u) {
 			continue
@@ -205,6 +210,10 @@ func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status
 		case ok && err == nil && st.Viewer != "" && st.Author == st.Viewer && !st.CreatedAt.Before(launched):
 			rs.found = append(rs.found, u)
 			added = true
+			// launched is the ship's to rewrite, so the record's own stamp is checked too.
+			if recorded && !st.CreatedAt.Before(build.Launched) {
+				confirmed = append(confirmed, u)
+			}
 		default:
 			rs.rejected[u] = true
 		}
@@ -223,7 +232,7 @@ func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status
 			rs.sawOpen[u] = true
 		}
 	}
-	return added
+	return added, confirmed
 }
 
 func newRunning(launched string) *running {
@@ -269,11 +278,14 @@ func (s *Service) carriedOpen(sess sessionhost.Session) []string {
 	return out
 }
 
-// orderOpen is the carried PRs the order named or the ship reviews that the last poll saw open, in carried order.
+// orderOpen is the carried PRs the order named, the ship reviews or it inherited that the last poll saw open, in carried order.
 func (s *Service) orderOpen(sess sessionhost.Session) []string {
 	open := s.carriedOpen(sess)
+	build, _ := s.buildOf(sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	named, reviewing := s.runState(sess).order.open, s.reviewingOf(sess)
-	return slices.DeleteFunc(open, func(u string) bool { return !slices.Contains(named, u) && !slices.Contains(reviewing, u) })
+	return slices.DeleteFunc(open, func(u string) bool {
+		return !slices.Contains(named, u) && !slices.Contains(reviewing, u) && !slices.Contains(build.Inherited, u)
+	})
 }
