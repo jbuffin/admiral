@@ -242,6 +242,8 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
+	case CauseClosedURLs:
+		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
 	}
@@ -265,6 +267,8 @@ const (
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
+	// CauseClosedURLs: the launch names a pull request or issue that is merged or closed.
+	CauseClosedURLs = "closed_urls"
 )
 
 func (e *Error) Error() string { return e.Msg }
