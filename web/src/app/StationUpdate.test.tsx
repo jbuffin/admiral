@@ -286,6 +286,14 @@ test('a failed restart shows why and is not retried by itself', async () => {
   expect(calls(`POST ${RESTART}`)).toHaveLength(1);
 });
 
+test('Try again after a failed restart restarts, without upgrading again', async () => {
+  job({ state: 'succeeded', kind: 'restart_failed', error: 'The new Admiral did not start.' });
+  await open();
+  await press(button('Try again'));
+  expect(posts()).toEqual([`POST ${RESTART}`]);
+  expect(said()).toContain('Restarting Admiral on Dock…');
+});
+
 test('a refused request shows the reason, Try again and a way to that station', async () => {
   routes[`POST ${UPGRADE}`] = ok({ error: 'Dock needs an update for this' }, 502);
   await open();
@@ -420,4 +428,14 @@ test("the opened station's own row opens the app's update sheet", async () => {
   const dialog = screen.getByRole('dialog', { name: 'Update available' });
   expect(within(dialog).getByRole('button', { name: 'Update' })).toBeTruthy();
   expect(posts()).toEqual([]);
+});
+
+test("the own row's sheet stays open when a later refresh says there is nothing newer", async () => {
+  routes['GET /stations/s-self/update'] = ok(available);
+  await open();
+  await press(within(row('Studio')).getByRole('button', { name: 'Update' }));
+  routes['GET /stations/s-self/update'] = ok(upToDate);
+  await tick(31_000);
+  await settle();
+  expect(screen.getByRole('dialog', { name: 'Update available' })).toBeTruthy();
 });

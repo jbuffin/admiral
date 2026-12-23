@@ -8,6 +8,7 @@ import { LinkedFleets } from './LinkedFleets';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
 import { go, remotePath } from './router';
 import { StationFigures } from './StationFigures';
+import { OwnStationUpdate, StationUpdate } from './StationUpdate';
 import { missingLabels, offlineDetail } from './stations';
 import { useStationFigures } from './useStationFigures';
 import { platformNoun, these, thisCap } from './platform';
@@ -104,6 +105,11 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
       </div>
       {home ? null : <Button label="Make home station" onClick={makeHome} />}
       <StationFigures figures={figures} />
+      {thisMac ? (
+        <OwnStationUpdate station={station} listed={listed} onResult={onResult} />
+      ) : (
+        <StationUpdate station={station} host={tailnetName} listed={listed} onResult={onResult} />
+      )}
     </li>
   );
 }
