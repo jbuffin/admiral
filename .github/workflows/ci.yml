@@ -41,11 +41,14 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
+      - run: go test -count=1 -v ./internal/elevation/
+      - run: go test -count=1 -v -run Elevated ./cmd/admiral/
       - run: go test -count=1 -v ./internal/fsguard/
       - run: go test -count=1 -v -run '^TestOnlyAConsoleIsATerminal$' ./internal/cli/
       # The FIFO tests must report SKIP here.
       - run: go test -count=1 -v -run '^(TestDetectVersionTimeoutKillsDescendants|TestAFileThatIsASymlinkOrAPipeIsNotKeptAndKeepReturns|TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff|TestAnUnsafeRefIsNotReadAndTheNextValidOneIs)$/FIFO' ./internal/capabilities/ ./internal/findings/ ./internal/ships/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
+      - run: go test -count=1 -v ./packaging/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.

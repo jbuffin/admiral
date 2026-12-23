@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -22,6 +23,29 @@ type Manifest struct {
 	Command     string   `json:"command"`
 	Args        []string `json:"args"`
 	Icon        string   `json:"icon"`
+	// Raw so that only Windows reads it: any value there must not break the plugin elsewhere.
+	Windows json.RawMessage `json:"windows"`
+}
+
+// windowsCommand replaces both Command and Args on Windows.
+type windowsCommand struct {
+	Command string   `json:"command"`
+	Args    []string `json:"args"`
+}
+
+// windowsBlock is nil when the manifest has none.
+func (m Manifest) windowsBlock() (*windowsCommand, error) {
+	var w *windowsCommand
+	if len(m.Windows) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(m.Windows, &w); err != nil {
+		return nil, fmt.Errorf("plugin.json windows block is not valid: %v", err)
+	}
+	if w != nil && strings.TrimSpace(w.Command) == "" {
+		return nil, fmt.Errorf("plugin.json windows block has no command")
+	}
+	return w, nil
 }
 
 var errNotInstalled = errors.New("plugin is not installed")
@@ -57,6 +81,11 @@ func LoadManifest(home, name string) (Manifest, string, error) {
 		return Manifest{}, dir, fmt.Errorf("plugin.json has no command")
 	case m.Icon != "" && !validIconName(m.Icon):
 		return Manifest{}, dir, fmt.Errorf("plugin.json icon %q must be a .svg or .png file in the plugin folder", m.Icon)
+	}
+	if computer.GOOS() == "windows" {
+		if _, err := m.windowsBlock(); err != nil {
+			return Manifest{}, dir, err
+		}
 	}
 	if m.Args == nil {
 		m.Args = []string{}

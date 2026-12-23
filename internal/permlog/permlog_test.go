@@ -147,6 +147,16 @@ func TestACopilotShellRequestKeepsItsCommandIdentifiers(t *testing.T) {
 	}
 }
 
+func TestAnOddCopilotPromptRequestStillLogsTheAsk(t *testing.T) {
+	for _, prompt := range []string{`"path"`, `["path"]`, `{"kind":3}`} {
+		data := `{"requestId":"r","permissionRequest":{"kind":"shell","fullCommandText":"ls"},"promptRequest":` + prompt + `}`
+		ev, ok := permlog.CopilotEvent("permission.requested", at("01"), json.RawMessage(data))
+		if !ok || ev.Call.Command != "ls" || ev.Call.PromptKind != "" {
+			t.Errorf("promptRequest %s: ok %v, event %+v, want the ask with no prompt kind", prompt, ok, ev)
+		}
+	}
+}
+
 func frames(t *testing.T, tr *permlog.CodexTracker, lines ...string) []permlog.Event {
 	t.Helper()
 	var out []permlog.Event

@@ -6,6 +6,7 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
   - `internal/auth` is access control (per-device tokens in `$ADMIRAL_HOME/devices.json`, pairing codes, the device API; see [devices](devices.md)).
   - `internal/server` is HTTP and WebSocket.
   - `internal/home` finds `$ADMIRAL_HOME`.
+  - `internal/elevation` refuses elevated Windows runs and root runs on a Mac; `run()` in `cmd/admiral` calls it before any command, so a new command is refused unless exempted there.
   - `internal/fsnotify` is an in-repo copy of fsnotify v1.9.0 with a kqueue remove-before-close fix; drop it once upstream releases the fix.
   - `internal/station` is this Mac's station: its fixed ID, kept in `$ADMIRAL_HOME/station.json`, and short name. The default name is computed on each start and never written there; only a `name` already in the file wins over it. A damaged file stops start-up, because a new ID would orphan paired stations. A `-tags e2e` build takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST` instead of the Mac.
   - `internal/crew` resolves crew members and their notes from layer directories it is handed (read-only; it reads no environment variable).
@@ -29,5 +30,5 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
 - `internal/stackmerge` answers whether a stack's top PR merges into its base, in an Admiral-owned bare clone under `$ADMIRAL_HOME/stackcheck/` (the moored poll's `Service.StackChecker`; see the `stack_ready` paragraph).
 - If the tmux host never becomes readable (`sessionhost.SessionHost.Known` stays false), no routine fires, and a ship that ended in the meantime is not marked failed.
 - `internal/shiptitle` titles a ship launched without an order (`titled` unset): `shipconv.Tails` keeps each followed transcript's first prompt and Claude Code's `ai-title` (`Tails.Seed`), and once a first prompt is read the titler writes the `title`, `link` and `titled` session options once, from the GitHub title of the main link (`github.Client.ItemTitle`), Claude's title, the titler judge call (`titler.md`, Lookout model) or the first line. A launch from an order or a later round sets `titled` itself. `Service.Titling` is the ship's `titling` field while it works.
-- `packaging/`: the Homebrew formula, the curl install script and the notices generator. `make release` builds the tarball, and `smoke-linux.sh` installs a built release on a throwaway Linux runner and drives its service.
+- `packaging/`: the Homebrew formula, the curl install script and the notices generator. `make release` builds the tarball (with `GOOS=windows`, the zips, packed by `packaging/makezip`), `install.ps1` is the Windows install script, and `smoke-linux.sh` installs a built release on a throwaway Linux runner and drives its service.
 - `e2e/`: server tests that run the real binary.
