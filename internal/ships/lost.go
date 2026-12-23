@@ -92,6 +92,7 @@ func (s *Service) removeLaunch(session string) {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be removed: %v\n", session, err)
 	}
 	delete(s.saveFailed, session)
+	s.keepDue.Store(true) // the record kept the ship's state, and no session event may follow
 	if s.drops == nil {
 		s.drops = map[string]int{}
 	}

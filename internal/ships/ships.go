@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
@@ -406,6 +407,8 @@ type Service struct {
 	saveFailed, forgetting map[string]bool
 	// drops counts, under recordsMu, each removal of a session's record, so a backfill read before one writes nothing.
 	drops map[string]int
+	// keepDue: a launch record has gone, or keep could not finish, so state is still to be pruned.
+	keepDue atomic.Bool
 	// unlogged holds the sessions whose lost `ended` failed to write.
 	unlogged sync.Map
 	// started is closed by markStarted; made on first use under mu.
@@ -796,8 +799,9 @@ func (s *Service) Run(ctx context.Context) {
 		s.sailOff(ctx, sailing)
 		s.advanceMessages() // after the steps that moor or finish a ship, which win over a message
 		s.advanceStalls()
-		if gone {
-			s.keep()
+		due := s.keepDue.Swap(false) // before keep reads the records, so one removed meanwhile is not missed
+		if (gone || due) && !s.keep() {
+			s.keepDue.Store(true)
 		}
 		if changed {
 			seen = s.broadcastSeen()
@@ -953,7 +957,8 @@ func (s *Service) find(session string) (sessionhost.Session, bool) {
 	return sessionhost.Session{}, false
 }
 
-func (s *Service) keep() {
+// keep says whether it pruned all it can: a lost server or a launch under way leaves some for later.
+func (s *Service) keep() bool {
 	s.mu.Lock()
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
@@ -962,7 +967,7 @@ func (s *Service) keep() {
 	rows, lost := s.Host.Snapshot()
 	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
-		return // a lost fleet's ships are only unlisted, not over
+		return false // a lost fleet's ships are only unlisted, not over
 	}
 	for _, sess := range rows {
 		live[sess.Name] = true
@@ -972,33 +977,31 @@ func (s *Service) keep() {
 	}
 	launched, err := moor.ListLaunches(s.Launcher.Home)
 	if err != nil {
-		return // which ships are lost is not known
+		return false // which ships are lost is not known
 	}
 	kept := maps.Clone(live)
 	for _, r := range launched { // a ship whose session is gone keeps its place
 		kept[r.Session] = true
 	}
 	s.State.Keep(kept)
-	if !busy {
-		s.keepShips(live, launches, all)
-	}
+	return !busy && s.keepShips(live, launches, all)
 }
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
-func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
+func (s *Service) keepShips(live map[string]bool, launches int, all bool) bool {
 	launched, err := moor.ListLaunches(s.Launcher.Home) // before the moored records, which take a ship over before its launch record goes
 	if err != nil {
-		return
+		return false
 	}
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
-		return
+		return false
 	}
 	ships := maps.Clone(live)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.launching > 0 || s.launches != launches {
-		return
+		return false
 	}
 	s.addUnlisted(ships, live, records, launched)
 	s.State.KeepShips(ships)
@@ -1008,6 +1011,7 @@ func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 		s.State.PruneBuildRecords(over, time.Now())
 	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
+	return true
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
