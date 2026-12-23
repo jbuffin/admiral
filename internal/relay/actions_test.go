@@ -114,6 +114,7 @@ var actionRoutes = []route{
 	{http.MethodPost, "ships/saltpaw/dismiss"},
 	{http.MethodPost, "ships/saltpaw/unfollow"},
 	{http.MethodPost, "ships/saltpaw/wake"},
+	{http.MethodPost, "ships/saltpaw/resume"},
 	{http.MethodPost, "ships/saltpaw/answer-review"},
 	{http.MethodPost, "ships/saltpaw/fix"},
 	{http.MethodPost, "ships/saltpaw/next"},
@@ -405,7 +406,7 @@ func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
 	t.Parallel()
 	slow := map[route]bool{}
 	for _, rest := range []string{"ships/saltpaw/commodore", "ships/saltpaw/answer-review", "ships/saltpaw/fix",
-		"ships/saltpaw/rereview", "ships/saltpaw/stop", "ships/saltpaw/return", "ships/saltpaw/wake", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard",
+		"ships/saltpaw/rereview", "ships/saltpaw/stop", "ships/saltpaw/return", "ships/saltpaw/wake", "ships/saltpaw/resume", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard",
 		"inbox/_admiral/n-1/launch", "inbox/_admiral/n-1/create", "inbox/_admiral/n-1/consolidation"} {
 		slow[route{http.MethodPost, rest}] = true
 	}

@@ -135,6 +135,11 @@ func noRollout() *Error {
 }
 
 // anchorLaunch is conversationAnchor, refusing a resume whose rollout went away since the check: it would start a new conversation.
+// CanResume says why req cannot resume its conversation, nil when it can.
+func (l *Launcher) CanResume(req Request) *Error {
+	return nil
+}
+
 func anchorLaunch(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string, lerr *Error) {
 	flags, pane = conversationAnchor(req, dock, now)
 	if req.Harness == "codex" && req.ResumeConversation != "" && len(flags) == 0 {

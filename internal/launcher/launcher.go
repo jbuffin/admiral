@@ -136,6 +136,8 @@ type Request struct {
 	Round   int    `json:"-"`
 	// ResumeConversation is the conversation id (Codex's thread id) the launch resumes in place of starting a new one.
 	ResumeConversation string `json:"-"`
+	// KeepShipFiles keeps what the ship of this name already wrote, for a relaunch of that same ship.
+	KeepShipFiles bool `json:"-"`
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
 	Prompt string `json:"-"`
 	// Bare makes Prompt the harness's prompt even when empty, with no skill invocation: a wake with no resume text.
@@ -276,6 +278,8 @@ const (
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
+	// CauseNoConversation refuses a resume whose conversation the harness no longer has.
+	CauseNoConversation = "no_conversation"
 	// CauseClosedURLs: the launch names a pull request or issue that is merged or closed.
 	CauseClosedURLs = "closed_urls"
 )

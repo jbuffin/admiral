@@ -85,8 +85,12 @@ type Ship struct {
 	// Routine is the routine:<id> key a routine's ship holds.
 	Routine string `json:"-"`
 	// Commitment is the commitment:<id> key a commitment's ship holds.
-	Commitment string  `json:"-"`
-	Status     string  `json:"status"`
+	Commitment string `json:"-"`
+	Status     string `json:"status"`
+	// Recover is what a lost ship offers: resume, fresh, or nothing but Dismiss.
+	Recover string `json:"recover,omitempty"`
+	// Resuming is set from a Resume until the harness starts its conversation.
+	Resuming   bool    `json:"-"`
 	LostAt     string  `json:"lost_at,omitempty"`
 	ExitCode   *int    `json:"exit_code"`
 	ExitSignal *string `json:"exit_signal"`
@@ -666,6 +670,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/dismiss", s.serveDismiss)
 	mux.HandleFunc("POST /api/ships/{session}/unfollow", s.serveUnfollow)
 	mux.HandleFunc("POST /api/ships/{session}/wake", s.serveWake)
+	mux.HandleFunc("POST /api/ships/{session}/resume", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNotImplemented) })
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)

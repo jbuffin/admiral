@@ -6,9 +6,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 // Each fleet's ships run on that fleet's own tmux server, so one server's death takes only its own ships (ADR 0070).
@@ -251,4 +254,39 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	if !spared() {
 		t.Error("a fleet ship was lost when the station came back")
 	}
+}
+
+func TestFleetServerDeath_AResumedShipComesBackUnderwayInItsConversation(t *testing.T) {
+	t.Parallel()
+	w, alpha, _ := twoFleetWorld(t)
+	argv := func() []string { return strings.Split(w.waitFile(alpha.Session, "argv"), "\x00") }
+	after := func(args []string, flag string) string {
+		if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
+			return args[i+1]
+		}
+		return ""
+	}
+	conversation := after(argv(), "--session-id")
+	if conversation == "" {
+		t.Fatalf("the first launch passed no --session-id: %q", argv())
+	}
+	cwd := strings.TrimSpace(w.waitFile(alpha.Session, "cwd"))
+	transcript := launcher.ConversationPath("claude", filepath.Join(w.userHom, ".claude"), cwd, conversation)
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.writeRaw(transcript, "{}\n", 0o600)
+
+	w.killServer(w.fleetSock("alpha"))
+	w.restart()
+	lost := w.waitShip(alpha.Session, "lost", func(s apiShip) bool { return s.Status == "lost" })
+	if !strings.Contains(lost.rawAll, `"recover":"resume"`) {
+		t.Errorf("the lost ship does not offer Resume: %s", lost.rawAll)
+	}
+
+	if code, body := send(t, http.MethodPost, w.shipURL(alpha.Session, "/resume"), nil); code != http.StatusCreated {
+		t.Fatalf("POST resume = %d %s, want 201: a lost ship cannot be resumed", code, body)
+	}
+	until(t, "the harness resuming its conversation", func() bool { return after(argv(), "--resume") == conversation })
+	w.waitShip(alpha.Session, "underway", func(s apiShip) bool { return s.Status == "underway" })
 }
