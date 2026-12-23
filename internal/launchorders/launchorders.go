@@ -505,7 +505,7 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	// Read once, so every answer to this request is judged against the same version.
 	latest := s.latest()
 	before := detectAnswer(dock, latest)
-	// Windows refuses a Commodore whose version can't be read, so Update stays open for it.
+	// An unreadable version may be too old to run on Windows, so Update stays open for it.
 	unreadable := computer.GOOS() == "windows" && before.State.State == commodore.StateUnknownVersion
 	if action == commodore.Update && !unreadable && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
 		writeJSON(w, http.StatusConflict, map[string]any{

@@ -124,13 +124,12 @@ func comparable(version, goos string) (string, bool) {
 }
 
 // Refusal is why goos can't run the looked-up Commodore, or "" when it can.
-// Windows also refuses a version it can't read; a Mac or Linux computer refuses nothing.
+// Windows refuses only a version it can read and that is too old; a Mac or Linux computer refuses nothing.
 func Refusal(c skillindex.Commodore, detected bool, goos string) string {
 	if goos != "windows" {
 		return ""
 	}
-	switch StateOf(c, detected, "", goos).State {
-	case StateOutdated, StateUnknownVersion:
+	if StateOf(c, detected, "", goos).State == StateOutdated {
 		return windowsRefusal
 	}
 	return ""
