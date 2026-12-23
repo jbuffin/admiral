@@ -1,6 +1,11 @@
 package moor
 
-import "time"
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"time"
+)
 
 // Boat is one crew boat a ship has or had.
 type Boat struct {
@@ -34,14 +39,35 @@ type LaunchRecord struct {
 	OwnSession bool     `json:"own_session"`
 	PromptKey  string   `json:"prompt_key,omitempty"`
 	LaunchPRs  []string `json:"launch_prs,omitempty"`
+	// By, PR, Stack and OnInstruction say what started the latest launch.
+	By            string `json:"by,omitempty"`
+	PR            string `json:"pr,omitempty"`
+	Stack         bool   `json:"stack,omitempty"`
+	OnInstruction bool   `json:"on_instruction,omitempty"`
 	// Unknown names the fields a record made from a running session could not learn.
 	Unknown []string  `json:"unknown,omitempty"`
 	Ended   bool      `json:"ended"`
 	LostAt  time.Time `json:"lost_at"`
 }
 
+func launchDir(home string) string { return filepath.Join(home, "launched") }
+
 // WriteLaunch replaces the ship's launch record.
-func WriteLaunch(home string, r LaunchRecord) error { return nil }
+func WriteLaunch(home string, r LaunchRecord) error { return writeJSON(launchDir(home), r.Name, r) }
 
 // ListLaunches reads every launch record.
-func ListLaunches(home string) ([]LaunchRecord, error) { return nil, nil }
+func ListLaunches(home string) ([]LaunchRecord, error) {
+	return readAll(launchDir(home), func(r LaunchRecord) string { return r.Name })
+}
+
+// RemoveLaunch removes the ship's launch record; one already gone is no error.
+func RemoveLaunch(home, name string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	err := os.Remove(filepath.Join(launchDir(home), name+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
+}

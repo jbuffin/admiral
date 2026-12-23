@@ -287,6 +287,10 @@ func refuse(status int, format string, a ...any) *Error {
 type Launched struct {
 	Session string
 	Options map[string]string // without the @admiral- prefix
+	// Socket and Conversation are where the session started and the conversation it opened or resumed, if known.
+	Socket, Conversation string
+	// Restricted, Event and Promoted say which profile the ship runs; OwnSession that its arguments chose the conversation.
+	Restricted, Event, Promoted, OwnSession bool
 }
 
 // Fleets is what a launch needs from the session host over the Fleet servers.
@@ -607,6 +611,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if lerr != nil {
 		return nil, lerr
 	}
+	conversation := ""
+	if len(sessionFlags) > 1 {
+		conversation = sessionFlags[1]
+	}
 	if req.Harness == "codex" && len(sessionFlags) > 0 {
 		// "resume <id>" is a subcommand, so it goes ahead of every flag.
 		argv = slices.Insert(argv, 1, sessionFlags[:2]...)
@@ -860,7 +868,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		return nil, err
 	}
 	launched = true
-	out := &Launched{Session: session, Options: map[string]string{}}
+	out := &Launched{Session: session, Options: map[string]string{}, Socket: sock, Conversation: conversation,
+		Restricted: restricted, Event: evented, Promoted: promoted,
+		OwnSession: choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs)}
 	for _, o := range opts {
 		out.Options[o[0]] = o[1]
 	}
@@ -1505,6 +1515,10 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 	for _, r := range moored {
 		shipNames[r.Name], sessions[r.Session] = true, true
 	}
+	launches, _ := moor.ListLaunches(l.Home)
+	for _, r := range launches {
+		shipNames[r.Name], sessions[r.Session] = true, true
+	}
 	var branches map[string]bool
 	if dir != "" {
 		branches = map[string]bool{}
@@ -1536,7 +1550,7 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 	return pickName(taken(shipNames, sessions, kept)), nil
 }
 
-// A kept inbox takes a name too, and so does a moored ship's record.
+// A kept inbox takes a name too, and so does a moored or launched ship's record.
 func taken(shipNames, sessions map[string]bool, kept func(session string) bool) func(name string) bool {
 	return func(n string) bool {
 		return shipNames[n] || sessions[Slug(n)] || (kept != nil && kept(Slug(n)))

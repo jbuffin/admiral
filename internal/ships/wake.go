@@ -324,6 +324,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		if err := s.setSessionOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(kept, ",")}); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
 		}
+		s.amendLaunch(got.Session, func(r *moor.LaunchRecord) { r.Reviewing = kept })
 	}
 	s.broadcast()
 	return got, nil

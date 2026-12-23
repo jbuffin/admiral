@@ -86,6 +86,7 @@ type Ship struct {
 	// Commitment is the commitment:<id> key a commitment's ship holds.
 	Commitment string  `json:"-"`
 	Status     string  `json:"status"`
+	LostAt     string  `json:"lost_at,omitempty"`
 	ExitCode   *int    `json:"exit_code"`
 	ExitSignal *string `json:"exit_signal"`
 	// StoppedBy is why Admiral ended the harness: wall_clock:<minutes>.
@@ -398,6 +399,9 @@ type Service struct {
 	open   map[string]*openState
 	// waking holds the moored ships with a wake under way, by session.
 	waking map[string]bool
+	// killing counts, by session, the kills under way; recordsMu makes each change of a launch record whole.
+	killing   map[string]int
+	recordsMu sync.Mutex
 	// roundLogged is each session's last round whose end is written, by launch and round, so a retried end writes none.
 	roundLogged map[string]string
 
@@ -588,7 +592,7 @@ func (s *Service) List() []Ship {
 			out = append(out, s.ship(sess))
 		}
 	}
-	return append(out, s.mooredShips(live)...)
+	return append(out, append(s.mooredShips(live), s.lostShips(live)...)...)
 }
 
 func (s *Service) message() any {
@@ -725,6 +729,9 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 		_ = s.Host.Sync(ctx)
+		s.backfillLaunches()
+		s.repairLost()
+		s.detectLost(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
 	case <-ctx.Done():
@@ -769,6 +776,8 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		s.clearLateRuleStops()
 		s.observe(ctx)
+		s.updateLaunches()
+		changed = s.detectLost(ctx) || changed
 		s.advanceReturns()
 		s.advanceScouts()
 		s.advanceHands()
@@ -953,7 +962,11 @@ func (s *Service) keep() {
 	for _, name := range s.Host.Unreadable() { // alive, only unreadable
 		live[name] = true
 	}
-	s.State.Keep(live)
+	kept := maps.Clone(live)
+	for _, r := range s.launchRecords() { // a ship whose session is gone keeps its place
+		kept[r.Session] = true
+	}
+	s.State.Keep(kept)
 	if !busy {
 		s.keepShips(live, launches, all)
 	}
@@ -961,6 +974,7 @@ func (s *Service) keep() {
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
 func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
+	launched := s.launchRecords() // before the moored records, which take a ship over before its launch record goes
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return
@@ -971,7 +985,7 @@ func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 	if s.launching > 0 || s.launches != launches {
 		return
 	}
-	s.addUnlisted(ships, live, records)
+	s.addUnlisted(ships, live, records, launched)
 	s.State.KeepShips(ships)
 	if all {
 		// An anchored ship is still listed and polled, so its record stays until its session goes.
@@ -1314,6 +1328,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
 	// Before the writes below: each saves the whole store, so none reaches disk without this record.
 	s.recordLaunch(got.Session, req, mark)
+	s.keepLaunch(req, got)
 	// Set on every launch, so a reused name inherits nothing.
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
@@ -1565,6 +1580,9 @@ func (s *Service) FleetOf(session string) (string, bool) {
 	if r, ok := s.mooredRecord(session); ok {
 		return r.Fleet, r.Fleet != ""
 	}
+	if r, ok := s.lostRecord(session); ok {
+		return r.Fleet, r.Fleet != ""
+	}
 	return "", false
 }
 
@@ -1584,7 +1602,10 @@ func (s *Service) Exists(session string) bool {
 	if _, ok := s.find(session); ok {
 		return true
 	}
-	_, ok := s.mooredRecord(session)
+	if _, ok := s.mooredRecord(session); ok {
+		return true
+	}
+	_, ok := s.lostRecord(session)
 	return ok
 }
 
@@ -1672,6 +1693,10 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
 	if _, ok := s.mooredRecord(session); ok {
 		s.endByRequest(w, r, session, "dismissed", "dismissed")
+		return
+	}
+	if rec, ok := s.lostRecord(session); ok {
+		s.dismissLost(w, r, rec)
 		return
 	}
 	// Not the request's context: a client that hangs up must not abandon the write.

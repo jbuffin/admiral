@@ -281,6 +281,7 @@ func endedAt(sess sessionhost.Session) time.Time {
 func (s *Service) queueEnded(e ending) {
 	sess, t, end, owner := e.sess, e.tally, e.end, e.owner
 	name := sess.Name
+	s.setLaunchEnded(name, true) // the record, not the log or the track, is what detection reads
 	var code, sig any
 	if sess.Signal != "" {
 		sig = signalName(sess.Signal)
@@ -368,7 +369,10 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	s.mu.Lock()
 	tr := s.tracks[name] // before the kill, so a pass can't prune it from under us
 	s.mu.Unlock()
+	defer s.holdKill(name)()
+	flagged := s.setLaunchEnded(name, true)
 	if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: name, Socket: sess.Socket}); err != nil {
+		s.setLaunchEnded(name, flagged)
 		if kept {
 			_ = s.State.DropInbox(name)
 		}
@@ -378,6 +382,7 @@ func (s *Service) killShip(ctx context.Context, name string, keepInbox bool) err
 	if !s.isRelaunching(name) {
 		s.undeliverMessages(name)
 	}
+	s.dropLaunch(name)
 	s.mu.Lock()
 	clean := marked
 	if tr != nil && tr.end != nil {

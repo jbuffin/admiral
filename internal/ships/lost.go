@@ -1,0 +1,360 @@
+package ships
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+// A launch record outlives its tmux session, so a ship that loses the session stays listed as lost.
+
+const lostReason = "lost"
+
+// recordsUnknown is what a running session cannot say about its own launch.
+var recordsUnknown = []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted"}
+
+func (s *Service) launchRecords() []moor.LaunchRecord {
+	recs, err := moor.ListLaunches(s.Launcher.Home)
+	if err != nil {
+		fmt.Fprintf(s.log(), "admiral: the launch records cannot be read: %v\n", err)
+	}
+	return recs
+}
+
+func (s *Service) launchRecord(session string) (moor.LaunchRecord, bool) {
+	recs := s.launchRecords()
+	if i := slices.IndexFunc(recs, func(r moor.LaunchRecord) bool { return r.Session == session }); i >= 0 {
+		return recs[i], true
+	}
+	return moor.LaunchRecord{}, false
+}
+
+func (s *Service) saveLaunch(r moor.LaunchRecord) {
+	if err := moor.WriteLaunch(s.Launcher.Home, r); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be written: %v\n", r.Name, err)
+	}
+}
+
+// amendLaunch changes the session's record, if it still has one, and writes it only when that changed it.
+func (s *Service) amendLaunch(session string, change func(*moor.LaunchRecord)) {
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	r, ok := s.launchRecord(session)
+	if !ok {
+		return
+	}
+	next := r
+	change(&next)
+	if !reflect.DeepEqual(r, next) {
+		s.saveLaunch(next)
+	}
+}
+
+func (s *Service) dropLaunch(session string) {
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	if r, ok := s.launchRecord(session); ok {
+		if err := moor.RemoveLaunch(s.Launcher.Home, r.Name); err != nil {
+			fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be removed: %v\n", r.Name, err)
+		}
+	}
+}
+
+// setLaunchEnded says whether the record was already flagged.
+func (s *Service) setLaunchEnded(session string, ended bool) (was bool) {
+	s.amendLaunch(session, func(r *moor.LaunchRecord) { was, r.Ended = r.Ended, ended })
+	return was
+}
+
+// sessionRecord is what a session's options say of its launch.
+func sessionRecord(session string, o map[string]string) moor.Record {
+	return moor.Record{Name: o["name"], Session: session, Fleet: o["fleet"], Harness: o["harness"], Model: o["model"],
+		Skill: moor.Skill{Kind: o["skill-kind"], Name: o["skill"]}, Checkout: o["dir"],
+		Source: o["source"], Panel: o["panel"], OrderID: o["order"], OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"],
+		URL: o["url"], Issues: splitIssues(o["issues"]), Title: o["title"], Link: o["link"],
+		Round: roundOf(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"],
+		Launched: o["launched"], FirstLaunched: firstLaunched(o), Resources: splitResources(o["resources"])}
+}
+
+// keepLaunch writes a launch's record from what was asked and what started, never from what the ship can rewrite.
+func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched) {
+	r := moor.LaunchRecord{Record: sessionRecord(got.Session, got.Options), Dir: got.Options["dir"], Socket: got.Socket,
+		Conversation: got.Conversation, Effort: req.Effort, ExtraArgs: req.ExtraArgs, LaunchText: req.Text, Note: req.Note,
+		Autopilot: req.Autopilot, Scout: req.Scout, Context: req.Context, Crew: req.Crew, Member: req.Member, Drafting: req.Drafting,
+		Restricted: got.Restricted, Event: got.Event, Promoted: got.Promoted, OwnSession: got.OwnSession,
+		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, Stack: req.Stack, OnInstruction: req.OnInstruction}
+	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	s.saveLaunch(r)
+}
+
+// backfillLaunches records the running ships that have none.
+func (s *Service) backfillLaunches() {
+	sessions, _ := s.Host.Snapshot()
+	for _, sess := range sessions {
+		if !sess.IsShip() || sess.Options["name"] == "" {
+			continue
+		}
+		o := sess.Options
+		if _, moored := s.mooredRecord(sess.Name); moored && sess.PaneDead {
+			continue
+		}
+		r := moor.LaunchRecord{Record: sessionRecord(sess.Name, o), Dir: o["dir"], Socket: sess.Socket,
+			Autopilot: o[sessionhost.OptAutopilot] != "", Scout: o["scout"] != "", Drafting: o["drafting"] != "",
+			PromptKey: o["prompt-key"], Ended: sess.PaneDead, Unknown: slices.Clone(recordsUnknown)}
+		r.PRs, r.LaunchPRs, r.AutoMerge = splitResources(o["prs"]), splitResources(o["launch-prs"]), s.State.AutoMerge(sess.Name)
+		if _, _, id, ok := s.conversationBinding(sess, o["harness"]); ok {
+			r.Conversation = id
+		}
+		s.recordsMu.Lock()
+		if _, ok := s.launchRecord(sess.Name); !ok {
+			s.saveLaunch(r)
+		}
+		s.recordsMu.Unlock()
+	}
+}
+
+// updateLaunches copies what a running ship changes onto its record.
+func (s *Service) updateLaunches() {
+	now := time.Now()
+	sessions, _ := s.Host.Snapshot()
+	recorded := map[string]bool{}
+	for _, r := range s.launchRecords() {
+		recorded[r.Session] = true
+	}
+	for _, sess := range sessions {
+		if !sess.IsShip() || !recorded[sess.Name] || s.isKilling(sess.Name) {
+			continue
+		}
+		o, state, reason := sess.Options, status(sess, now), ""
+		if state == StatusNeedsYou {
+			reason = reasonOf(sess)
+		}
+		conversation := ""
+		if o["harness"] == "codex" {
+			_, _, conversation, _ = s.conversationBinding(sess, "codex")
+		}
+		s.amendLaunch(sess.Name, func(r *moor.LaunchRecord) {
+			if r.Launched != o["launched"] { // a newer launch's record is on its way
+				return
+			}
+			r.Status, r.Reason, r.Ended, r.LostAt = state, reason, sess.PaneDead, time.Time{}
+			r.Title, r.Link = o["title"], o["link"]
+			boats := slices.Clone(r.CrewBoats)
+			for _, c := range sess.Crew {
+				if b := (moor.Boat{Name: c.Name, Role: c.Role}); !slices.Contains(boats, b) {
+					boats = append(boats, b)
+				}
+			}
+			r.CrewBoats = boats
+			if conversation != "" {
+				r.Conversation = conversation
+			}
+		})
+	}
+}
+
+// moving says Admiral is between sessions with the ship, so a missing one means nothing.
+func (s *Service) moving(session string) bool {
+	if _, ok := s.hands.Load(session); ok {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, unseen := s.unseen[session]
+	tr := s.tracks[session]
+	return s.launching > 0 || unseen || s.waking[session] || s.relaunching[session] || s.settling[session] ||
+		s.killing[session] > 0 || (tr != nil && tr.end != nil)
+}
+
+// holdKill keeps a ship Admiral is killing from reading as lost, until the returned func.
+func (s *Service) holdKill(session string) func() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.killing == nil {
+		s.killing = map[string]int{}
+	}
+	s.killing[session]++
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.killing[session]--; s.killing[session] == 0 {
+			delete(s.killing, session)
+		}
+	}
+}
+
+func (s *Service) isKilling(session string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.killing[session] > 0
+}
+
+// listedSessions is every session the host lists, readable or not, and the servers it has lost.
+func (s *Service) listedSessions() (listed, lost map[string]bool) {
+	rows, lost := s.Host.Snapshot()
+	listed = map[string]bool{}
+	for _, sess := range rows {
+		listed[sess.Name] = true
+	}
+	for _, name := range s.Host.Unreadable() {
+		listed[name] = true
+	}
+	return listed, lost
+}
+
+// serverRead says the record's tmux server has been read; a socket that is no longer its fleet's waits for them all.
+func (s *Service) serverRead(r moor.LaunchRecord) bool {
+	if sock, err := s.Launcher.FleetServer(r.Fleet); err == nil && sock == r.Socket {
+		return s.Host.ReadFor(r.Fleet)
+	}
+	return s.Host.ReadAll()
+}
+
+// detectLost marks each recorded ship whose session is gone though its server can be read, and says it changed one.
+func (s *Service) detectLost(ctx context.Context) (changed bool) {
+	listed, lost := s.listedSessions()
+	for _, r := range s.launchRecords() {
+		if !r.LostAt.IsZero() || r.Socket == "" || listed[r.Session] || lost[r.Socket] || s.moving(r.Session) || !s.serverRead(r) {
+			continue
+		}
+		check, cancel := context.WithTimeout(ctx, 5*time.Second)
+		has, err := sessionhost.OpenAt(s.Launcher.Tmux, r.Socket).HasSession(check, r.Session)
+		cancel()
+		if err != nil || has {
+			continue
+		}
+		changed = s.lose(r) || changed
+	}
+	return changed
+}
+
+// lose takes a ship whose session went: an ended or moored one just goes, any other is now lost.
+func (s *Service) lose(seen moor.LaunchRecord) bool {
+	if _, moored := s.mooredRecord(seen.Session); moored {
+		s.dropLaunch(seen.Session)
+		return true
+	}
+	s.recordsMu.Lock()
+	r, ok := s.launchRecord(seen.Session)
+	if !ok || r.Launched != seen.Launched || !r.LostAt.IsZero() || s.moving(r.Session) {
+		s.recordsMu.Unlock()
+		return false
+	}
+	if r.Ended {
+		s.recordsMu.Unlock()
+		s.forgetLost(r)
+		return true
+	}
+	// Whole seconds, as the log writes them, so a restart can tell the line is there.
+	r.LostAt = time.Now().UTC().Truncate(time.Second)
+	s.saveLaunch(r)
+	s.recordsMu.Unlock()
+	s.recordLoss(r)
+	return true
+}
+
+// recordLoss is the loss's `ended`: nothing exited, so it has no exit code, signal or result.
+func (s *Service) recordLoss(r moor.LaunchRecord) {
+	s.record(outcomes.Record{Ship: r.Session, Event: "ended", At: r.LostAt,
+		Fields: map[string]any{"reason": lostReason, "launched": r.Launched}}, nil)
+}
+
+// repairLost logs the losses a stop of Admiral cut off between the mark and the log.
+func (s *Service) repairLost() {
+	if s.Outcomes == nil {
+		return
+	}
+	for _, r := range s.launchRecords() {
+		at := r.LostAt.UTC().Format(time.RFC3339)
+		if !r.LostAt.IsZero() && !s.Outcomes.Logged(r.LostAt, func(l map[string]any) bool {
+			return l["ship"] == r.Session && l["event"] == "ended" && l["reason"] == lostReason && l["launched"] == r.Launched && l["ts"] == at
+		}) {
+			s.recordLoss(r)
+		}
+	}
+}
+
+// forgetLost frees what a ship with no session still holds: its files, its name and its following.
+func (s *Service) forgetLost(r moor.LaunchRecord) {
+	s.undeliverMessages(r.Session)
+	// Before the record goes, which is what keeps the name from a new launch.
+	if home, err := filepath.Abs(s.Launcher.Home); err == nil {
+		if _, kept := s.State.KeptInbox(r.Session); !kept {
+			launcher.RemoveShipFiles(home, r.Session)
+		}
+	}
+	s.dropLaunch(r.Session)
+	s.removeWake(r.Name)
+}
+
+// lostRecord is the lost ship with this session.
+func (s *Service) lostRecord(session string) (moor.LaunchRecord, bool) {
+	r, ok := s.launchRecord(session)
+	if !ok || r.LostAt.IsZero() {
+		return moor.LaunchRecord{}, false
+	}
+	if _, live := s.find(session); live {
+		return moor.LaunchRecord{}, false
+	}
+	if _, moored := s.mooredRecord(session); moored {
+		return moor.LaunchRecord{}, false
+	}
+	return r, true
+}
+
+func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.LaunchRecord) {
+	// Not the request's context: a client that hangs up must not abandon the write.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s.forgetLost(rec)
+	s.record(outcomes.Record{Ship: rec.Session, Event: "dismissed", Fields: withVia(nil, viaOf(r))}, nil)
+	_ = s.Host.Sync(ctx)
+	s.keep()
+	s.broadcast()
+	s.tellEnded(rec.Session, "")
+	writeJSON(w, http.StatusOK, map[string]any{"dismissed": rec.Session})
+}
+
+// lostShips lists the lost ships that no session or mooring lists.
+func (s *Service) lostShips(live map[string]bool) []Ship {
+	listed := maps.Clone(live)
+	var out []Ship
+	cfg := s.Launcher.Config()
+	for _, r := range s.launchRecords() {
+		if _, moored := s.mooredRecord(r.Session); moored || listed[r.Session] || r.LostAt.IsZero() {
+			continue
+		}
+		sh := Ship{Session: r.Session, Name: r.Name, Fleet: r.Fleet, Harness: r.Harness, Dir: r.Checkout,
+			Repo: filepath.Base(r.Checkout), Status: StatusLost, LostAt: r.LostAt.UTC().Format(time.RFC3339),
+			Station: s.StationID, Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet,
+			URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Scout: r.Scout, PromptKey: r.PromptKey,
+			Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), SkillKind: r.Skill.Kind, AutoMerge: r.AutoMerge,
+			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}
+		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, r.Session)
+		sh.OriginRepo = s.originRepo(CheckoutOf(sh))
+		if f, ok := cfg.Fleet(r.Fleet); ok {
+			sh.FleetName, sh.FleetColor = f.Name, f.Color
+		}
+		if r.Skill.Name != "" {
+			name := r.Skill.Name
+			sh.Skill = &name
+		}
+		if p, ok := s.State.Position(r.Session); ok {
+			sh.Position = &p
+		}
+		out = append(out, sh)
+	}
+	return out
+}

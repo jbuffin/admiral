@@ -122,6 +122,7 @@ func (s *Service) moorVia(ctx context.Context, sess sessionhost.Session, prs []s
 		e.keepMoored()
 	}
 	s.setMoored(rec)
+	s.dropLaunch(name) // the moored record holds the name from here
 	s.record(outcomes.Record{Ship: name, Event: "moored", Fields: withVia(map[string]any{"prs": prs}, via)}, nil)
 	s.endRound(sess, "moored")
 	return true

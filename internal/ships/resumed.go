@@ -102,10 +102,15 @@ func shareRepo(a, b []string) bool {
 	})
 }
 
-// addUnlisted adds to ships those with no session that are not over: moored, waking, relaunching or just launched; the caller holds mu.
-func (s *Service) addUnlisted(ships, listed map[string]bool, records []moor.Record) {
+// addUnlisted adds to ships those with no session that are not over: moored, lost, waking, relaunching or just launched; the caller holds mu.
+func (s *Service) addUnlisted(ships, listed map[string]bool, records []moor.Record, launched []moor.LaunchRecord) {
 	for _, r := range records {
 		ships[r.Session] = true
+	}
+	for _, r := range launched {
+		if !listed[r.Session] { // an anchored ship has a record too, and its session says it is over
+			ships[r.Session] = true
+		}
 	}
 	for session := range s.waking {
 		ships[session] = true
@@ -143,6 +148,10 @@ func (s *Service) afloat() (afloatShips, bool) {
 	if busy || len(lost) > 0 || !all {
 		return afloatShips{}, false
 	}
+	launched, err := moor.ListLaunches(s.Launcher.Home) // before the moored records, as in keepShips
+	if err != nil {
+		return afloatShips{}, false
+	}
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return afloatShips{}, false
@@ -162,7 +171,7 @@ func (s *Service) afloat() (afloatShips, bool) {
 	if s.launching > 0 || s.launches != launches {
 		return afloatShips{}, false
 	}
-	s.addUnlisted(ships, listed, records)
+	s.addUnlisted(ships, listed, records, launched)
 	return afloatShips{ships, records}, true
 }
 
