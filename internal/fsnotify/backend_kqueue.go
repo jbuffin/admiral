@@ -24,6 +24,12 @@ type kqueue struct {
 	closepipe [2]int // Pipe used for closing kq.
 	watches   *watches
 
+	// updates holds a change to the watches together from the state it reads to the state it records.
+	updates sync.Mutex
+
+	// afterReadFlags lets a test act as the Add that lands while the reader is renewing a subdirectory's watch.
+	afterReadFlags func(path string)
+
 	// afterClose lets a test act as the Add that is handed a just-closed descriptor.
 	afterClose func(fd int)
 }
@@ -270,6 +276,8 @@ func (w *kqueue) AddWith(name string, opts ...addOpt) error {
 		return fmt.Errorf("%w: %s", xErrUnsupported, with.op)
 	}
 
+	w.updates.Lock()
+	defer w.updates.Unlock()
 	_, err := w.addWatch(name, noteAllEvents, false)
 	if err != nil {
 		return err
@@ -283,9 +291,12 @@ func (w *kqueue) Remove(name string) error {
 		fmt.Fprintf(os.Stderr, "FSNOTIFY_DEBUG: %s  Remove(%q)\n",
 			time.Now().Format("15:04:05.000000000"), name)
 	}
+	w.updates.Lock()
+	defer w.updates.Unlock()
 	return w.remove(name, true)
 }
 
+// The caller of remove holds updates.
 func (w *kqueue) remove(name string, unwatchFiles bool) error {
 	if w.isClosed() {
 		return nil
@@ -316,7 +327,7 @@ func (w *kqueue) remove(name string, unwatchFiles bool) error {
 			// Since these are internal, not much sense in propagating error to
 			// the user, as that will just confuse them with an error about a
 			// path they did not explicitly watch themselves.
-			w.Remove(name)
+			w.remove(name, true)
 		}
 	}
 	return nil
@@ -333,7 +344,7 @@ func (w *kqueue) WatchList() []string {
 const noteAllEvents = unix.NOTE_DELETE | unix.NOTE_WRITE | unix.NOTE_ATTRIB | unix.NOTE_RENAME
 
 // addWatch adds name to the watched file set; the flags are interpreted as
-// described in kevent(2).
+// described in kevent(2). The caller holds updates.
 //
 // Returns the real path to the file which was added, with symlinks resolved.
 func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, error) {
@@ -344,6 +355,13 @@ func (w *kqueue) addWatch(name string, flags uint32, listDir bool) (string, erro
 	name = filepath.Clean(name)
 
 	info, alreadyWatching := w.watches.byPath(name)
+	// Not for the reader's own renewals: closing the old descriptor would discard its pending removal event.
+	if alreadyWatching && !listDir && !sameFile(info.wd, name) {
+		if err := w.remove(name, true); err != nil {
+			return "", err
+		}
+		info, alreadyWatching = watch{}, false
+	}
 	if !alreadyWatching {
 		fi, err := os.Lstat(name)
 		if err != nil {
@@ -492,8 +510,7 @@ func (w *kqueue) readEvents() {
 			event := w.newEvent(path.name, path.linkName, mask)
 
 			if event.Has(Rename) || event.Has(Remove) {
-				w.remove(event.Name, false)
-				w.watches.markSeen(event.Name, false)
+				w.forgetGone(event.Name)
 			}
 
 			if path.isDir && event.Has(Write) && !event.Has(Remove) {
@@ -541,6 +558,25 @@ func (w *kqueue) readEvents() {
 			}
 		}
 	}
+}
+
+// forgetGone drops the watch of a path that an event says was removed or renamed, unless the event is stale: the
+// watch now on the path is of what is there.
+func (w *kqueue) forgetGone(name string) {
+	w.updates.Lock()
+	defer w.updates.Unlock()
+	if info, ok := w.watches.byPath(filepath.Clean(name)); ok && sameFile(info.wd, name) {
+		return
+	}
+	w.remove(name, false)
+	w.watches.markSeen(name, false)
+}
+
+// sameFile compares the files themselves, since a reopened path is often handed its old descriptor number.
+func sameFile(fd int, path string) bool {
+	var open, named unix.Stat_t
+	return unix.Fstat(fd, &open) == nil && unix.Lstat(path, &named) == nil &&
+		open.Dev == named.Dev && open.Ino == named.Ino
 }
 
 // newEvent returns an platform-independent Event based on kqueue Fflags.
@@ -652,6 +688,9 @@ func (w *kqueue) sendCreateIfNew(path string, fi os.FileInfo) error {
 		}
 	}
 
+	w.updates.Lock()
+	defer w.updates.Unlock()
+
 	// Like watchDirectoryFiles, but without doing another ReadDir.
 	path, err := w.internalWatch(path, fi)
 	if err != nil {
@@ -666,6 +705,9 @@ func (w *kqueue) internalWatch(name string, fi os.FileInfo) (string, error) {
 		// mimic Linux providing delete events for subdirectories, but preserve
 		// the flags used if currently watching subdirectory
 		info, _ := w.watches.byPath(name)
+		if w.afterReadFlags != nil {
+			w.afterReadFlags(name)
+		}
 		return w.addWatch(name, info.dirFlags|unix.NOTE_DELETE|unix.NOTE_RENAME, true)
 	}
 
