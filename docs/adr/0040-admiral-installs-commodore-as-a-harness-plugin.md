@@ -1,6 +1,6 @@
 # 40. Admiral installs Commodore as a harness plugin
 
-Status: accepted, amended 2026-12-03 for Windows (a separate Windows minimum, below which Commodore is disabled), amended by [ADR 0069](0069-the-commodore-sheet-fixes-what-it-finds.md) (a loose copy is moved into a backup and switched to the harness plugin, and AdmiralBot may fix its fleet's Commodore), amended 2026-12-15 (Admiral compares each plugin install with the latest version and offers Update)
+Status: accepted, amended 2026-12-03 for Windows (a separate Windows minimum, below which Commodore is disabled), amended by [ADR 0069](0069-the-commodore-sheet-fixes-what-it-finds.md) (a loose copy is moved into a backup and switched to the harness plugin, and AdmiralBot may fix its fleet's Commodore), amended 2026-12-15 (Admiral compares each plugin install with the latest version and offers Update), amended 2026-12-23 (the Windows minimum is 3.10.0, and every harness may lead Commodore there from it)
 
 ## Context
 
@@ -37,3 +37,5 @@ Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issue
 Amended 2026-12-09 ([ADR 0069](0069-the-commodore-sheet-fixes-what-it-finds.md)): Admiral still deletes nothing, but a switch the engineer or AdmiralBot starts moves a loose copy of the package's skills into a backup under `$ADMIRAL_HOME` and installs the harness plugin. AdmiralBot may install, update or switch its own fleet's Commodore on the engineer's instruction; routines and ships still can't. Copilot also reads `~/.agents/skills`, not only Codex.
 
 Amended 2026-12-15: Admiral no longer leaves updates to the harness. A newer version than the installed one raises an offer to update, and Update refreshes the marketplace before updating the plugin.
+
+Amended 2026-12-23: the Windows minimum is 3.10.0, and from it Claude, Codex and Copilot ships may all lead Commodore on Windows; this replaces the 2026-12-03 rule that only a Claude ship does. Below it the refusal is the same on every harness. A Commodore whose version Admiral can't read is refused on Windows too, and Update runs for it. Requiring Python on Windows for Commodore is separate work ([#1256](https://github.com/jbuffin/admiral/issues/1256)).
