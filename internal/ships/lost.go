@@ -453,6 +453,7 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if sess, live := s.find(rec.Session); live && leftover(rec, sess) { // a failed Resume's session goes first, or the ship is kept
+		defer s.holdKill(rec.Session)() // until the record is gone
 		if err := s.closeFailedResume(ctx, sess); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return

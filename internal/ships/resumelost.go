@@ -2,6 +2,7 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -350,16 +351,28 @@ func (s *Service) failResume(ctx context.Context, sess sessionhost.Session) {
 	}
 }
 
-// closeFailedResume kills by pane id, which tmux never reuses, so a late pass cannot reach a relaunched ship's session.
+// closeFailedResume kills by pane id, which a live tmux server never reuses, so a late pass cannot reach a relaunched ship.
 func (s *Service) closeFailedResume(ctx context.Context, sess sessionhost.Session) error {
 	defer s.holdKill(sess.Name)()
-	err := s.Host.KillTarget(ctx, sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID)))
-	_ = s.Host.Sync(ctx)
-	// A pane someone split off keeps the session, and its name, alive.
-	if live, ok := s.find(sess.Name); err == nil && ok && live.Options["launched"] == sess.Options["launched"] {
-		err = s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
+	kill := func(t sessionhost.Target) (gone bool, err error) {
+		err = s.Host.KillTarget(ctx, t)
 		_ = s.Host.Sync(ctx)
+		if errors.Is(err, sessionhost.ErrPaneGone) || errors.Is(err, sessionhost.ErrNoSession) {
+			return true, nil
+		}
+		return false, err
 	}
+	if sess.PaneID != "" {
+		// Gone already: whatever holds the name now is not ours to kill, as launch stamps tell only seconds apart.
+		if gone, err := kill(sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID))); gone || err != nil {
+			return err
+		}
+		// A pane someone split off keeps the session, and its name, alive.
+		if live, ok := s.find(sess.Name); !ok || live.Options["launched"] != sess.Options["launched"] {
+			return nil
+		}
+	}
+	_, err := kill(sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
 	return err
 }
 

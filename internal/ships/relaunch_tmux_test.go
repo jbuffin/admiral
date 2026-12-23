@@ -821,13 +821,10 @@ func TestARelaunchIsNotKilledByAPassStillClosingTheFailedResume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	early := r.post(t, "/api/ships/"+sh.Session+"/relaunch")
+	r.mustRelaunch(t, sh.Session, 3)
 	release()
 	<-done
 
-	if early.Code != http.StatusCreated {
-		r.mustRelaunch(t, sh.Session, 3)
-	}
 	r.wantRunningPastTwoPasses(t, sh, pass)
 }
 
