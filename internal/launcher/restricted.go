@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/neutralgit"
@@ -91,8 +92,11 @@ func InstallGitGuard(home string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
+	// A process forked while this file is open for writing inherits it, and running the guard then fails as busy.
+	syscall.ForkLock.RLock()
 	tmp, err := os.CreateTemp(dir, ".git.*")
 	if err != nil {
+		syscall.ForkLock.RUnlock()
 		return "", err
 	}
 	defer os.Remove(tmp.Name())
@@ -100,6 +104,7 @@ func InstallGitGuard(home string) (string, error) {
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
 	}
+	syscall.ForkLock.RUnlock()
 	if err == nil {
 		err = os.Chmod(tmp.Name(), 0o755)
 	}

@@ -167,7 +167,7 @@ func TestARelaunchWritesTheSandboxExcludeOnLinuxAndGivesOnlyTheShipsGitTheFile(t
 	t.Parallel()
 	p := newPinRig(t, nil)
 	commitRepo(t, p.work)
-	p.l.goos = "linux"
+	p.l.GOOS = "linux"
 	clone, err := GitCheckouts{GOOS: "linux"}.Make(p.home, "kelpie", p.work)
 	if err != nil {
 		t.Fatal(err)
@@ -194,7 +194,7 @@ func TestARelaunchOffLinuxGivesTheShipNoExcludesFile(t *testing.T) {
 	t.Parallel()
 	p := newPinRig(t, nil)
 	commitRepo(t, p.work)
-	p.l.goos = "darwin"
+	p.l.GOOS = "darwin"
 	clone, err := GitCheckouts{GOOS: "linux"}.Make(p.home, "kelpie", p.work)
 	if err != nil {
 		t.Fatal(err)

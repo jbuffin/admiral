@@ -16,7 +16,7 @@ import (
 const runCrewName = "run-crew"
 
 // CheckPins refuses the pins that need no disk to judge: any pin off a Commodore launch, a bad name, a repeat.
-func CheckPins(skillKind string, names []string) *Error {
+func CheckPins(goos, skillKind string, names []string) *Error {
 	if len(names) == 0 {
 		return nil
 	}
@@ -32,6 +32,9 @@ func CheckPins(skillKind string, names []string) *Error {
 			return refuse(http.StatusBadRequest, "crew member %q is pinned twice", n)
 		}
 		seen[n] = true
+		if lerr := deviceNameRefusal(goos, n); lerr != nil {
+			return lerr
+		}
 	}
 	return nil
 }
