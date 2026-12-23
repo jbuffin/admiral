@@ -112,10 +112,12 @@ function useStationUpdate(station: StationStatus, listed: number, onResult: OnRe
     }
     if (!upgrade?.ok) return;
     if (upgrade.data.state === 'idle') {
-      // A job is idle while its station restarts, and one that can't say its version may be restarting.
-      if (!update.ok || restarting.current) return;
+      // A job is idle while its station restarts.
+      if (restarting.current) return;
       if (mine.current) setLost(true);
       mine.current = false;
+      // One that can't say its version may be restarting, so what it updated from is kept.
+      if (!update.ok) return;
       from.current = '';
     }
     take(upgrade.data);
@@ -230,7 +232,7 @@ export function StationUpdate({ station, host, listed, onResult }: Props & { hos
   const { name } = station;
   const steps = safeSteps(info);
   const open = host ? <Button label={`Open ${name}`} href={`https://${host}/`} external /> : null;
-  const stopped = lost && info?.update_available ? `The update on ${name} stopped before it finished.` : '';
+  const stopped = lost && job?.state === 'idle' && info?.update_available ? `The update on ${name} stopped before it finished.` : '';
   const failed = refused || stopped || (job?.state === 'failed' || job?.kind === 'restart_failed' ? job.error : '');
 
   const body = () => {

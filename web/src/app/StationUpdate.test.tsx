@@ -492,16 +492,28 @@ test('an update the station lost is said so, and a later upgrade from elsewhere 
   expect(posts()).toEqual([`POST ${UPGRADE}`]);
 });
 
-test('an idle job from a station that cannot say its version does not end the update', async () => {
+const idleWithNoVersion = async () => {
   await open();
   await startUpdate();
   routes[`GET ${UPDATE}`] = ok({ error: 'unreachable' }, 502);
   job({ state: 'idle' });
   await tick(3_000);
   expect(said()).toContain('Updating Dock with Homebrew…');
+  expect(alerts()).toEqual([]);
+};
+
+test('an idle job from a station that cannot say its version ends this page’s claim on the restart', async () => {
+  await idleWithNoVersion();
   info(available);
   job({ state: 'succeeded' });
-  await until(() => calls(`POST ${RESTART}`).length > 0);
+  await until(() => button('Restart Admiral') !== null);
+  expect(posts()).toEqual([`POST ${UPGRADE}`]);
+});
+
+test('a station that answers on the new version after such an idle job reads as updated', async () => {
+  await idleWithNoVersion();
+  info(restarted);
+  await until(() => said().includes('Updated to 0.44.0'));
 });
 
 test('a read begun before the upgrade was accepted does not end the update', async () => {
