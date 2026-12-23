@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // ChatCodexHome is a fleet's Codex chat's own CODEX_HOME: it holds the link to the engineer's auth.json and what Codex writes.
@@ -85,7 +86,7 @@ func LinkCodexLogin(root *os.Root, rel, target string) error {
 	if err := root.Symlink(target, tmp); err != nil {
 		return err
 	}
-	if err := root.Rename(tmp, rel); err != nil {
+	if err := savefile.RenameIn(root, tmp, rel, nil); err != nil {
 		_ = root.Remove(tmp)
 		return err
 	}

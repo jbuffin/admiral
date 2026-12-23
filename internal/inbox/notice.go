@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // AdmiralSession is a pseudo-session for Admiral's own notices, the way `_chat` is the chat's.
@@ -61,19 +63,7 @@ func writeNotice(home string, now time.Time, title, body string, entries ...Noti
 	if err != nil {
 		return "", err
 	}
-	tmp, err := os.CreateTemp(dir, ".notice-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name()) // no-op after the rename
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := savefile.Write(path, b, savefile.Options{}); err != nil {
 		return "", err
 	}
 	written = true
