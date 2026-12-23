@@ -59,6 +59,17 @@ function FoldedTools({ calls, durationMs }: { calls: Item[]; durationMs: number 
 }
 
 function Message({ item, timed }: { item: Item; timed: boolean }) {
+  if (item.kind === 'user' && item.from === 'admiralbot')
+    return (
+      <div class="msg from-admiralbot">
+        <div class="from-head">
+          <img src="/favicon.svg" alt="" width="20" height="20" />
+          <span>AdmiralBot</span>
+        </div>
+        <MarkdownView src={item.text ?? ''} variant="restricted" />
+        {timed ? <MessageTime at={item.at} /> : null}
+      </div>
+    );
   if (item.kind === 'user')
     return (
       <div class="msg user">
@@ -272,7 +283,7 @@ function ConversationBody({ conv, harness, why, anchored = false, working, noneT
   if (conv.state === 'gone') return <Card title="Conversation no longer available" />;
 
   const blocks = blocksOf(conv.items);
-  const timed = timedBubbles(blocks, (b) => (b.kind === 'item' && (b.item.kind === 'user' || b.item.kind === 'assistant') ? { sender: b.item.kind, at: b.item.at } : null));
+  const timed = timedBubbles(blocks, (b) => (b.kind === 'item' && (b.item.kind === 'user' || b.item.kind === 'assistant') ? { sender: b.item.from ?? b.item.kind, at: b.item.at } : null));
   return (
     <div
       class="convo"

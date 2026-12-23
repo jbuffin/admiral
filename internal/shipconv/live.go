@@ -297,10 +297,11 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 	s.recordThread(o, conn)
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
+	history := s.markBotMessages(o.session, o.crew, live.Items()) // reads records, so before the lock
 	s.mu.Lock()
 	o.live, o.conn = live, conn
 	// A view that was on the rollout, or on another thread, starts over from the server's history.
-	s.sendLocked(o, map[string]any{"items": live.Items(), "reset": true})
+	s.sendLocked(o, map[string]any{"items": history, "reset": true})
 	if w := s.watches[o.key()]; w != nil {
 		w.wasLive = true
 	}
@@ -337,10 +338,14 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 			return true
 		}
 		s.mu.Lock()
-		if items := live.Apply(frame); len(items) > 0 {
-			s.sendLocked(o, map[string]any{"items": items})
-		}
+		items := live.Apply(frame)
 		s.mu.Unlock()
+		if len(items) > 0 {
+			items = s.markBotMessages(o.session, o.crew, items) // reads records, so outside the lock
+			s.mu.Lock()
+			s.sendLocked(o, map[string]any{"items": items})
+			s.mu.Unlock()
+		}
 		s.signal(o, live)
 	}
 }
