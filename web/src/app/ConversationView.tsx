@@ -58,25 +58,38 @@ function FoldedTools({ calls, durationMs }: { calls: Item[]; durationMs: number 
   );
 }
 
-function Message({ item, timed }: { item: Item; timed: boolean }) {
-  if (item.kind === 'user' && item.from === 'admiralbot')
+// One stretch of what the ship was given: AdmiralBot's words in its card, anyone else's in a bubble.
+function Prompted({ text, from, at }: { text: string; from?: Item['from']; at?: string }) {
+  if (from === 'admiralbot')
     return (
       <div class="msg from-admiralbot">
         <div class="from-head">
           <img src="/favicon.svg" alt="" width="20" height="20" />
           <span>AdmiralBot</span>
         </div>
-        <MarkdownView src={item.text ?? ''} variant="restricted" />
-        {timed ? <MessageTime at={item.at} /> : null}
+        <MarkdownView src={text} variant="restricted" />
+        {at === undefined ? null : <MessageTime at={at} />}
       </div>
     );
-  if (item.kind === 'user')
+  return (
+    <div class="msg user">
+      <span class="msg-text">{text}</span>
+      {at === undefined ? null : <MessageTime at={at} />}
+    </div>
+  );
+}
+
+function Message({ item, timed }: { item: Item; timed: boolean }) {
+  if (item.kind === 'user') {
+    const parts = item.parts ?? [{ text: item.text ?? '', from: item.from }];
     return (
-      <div class="msg user">
-        <span class="msg-text">{item.text}</span>
-        {timed ? <MessageTime at={item.at} /> : null}
-      </div>
+      <>
+        {parts.map((p, i) => (
+          <Prompted key={i} text={p.text} from={p.from} at={timed && i === parts.length - 1 ? item.at : undefined} />
+        ))}
+      </>
     );
+  }
   if (item.kind === 'assistant')
     return (
       <div class="msg assistant">

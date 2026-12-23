@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -67,7 +68,7 @@ func (s *Service) RunMoored(ctx context.Context) {
 }
 
 // PollMoored runs one pass: one batched query per fleet's client for every moored ship's PRs and the PRs live ships carry,
-// and a second one, only when a live ship has candidates to judge, so a candidate that fails cannot stale the first.
+// a second when a live ship has candidates to judge and a third when one may inherit PRs, so neither's failure stales the first.
 func (s *Service) PollMoored(ctx context.Context) {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
@@ -91,7 +92,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 		}
 		byFleet[r.Fleet] = append(byFleet[r.Fleet], r)
 	}
-	runs := s.runningAsks()
+	runs, afloat := s.runningAsks()
 	for f := range runs {
 		if _, ok := byFleet[f]; !ok {
 			fleets = append(fleets, f)
@@ -136,7 +137,8 @@ func (s *Service) PollMoored(ctx context.Context) {
 				}
 			}
 		}
-		if len(urls) == 0 && len(cands) == 0 {
+		inherits := slices.ContainsFunc(runs[fleet], func(r runAsk) bool { return len(r.inherit) > 0 })
+		if len(urls) == 0 && len(cands) == 0 && !inherits {
 			continue
 		}
 		var candAnswer map[string]moor.Status
@@ -167,16 +169,39 @@ func (s *Service) PollMoored(ctx context.Context) {
 				return
 			}
 		}
+		var inherited map[string]moor.Status
+		if inherits {
+			if route == nil {
+				route = github.RouterFromFleets(s.Launcher.Config()).Route
+			}
+			inherited = s.askInherited(ctx, gh, runs[fleet], fleet, route)
+			if ctx.Err() != nil {
+				return
+			}
+		}
 		// Some of the PRs unanswered: the ships holding one are stale, the others are answered.
 		var unanswered *moor.Unanswered
 		partial := errors.As(err, &unanswered)
 		changed = true
 		for _, run := range runs[fleet] {
+			// Before the stale check, so a carried PR's failure holds no inherited one back.
+			joined := s.join(run, inherited, afloat)
 			if err != nil && (!partial || slices.ContainsFunc(run.urls, func(u string) bool { return slices.Contains(unanswered.URLs, u) })) {
 				s.markRunStale(run.sess)
+				if len(joined) > 0 {
+					s.persistCarried(ctx, run.sess)
+				}
 				continue
 			}
-			if s.storeRun(run, answer, candAnswer, candFailed) {
+			with := answer
+			if len(joined) > 0 {
+				with = map[string]moor.Status{}
+				maps.Copy(with, answer)
+				maps.Copy(with, joined)
+			}
+			added, confirmed := s.storeRun(run, with, candAnswer, candFailed)
+			s.addBuildRecordPRs(run.sess, confirmed, false)
+			if added || len(joined) > 0 {
 				s.persistCarried(ctx, run.sess)
 			}
 			s.tellPRsDone(run.sess)

@@ -132,8 +132,8 @@ func writeSandboxExcludeIn(root *os.Root, goos string) error {
 }
 
 func (l *Launcher) hostOS() string {
-	if l.goos != "" {
-		return l.goos
+	if l.GOOS != "" {
+		return l.GOOS
 	}
 	return runtime.GOOS
 }

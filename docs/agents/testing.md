@@ -104,6 +104,8 @@ GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://
 
 The Ubuntu runner image is pinned (`macos-latest` is the one image that is not), and bumping a pinned image is its own PR, proven green on the runners.
 
+The `playwright` shards run as root in the official Playwright image (`container:` in `ci.yml`), which holds WebKit and its system packages. Its tag matches `@playwright/test` in `web/package.json`: bump both in one PR, or `make check` fails (`scripts/checks/playwright-image-version.sh`). A tool the image lacks goes in the job's `apt-get install` step.
+
 The Go e2e suite has one clock, `go test -timeout` (`E2E_TIMEOUT`, 20m). A request or wait has no budget of its own: it blocks on `testCtx(t)`, which ends shortly before that deadline, so a slow machine is slow but not red. Wait with `eventually` or `until` in `e2e/deadline_test.go`. A test that hangs fails near the deadline after logging every live Admiral's stderr and goroutine stacks (they get SIGQUIT), and a watchdog does the same just before the binary's timeout panic. Keep a fixed time only where Admiral's own timeout is the behavior under test, set short through its variable below.
 
 A Go e2e wait that is meant to stay red runs until `testCtx` ends: the binary's deadline minus `testMargin`, 45 s (`e2e/deadline_test.go`). Run such a test under a short `-timeout` just over 45 s.
