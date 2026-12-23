@@ -130,18 +130,26 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layer
 
 // backfillLaunches records the running ships that have none.
 func (s *Service) backfillLaunches() {
-	sessions, _ := s.Host.Snapshot()
+	sessions, lost := s.Host.Snapshot()
+	skip := skippedSockets(lost)
 	for _, sess := range sessions {
 		if sess.IsShip() {
-			s.backfillLaunch(sess)
+			s.backfillLaunch(sess, skip)
 		}
 	}
 }
 
+// skippedSockets starts a pass's list of sockets not to ask: a hung server would stall every ship on it in turn.
+func skippedSockets(lost map[string]bool) map[string]bool {
+	skip := map[string]bool{}
+	maps.Copy(skip, lost)
+	return skip
+}
+
 // backfillLaunch records a running ship from its session options, unless it has a record or is moving.
-func (s *Service) backfillLaunch(sess sessionhost.Session) {
+func (s *Service) backfillLaunch(sess sessionhost.Session, skip map[string]bool) {
 	o := sess.Options
-	if o["name"] == "" || sess.PaneDead || o[sessionhost.OptEnded] != "" || s.moving(sess.Name) {
+	if o["name"] == "" || sess.PaneDead || o[sessionhost.OptEnded] != "" || skip[sess.Socket] || s.moving(sess.Name) {
 		return
 	}
 	if _, moored := s.mooredRecord(sess.Name); moored {
@@ -154,6 +162,7 @@ func (s *Service) backfillLaunch(sess sessionhost.Session) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if live, err := sessionhost.OpenAt(s.Launcher.Tmux, sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
+		skip[sess.Socket] = err != nil
 		return
 	}
 	r := moor.LaunchRecord{Record: sessionRecord(sess.Name, o), Dir: o["dir"], Socket: sess.Socket,
@@ -173,7 +182,8 @@ func (s *Service) backfillLaunch(sess sessionhost.Session) {
 // updateLaunches copies what a running ship changes onto its record.
 func (s *Service) updateLaunches() {
 	now := time.Now()
-	sessions, _ := s.Host.Snapshot()
+	sessions, lost := s.Host.Snapshot()
+	skip := skippedSockets(lost)
 	recorded := map[string]bool{}
 	for _, r := range s.launchRecords() {
 		recorded[r.Session] = true
@@ -183,7 +193,7 @@ func (s *Service) updateLaunches() {
 			continue
 		}
 		if !recorded[sess.Name] {
-			s.backfillLaunch(sess)
+			s.backfillLaunch(sess, skip)
 			continue
 		}
 		if s.isKilling(sess.Name) {
@@ -290,17 +300,19 @@ func (s *Service) startedCh() chan struct{} {
 // detectLost marks each recorded ship whose session is gone though its server can be read, and says it changed one.
 func (s *Service) detectLost(ctx context.Context) (changed bool) {
 	listed, lost := s.listedSessions()
+	skip := skippedSockets(lost)
 	for _, r := range s.launchRecords() {
 		if !r.LostAt.IsZero() {
 			s.logLossAgain(r)
 			continue
 		}
-		if r.Socket == "" || listed[r.Session] || lost[r.Socket] || s.moving(r.Session) || !s.serverRead(r) {
+		if r.Socket == "" || listed[r.Session] || skip[r.Socket] || s.moving(r.Session) || !s.serverRead(r) {
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
 		has, err := sessionhost.OpenAt(s.Launcher.Tmux, r.Socket).HasSession(check, r.Session)
 		cancel()
+		skip[r.Socket] = err != nil
 		if err != nil || has {
 			continue
 		}

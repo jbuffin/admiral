@@ -263,3 +263,39 @@ func TestLostFixARunningShipWithNoRecordGetsOneOnALaterPass(t *testing.T) {
 	}
 	r.wantNoRecord(t, ended, "of a ship that ended")
 }
+
+func TestLostFixASocketThatErrorsIsAskedOnceAPass(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	dir := t.TempDir()
+	refuse, asked := filepath.Join(dir, "refuse"), filepath.Join(dir, "asked")
+	tmux := filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\ncase \"$*\" in *has-session*) if [ -f '" + refuse + "' ]; then echo >>'" + asked +
+		"'; echo 'permission denied' >&2; exit 1; fi;; esac\nexec '" + r.s.Launcher.Tmux + "' \"$@\"\n"
+	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.s.Launcher.Tmux = tmux
+	pass, halt := r.running(t)
+	first, second := r.mustLaunch(t, nil), r.mustLaunch(t, nil)
+	pass()
+	halt()
+	r.kill(t, first.Session)
+	r.kill(t, second.Session)
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(refuse, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r.s.detectLost(context.Background())
+
+	calls, err := os.ReadFile(asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(calls), "\n"); n != 1 {
+		t.Errorf("the socket was asked %d times in one pass, want once", n)
+	}
+}
