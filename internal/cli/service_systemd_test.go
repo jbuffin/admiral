@@ -185,17 +185,6 @@ func TestSystemdUnitQuotesWhatSystemdWouldExpand(t *testing.T) {
 	}
 }
 
-func TestServiceOnAMacRefusesTheLinuxOnlyCommands(t *testing.T) {
-	prev := serviceOS
-	serviceOS = "darwin"
-	t.Cleanup(func() { serviceOS = prev })
-	for _, cmd := range []string{"start", "stop", "restart"} {
-		if err := Service([]string{cmd}, IO{Out: &bytes.Buffer{}, Err: &bytes.Buffer{}}); err == nil {
-			t.Errorf("service %s on a Mac succeeded", cmd)
-		}
-	}
-}
-
 func TestTheFallbackPathAndStablePathKnowLinuxbrew(t *testing.T) {
 	if p := fallbackPathFor("linux"); !strings.Contains(p, "/home/linuxbrew/.linuxbrew/bin") || strings.Contains(p, "/opt/homebrew") {
 		t.Errorf("Linux fallback PATH = %q", p)

@@ -2,6 +2,7 @@ package allowrules
 
 import (
 	"encoding/json"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -11,6 +12,14 @@ import (
 )
 
 const home = "/Users/me/.admiral"
+
+// skipPosixHome skips a test that needs home to be absolute, which Windows says it isn't.
+func skipPosixHome(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("home and its paths are POSIX; the junction tests cover Windows")
+	}
+}
 
 func allowed(ship, id, harness string, call permlog.Call) Prompt {
 	return Prompt{Record: permlog.Record{ID: id, Ship: ship, Harness: harness, Fleet: "work", Repo: "acme/widgets",
@@ -180,6 +189,7 @@ func TestACompoundCopilotCommandProposesEachSafeIdentifier(t *testing.T) {
 }
 
 func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
+	skipPosixHome(t)
 	write := func(p string) Prompt {
 		return allowed("alpha", p, "copilot", permlog.Call{Tool: "write", Kind: "write", Paths: []string{p}})
 	}
@@ -202,6 +212,11 @@ func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
 	if got, _ := Candidates([]Prompt{claude("a", "1", "Edit", "docs/**")}, nil, home); len(got) != 1 {
 		t.Errorf("an edit inside the worktree gave candidates %v", got)
 	}
+}
+
+func TestACodexPowerShellWrapperByPathIsNotCalledSeveralCommands(t *testing.T) {
+	p := codex("a", "1", `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git log'`)
+	refusedFor(t, p, "never list ("+NeverInterpreter+")")
 }
 
 func TestAWholeToolRuleIsNeverProposed(t *testing.T) {
@@ -268,6 +283,7 @@ func TestAnAbbreviatedLongOptionCountsAsTheOption(t *testing.T) {
 }
 
 func TestAClaudeEditCannotReachAnotherShipsPathsOrAGlobInTheSessionSegment(t *testing.T) {
+	skipPosixHome(t)
 	for _, c := range []string{"//Users/me/.admiral/inbox/*/**", "//Users/me/.admiral/inbox/_ADMIRAL/x.json",
 		"//Users/me/.admiral/inbox/other-ship/x.md", "//Users/me/.admiral/reports/other-ship.json", "//Users/me/.admiral/reports/*"} {
 		refusedFor(t, claude("alpha", "1", "Edit", c), "never list")

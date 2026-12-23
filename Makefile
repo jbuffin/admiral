@@ -97,9 +97,23 @@ override VERSION := $(patsubst v%,%,$(RAW_VERSION))
 DIST ?= dist
 OFFICIAL_LOGOS = web/logos/official
 # uname, not GOOS or GOARCH: a caller's Go environment must not pick the set.
+# A GOOS=windows argument does: it builds the Windows zips, both architectures
+# unless a GOARCH argument names one.
 BUILD_OS := $(shell uname -s | tr '[:upper:]' '[:lower:]')
 BUILD_ARCH := $(shell uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
-ifeq ($(BUILD_OS),darwin)
+INSTALLER = packaging/install.sh
+ifeq ($(origin GOOS),command line)
+WINDOWS_ARCHES = amd64 arm64
+ifeq ($(origin GOARCH),command line)
+RELEASE_ARCHES = $(filter $(WINDOWS_ARCHES),$(GOARCH))
+else
+RELEASE_ARCHES = $(WINDOWS_ARCHES)
+endif
+RELEASE_TARGETS = $(addprefix windows/,$(RELEASE_ARCHES))
+INSTALLER = packaging/install.ps1
+# Only a Windows machine has a binary of its own among these.
+BIN_TARGET = $(shell go env GOHOSTOS)/$(shell go env GOHOSTARCH)
+else ifeq ($(BUILD_OS),darwin)
 RELEASE_TARGETS = darwin/arm64 linux/amd64 linux/arm64
 BIN_TARGET = darwin/arm64
 else
@@ -109,7 +123,12 @@ endif
 
 release:
 	@test -n "$(VERSION)" || { echo "make release: VERSION is empty; give a version or build from a git checkout" >&2; exit 1; }
+ifeq ($(origin GOOS),command line)
+	@test '$(GOOS)' = windows || { echo "make release: the only GOOS it takes is windows" >&2; exit 1; }
+	@test -n '$(RELEASE_TARGETS)' || { echo "make release: GOARCH must be amd64 or arm64" >&2; exit 1; }
+else
 	@case ' $(RELEASE_TARGETS) ' in *' $(BIN_TARGET) '*) ;; *) echo "make release: no release target for $(BUILD_OS)/$$(uname -m); it builds on x86_64 and aarch64 only" >&2; exit 1;; esac
+endif
 	@for d in '$(OFFICIAL_LOGOS)' web/logos/official; do \
 		if [ -n "$$(find -L "$$d" ! -type d ! -name '.*' 2>/dev/null)" ]; then \
 		echo "make release: $$d holds official logos; a shared build ships the placeholders. Move them away and run again." >&2; exit 1; fi; done
@@ -117,19 +136,20 @@ release:
 	npm --prefix web run build
 	@for l in Cl Co Cx; do grep -rq "\"$$l\"" web/dist/assets || { echo "make release: the built UI has no $$l placeholder logo" >&2; exit 1; }; done
 	mkdir -p $(DIST)
-	cp packaging/install.sh $(DIST)/install.sh
+	cp $(INSTALLER) $(DIST)/$(notdir $(INSTALLER))
 	@set -e; for t in $(RELEASE_TARGETS); do \
 		os=$${t%/*}; arch=$${t#*/}; name=admiral-$(VERSION)-$$os-$$arch; stage=$(DIST)/$$name; \
-		rm -rf $$stage $(DIST)/$$name.tar.gz $(DIST)/$$name.tar.gz.sha256; \
+		if [ "$$os" = windows ]; then exe=admiral.exe; pkg=$$name.zip; else exe=admiral; pkg=$$name.tar.gz; fi; \
+		rm -rf $$stage $(DIST)/$$pkg $(DIST)/$$pkg.sha256; \
 		mkdir -p $$stage; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o $$stage/admiral ./cmd/admiral; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o $$stage/$$exe ./cmd/admiral; \
 		if [ "$$os" = darwin ]; then codesign -v $$stage/admiral; fi; \
-		if [ "$$t" = '$(BIN_TARGET)' ]; then mkdir -p $(dir $(BIN)); cp $$stage/admiral $(BIN); fi; \
+		if [ "$$t" = '$(BIN_TARGET)' ]; then mkdir -p $(dir $(BIN)); cp $$stage/$$exe $(BIN)$${exe#admiral}; fi; \
 		cp LICENSE $$stage/LICENSE; \
 		GOOS=$$os GOARCH=$$arch sh packaging/notices.sh > $$stage/THIRD_PARTY_NOTICES; \
-		sh packaging/make-tarball.sh $(DIST) $$name; \
+		if [ "$$os" = windows ]; then GOOS= GOARCH= go run ./packaging/makezip $(DIST) $$name; else sh packaging/make-tarball.sh $(DIST) $$name; fi; \
 		if command -v sha256sum >/dev/null 2>&1; then sum="sha256sum"; else sum="shasum -a 256"; fi; \
-		(cd $(DIST) && $$sum $$name.tar.gz > $$name.tar.gz.sha256); \
+		(cd $(DIST) && $$sum $$pkg > $$pkg.sha256); \
 		rm -rf $$stage; \
-		echo "$(DIST)/$$name.tar.gz"; \
+		echo "$(DIST)/$$pkg"; \
 	done
