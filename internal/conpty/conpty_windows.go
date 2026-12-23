@@ -1,4 +1,4 @@
-// Adapted from charmbracelet/x/conpty and Go's syscall package; their licenses are beside this file.
+// Adapted from charmbracelet/x/conpty and Go's os/exec and syscall packages; their licenses are beside this file.
 
 package conpty
 
@@ -34,9 +34,9 @@ type Pane struct {
 	in, out *os.File
 	process windows.Handle
 	pid     int
-	// released says the pseudoconsole exits by itself once its last program has gone.
-	released bool
-	ended    atomic.Bool
+	// port hears from the job; only Wait and a failed Start use it.
+	port  windows.Handle
+	ended atomic.Bool
 
 	// mu guards the two handles, each 0 once closed; a closed one must not reach Windows again.
 	mu      sync.Mutex
@@ -53,6 +53,13 @@ var releasePseudoConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("Rel
 func Start(c Config) (_ *Pane, err error) {
 	if !filepath.IsAbs(c.Path) {
 		return nil, fmt.Errorf("conpty: %q is not an absolute path", c.Path)
+	}
+	// Windows drops trailing dots and spaces, and runs a batch file through cmd.exe, which quotes differently.
+	if name := strings.ToLower(strings.TrimRight(c.Path, ". ")); strings.HasSuffix(name, ".cmd") || strings.HasSuffix(name, ".bat") {
+		return nil, fmt.Errorf("conpty: %s is a batch file: cmd.exe could run its arguments as commands", c.Path)
+	}
+	if err := releasePseudoConsole.Find(); err != nil {
+		return nil, fmt.Errorf("conpty: Windows before build 26100: %w", err)
 	}
 	path, err := windows.UTF16PtrFromString(c.Path)
 	if err != nil {
@@ -96,7 +103,7 @@ func Start(c Config) (_ *Pane, err error) {
 	if err := windows.CreatePseudoConsole(size, consoleIn, consoleOut, 0, &p.console); err != nil {
 		return nil, fmt.Errorf("conpty: create pseudoconsole: %w", err)
 	}
-	if p.job, err = killOnCloseJob(); err != nil {
+	if p.job, p.port, err = killOnCloseJob(); err != nil {
 		return nil, err
 	}
 
@@ -128,58 +135,67 @@ func Start(c Config) (_ *Pane, err error) {
 	}
 	_ = windows.CloseHandle(info.Thread)
 	p.process, p.pid = info.Process, int(info.ProcessId)
-	if releasePseudoConsole.Find() == nil {
-		hresult, _, _ := releasePseudoConsole.Call(uintptr(p.console))
-		p.released = hresult == 0
+	// Released, the pseudoconsole exits by itself once its last program has gone, which ends the output.
+	if hresult, _, _ := releasePseudoConsole.Call(uintptr(p.console)); uint32(hresult) != 0 {
+		return nil, fmt.Errorf("conpty: release pseudoconsole: %w", windows.Errno(uint32(hresult)))
 	}
 	return p, nil
 }
 
-// abandon closes what a failed Start had opened. The output goes first: before build 26100,
-// closing a pseudoconsole waits for its output to be read or closed.
+// abandon ends and closes what a failed Start had made. The output goes first, so the close of the
+// pseudoconsole has nothing to wait for.
 func (p *Pane) abandon() {
 	_ = p.in.Close()
 	if p.out != nil {
 		_ = p.out.Close()
+	}
+	if p.process != 0 {
+		emptyJob(p.job, p.port)
+		_ = windows.CloseHandle(p.process)
 	}
 	if p.console != 0 {
 		windows.ClosePseudoConsole(p.console)
 	}
 	if p.job != 0 {
 		_ = windows.CloseHandle(p.job)
+		_ = windows.CloseHandle(p.port)
 	}
 }
 
-func killOnCloseJob() (windows.Handle, error) {
-	job, err := windows.CreateJobObject(nil, nil)
-	if err != nil {
-		return 0, fmt.Errorf("conpty: create job object: %w", err)
-	}
-	limits := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
-	}
-	if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); err != nil {
-		_ = windows.CloseHandle(job)
-		return 0, fmt.Errorf("conpty: set job object limits: %w", err)
-	}
-	return job, nil
-}
-
-// Adapted from createEnvBlock in Go's syscall package.
+// Adapted from dedupEnvCase in Go's os/exec and createEnvBlock in its syscall package.
 func environmentBlock(env []string) ([]uint16, error) {
+	// An empty entry would end the block early, and of names equal ignoring case the last one counts.
+	var kept []string
+	seen := map[string]bool{}
+	for _, s := range slices.Backward(env) {
+		if strings.ContainsRune(s, 0) {
+			return nil, errors.New("an entry holds a NUL")
+		}
+		if s == "" {
+			continue
+		}
+		i := strings.Index(s, "=")
+		if i == 0 { // a name such as =C: starts with the sign
+			i = strings.Index(s[1:], "=") + 1
+		}
+		if i >= 0 {
+			name := strings.ToLower(s[:i])
+			if seen[name] {
+				continue
+			}
+			seen[name] = true
+		}
+		kept = append(kept, s)
+	}
+	slices.Reverse(kept)
 	// Windows asks for a block sorted by name, ignoring case.
-	sorted := slices.Clone(env)
-	slices.SortStableFunc(sorted, func(a, b string) int {
+	slices.SortStableFunc(kept, func(a, b string) int {
 		nameA, _, _ := strings.Cut(a, "=")
 		nameB, _, _ := strings.Cut(b, "=")
 		return strings.Compare(strings.ToUpper(nameA), strings.ToUpper(nameB))
 	})
 	var block []uint16
-	for _, s := range sorted {
-		if strings.ContainsRune(s, 0) {
-			return nil, errors.New("an entry holds a NUL")
-		}
+	for _, s := range kept {
 		for _, r := range s {
 			block = utf16.AppendRune(block, r)
 		}
@@ -192,6 +208,7 @@ func environmentBlock(env []string) ([]uint16, error) {
 }
 
 // Read gives what the pane printed, and an error once the program has ended and all of it was read.
+// The caller reads to that error, also after Kill, or the pane's handles leak.
 func (p *Pane) Read(b []byte) (int, error) {
 	n, err := p.out.Read(b)
 	if err != nil {
@@ -233,7 +250,7 @@ func (p *Pane) Stop() error {
 	return nil
 }
 
-// closeConsole does not wait: before build 26100 the close returns only once the output is read.
+// closeConsole does not wait, so Stop returns whether or not anyone reads.
 func (p *Pane) closeConsole() {
 	p.mu.Lock()
 	console := p.console
@@ -254,22 +271,20 @@ func (p *Pane) Kill() error {
 	return windows.TerminateJobObject(p.job, 1)
 }
 
-// Wait is called once; it returns the exit status when the program has ended, after ending whatever it left.
+// Wait is called once; it ends whatever the program left, and returns its exit status when nothing is left.
 func (p *Pane) Wait() int {
 	// Neither call can fail on a process handle that only Wait closes.
 	_, _ = windows.WaitForSingleObject(p.process, windows.INFINITE)
 	var status uint32
 	_ = windows.GetExitCodeProcess(p.process, &status)
 	p.ended.Store(true)
-	_ = p.Kill()
+	// Without mu, so Kill and Stop never wait for this; only Wait closes the job.
+	emptyJob(p.job, p.port)
 	p.mu.Lock()
 	_ = windows.CloseHandle(p.job)
 	p.job = 0
 	p.mu.Unlock()
+	_ = windows.CloseHandle(p.port)
 	_ = windows.CloseHandle(p.process)
-	// A released pseudoconsole ends the output by itself; closing it here could cut off what is unread.
-	if !p.released {
-		p.closeConsole()
-	}
 	return int(status)
 }

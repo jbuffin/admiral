@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -232,11 +233,30 @@ func (p *program) gone() {
 	}
 }
 
+// hold opens the running program, and gives a check that it has ended by now.
+func (p *program) hold() (ended func()) {
+	p.t.Helper()
+	h, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(p.hello.PID))
+	if err != nil {
+		p.t.Fatalf("open the %q program: %v", p.hello.Role, err)
+	}
+	p.t.Cleanup(func() { _ = windows.CloseHandle(h) })
+	return func() {
+		p.t.Helper()
+		if event, err := windows.WaitForSingleObject(h, 0); event != windows.WAIT_OBJECT_0 {
+			p.t.Errorf("the %q program (process %d) has not ended: %d, %v", p.hello.Role, p.hello.PID, event, err)
+		}
+	}
+}
+
 // pane is a started pane that is ended with the test.
 type pane struct {
 	*conpty.Pane
 	t     *testing.T
+	until time.Time
 	ended chan struct{}
+	// drained is closed once the output has ended; nil until someone drains.
+	drained chan struct{}
 	// status is set once ended is closed.
 	status int
 }
@@ -247,7 +267,7 @@ func (s *station) start(c conpty.Config) *pane {
 	if err != nil {
 		s.t.Fatalf("Start: %v", err)
 	}
-	started := &pane{Pane: p, t: s.t, ended: make(chan struct{})}
+	started := &pane{Pane: p, t: s.t, until: s.until, ended: make(chan struct{})}
 	go func() {
 		defer close(started.ended)
 		started.status = p.Wait()
@@ -255,6 +275,10 @@ func (s *station) start(c conpty.Config) *pane {
 	s.t.Cleanup(func() {
 		_ = p.Kill()
 		started.wait()
+		if started.drained == nil {
+			started.drain()
+		}
+		within(s.t, started.until, "the end of the output", started.drained)
 	})
 	return started
 }
@@ -270,19 +294,16 @@ func (s *station) run(role string) *pane {
 
 func (p *pane) wait() int {
 	p.t.Helper()
-	select {
-	case <-p.ended:
-		return p.status
-	case <-time.After(deadline):
-		p.t.Fatal("Wait did not return")
-		return 0
-	}
+	within(p.t, p.until, "the return of Wait", p.ended)
+	return p.status
 }
 
 // drain reads the pane, as its host does, and gives everything it printed once the output ends.
 func (p *pane) drain() <-chan string {
 	all := make(chan string, 1)
+	p.drained = make(chan struct{})
 	go func() {
+		defer close(p.drained)
 		var out bytes.Buffer
 		_, _ = io.Copy(&out, p.Pane)
 		all <- out.String()
@@ -298,12 +319,18 @@ func (p *pane) enter(line string) {
 	}
 }
 
-func within[T any](t *testing.T, what string, c <-chan T) T {
+func within[T any](t *testing.T, until time.Time, what string, c <-chan T) T {
 	t.Helper()
+	// What has happened counts, even once the clock has run out.
 	select {
 	case v := <-c:
 		return v
-	case <-time.After(deadline):
+	default:
+	}
+	select {
+	case v := <-c:
+		return v
+	case <-time.After(time.Until(until)):
 		t.Fatalf("%s did not happen", what)
 		panic("unreachable")
 	}
@@ -378,7 +405,7 @@ func TestOutputEndsAfterTheProgramDoesWithWhatItPrintedAndItsStatus(t *testing.T
 		t.Errorf("Wait = %d, want 3", status)
 	}
 	// Nothing closed the pseudoconsole: the program's own end has to end the output.
-	if got := within(t, "the end of the output", out); !strings.Contains(got, printed) {
+	if got := within(t, s.until, "the end of the output", out); !strings.Contains(got, printed) {
 		t.Errorf("the pane printed %q, want it to hold %q", got, printed)
 	}
 }
@@ -423,6 +450,71 @@ func TestStartRefusesAProgramNotNamedByItsAbsolutePath(t *testing.T) {
 	}
 }
 
+func TestStartRefusesABatchFile(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"x.cmd", "x.bat"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("@exit 0\r\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Windows drops trailing dots and spaces, so each of these names one of the two files.
+	for _, name := range []string{"x.cmd", "x.bat", "X.CMD", "x.Bat", "x.cmd.", "x.bat ", "x.cmd . ."} {
+		path := dir + `\` + name
+		p, err := conpty.Start(conpty.Config{Path: path, Args: []string{path}, Dir: dir, Cols: 80, Rows: 24,
+			Env: []string{"SystemRoot=" + os.Getenv("SystemRoot")}})
+		if err == nil {
+			t.Errorf("Start(%q) started a batch file", name)
+			go func() { _, _ = io.Copy(io.Discard, p) }()
+			_ = p.Kill()
+			p.Wait()
+		} else if !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "batch file") {
+			t.Errorf("Start(%q) = %v, want an error naming the path as a batch file", name, err)
+		}
+	}
+}
+
+func TestTheEnvironmentIsCleanedAsOsExecCleansIt(t *testing.T) {
+	s := listen(t)
+	c, err := config(s.addr(), "report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Should the environment arrive empty, the program has no role, and must not run the suite again.
+	c.Args = []string{c.Path, "-test.run=^$"}
+	c.Env = append([]string{""}, c.Env...)
+	c.Env = append(c.Env, "Path=first", `=C:=C:\somewhere`, "PATH=last")
+	s.start(c).drain()
+	got := s.program("report").hello.Env
+
+	for _, want := range []string{"PATH=last", `=C:=C:\somewhere`} {
+		if !slices.Contains(got, want) {
+			t.Errorf("the environment %q lacks %q", got, want)
+		}
+	}
+	if slices.Contains(got, "Path=first") {
+		t.Errorf("the environment %q holds both spellings of PATH", got)
+	}
+}
+
+func TestStartRefusesANULInTheEnvironment(t *testing.T) {
+	c, err := config("", "report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The second A overrides the first, which is refused all the same.
+	c.Args = []string{c.Path, "-test.run=^$"}
+	c.Env = append(c.Env, "A=1\x00", "A=2")
+	p, err := conpty.Start(c)
+	if err == nil {
+		t.Error("Start took an entry with a NUL")
+		go func() { _, _ = io.Copy(io.Discard, p) }()
+		_ = p.Kill()
+		p.Wait()
+	} else if !strings.Contains(err.Error(), "NUL") {
+		t.Errorf("Start = %v, want an error naming the NUL", err)
+	}
+}
+
 func TestStopEndsAProgramThatHeedsTheClose(t *testing.T) {
 	s := listen(t)
 	p := s.run("report")
@@ -446,6 +538,7 @@ func TestKillEndsAProgramThatIgnoresTheCloseAndAllItStarted(t *testing.T) {
 	if m := stubborn.next(); !m.Closed {
 		t.Fatalf("the program was not told of the close: %+v", m)
 	}
+	stubbornEnded, leftEnded := stubborn.hold(), left.hold()
 	if !childproc.Alive(stubborn.hello.PID) {
 		t.Fatal("Stop ended a program that ignores the close")
 	}
@@ -453,6 +546,8 @@ func TestKillEndsAProgramThatIgnoresTheCloseAndAllItStarted(t *testing.T) {
 		t.Fatalf("Kill: %v", err)
 	}
 	p.wait()
+	stubbornEnded()
+	leftEnded()
 	stubborn.gone()
 	left.gone()
 }
@@ -463,13 +558,16 @@ func TestKillAloneEndsThePaneAndAllItStarted(t *testing.T) {
 	p := s.run("ignores")
 	out := p.drain()
 	stubborn, left := s.program("ignores"), s.program("lingers")
+	stubbornEnded, leftEnded := stubborn.hold(), left.hold()
 	if err := p.Kill(); err != nil {
 		t.Fatalf("Kill: %v", err)
 	}
 	p.wait()
+	stubbornEnded()
+	leftEnded()
 	stubborn.gone()
 	left.gone()
-	within(t, "the end of the output", out)
+	within(t, s.until, "the end of the output", out)
 }
 
 func TestAProgramThatEndsLeavesNothingOfItsOwnRunning(t *testing.T) {
@@ -477,8 +575,10 @@ func TestAProgramThatEndsLeavesNothingOfItsOwnRunning(t *testing.T) {
 	p := s.run("leaves")
 	p.drain()
 	bot, left := s.program("leaves"), s.program("lingers")
+	leftEnded := left.hold()
 	p.enter("exit 0")
 	p.wait()
+	leftEnded()
 	bot.gone()
 	left.gone()
 }
@@ -500,12 +600,12 @@ func TestAPaneWhoseOutputNobodyReadsStillEnds(t *testing.T) {
 		}
 		first <- nil
 	}()
-	if err := within(t, "the flood", first); err != nil {
+	if err := within(t, s.until, "the flood", first); err != nil {
 		t.Fatalf("Read: %v", err)
 	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- p.Stop() }()
-	if err := within(t, "the return of Stop", stopped); err != nil {
+	if err := within(t, s.until, "the return of Stop", stopped); err != nil {
 		t.Errorf("Stop: %v", err)
 	}
 	if err := p.Kill(); err != nil {
@@ -524,12 +624,15 @@ func TestAHostThatDiesTakesItsPanesWithIt(t *testing.T) {
 	host.Env = append(os.Environ(), roleVar+"=host", addrVar+"="+s.addr())
 	var stderr bytes.Buffer
 	host.Stderr = &stderr
-	if err := host.Start(); err != nil {
+	// Its job ends the host and its pane with this process, if no cleanup gets to.
+	tree := childproc.New(host)
+	if err := tree.Start(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		_ = host.Process.Kill()
 		_ = host.Wait()
+		_ = tree.Close()
 		if t.Failed() && stderr.Len() > 0 {
 			t.Logf("the host said: %s", &stderr)
 		}
