@@ -36,10 +36,14 @@ type LaunchRecord struct {
 	Restricted   bool     `json:"restricted"`
 	Event        bool     `json:"event"`
 	Promoted     bool     `json:"promoted"`
-	// OwnSession is set when the launch chose its own session name.
-	OwnSession bool     `json:"own_session"`
-	PromptKey  string   `json:"prompt_key,omitempty"`
-	LaunchPRs  []string `json:"launch_prs,omitempty"`
+	// OwnSession is set when the fleet's or the launch's extra args chose the harness conversation.
+	OwnSession bool   `json:"own_session"`
+	PromptKey  string `json:"prompt_key,omitempty"`
+	// WakeText is what a person or AdmiralBot typed to the wake that launched the ship.
+	WakeText string `json:"wake_text,omitempty"`
+	// Layers is the pull request of each layer of a stack order.
+	Layers    []string `json:"layers,omitempty"`
+	LaunchPRs []string `json:"launch_prs,omitempty"`
 	// By, PR, Stack and OnInstruction say what started the latest launch.
 	By            string `json:"by,omitempty"`
 	PR            string `json:"pr,omitempty"`

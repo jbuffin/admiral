@@ -404,6 +404,8 @@ type Service struct {
 	recordsMu sync.Mutex
 	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
 	saveFailed, forgetting map[string]bool
+	// drops counts, under recordsMu, each removal of a session's record, so a backfill read before one writes nothing.
+	drops map[string]int
 	// unlogged holds the sessions whose lost `ended` failed to write.
 	unlogged sync.Map
 	// started is closed by markStarted; made on first use under mu.
@@ -1336,7 +1338,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
 	// Before the writes below: each saves the whole store, so none reaches disk without this record.
 	s.recordLaunch(got.Session, req, mark)
-	s.keepLaunch(req, got)
+	s.keepLaunch(req, got, layerPRs)
 	// Set on every launch, so a reused name inherits nothing.
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)

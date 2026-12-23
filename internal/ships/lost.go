@@ -21,7 +21,8 @@ import (
 const lostReason = "lost"
 
 // recordsUnknown is what a running session cannot say about its own launch.
-var recordsUnknown = []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted"}
+var recordsUnknown = []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted",
+	"crew", "member", "own_session", "by", "pr", "stack", "on_instruction", "wake_text", "layers"}
 
 func (s *Service) launchRecords() []moor.LaunchRecord {
 	recs, err := moor.ListLaunches(s.Launcher.Home)
@@ -91,6 +92,10 @@ func (s *Service) removeLaunch(session string) {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be removed: %v\n", session, err)
 	}
 	delete(s.saveFailed, session)
+	if s.drops == nil {
+		s.drops = map[string]int{}
+	}
+	s.drops[session]++
 }
 
 // setLaunchEnded says whether the record was already flagged.
@@ -110,12 +115,13 @@ func sessionRecord(session string, o map[string]string) moor.Record {
 }
 
 // keepLaunch writes a launch's record from what was asked and what started, never from what the ship can rewrite.
-func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched) {
+func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layers []string) {
 	r := moor.LaunchRecord{Record: sessionRecord(got.Session, got.Options), Dir: got.Options["dir"], Socket: got.Socket,
 		Conversation: got.Conversation, Effort: req.Effort, ExtraArgs: req.ExtraArgs, LaunchText: req.Text, Note: req.Note,
 		Autopilot: req.Autopilot, Scout: req.Scout, Context: req.Context, Crew: req.Crew, Member: req.Member, Drafting: req.Drafting,
 		Restricted: got.Restricted, Event: got.Event, Promoted: got.Promoted, OwnSession: got.OwnSession,
-		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, Stack: req.Stack, OnInstruction: req.OnInstruction}
+		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, Stack: req.Stack, OnInstruction: req.OnInstruction,
+		WakeText: req.Words, Layers: layers}
 	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
 	s.recordsMu.Lock()
 	defer s.recordsMu.Unlock()
@@ -126,25 +132,41 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched) {
 func (s *Service) backfillLaunches() {
 	sessions, _ := s.Host.Snapshot()
 	for _, sess := range sessions {
-		if !sess.IsShip() || sess.Options["name"] == "" {
-			continue
+		if sess.IsShip() {
+			s.backfillLaunch(sess)
 		}
-		o := sess.Options
-		if _, moored := s.mooredRecord(sess.Name); moored && sess.PaneDead {
-			continue
-		}
-		r := moor.LaunchRecord{Record: sessionRecord(sess.Name, o), Dir: o["dir"], Socket: sess.Socket,
-			Autopilot: o[sessionhost.OptAutopilot] != "", Scout: o["scout"] != "", Drafting: o["drafting"] != "",
-			PromptKey: o["prompt-key"], Ended: sess.PaneDead, Unknown: slices.Clone(recordsUnknown)}
-		r.PRs, r.LaunchPRs, r.AutoMerge = splitResources(o["prs"]), splitResources(o["launch-prs"]), s.State.AutoMerge(sess.Name)
-		if _, _, id, ok := s.conversationBinding(sess, o["harness"]); ok {
-			r.Conversation = id
-		}
-		s.recordsMu.Lock()
-		if _, ok := s.launchRecord(sess.Name); !ok {
-			_ = s.saveLaunch(r)
-		}
-		s.recordsMu.Unlock()
+	}
+}
+
+// backfillLaunch records a running ship from its session options, unless it has a record or is moving.
+func (s *Service) backfillLaunch(sess sessionhost.Session) {
+	o := sess.Options
+	if o["name"] == "" || sess.PaneDead || o[sessionhost.OptEnded] != "" || s.moving(sess.Name) {
+		return
+	}
+	if _, moored := s.mooredRecord(sess.Name); moored {
+		return
+	}
+	s.recordsMu.Lock()
+	drops := s.drops[sess.Name]
+	s.recordsMu.Unlock()
+	// A killed ship's row outlives its record until the host reads the kill.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if live, err := sessionhost.OpenAt(s.Launcher.Tmux, sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
+		return
+	}
+	r := moor.LaunchRecord{Record: sessionRecord(sess.Name, o), Dir: o["dir"], Socket: sess.Socket,
+		Autopilot: o[sessionhost.OptAutopilot] != "", Scout: o["scout"] != "", Drafting: o["drafting"] != "",
+		PromptKey: o["prompt-key"], Unknown: slices.Clone(recordsUnknown)}
+	r.PRs, r.LaunchPRs, r.AutoMerge = splitResources(o["prs"]), splitResources(o["launch-prs"]), s.State.AutoMerge(sess.Name)
+	if _, _, id, ok := s.conversationBinding(sess, o["harness"]); ok {
+		r.Conversation = id
+	}
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	if _, ok := s.launchRecord(sess.Name); !ok && s.drops[sess.Name] == drops && !s.moving(sess.Name) {
+		_ = s.saveLaunch(r)
 	}
 }
 
@@ -157,7 +179,14 @@ func (s *Service) updateLaunches() {
 		recorded[r.Session] = true
 	}
 	for _, sess := range sessions {
-		if !sess.IsShip() || !recorded[sess.Name] || s.isKilling(sess.Name) {
+		if !sess.IsShip() {
+			continue
+		}
+		if !recorded[sess.Name] {
+			s.backfillLaunch(sess)
+			continue
+		}
+		if s.isKilling(sess.Name) {
 			continue
 		}
 		o, state, reason := sess.Options, status(sess, now), ""

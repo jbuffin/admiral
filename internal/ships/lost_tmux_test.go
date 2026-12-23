@@ -335,7 +335,8 @@ func TestAShipLaunchedBeforeRecordsGetsOneAtStartupWithTheUnknownMarked(t *testi
 	if rec.Session != sh.Session || rec.Fleet != "work" || rec.Harness != "claude" || rec.Model != "opus" || rec.Socket != r.s.Launcher.Socket {
 		t.Errorf("record = %+v, want the session's own name, fleet, harness, model and server", rec)
 	}
-	for _, field := range []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted"} {
+	for _, field := range []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted",
+		"crew", "member", "own_session", "by", "pr", "stack", "on_instruction", "wake_text", "layers"} {
 		if !slices.Contains(rec.Unknown, field) {
 			t.Errorf("unknown = %v, want %s in it", rec.Unknown, field)
 		}

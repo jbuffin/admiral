@@ -2,13 +2,16 @@
 package ships
 
 import (
+	"context"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
@@ -173,4 +176,90 @@ func TestLostFixALaunchNeverListedStopsCountingAsMoving(t *testing.T) {
 	if s.moving("old") {
 		t.Error("a launch unlisted past listedWithin still counts as moving")
 	}
+}
+
+func TestLostFixAWakesOwnWordsAreInItsRecord(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.moored(t, 2)
+
+	sh, lerr := r.s.Wake(context.Background(), "saltpaw", "  fix the review comment ")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+
+	rec, _ := r.launchRecord(t, sh.Name)
+	if rec.WakeText != "fix the review comment" || rec.By != "hand" || rec.PR != "" || rec.Round != 3 {
+		t.Errorf("record = text %q, by %q, PR %q, round %d; want the words, hand, no PR, 3", rec.WakeText, rec.By, rec.PR, rec.Round)
+	}
+}
+
+func TestLostFixARoundOnAPRRecordsWhoStartedItAndThePR(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.moored(t, 0)
+
+	sh, lerr := r.s.wake("saltpaw", func(moor.Record) string { return "go" }, "hand", wakePR, "", nil)
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+
+	rec, _ := r.launchRecord(t, sh.Name)
+	if rec.By != "hand" || rec.PR != wakePR || rec.Round != 1 || rec.WakeText != "" {
+		t.Errorf("record = %+v, want hand, the PR, round 1 and no words", rec)
+	}
+}
+
+func TestLostFixAStacksLayersAreInItsRecord(t *testing.T) {
+	t.Parallel()
+	layers := []string{layerURL(5), layerURL(6)}
+	for name, ask := range map[string]func(q *launcher.Request){
+		"this station's stack": func(q *launcher.Request) { q.Source, q.OrderID, q.Stack, q.Prompt = "s", livePR7, true, "" },
+		"another station's": func(q *launcher.Request) {
+			q.Source, q.OrderID, q.OrderStation, q.Prompt = "s", "o1", "peer", ""
+			q.Order = &launcher.SentOrder{Text: "review it", Layers: layers}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			r.s.Orders = layeredOrder{layerPRs: layers}
+
+			sh := r.mustLaunch(t, ask)
+
+			if rec, _ := r.launchRecord(t, sh.Name); !slices.Equal(rec.Layers, layers) {
+				t.Errorf("layers = %q, want %q", rec.Layers, layers)
+			}
+		})
+	}
+}
+
+func TestLostFixARunningShipWithNoRecordGetsOneOnALaterPass(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	blocked := filepath.Join(r.home, "launched")
+	if err := os.WriteFile(blocked, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil) // its record write fails
+	ended := r.mustLaunch(t, nil)
+	r.tmux(t, "set-option", "-w", "-t", "="+ended.Session+":", "remain-on-exit", "on")
+	r.tmux(t, "respawn-pane", "-k", "-t", "="+ended.Session+":", "false")
+	waitUntil(t, ended.Session+" to be anchored", func() bool {
+		pass()
+		got, ok := r.listed(ended.Session)
+		return ok && got.Status == StatusAnchored
+	})
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+
+	pass()
+
+	rec, ok := r.launchRecord(t, sh.Name)
+	if !ok || !slices.Contains(rec.Unknown, "effort") {
+		t.Errorf("record = %+v, %v, want one with the unknown fields marked", rec, ok)
+	}
+	r.wantNoRecord(t, ended, "of a ship that ended")
 }

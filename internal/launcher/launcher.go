@@ -144,6 +144,8 @@ type Request struct {
 	Context string `json:"-"`
 	// Before runs after the name is held, just before the session is made, with the validated checkout; its error refuses the launch.
 	Before func(dir string) error `json:"-"`
+	// Words is what a person or AdmiralBot typed to a wake, already built into Prompt.
+	Words string `json:"-"`
 	// By and PR say what started a round, for the `woken` event.
 	By string `json:"-"`
 	PR string `json:"-"`
