@@ -7,56 +7,52 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
-// PRState is a pull request's state as GitHub reports it (OPEN, CLOSED or MERGED) and its head branch.
-// Its error is a failed lookup, not a pull request GitHub does not know: that
-// one has no entry.
-func (c *Client) PRState(ctx context.Context, token, url string) (state, head string, found bool, err error) {
-	out, stderr, err := c.gh(ctx, []string{"pr", "view", url, "--json", "state,headRefName"}, c.tokenVar(), token)
-	if err != nil && ctx.Err() != nil {
-		return "", "", false, ctx.Err()
-	}
-	if err != nil {
-		msg := redact(strings.TrimSpace(stderr), token)
-		if strings.Contains(msg, "Could not resolve to a PullRequest") || strings.Contains(msg, "no pull requests found") {
-			return "", "", false, nil
-		}
-		if errors.Is(err, errTimeout) {
-			return "", "", false, c.callFailed(err)
-		}
-		return "", "", false, fmt.Errorf("pull request lookup failed: %s", strings.TrimPrefix(msg, "gh: "))
-	}
-	var body struct {
-		State       string `json:"state"`
-		HeadRefName string `json:"headRefName"`
-	}
-	if json.Unmarshal([]byte(out), &body) != nil || body.State == "" {
-		return "", "", false, errors.New("pull request lookup failed: GitHub's answer was not understood")
-	}
-	return body.State, body.HeadRefName, true, nil
-}
-
-// OpenPRs maps each pull request URL that GitHub knows to whether it is open; a
-// URL it does not know is left out. heads maps each known URL to its head branch. Any failed lookup fails the whole call.
+// OpenPRs maps each pull request URL that GitHub knows to whether it is open, in one aliased query; a
+// URL it does not know is left out. heads maps each known URL to its head branch. A URL GitHub gave no answer
+// for, one in a repository it cannot find included, fails the whole call.
 func (c *Client) OpenPRs(ctx context.Context, urls []string) (map[string]bool, map[string]string, error) {
-	token, err := c.Token(ctx)
+	var q strings.Builder
+	q.WriteString("query {")
+	aliases := map[string]string{}
+	for i, u := range urls {
+		m := pullURL.FindStringSubmatch(u)
+		if m == nil {
+			continue
+		}
+		alias := fmt.Sprintf("p%d", i)
+		aliases[alias] = u
+		fmt.Fprintf(&q, " %s: repository(owner: %q, name: %q) { pullRequest(number: %s) { state headRefName } }", alias, m[1], m[2], m[3])
+	}
+	q.WriteString(" }")
+	open, heads := map[string]bool{}, map[string]string{}
+	if len(aliases) == 0 {
+		return open, heads, nil
+	}
+	data, _, gone, err := c.batchQuery(ctx, "pull request", q.String(), aliases)
 	if err != nil {
 		return nil, nil, err
 	}
-	open, heads := map[string]bool{}, map[string]string{}
-	for _, u := range urls {
-		state, head, found, err := c.PRState(ctx, token, u)
-		if err != nil {
-			return nil, nil, err
+	var unanswered []string
+	for alias, u := range aliases {
+		var r *struct {
+			PullRequest *struct{ State, HeadRefName string }
 		}
-		if found {
-			open[u], heads[u] = state == "OPEN", head
+		switch {
+		case json.Unmarshal(data[alias], &r) == nil && r != nil && r.PullRequest != nil && r.PullRequest.State != "":
+			open[u], heads[u] = r.PullRequest.State == "OPEN", r.PullRequest.HeadRefName
+		case !slices.Contains(gone, alias):
+			unanswered = append(unanswered, u)
 		}
+	}
+	if len(unanswered) > 0 {
+		return nil, nil, &moor.Unanswered{URLs: unanswered}
 	}
 	return open, heads, nil
 }

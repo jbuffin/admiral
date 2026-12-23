@@ -28,14 +28,15 @@ type botLogs struct {
 }
 
 type botLog struct {
-	size  int64
-	mtime time.Time
-	sent  map[string][]time.Time
+	size    int64
+	mtime   time.Time
+	sent    map[string][]time.Time
+	prompts map[string][]botPrompt
 }
 
-// markBotMessages marks the user items a record says AdmiralBot sent the ship and takes their marker off, on a copy.
-// The marker alone proves nothing, since anyone can type it, and no record is about a crew boat.
-func (s *Service) markBotMessages(session, crew string, items []conversation.Item) []conversation.Item {
+// markBotMessages marks the user items a record says AdmiralBot sent the ship, on a copy. A message also loses its marker,
+// which alone proves nothing since anyone can type it. No record is about a crew boat.
+func (s *Service) markBotMessages(session, crew string, items []conversation.Item, j judged) []conversation.Item {
 	if crew != "" || s.Ships == nil || s.Ships.State == nil || s.Ships.Launcher == nil {
 		return items
 	}
@@ -61,7 +62,7 @@ func (s *Service) markBotMessages(session, crew string, items []conversation.Ite
 		}
 		out[i].From, out[i].Text = actor.Via, words
 	}
-	return out
+	return s.markBotPrompts(session, out, j)
 }
 
 // botResumed is whether AdmiralBot typed something into the running ship around at.
@@ -79,41 +80,55 @@ func (s *Service) botResumed(session, at string) bool {
 		if f.Start.After(to) || (!f.End().IsZero() && !f.End().After(from)) {
 			continue
 		}
-		if slices.ContainsFunc(s.botLogs.read(f.Path)[session], func(t time.Time) bool { return !t.Before(from) && !t.After(to) }) {
+		resumed, _ := s.botLogs.read(f.Path)
+		if slices.ContainsFunc(resumed[session], func(t time.Time) bool { return !t.Before(from) && !t.After(to) }) {
 			return true
 		}
 	}
 	return false
 }
 
-func (c *botLogs) read(path string) map[string][]time.Time {
+// read is the month file's admiralbot records by ship: when it typed at a running one, and the sends they hold.
+func (c *botLogs) read(path string) (map[string][]time.Time, map[string][]botPrompt) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// Stat before reading, so a line appended in between is read again next time.
 	info, err := os.Stat(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	if f, ok := c.files[path]; ok && f.size == info.Size() && f.mtime.Equal(info.ModTime()) {
-		return f.sent
+		return f.sent, f.prompts
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	sent := map[string][]time.Time{}
+	sent, prompts := map[string][]time.Time{}, map[string][]botPrompt{}
 	br := bufio.NewReaderSize(bytes.NewReader(data), 64<<10)
 	for {
 		line, err := outcomes.ReadLine(br)
 		var r struct {
-			TS    time.Time `json:"ts"`
-			Ship  string    `json:"ship"`
-			Event string    `json:"event"`
-			Live  bool      `json:"live"`
-			Via   string    `json:"via"`
+			TS       time.Time          `json:"ts"`
+			Ship     string             `json:"ship"`
+			Event    string             `json:"event"`
+			Live     bool               `json:"live"`
+			Via      string             `json:"via"`
+			Launched time.Time          `json:"launched"`
+			Sent     *conversation.Sent `json:"sent"`
 		}
-		if bytes.HasPrefix(line, []byte("{")) && json.Unmarshal(line, &r) == nil && r.Event == "resumed" && r.Live && r.Via == actor.Via {
-			sent[r.Ship] = append(sent[r.Ship], r.TS)
+		if bytes.HasPrefix(line, []byte("{")) && json.Unmarshal(line, &r) == nil && r.Via == actor.Via {
+			switch {
+			case r.Event == "resumed" && r.Live:
+				sent[r.Ship] = append(sent[r.Ship], r.TS)
+				if r.Sent != nil {
+					prompts[r.Ship] = append(prompts[r.Ship], botPrompt{Sent: *r.Sent, until: r.TS.Add(botRecordWindow)})
+				}
+			case r.Event == "woken" && r.Sent != nil && !r.Launched.IsZero():
+				p := botPrompt{Sent: *r.Sent, until: r.Launched.Add(botWakeWindow)}
+				p.Wake = true
+				prompts[r.Ship] = append(prompts[r.Ship], p)
+			}
 		}
 		if err != nil {
 			break
@@ -122,6 +137,6 @@ func (c *botLogs) read(path string) map[string][]time.Time {
 	if c.files == nil {
 		c.files = map[string]botLog{}
 	}
-	c.files[path] = botLog{size: info.Size(), mtime: info.ModTime(), sent: sent}
-	return sent
+	c.files[path] = botLog{size: info.Size(), mtime: info.ModTime(), sent: sent, prompts: prompts}
+	return sent, prompts
 }
