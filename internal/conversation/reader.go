@@ -305,6 +305,14 @@ func (r *Reader) Offset() int64 { return r.offset }
 
 func (r *Reader) Items() []Item { return append([]Item(nil), r.h.items...) }
 
+// Whole is whether Items begins at the start of the conversation.
+func (r *Reader) Whole() bool { return r.h.whole() }
+
+// Whole is whether a page's window over a file of this size begins at the file's start.
+func Whole(size int64) bool { return size <= tailStart }
+
+func (h *held) whole() bool { return !h.partial && h.base == 0 }
+
 // FirstPrompt is the engineer's first message, whatever Keep drops; "" until one is read, and
 // always "" when the reading began past the start of the file.
 func (r *Reader) FirstPrompt() string { return r.h.firstPrompt }
