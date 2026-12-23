@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -165,10 +166,18 @@ func waitCond(t *testing.T, what string, ok func() bool) {
 	until(t, what, ok)
 }
 
-// asked reports whether any gh call named the pull request.
+var pullURLParts = regexp.MustCompile(`^https://[^/]+/([^/]+)/([^/]+)/pull/([0-9]+)$`)
+
+// asked reports whether any batched query named the pull request, which it does by owner, repository and number.
 func (g *fakeGH) asked(url string) bool {
+	g.t.Helper()
+	m := pullURLParts.FindStringSubmatch(url)
+	if m == nil {
+		g.t.Fatalf("asked(%q): not a pull request URL", url)
+	}
+	named := fmt.Sprintf("repository(owner: %q, name: %q) { pullRequest(number: %s)", m[1], m[2], m[3])
 	for _, c := range g.calls() {
-		if c.mentions(url) {
+		if c.mentions(named) {
 			return true
 		}
 	}
