@@ -34,6 +34,7 @@ type LaunchRecord struct {
 	Context      string   `json:"context,omitempty"`
 	Crew         []string `json:"crew,omitempty"`
 	Member       string   `json:"member,omitempty"`
+	MemberArgs   []string `json:"member_args,omitempty"`
 	Drafting     bool     `json:"drafting"`
 	Restricted   bool     `json:"restricted"`
 	Event        bool     `json:"event"`
@@ -64,6 +65,8 @@ type LaunchRecord struct {
 	ResumeFailed  bool `json:"resume_failed,omitempty"`
 	// FailedExit is how a Resume's harness exited when it ended before that sign.
 	FailedExit *int `json:"failed_exit,omitempty"`
+	// FailedAt dates that failure's outcome, so a restart finds its line in the right month.
+	FailedAt time.Time `json:"failed_at"`
 }
 
 func launchDir(home string) string { return filepath.Join(home, "launched") }

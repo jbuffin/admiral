@@ -229,3 +229,27 @@ func TestAResumeKeepsTheShipsFilesAndAnyOtherLaunchClearsThem(t *testing.T) {
 		})
 	}
 }
+
+func TestAResumeKeepsItsRunCrewWhenAPinnedMemberIsGone(t *testing.T) {
+	t.Parallel()
+	p := newPinRig(t, nil)
+	member(t, p.fleet(), "mate", "reviewer", "", "Fleet mate.")
+	first := Request{Fleet: "work", Harness: "claude", Dir: p.work, Skill: Skill{Kind: "commodore"}, Crew: []string{"mate"}}
+	out, err := p.l.Launch(first)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	env := p.recorded(t, "claude")
+	p.killSession(t, out.Session)
+	if err := os.Remove(filepath.Join(p.fleet(), "mate.md")); err != nil {
+		t.Fatal(err)
+	}
+	claudeTranscript(t, env["CLAUDE_CONFIG_DIR"], p.work)
+
+	if _, err := p.l.Launch(relaunch(first, out, lostConversation)); err != nil {
+		t.Fatalf("resume: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(p.home, "run-crew", out.Session, "mate.md")); err != nil {
+		t.Errorf("the run layer after the Resume: %v, want the member the ship was launched with", err)
+	}
+}

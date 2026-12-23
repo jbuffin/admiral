@@ -412,6 +412,8 @@ type Service struct {
 	saveFailed, forgetting map[string]bool
 	// relaunchingLost holds each ship whose Resume is past the point a Dismiss can stop.
 	relaunchingLost sync.Map
+	// missedRollouts holds each lost Codex ship whose rollout the list already looked for and did not find.
+	missedRollouts sync.Map
 	// drops counts, under recordsMu, each removal of a session's record, so a backfill read before one writes nothing.
 	drops map[string]int
 	// keepDue: a launch record has gone, or keep could not finish, so state is still to be pruned.
@@ -612,7 +614,7 @@ func (s *Service) List() []Ship {
 	}
 	for _, sess := range s.sessions() {
 		r := byName[sess.Name]
-		if r.ResumeFailed && !r.LostAt.IsZero() { // its session is on the way out, and the ship is lost
+		if leftover(r, sess) { // listed with the lost ships
 			continue
 		}
 		live[sess.Name] = true
@@ -757,16 +759,17 @@ func (s *Service) Run(ctx context.Context) {
 	select {
 	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
+		// Before any pass: a failed Resume it marks logs itself, and would be read here before its line is written.
+		s.repairLost()
 		s.baselineAll()
 		s.observe(ctx)
 		// An exit-0 ship from before a restart is checked at once, not after another sail-off delay.
 		for _, sess := range s.sessions() {
-			if sess.IsShip() && exitedCleanly(sess) && !s.resumePending(sess.Name) {
+			if sess.IsShip() && exitedCleanly(sess) && !s.unresumed(sess) {
 				s.settle(ctx, sess)
 			}
 		}
 		_ = s.Host.Sync(ctx)
-		s.repairLost()
 		s.checkLaunches(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
@@ -955,7 +958,7 @@ func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()
 	live := map[string]bool{}
 	for _, sess := range s.sessions() {
-		if !sess.IsShip() || !exitedCleanly(sess) || s.resumePending(sess.Name) {
+		if !sess.IsShip() || !exitedCleanly(sess) || s.unresumed(sess) {
 			continue
 		}
 		live[sess.Name] = true
@@ -1743,6 +1746,7 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 		s.endByRequest(w, r, session, "dismissed", "dismissed")
 		return
 	}
+	s.lostResume(session) // before the check below: a failed Resume reads anchored or sailing off until judged
 	if rec, ok := s.lostRecord(session); ok {
 		s.dismissLost(w, r, rec)
 		return
@@ -1760,7 +1764,11 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	drafted := s.captureDraftEnd(sess)
-	s.observe(ctx) // the ship's `ended` goes into the log before `dismissed`
+	s.observe(ctx)                            // the ship's `ended` goes into the log before `dismissed`
+	if rec, ok := s.lostRecord(session); ok { // that pass found it was a Resume that had just failed
+		s.dismissLost(w, r, rec)
+		return
+	}
 	s.retryEnded(sess)
 	s.record(outcomes.Record{Ship: session, Event: "dismissed", Fields: withVia(nil, viaOf(r))}, nil)
 	if err := s.killShip(ctx, session, false); err != nil {

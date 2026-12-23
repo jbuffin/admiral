@@ -138,6 +138,8 @@ type Request struct {
 	ResumeConversation string `json:"-"`
 	// KeepShipFiles keeps what the ship of this name already wrote, for a relaunch of that same ship.
 	KeepShipFiles bool `json:"-"`
+	// MemberArgs are the model flags Member resolved to at first launch, which a Resume passes again.
+	MemberArgs []string `json:"-"`
 	// InWorktree says the session ran in a worktree, so a relaunch without it is refused.
 	InWorktree bool
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
@@ -308,6 +310,7 @@ type Launched struct {
 	Socket, Conversation string
 	// Restricted, Event and Promoted say which profile the ship runs; OwnSession that its arguments chose the conversation.
 	Restricted, Event, Promoted, OwnSession bool
+	MemberArgs                              []string
 }
 
 // Fleets is what a launch needs from the session host over the Fleet servers.
@@ -513,7 +516,8 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 			}
 			skill = name
 		}
-		if len(req.Crew) > 0 {
+		// A Resume keeps the run layer and model flags of its first launch, so a member gone since cannot stop it.
+		if len(req.Crew) > 0 && !req.Resume() {
 			abs, err := filepath.Abs(home)
 			if err != nil {
 				return Checked{}, refuse(http.StatusInternalServerError, "could not resolve %s: %v", home, err)
@@ -522,7 +526,11 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 				return Checked{}, asError(err)
 			}
 		}
-		if req.Member != "" {
+		if req.Resume() {
+			if !SetsModel(dock.Args) {
+				memberArgs = req.MemberArgs
+			}
+		} else if req.Member != "" {
 			got, lerr := resolveMember(home, memberAsk{Name: req.Member, Fleet: fleet, Explicit: req.Harness, Default: req.Harness,
 				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs, GOOS: goos})
 			if lerr != nil {
@@ -907,7 +915,8 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	launched = true
 	out := &Launched{Session: session, Options: map[string]string{}, Socket: sock, Conversation: conversation,
 		Restricted: restricted, Event: evented, Promoted: promoted,
-		OwnSession: choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs)}
+		OwnSession: choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs),
+		MemberArgs: memberArgs}
 	for _, o := range opts {
 		out.Options[o[0]] = o[1]
 	}

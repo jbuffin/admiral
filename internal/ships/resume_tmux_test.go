@@ -67,6 +67,8 @@ func (r *wakeRig) loses(t *testing.T, pass func(), sh Ship) {
 
 func (r *wakeRig) amendRecordFile(t *testing.T, name string, change func(*moor.LaunchRecord)) {
 	t.Helper()
+	r.s.recordsMu.Lock() // a pass between this read and write would put the old record back
+	defer r.s.recordsMu.Unlock()
 	rec, ok := r.launchRecord(t, name)
 	if !ok {
 		t.Fatalf("%s has no launch record", name)
@@ -394,7 +396,7 @@ func TestARefusedResumeLeavesTheShipLost(t *testing.T) {
 			r.refuseName, r.refuseWhy = "phone", "in use"
 			r.mu.Unlock()
 		}},
-		{"its conversation is gone", "fresh", 0, func(t *testing.T, r *wakeRig, sh Ship) {
+		{"its conversation is gone", "fresh", http.StatusBadRequest, func(t *testing.T, r *wakeRig, sh Ship) {
 			if err := os.Remove(r.transcriptOf(t, sh)); err != nil {
 				t.Fatal(err)
 			}
@@ -411,7 +413,7 @@ func TestARefusedResumeLeavesTheShipLost(t *testing.T) {
 
 			rec := r.post(t, "/api/ships/"+sh.Session+"/resume")
 
-			if rec.Code < 400 || rec.Code >= 500 || (tc.status != 0 && rec.Code != tc.status) {
+			if rec.Code != tc.status {
 				t.Fatalf("POST resume = %d %s, want it refused", rec.Code, rec.Body)
 			}
 			r.wantLost(t, sh)

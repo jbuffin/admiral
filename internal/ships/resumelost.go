@@ -26,7 +26,18 @@ func (s *Service) recovery(r moor.LaunchRecord, records []moor.LaunchRecord) str
 	switch {
 	case s.fenced(r):
 		return ""
-	case resumeBlock(r, records) != "" || s.Launcher.CanResume(s.resumeRequest(r)) != nil:
+	case s.resumeBlock(r, records) != "":
+		return recoverFresh
+	}
+	// A rollout cannot appear while its ship is not running, and looking for one walks Codex's tree.
+	key := r.Session + "\x00" + r.Conversation
+	if _, missed := s.missedRollouts.Load(key); missed {
+		return recoverFresh
+	}
+	if lerr := s.Launcher.CanResume(s.resumeRequest(r)); lerr != nil {
+		if lerr.Cause == launcher.CauseNoConversation && r.Harness == "codex" { // the others are cheap to look for
+			s.missedRollouts.Store(key, true)
+		}
 		return recoverFresh
 	}
 	return recoverResume
@@ -42,7 +53,7 @@ func (s *Service) fenced(r moor.LaunchRecord) bool {
 }
 
 // resumeBlock is why the record rules Resume out, whatever is on disk.
-func resumeBlock(r moor.LaunchRecord, records []moor.LaunchRecord) string {
+func (s *Service) resumeBlock(r moor.LaunchRecord, records []moor.LaunchRecord) string {
 	switch {
 	case r.OwnSession:
 		return "its launch chose its own harness session"
@@ -52,7 +63,8 @@ func resumeBlock(r moor.LaunchRecord, records []moor.LaunchRecord) string {
 		return "its record names no conversation"
 	}
 	for _, o := range records {
-		if o.Session != r.Session && o.LostAt.IsZero() && o.Harness == r.Harness && o.Conversation == r.Conversation {
+		_, resuming := s.relaunchingLost.Load(o.Session)
+		if o.Session != r.Session && (o.LostAt.IsZero() || resuming) && o.Harness == r.Harness && o.Conversation == r.Conversation {
 			return "ship " + o.Name + " has its conversation"
 		}
 	}
@@ -62,7 +74,7 @@ func resumeBlock(r moor.LaunchRecord, records []moor.LaunchRecord) string {
 // resumeRequest is the ship's own request again, from its record.
 func (s *Service) resumeRequest(r moor.LaunchRecord) launcher.Request {
 	return launcher.Request{Fleet: r.Fleet, Harness: r.Harness, Dir: cmpName(r.Dir, r.Checkout), Model: r.Model, Effort: r.Effort, ExtraArgs: r.ExtraArgs,
-		Skill: launcher.Skill{Kind: r.Skill.Kind, Name: r.Skill.Name}, Text: r.LaunchText, Note: r.Note, Crew: r.Crew, Member: r.Member,
+		Skill: launcher.Skill{Kind: r.Skill.Kind, Name: r.Skill.Name}, Text: r.LaunchText, Note: r.Note, Crew: r.Crew, Member: r.Member, MemberArgs: r.MemberArgs,
 		Source: r.Source, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet,
 		Title: r.Title, URL: r.URL, Link: r.Link, Issues: r.Issues, Panel: r.Panel, PRs: r.PRs, LaunchPRs: r.LaunchPRs, Stack: r.Stack,
 		Resources: r.Resources, Name: r.Name, Session: r.Session, Round: r.Round, Via: r.Via, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched),
@@ -120,7 +132,7 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 		return Ship{}, &launcher.Error{Status: http.StatusNotFound, Msg: "no lost ship " + session}
 	}
 	rec := records[i]
-	why := resumeBlock(rec, records)
+	why := s.resumeBlock(rec, records)
 	if s.fenced(rec) {
 		why = "it ran restricted, for an event or promoted"
 	}
@@ -129,6 +141,7 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 	}
 	req := s.resumeRequest(rec)
 	req.WokenVia = viaOfCtx(ctx)
+	s.missedRollouts.Delete(session + "\x00" + rec.Conversation)
 	if lerr := s.Launcher.CanResume(req); lerr != nil {
 		return Ship{}, s.resumeRefused(session, lerr)
 	}
@@ -138,6 +151,10 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 		defer s.recordsMu.Unlock()
 		if r, ok := s.launchRecord(session); !ok || !r.LostAt.Equal(rec.LostAt) || s.forgetting[session] {
 			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " was dismissed"}
+		}
+		// Another Resume may have taken the conversation since the check above.
+		if why := s.resumeBlock(rec, s.launchRecords()); why != "" {
+			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " cannot be resumed: " + why}
 		}
 		s.relaunchingLost.Store(session, true)
 		return nil
@@ -230,13 +247,30 @@ func (s *Service) resumeStarted(ctx context.Context, sess sessionhost.Session, r
 	return err == nil && rollouts != ""
 }
 
-// resumePending says a dead pane of the ship may be a failed Resume, so nothing else takes it for the ship's end.
-func (s *Service) resumePending(session string) bool {
-	if _, ok := s.relaunchingLost.Load(session); ok {
+// leftover says sess is a failed Resume's session that is not closed yet; the ship is already lost.
+func leftover(r moor.LaunchRecord, sess sessionhost.Session) bool {
+	return r.FailedExit != nil && !r.LostAt.IsZero() && sess.Options["launched"] == r.Launched
+}
+
+// unresumed says sess is a Resume that has not started, or failed and is yet to be closed: never the ship's end.
+func (s *Service) unresumed(sess sessionhost.Session) bool {
+	if _, ok := s.relaunchingLost.Load(sess.Name); ok {
 		return true
 	}
-	r, ok := s.launchRecord(session)
-	return ok && !r.Resuming.IsZero()
+	r, ok := s.launchRecord(sess.Name)
+	return ok && (!r.Resuming.IsZero() || leftover(r, sess))
+}
+
+// lostResume is the ship's record if its session is a Resume that has failed; one no pass has judged is judged first.
+func (s *Service) lostResume(session string) (moor.LaunchRecord, bool) {
+	sess, ok := s.find(session)
+	if !ok || !s.unresumed(sess) {
+		return moor.LaunchRecord{}, false
+	}
+	if sess.PaneDead {
+		s.observe(context.Background())
+	}
+	return s.lostRecord(session)
 }
 
 // failedResumes is each Resume, by session, whose harness has exited without starting its conversation,
@@ -250,12 +284,16 @@ func (s *Service) failedResumes(ctx context.Context, sessions []sessionhost.Sess
 	}
 	resuming := map[string]moor.LaunchRecord{}
 	for _, r := range s.launchRecords() { // read after the busy check: a Resume done by then has stamped its record
-		if !r.Resuming.IsZero() {
+		if !r.Resuming.IsZero() || r.FailedExit != nil {
 			resuming[r.Session] = r
 		}
 	}
 	for _, sess := range sessions {
-		if r, ok := resuming[sess.Name]; ok && !skip[sess.Name] && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
+		r, ok := resuming[sess.Name]
+		if !ok || skip[sess.Name] {
+			continue
+		}
+		if leftover(r, sess) || (!r.Resuming.IsZero() && sess.PaneDead && !s.resumeStarted(ctx, sess, r)) {
 			failed[sess.Name], skip[sess.Name] = sess, true
 		}
 	}
@@ -263,26 +301,51 @@ func (s *Service) failedResumes(ctx context.Context, sessions []sessionhost.Sess
 }
 
 // failResume ends a Resume whose harness exited before its conversation started: the ship is lost as it was.
+// A session that will not die is tried again by the next pass.
 func (s *Service) failResume(ctx context.Context, sess sessionhost.Session) {
-	lost, ok := s.launchRecord(sess.Name)
-	if !ok || lost.Resuming.IsZero() {
+	marked, closing := s.markResumeFailed(sess)
+	if !closing {
 		return
 	}
-	code := sess.ExitStatus
-	lost.LostAt, lost.Resuming, lost.Ended = lost.Resuming, time.Time{}, false
-	lost.ResumeFailed, lost.FailedExit, lost.ResumeStopped = true, &code, false
-	s.recordLoss(lost) // before the record says lost, so no one reads the loss ahead of its outcome
-	s.amendLaunch(sess.Name, func(r *moor.LaunchRecord) { *r = lost })
 	defer s.holdKill(sess.Name)()
-	if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket}); err != nil {
+	err := s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
+	if err != nil && marked {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its failed Resume cannot be closed: %v\n", sess.Name, err)
 	}
 	_ = s.Host.Sync(ctx)
-	s.broadcast()
+	if marked || err == nil {
+		s.broadcast()
+	}
+}
+
+// markResumeFailed puts the ship back to lost and logs it. closing says its session may be closed, which it may not
+// until the mark is on disk.
+func (s *Service) markResumeFailed(sess sessionhost.Session) (marked, closing bool) {
+	s.recordsMu.Lock()
+	r, ok := s.launchRecord(sess.Name)
+	if ok && leftover(r, sess) {
+		s.recordsMu.Unlock()
+		return false, true
+	}
+	if !ok || r.Resuming.IsZero() || r.Launched != sess.Options["launched"] || s.forgetting[sess.Name] {
+		s.recordsMu.Unlock()
+		return false, false
+	}
+	code := sess.ExitStatus
+	r.LostAt, r.Resuming, r.Ended = r.Resuming, time.Time{}, false
+	r.ResumeFailed, r.ResumeStopped = true, false
+	r.FailedExit, r.FailedAt = &code, time.Now().UTC().Truncate(time.Second)
+	err := s.saveLaunch(r)
+	s.recordsMu.Unlock()
+	if err != nil {
+		return false, false
+	}
+	s.recordLoss(r)
+	return true, true
 }
 
 // resumeFailedRecord is the `ended` of a failed Resume.
 func resumeFailedRecord(r moor.LaunchRecord) outcomes.Record {
-	return outcomes.Record{Ship: r.Session, Event: "ended",
+	return outcomes.Record{Ship: r.Session, Event: "ended", At: r.FailedAt,
 		Fields: map[string]any{"reason": resumeFailedReason, "harness_exit": *r.FailedExit, "launched": r.Launched}}
 }

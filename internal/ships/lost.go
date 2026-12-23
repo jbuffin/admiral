@@ -119,7 +119,7 @@ func sessionRecord(session string, o map[string]string) moor.Record {
 func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layers []string) {
 	r := moor.LaunchRecord{Record: sessionRecord(got.Session, got.Options), Dir: got.Options["dir"], Socket: got.Socket,
 		Conversation: got.Conversation, Effort: req.Effort, ExtraArgs: req.ExtraArgs, LaunchText: req.Text, Note: req.Note,
-		Autopilot: req.Autopilot, Scout: req.Scout, Context: req.Context, Crew: req.Crew, Member: req.Member, Drafting: req.Drafting,
+		Autopilot: req.Autopilot, Scout: req.Scout, Context: req.Context, Crew: req.Crew, Member: req.Member, MemberArgs: got.MemberArgs, Drafting: req.Drafting,
 		Restricted: got.Restricted, Event: got.Event, Promoted: got.Promoted, OwnSession: got.OwnSession,
 		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, OnInstruction: req.OnInstruction,
 		Stack:    req.Stack || isStackOrder(got.Options["order"]), // a wake asks for no stack, though its order is one
@@ -193,7 +193,7 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			s.backfillLaunch(ctx, sess, skip)
 			continue
 		}
-		if _, resuming := s.relaunchingLost.Load(sess.Name); resuming || s.isKilling(sess.Name) || (records[i].ResumeFailed && !records[i].LostAt.IsZero()) {
+		if _, resuming := s.relaunchingLost.Load(sess.Name); resuming || s.isKilling(sess.Name) || leftover(records[i], sess) {
 			continue
 		}
 		started := !records[i].Resuming.IsZero() && s.resumeStarted(ctx, sess, records[i])
@@ -211,7 +211,7 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			records[i].Conversation = conversation // a later ship in this pass must see it held
 		}
 		s.amendLaunch(sess.Name, func(r *moor.LaunchRecord) {
-			if r.Launched != o["launched"] { // a newer launch's record is on its way
+			if r.Launched != o["launched"] || leftover(*r, sess) { // a newer launch, or a Resume that failed since the pass read it
 				return
 			}
 			r.Status, r.Reason, r.Ended, r.LostAt = state, reason, sess.PaneDead, time.Time{}
@@ -378,8 +378,11 @@ func (s *Service) logLossAgain(r moor.LaunchRecord) {
 }
 
 func (s *Service) lossLogged(r moor.LaunchRecord) bool {
-	at := r.LostAt.UTC().Format(time.RFC3339)
-	return s.Outcomes != nil && s.Outcomes.Logged(r.LostAt, func(l map[string]any) bool {
+	at, month := r.LostAt.UTC().Format(time.RFC3339), r.LostAt
+	if r.FailedExit != nil {
+		month = r.FailedAt
+	}
+	return s.Outcomes != nil && s.Outcomes.Logged(month, func(l map[string]any) bool {
 		if r.FailedExit != nil {
 			return l["ship"] == r.Session && l["reason"] == resumeFailedReason && l["launched"] == r.Launched
 		}
@@ -434,7 +437,7 @@ func (s *Service) lostRecord(session string) (moor.LaunchRecord, bool) {
 	if !ok || r.LostAt.IsZero() {
 		return moor.LaunchRecord{}, false
 	}
-	if _, live := s.find(session); live {
+	if sess, live := s.find(session); live && !leftover(r, sess) {
 		return moor.LaunchRecord{}, false
 	}
 	if _, moored := s.mooredRecord(session); moored {
@@ -447,6 +450,13 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 	// Not the request's context: a client that hangs up must not abandon the write.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	if sess, live := s.find(rec.Session); live && leftover(rec, sess) { // a failed Resume's session goes first, or the ship is kept
+		defer s.holdKill(rec.Session)()
+		if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket}); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	if !s.forgetLost(rec) {
 		writeError(w, http.StatusNotFound, "ship "+rec.Session+" not found")
 		return
