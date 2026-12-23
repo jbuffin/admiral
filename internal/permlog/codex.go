@@ -14,6 +14,9 @@ type CodexTracker struct {
 
 func NewCodexTracker() *CodexTracker { return &CodexTracker{pending: map[string]string{}} }
 
+// NewCodexTrackerFor is the tracker for a Codex running on goos.
+func NewCodexTrackerFor(goos string) *CodexTracker { return NewCodexTracker() }
+
 const maxCodexPending = 64
 
 // Frame reads one frame and gives the events it makes.

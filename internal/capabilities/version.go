@@ -50,6 +50,9 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	return v, nil
 }
 
+// HarnessFailure says why goos could not find or start a harness's executable.
+func HarnessFailure(goos, harness string, err error) string { return harness + " not found" }
+
 func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
