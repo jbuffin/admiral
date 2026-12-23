@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -297,7 +298,8 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 	s.recordThread(o, conn)
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
-	history := s.markBotMessages(o.session, o.crew, live.Items()) // reads records, so before the lock
+	all := live.Items()
+	history := s.markBotMessages(o.session, o.crew, all, judged{items: all, whole: live.Whole()}) // reads records, so before the lock
 	s.mu.Lock()
 	o.live, o.conn = live, conn
 	// A view that was on the rollout, or on another thread, starts over from the server's history.
@@ -339,9 +341,14 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 		}
 		s.mu.Lock()
 		items := live.Apply(frame)
+		var held []conversation.Item
+		var whole bool
+		if slices.ContainsFunc(items, func(it conversation.Item) bool { return it.Kind == conversation.KindUser }) {
+			held, whole = live.Items(), live.Whole()
+		}
 		s.mu.Unlock()
 		if len(items) > 0 {
-			items = s.markBotMessages(o.session, o.crew, items) // reads records, so outside the lock
+			items = s.markBotMessages(o.session, o.crew, items, judged{items: held, whole: whole}) // reads records, so outside the lock
 			s.mu.Lock()
 			s.sendLocked(o, map[string]any{"items": items})
 			s.mu.Unlock()
@@ -401,13 +408,13 @@ func (s *Service) liveUp(k string) bool {
 	return s.liveObserver(k) != nil
 }
 
-func (s *Service) liveItems(k string) ([]conversation.Item, bool) {
+func (s *Service) liveItems(k string) (items []conversation.Item, whole, up bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if o := s.liveObserver(k); o != nil {
-		return o.live.Items(), true
+		return o.live.Items(), o.live.Whole(), true
 	}
-	return nil, false
+	return nil, false, false
 }
 
 func (s *Service) livePending(k string) ([]conversation.Item, bool) {
