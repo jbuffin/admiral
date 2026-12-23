@@ -84,10 +84,11 @@ type Service struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu    sync.Mutex
-	reads map[string]*reader
-	tried map[string]time.Time // the last attempt at a read, good or not, for the floors
-	poke  chan struct{}
+	mu        sync.Mutex
+	reads     map[string]*reader
+	tried     map[string]time.Time // the last attempt at a read, good or not, for the floors
+	limitedAt time.Time            // when a sweep last stopped at a rate limit
+	poke      chan struct{}
 	// passes counts the sweeps under way; raised before Tick returns, lowered before reads are signaled ended.
 	passes atomic.Int32
 }

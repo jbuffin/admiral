@@ -4,6 +4,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -701,6 +702,27 @@ func (s *server) log(roots []*field) {
 	f.Write(append(line, '\n'))
 }
 
+// refuse rejects, with no data, the queries GitHub does: too many searches time out, and a literal past an Int is no query.
+func refuse(roots []*field) {
+	searches := 0
+	for _, f := range roots {
+		if f.name == "search" {
+			searches++
+		}
+		for _, c := range f.sel {
+			if n, ok := c.args["number"].(int); ok && n > math.MaxInt32 {
+				msg := fmt.Sprintf("Argument 'number' has an invalid value (%d).", n)
+				json.NewEncoder(os.Stdout).Encode(obj{"errors": []obj{{"message": msg}}})
+				die("%s", msg)
+			}
+		}
+	}
+	if searches > 20 {
+		fmt.Fprintln(os.Stderr, "gh: HTTP 502")
+		os.Exit(1)
+	}
+}
+
 // Usage: fakegraphql <state dir> api graphql [gh flags].
 func main() {
 	if len(os.Args) < 2 {
@@ -731,6 +753,8 @@ func main() {
 		os.Exit(1)
 	}
 
+	refuse(roots)
+
 	// An answer that is itself an error is passed on as it is written.
 	if len(roots) == 1 {
 		var name string
@@ -750,8 +774,15 @@ func main() {
 	}
 
 	s.buildIndex()
+	// The checkerror marker fails every search of a change check, whose aliases are a0, a1 and so on.
+	_, noSearch := os.Stat(filepath.Join(s.dir, "checkerror"))
 	data := obj{}
 	for _, f := range roots {
+		if noSearch == nil && f.name == "search" && strings.HasPrefix(f.alias, "a") {
+			s.fail("", "Something went wrong", f.alias)
+			data[f.alias] = nil
+			continue
+		}
 		data[f.alias] = s.root(f)
 	}
 	s.wait()

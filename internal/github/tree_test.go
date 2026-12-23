@@ -28,21 +28,7 @@ n=$(ls "$d/calls" | grep -c argv)
 printf '%s\0' "$@" > "$d/calls/$n.argv"
 printf '%s\n' "$GH_TOKEN" > "$d/calls/$n.token"
 [ "$1" = api ] && [ "$2" = graphql ] && exec "$FAKEGH_GRAPHQL" "$d" "$@"
-owner=repo= number= after= q=
-for a in "$@"; do
-	case "$a" in
-	owner=*) owner=${a#owner=} ;;
-	repo=*) repo=${a#repo=} ;;
-	number=*) number=${a#number=} ;;
-	after=*) after=${a#after=} ;;
-	q=*) q=1 ;;
-	esac
-done
-if [ -n "$q" ]; then key=search; else key=${owner}_${repo}_${number}; fi
-[ -n "$after" ] && key=${key}_${after}
-if [ -e "$d/resp/$key.fail" ]; then cat "$d/resp/$key.fail" >&2; exit 1; fi
-if [ -e "$d/resp/$key.json" ]; then cat "$d/resp/$key.json"; exit 0; fi
-echo "no canned answer for $key" >&2
+echo "unexpected gh call: $*" >&2
 exit 1
 `
 

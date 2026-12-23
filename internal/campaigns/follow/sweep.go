@@ -31,9 +31,14 @@ func (s *Service) Tick() {
 	}()
 }
 
-// backstop reports a campaign whose good full read is too old; a failed one waits for the usual interval.
+// backstop reports a campaign whose good full read is too old; a failed read or a rate limit waits for the usual interval.
 func (s *Service) backstop(f Followed) bool {
-	return f.ReadError == "" && !f.ReadAt.IsZero() && s.now().Sub(f.ReadAt) >= fullReadEvery
+	s.mu.Lock()
+	limited := s.limitedAt
+	s.mu.Unlock()
+	now := s.now()
+	return !f.ReadAt.IsZero() && now.Sub(f.ReadAt) >= fullReadEvery &&
+		now.Sub(s.lastTried(f)) >= tickInterval && now.Sub(limited) >= tickInterval
 }
 
 func latest(a, b time.Time) time.Time {
@@ -54,6 +59,7 @@ type checkGroup struct {
 // A rate limit stops it.
 func (s *Service) sweep(ctx context.Context, due []Followed) {
 	var full []Followed
+	seen := map[string]time.Time{} // when the check saw each change
 	var groups []*checkGroup
 	byFleet, byToken := map[[2]string]*checkGroup{}, map[[2]string]*checkGroup{}
 	for _, f := range due {
@@ -76,9 +82,8 @@ func (s *Service) sweep(ctx context.Context, due []Followed) {
 		for j, f := range g.due {
 			bases[j] = f.Baseline
 		}
-		cctx, cancel := context.WithTimeout(ctx, readTimeout)
-		changes, err := g.client.CheckChanges(cctx, g.token, bases)
-		cancel()
+		// No limit on the whole check: it takes as many calls as the group needs, each with its own.
+		changes, err := g.client.CheckChanges(ctx, g.token, bases)
 		if ctx.Err() != nil {
 			return
 		}
@@ -91,17 +96,18 @@ func (s *Service) sweep(ctx context.Context, due []Followed) {
 		}
 		for j, f := range g.due {
 			switch c := changes[j]; {
+			case c.Changed:
+				seen[f.ID] = s.now()
+				full = append(full, f)
 			case c.Err != nil:
 				_ = s.Store.SetChecked(f, s.now(), false, c.Err.Error())
-			case c.Changed:
-				full = append(full, f)
 			default:
 				_ = s.Store.SetChecked(f, s.now(), true, "")
 			}
 		}
 	}
 	for i, f := range full {
-		err := s.readSince(ctx, f)
+		err := s.readSince(ctx, f, seen[f.ID])
 		if ctx.Err() != nil {
 			return
 		}
@@ -135,12 +141,15 @@ func (s *Service) groupFor(ctx context.Context, f Followed, byFleet, byToken map
 	return byToken[key], nil
 }
 
-// readSince reads f in full, unless a read since the sweep took it has already done so.
-func (s *Service) readSince(ctx context.Context, f Followed) error {
+// readSince reads f in full, unless a read that began since seen has done so since the sweep took f.
+func (s *Service) readSince(ctx context.Context, f Followed, seen time.Time) error {
 	r := s.reader(f.ID)
 	r.mu.Lock()
 	var err error
-	if now, ok := s.Store.Get(f.ID); ok && now.ReadAt.Equal(f.ReadAt) {
+	s.mu.Lock()
+	began := s.tried[f.ID]
+	s.mu.Unlock()
+	if now, ok := s.Store.Get(f.ID); ok && (now.ReadAt.Equal(f.ReadAt) || began.Before(seen)) {
 		err = s.read(ctx, f.ID)
 	}
 	r.mu.Unlock()
@@ -152,6 +161,9 @@ func (s *Service) readSince(ctx context.Context, f Followed) error {
 
 // unreached records why the sweep stopped on the campaigns it didn't get to, which waits them out to the next interval.
 func (s *Service) unreached(rest []Followed, why error) {
+	s.mu.Lock()
+	s.limitedAt = s.now()
+	s.mu.Unlock()
 	for _, f := range rest {
 		_ = s.Store.SetChecked(f, s.now(), false, why.Error())
 	}

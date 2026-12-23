@@ -10,17 +10,21 @@ import (
 	"strings"
 )
 
-// checkBatch keeps one change check query well inside the client's call limit.
-const checkBatch = 100
+// The most of each one change check query holds, to stay inside the client's call limit: a search takes far longer.
+const (
+	checkLookups  = 100
+	checkSearches = 10
+)
 
 // Change is a change check's answer for one baseline.
 type Change struct {
 	Changed bool
-	Err     error // the check of this baseline failed, so Changed says nothing
+	Err     error // part of this baseline's check failed, so a false Changed says nothing
 }
 
 type checkAlias struct {
 	of     int // the baseline it answers for
+	search bool
 	vars   []string
 	text   func(vars []string) string
 	verify func(data json.RawMessage) bool // whether it matches the baseline; data is nil for an issue GitHub hides
@@ -29,12 +33,21 @@ type checkAlias struct {
 // CheckChanges asks, in as few queries as it can, whether what each baseline saw still holds.
 // Its error is a rate limit, which leaves every baseline unanswered.
 func (c *Client) CheckChanges(ctx context.Context, token string, bases []*Baseline) ([]Change, error) {
-	var aliases []checkAlias
+	var lookups, searches []checkAlias
 	for i, b := range bases {
-		aliases = append(aliases, checkAliases(i, b)...)
+		for _, a := range checkAliases(i, b) {
+			if a.search {
+				searches = append(searches, a)
+			} else {
+				lookups = append(lookups, a)
+			}
+		}
 	}
 	out := make([]Change, len(bases))
-	for batch := range slices.Chunk(aliases, checkBatch) {
+	for len(lookups)+len(searches) > 0 {
+		n, m := min(checkLookups, len(lookups)), min(checkSearches, len(searches))
+		batch := append(lookups[:n:n], searches[:m]...)
+		lookups, searches = lookups[n:], searches[m:]
 		if err := c.checkQuery(ctx, token, batch, out); err != nil {
 			if GraphQLRateLimited(err) {
 				return nil, err
@@ -115,7 +128,7 @@ func hitsAliases(of int, have BaselineIssue) []checkAlias {
 	parent := &TreeNode{Repo: have.Repo, Number: have.Number, URL: have.URL}
 	var out []checkAlias
 	for i, q := range partOfSearches(parent) {
-		out = append(out, checkAlias{of: of, vars: []string{q},
+		out = append(out, checkAlias{of: of, search: true, vars: []string{q},
 			text: func(v []string) string {
 				return fmt.Sprintf("search(query: %s, type: ISSUE_ADVANCED, first: 100) { nodes { %s } %s }", v[0], hitFields, pageInfo)
 			},
@@ -168,7 +181,7 @@ func (c *Client) checkQuery(ctx context.Context, token string, batch []checkAlia
 	if msg == "" && len(body.Errors) > 0 {
 		msg = redact(body.Errors[0].Message, token)
 	}
-	if slices.ContainsFunc(body.Errors, func(e gqlError) bool { return rateLimitType(e.Type) }) || strings.Contains(msg, "API rate limit") {
+	if slices.ContainsFunc(body.Errors, func(e gqlError) bool { return rateLimitType(e.Type) }) || rateLimitMessage(msg) {
 		return &rateLimitError{fmt.Errorf("Change check failed: %s", msg)}
 	}
 	if !understood || body.Data == nil {
@@ -189,15 +202,20 @@ func (c *Client) checkQuery(ctx context.Context, token string, batch []checkAlia
 			Issue json.RawMessage `json:"issueOrPullRequest"`
 		}
 		_ = json.Unmarshal(data, &held)
-		isSearch := len(a.vars) == 1 // an issue alias takes two, its owner and name
-		if null(data) || !isSearch && null(held.Issue) {
-			why, hidden := "GitHub's answer was not understood", false
-			for _, e := range body.Errors {
-				if len(e.Path) > 0 && e.Path[0] == alias {
-					why, hidden = redact(e.Message, token), e.Type == "NOT_FOUND" || e.Type == "FORBIDDEN"
-				}
+		var failed *gqlError // an error at or below the alias: what lies under it may be missing
+		for _, e := range body.Errors {
+			if len(e.Path) > 0 && e.Path[0] == alias {
+				failed = &e
 			}
-			if !hidden || isSearch {
+		}
+		gone := null(data) || !a.search && null(held.Issue)
+		if gone || failed != nil {
+			why, hidden := "GitHub's answer was not understood", false
+			if failed != nil {
+				why = redact(failed.Message, token)
+				hidden = gone && !a.search && (failed.Type == "NOT_FOUND" || failed.Type == "FORBIDDEN")
+			}
+			if !hidden {
 				out[a.of].Err = fmt.Errorf("Change check failed: %s", why)
 				continue
 			}

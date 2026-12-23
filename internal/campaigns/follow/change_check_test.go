@@ -349,8 +349,9 @@ func TestDueCampaignsShareTheChangeCheck(t *testing.T) {
 		}
 		return r.sent(func() { r.quiet(ids...) })
 	}
-	if one, five := cost(1), cost(5); one == 0 || five != one {
-		t.Errorf("a quiet sweep made %d requests for one campaign and %d for five, want the same, above none", one, five)
+	// Four campaigns hold five parents, whose searches still fit one request.
+	if one, four := cost(1), cost(4); one == 0 || four != one {
+		t.Errorf("a quiet sweep made %d requests for one campaign and %d for four, want the same, above none", one, four)
 	}
 }
 
@@ -592,5 +593,89 @@ func TestAReadAskedForDuringACheckIsNotOverwrittenByIt(t *testing.T) {
 	got := r.stored(id)
 	if !got.ReadAt.Equal(r.clock.Now()) || !got.Tree.Children[0].Closed {
 		t.Errorf("the campaign was last read at %v with child closed %t, want the read asked for during the check", got.ReadAt, got.Tree.Children[0].Closed)
+	}
+}
+
+func TestManyParentsAreCheckedInQueriesOfAFewSearches(t *testing.T) {
+	t.Parallel()
+	root := iss{num: 20}
+	for p := range 12 {
+		root.kids = append(root.kids, iss{num: 1000 + p, kids: []iss{{num: 100 + p}}})
+	}
+	r := newRig(t, root)
+	id := r.follow(rootURL).ID
+	before := len(r.gh.requests())
+	r.quiet(id)
+	for _, q := range r.gh.requests()[before:] {
+		searches := 0
+		for _, root := range q.Roots {
+			if root.Field == "search" {
+				searches++
+			}
+		}
+		if searches > 10 {
+			t.Errorf("a change check query holds %d searches, want at most 10", searches)
+		}
+	}
+}
+
+func TestABlockerNumberPastAnIntStaysOutOfTheSharedCheck(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, fixtureTree())
+	r.gh.found("MEMBER", iss{num: 60, body: "Part of #20\nBlocked by #3000000000"})
+	id := r.follow(rootURL).ID
+	control := r.other(50)
+	r.quiet(id, control)
+}
+
+func TestASeenChangeIsRereadThoughAnotherPartOfTheCheckFailed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, fixtureTree())
+	id := r.follow(rootURL).ID
+	r.quiet(id)
+	prev := r.stored(id)
+	r.gh.set(with(func(t *iss) { t.updatedAt = later }))
+	r.gh.marker("checkerror", "", true)
+	r.sweep(5 * time.Minute)
+	if !r.reread(prev) {
+		t.Error("the campaign seen to have changed was not read again")
+	}
+}
+
+func TestAReadBegunBeforeTheCheckSawAChangeDoesNotStandInForTheReread(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, fixtureTree())
+	id := r.follow(rootURL).ID
+	r.quiet(id)
+	g := r.gh.hold("acme_widgets_20")
+	r.clock.Advance(time.Minute)
+	r.get(id)
+	await(t, "the page's read to ask about the parent", g.reached())
+	// Only the run already waiting stays held.
+	r.gh.marker("gate_acme_widgets_20.released", "", true)
+	r.gh.set(with(func(t *iss) { t.kids[0].closed = true }))
+	r.clock.Advance(5 * time.Minute)
+	r.svc.Tick()
+	g.release()
+	r.idle()
+	if !r.stored(id).Tree.Children[0].Closed {
+		t.Error("the sweep left the tree the older read stored")
+	}
+}
+
+func TestAFailedCheckLeavesTheThirtyMinuteReadOnTime(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, fixtureTree())
+	id := r.follow(rootURL).ID
+	for range 4 {
+		r.quiet(id)
+	}
+	prev := r.stored(id)
+	r.gh.marker("graphql.fail", "gh: HTTP 502", true)
+	r.sweep(9 * time.Minute)
+	r.gh.marker("graphql.fail", "", false)
+	r.sweep(time.Minute)
+	if !r.reread(prev) {
+		t.Error("30 min after the last full read the campaign was not read in full")
 	}
 }

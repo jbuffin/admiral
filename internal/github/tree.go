@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
 	"slices"
@@ -567,7 +568,8 @@ func (r *treeReader) blocker(repo string, number int, in map[string]*TreeNode) (
 		return n, nil
 	}
 	unreadable := &TreeNode{Number: number, Repo: repo, URL: fmt.Sprintf("https://%s/%s/issues/%d", r.c.host, repo, number)}
-	if r.lookups >= maxLookups {
+	// A number past a GraphQL Int names no issue and would fail any query that held it.
+	if r.lookups >= maxLookups || number > math.MaxInt32 {
 		r.looked[key] = unreadable
 		return unreadable, nil
 	}
