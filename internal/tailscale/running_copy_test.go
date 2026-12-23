@@ -8,6 +8,16 @@ import (
 	"github.com/jbuffin/admiral/internal/computer"
 )
 
+// The tray app is running when nobody is logged in, so the check must not say it isn't.
+func TestRunningCheckStillSaysLoggedOutOnWindows(t *testing.T) {
+	t.Cleanup(computer.SetGOOS("windows"))
+	status := []byte(strings.Replace(okStatus, `"Running"`, `"NeedsLogin"`, 1))
+	c, _ := Evaluate(status, nil, []byte(`{`+web("443", "http://127.0.0.1:7420")+`}`), nil, "7420").Check(CheckRunning)
+	if c.OK || !strings.Contains(c.Detail, "logged out") {
+		t.Errorf("running check = %+v, want logged out", c)
+	}
+}
+
 func TestRunningCheckNamesTheTrayAppAndRunUnattendedOnWindows(t *testing.T) {
 	const want = "Tailscale isn't running: open the Tailscale app, or turn on Run Unattended in Tailscale so remote access survives quitting it."
 	serve := []byte(`{` + web("443", "http://127.0.0.1:7420") + `}`)

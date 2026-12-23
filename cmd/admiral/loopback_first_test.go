@@ -2,13 +2,17 @@
 package main
 
 import (
+	"encoding/json"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
@@ -74,14 +78,56 @@ func TestPairingBaseFollowsWhereAdmiralListens(t *testing.T) {
 	}
 }
 
+type connected chan struct{}
+
+func (connected) Routes(*http.ServeMux)      {}
+func (c connected) Connected(*server.Client) { c <- struct{}{} }
+
+// tailnetBrowser attaches a browser to hub over the tailnet; moveURL gives the URL it was told to move to, "" when none.
+func tailnetBrowser(t *testing.T, hub *server.Hub) (moveURL func() string) {
+	t.Helper()
+	registered := make(connected, 1)
+	srv := httptest.NewServer((&server.Server{Hub: hub, Modules: []server.Module{registered},
+		Path: func(*http.Request) string { return "tailnet" }}).Handler())
+	t.Cleanup(srv.Close)
+	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/v1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.CloseNow() })
+	<-registered
+	return func() string {
+		// A marker sent afterwards ends the read, so no move message is one that never came.
+		hub.Broadcast(map[string]string{"type": "marker"})
+		url := ""
+		for {
+			_, data, err := conn.Read(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var msg struct{ Type, URL string }
+			if err := json.Unmarshal(data, &msg); err != nil {
+				t.Fatal(err)
+			}
+			switch msg.Type {
+			case "move":
+				url = msg.URL
+			case "marker":
+				return url
+			}
+		}
+	}
+}
+
 func TestTurningTailscaleModeOffMovesOnlyWhereTheDefaultIsTheLAN(t *testing.T) {
 	for _, c := range []struct {
 		goos, wantHost string
 		wantBinds      int32
+		wantLANURL     bool
 	}{
-		{"windows", "127.0.0.1", 0},
-		{"darwin", "0.0.0.0", 1},
-		{"linux", "0.0.0.0", 1},
+		{"windows", "127.0.0.1", 0, false},
+		{"darwin", "0.0.0.0", 1, true},
+		{"linux", "0.0.0.0", 1, true},
 	} {
 		t.Run(c.goos, func(t *testing.T) {
 			ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -116,7 +162,18 @@ func TestTurningTailscaleModeOffMovesOnlyWhereTheDefaultIsTheLAN(t *testing.T) {
 				return net.Listen("tcp", "127.0.0.1:0")
 			}
 
-			moveListener(c.goos, lis, cfg, server.NewHub(), guard, port)
+			hub := server.NewHub()
+			moveURL := tailnetBrowser(t, hub)
+
+			moveListener(c.goos, lis, cfg, hub, guard, port)
+
+			want := ""
+			if c.wantLANURL {
+				want = "http://192.0.2.7:" + port
+			}
+			if got := moveURL(); got != want {
+				t.Errorf("the browser was told to move to %q, want %q", got, want)
+			}
 
 			if got := binds.Load(); got != c.wantBinds {
 				t.Errorf("binds = %d, want %d", got, c.wantBinds)
@@ -128,7 +185,7 @@ func TestTurningTailscaleModeOffMovesOnlyWhereTheDefaultIsTheLAN(t *testing.T) {
 	}
 }
 
-// The rule's name is left open: New-NetFirewallRule may need -DisplayName ahead of these parameters.
+// New-NetFirewallRule requires -DisplayName, so the match leaves room for it ahead of these parameters.
 const firewallRule = "-Direction Inbound -Protocol TCP -LocalPort 7499 -Profile Private -Action Allow"
 
 func printsFirewallCommand(lines string) bool {
@@ -156,6 +213,13 @@ func TestStartupPrintsTheFirewallCommandForLANModeOnWindows(t *testing.T) {
 			t.Errorf("startup lines want the ts.net URL and the firewall command:\n%s", got)
 		}
 	})
+}
+
+func TestStartupPrintsNoFirewallCommandForTailscaleModeOnLoopback(t *testing.T) {
+	got := otherDeviceLines("windows", "127.0.0.1:7499", "7499", true, tailscale.Report{URL: "https://pc.example.ts.net/"})
+	if strings.Contains(got, "NetFirewallRule") {
+		t.Errorf("startup lines name the firewall:\n%s", got)
+	}
 }
 
 func TestStartupPrintsNoFirewallCommandWithoutLANModeOnWindows(t *testing.T) {
