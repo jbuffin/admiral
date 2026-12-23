@@ -93,13 +93,13 @@ func TestAnEndedShipLostOnATickLeavesNoEntries(t *testing.T) {
 	pass()
 	// A session that never existed, so no removal is ever announced for it.
 	rec.Session, rec.Name, rec.Ended = "ship-gone", "gone", true
+	r.seedKept(t, rec.Session)
 	r.s.recordsMu.Lock()
 	err := r.s.saveLaunch(rec)
 	r.s.recordsMu.Unlock()
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.seedKept(t, rec.Session)
 	pass()
 	if _, ok := r.launchRecord(t, "gone"); ok {
 		t.Fatal("the ended ship's record was not dropped")
