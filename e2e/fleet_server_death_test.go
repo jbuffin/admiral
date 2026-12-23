@@ -177,6 +177,20 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 	}
 }
 
+func TestFleetServerDeath_ARestartListsTheDeadServersShipAsLost(t *testing.T) {
+	t.Parallel()
+	w, alpha, bravo := twoFleetWorld(t)
+	w.killServer(w.fleetSock("alpha"))
+	w.restart()
+
+	w.waitShip(alpha.Session, "lost", func(s apiShip) bool { return s.Status == "lost" })
+	w.waitShip(bravo.Session, "underway", func(s apiShip) bool { return s.Status == "underway" })
+	until(t, "one ended outcome for the lost ship", func() bool { return countEvent(w.shipLog(alpha.Session), "ended") == 1 })
+	if log := w.shipLog(bravo.Session); countEvent(log, "ended") != 0 {
+		t.Errorf("bravo's ship has an ended outcome: %v", log)
+	}
+}
+
 func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	t.Parallel()
 	// A lost station is not reconnected until this test opens the gate.
