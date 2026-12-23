@@ -118,6 +118,7 @@ func (g guardCheck) command(text string, depth int) string {
 		if s, ok := n.(*syntax.Stmt); ok && rule == "" {
 			switch cmd := s.Cmd.(type) {
 			case *syntax.CallExpr:
+				g.st.unmapped = "" // an earlier statement's file is not why this one is refused
 				g.st.stdin, g.st.stdinOK = g.stdinOf(s)
 				g.st.fed = outerFed || execFed || g.st.fedStmts[s]
 				rule = g.call(cmd, s.Redirs, line, depth)
@@ -301,7 +302,6 @@ func (g guardCheck) expandedProgram(c *syntax.CallExpr, words []string, line *li
 func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
 	outer, outerAppends := g.st.repl, g.st.appends
 	defer func() { g.st.repl, g.st.appends = outer, outerAppends }()
-	g.st.unmapped = "" // an earlier call's file is not why this one is refused
 	for len(words) > 0 {
 		if viaXargs && slices.ContainsFunc(g.st.repl, func(r string) bool { return strings.Contains(words[0], r) }) {
 			return ruleShellScript // stdin names the program

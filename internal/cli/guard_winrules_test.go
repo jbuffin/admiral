@@ -203,6 +203,16 @@ func TestWindowsGuardKeepsTheUsualReasonForOtherRefusals(t *testing.T) {
 	}
 }
 
+func TestWindowsGuardDoesNotBlameAnEarlierFile(t *testing.T) {
+	guardOn(t, "windows")
+	cmd := "cat < " + rootedFile(t, "x") + "; gh api repos/o/r/pulls/12/reviews -f event=APPROVE"
+	err, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput(cmd)}.payload(t), "1")
+	checkRule(t, err, wantRuleGhApiEvent)
+	if stderr != guardReason+"\n" {
+		t.Errorf("stderr = %q, want the review reason", stderr)
+	}
+}
+
 func TestWindowsGuardRefusesProgramsThatHideACommand(t *testing.T) {
 	guardOn(t, "windows")
 	var rows []guardTestCase
