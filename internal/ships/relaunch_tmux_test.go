@@ -4,7 +4,6 @@ package ships
 import (
 	"context"
 	"encoding/json"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,11 +12,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const lostLineMarker = "conversation was lost"
@@ -692,5 +693,165 @@ func TestARelaunchWhileOneIsUnderWayStartsNothing(t *testing.T) {
 	r.started(t, 2)
 	if n := r.starts(t); n != 2 {
 		t.Errorf("the harness started %d times, want 2: the launch and one relaunch", n)
+	}
+}
+
+func TestResumeAllResumesOnlyOneOfTwoShipsInOneConversation(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	first, second := r.lostPair(t)
+
+	rows := resumedRows(t, r.resumeAll(t))
+
+	if len(rows) != 2 {
+		t.Fatalf("rows = %+v, want one for each ship", rows)
+	}
+	resumed, skipped := rows[0], rows[1]
+	if resumed.Ship == nil {
+		resumed, skipped = rows[1], rows[0]
+	}
+	want := "ship " + skipped.Session + " cannot be resumed: ship " + resumed.Name + " has its conversation"
+	if resumed.Ship == nil || resumed.Error != "" || skipped.Ship != nil || skipped.Error != want {
+		t.Errorf("rows = %+v, want one resumed and the other refused with %q", rows, want)
+	}
+	left := first
+	if skipped.Session == second.Session {
+		left = second
+	}
+	r.wantListedLost(t, left.Session)
+	r.started(t, 3)
+	if n := r.starts(t); n != 3 {
+		t.Errorf("the harness started %d times, want 3: two launches and one Resume", n)
+	}
+}
+
+// failedResumeLeftOpen is a ship whose Resume failed and whose session no pass has closed yet; its next harness starts.
+func (r *wakeRig) failedResumeLeftOpen(t *testing.T, pass func()) Ship {
+	t.Helper()
+	sh := r.resumedUnstarted(t, pass)
+	r.exitHarness(t, 1)
+	r.paneDead(t, sh.Session)
+	return sh
+}
+
+func (r *wakeRig) wantRunningPastTwoPasses(t *testing.T, sh Ship, pass func()) {
+	t.Helper()
+	pass()
+	pass()
+	if sess, ok := r.s.find(sh.Session); !ok || sess.PaneDead {
+		t.Fatalf("%s has no running session, want the relaunched one", sh.Session)
+	}
+	if got, ok := r.listed(sh.Session); !ok || got.Status == StatusLost {
+		t.Errorf("%s is listed as %q (listed %v), want it running", sh.Session, got.Status, ok)
+	}
+	if got := r.endings(t, sh.Session); !slices.Equal(got, lostThenResumeFailed) {
+		t.Errorf("ended reasons = %v, want %v", got, lostThenResumeFailed)
+	}
+}
+
+func TestARelaunchClosesAFailedResumesSessionFirstOrIsRefused(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	var stuck atomic.Bool
+	stuck.Store(true)
+	t.Cleanup(func() { stuck.Store(false) })
+	r.s.Host = unkillableHost{r.s.Host, &stuck}
+	pass, _ := r.running(t)
+	sh := r.failedResumeLeftOpen(t, pass)
+	pass()
+	if err := os.Remove(filepath.Join(r.rec, "exit")); err != nil {
+		t.Fatal(err)
+	}
+	woken := len(r.eventsOf(t, sh.Session, "woken"))
+
+	rec := r.post(t, "/api/ships/"+sh.Session+"/relaunch")
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "could not be closed") {
+		t.Fatalf("relaunch while the session will not die = %d %s, want 409 saying it could not be closed", rec.Code, rec.Body)
+	}
+	r.stillLost(t, sh)
+	if n := r.starts(t); n != 2 {
+		t.Errorf("the harness started %d times, want 2: nothing for the refused relaunch", n)
+	}
+	if got := len(r.eventsOf(t, sh.Session, "woken")); got != woken {
+		t.Errorf("woken events = %d, want %d", got, woken)
+	}
+	stuck.Store(false)
+
+	r.mustRelaunch(t, sh.Session, 3)
+
+	r.wantRunningPastTwoPasses(t, sh, pass)
+	got, _ := r.launchRecord(t, sh.Name)
+	if got.FailedExit != nil || got.ResumeFailed {
+		t.Errorf("record = %+v, want nothing left of the failed Resume", got)
+	}
+}
+
+// heldKillHost holds the first kill until released.
+type heldKillHost struct {
+	sessionhost.SessionHost
+	held             *atomic.Bool
+	entered, release chan struct{}
+}
+
+func (h heldKillHost) KillTarget(ctx context.Context, t sessionhost.Target) error {
+	if h.held.CompareAndSwap(false, true) { // later kills go straight through
+		close(h.entered)
+		<-h.release
+	}
+	return h.SessionHost.KillTarget(ctx, t)
+}
+
+func TestARelaunchIsNotKilledByAPassStillClosingTheFailedResume(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	held := heldKillHost{r.s.Host, &atomic.Bool{}, make(chan struct{}), make(chan struct{})}
+	release := sync.OnceFunc(func() { close(held.release) })
+	t.Cleanup(release)
+	r.s.Host = held
+	pass, _ := r.running(t)
+	sh := r.failedResumeLeftOpen(t, pass)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		pass()
+	}()
+	<-held.entered
+	if err := os.Remove(filepath.Join(r.rec, "exit")); err != nil {
+		t.Fatal(err)
+	}
+
+	early := r.post(t, "/api/ships/"+sh.Session+"/relaunch")
+	release()
+	<-done
+
+	if early.Code != http.StatusCreated {
+		r.mustRelaunch(t, sh.Session, 3)
+	}
+	r.wantRunningPastTwoPasses(t, sh, pass)
+}
+
+func TestARelaunchOfACrewMemberShipUsesTheMemberAsItIsNow(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	file := filepath.Join(r.home, "fleets", "work", "crew", "coder.md")
+	member := func(model string) {
+		writeRef(t, file, "---\nname: coder\nrole: scribe\npick-me-when: code is wanted\nmodel: "+model+"\n---\nYou code.\n")
+	}
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	member("member-model-1")
+	sh, _ := r.lostShip(t, func(q *launcher.Request) { q.Member, q.Model = "coder", "" })
+	member("member-model-2")
+
+	argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+	if !slices.Contains(argv, "member-model-2") || slices.Contains(argv, "member-model-1") {
+		t.Errorf("argv = %q, want the model the member has now", argv)
+	}
+	rec, _ := r.launchRecord(t, sh.Name)
+	if !slices.Contains(rec.MemberArgs, "member-model-2") || slices.Contains(rec.MemberArgs, "member-model-1") {
+		t.Errorf("record's member flags = %q, want the new ones", rec.MemberArgs)
 	}
 }

@@ -116,6 +116,53 @@ func (s *Service) serveResume(w http.ResponseWriter, r *http.Request) {
 
 // Resume brings a lost ship back under its own name, in the conversation it had.
 func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.Error) {
+	return s.restartLost(ctx, session, func(rec moor.LaunchRecord, records []moor.LaunchRecord) (lostStart, *launcher.Error) {
+		refused := func(why string) *launcher.Error {
+			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " cannot be resumed: " + why}
+		}
+		why := s.resumeBlock(rec, records)
+		if s.fenced(rec) {
+			why = "it ran restricted, for an event or promoted"
+		}
+		if why != "" {
+			return lostStart{}, refused(why)
+		}
+		req := s.resumeRequest(rec)
+		s.missedRollouts.Delete(session + "\x00" + rec.Conversation)
+		if lerr := s.Launcher.CanResume(req); lerr != nil {
+			return lostStart{}, s.resumeRefused(session, lerr)
+		}
+		out := lostStart{req: req}
+		// Another Resume may have taken the conversation since the check above.
+		out.before = func(string) error {
+			if why := s.resumeBlock(rec, s.launchRecords()); why != "" {
+				return refused(why)
+			}
+			return nil
+		}
+		out.started = func(got Ship) Ship {
+			if req.Prompt == "" {
+				s.stopResumed(rec)
+				if sess, ok := s.find(session); ok {
+					got = s.ship(sess)
+				}
+			}
+			return got
+		}
+		return out, nil
+	})
+}
+
+// lostStart is what a Resume and a Relaunch each do their own way.
+type lostStart struct {
+	req launcher.Request
+	// before runs in the ship's directory under recordsMu, ahead of the harness.
+	before  func(dir string) error
+	started func(Ship) Ship
+}
+
+// restartLost starts a lost ship under its own name, one start of it at a time.
+func (s *Service) restartLost(ctx context.Context, session string, plan func(moor.LaunchRecord, []moor.LaunchRecord) (lostStart, *launcher.Error)) (Ship, *launcher.Error) {
 	if lerr := s.AwaitHost(ctx); lerr != nil {
 		return Ship{}, lerr
 	}
@@ -132,29 +179,21 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 		return Ship{}, &launcher.Error{Status: http.StatusNotFound, Msg: "no lost ship " + session}
 	}
 	rec := records[i]
-	why := s.resumeBlock(rec, records)
-	if s.fenced(rec) {
-		why = "it ran restricted, for an event or promoted"
+	start, lerr := plan(rec, records)
+	if lerr != nil {
+		return Ship{}, lerr
 	}
-	if why != "" {
-		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " cannot be resumed: " + why}
-	}
-	req := s.resumeRequest(rec)
+	req := start.req
 	req.WokenVia = viaOfCtx(ctx)
-	s.missedRollouts.Delete(session + "\x00" + rec.Conversation)
-	if lerr := s.Launcher.CanResume(req); lerr != nil {
-		return Ship{}, s.resumeRefused(session, lerr)
-	}
 	// From here to the end of the launch a Dismiss is turned away, and no pass judges the new session.
-	req.Before = func(string) error {
+	req.Before = func(dir string) error {
 		s.recordsMu.Lock()
 		defer s.recordsMu.Unlock()
 		if r, ok := s.launchRecord(session); !ok || !r.LostAt.Equal(rec.LostAt) || s.forgetting[session] {
 			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " was dismissed"}
 		}
-		// Another Resume may have taken the conversation since the check above.
-		if why := s.resumeBlock(rec, s.launchRecords()); why != "" {
-			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " cannot be resumed: " + why}
+		if err := start.before(dir); err != nil {
+			return err
 		}
 		s.relaunchingLost.Store(session, true)
 		return nil
@@ -179,12 +218,7 @@ func (s *Service) Resume(ctx context.Context, session string) (Ship, *launcher.E
 			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
 		}
 	}
-	if req.Prompt == "" {
-		s.stopResumed(rec)
-		if sess, ok := s.find(session); ok {
-			got = s.ship(sess)
-		}
-	}
+	got = start.started(got)
 	s.broadcast()
 	return got, nil
 }
@@ -307,15 +341,26 @@ func (s *Service) failResume(ctx context.Context, sess sessionhost.Session) {
 	if !closing {
 		return
 	}
-	defer s.holdKill(sess.Name)()
-	err := s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
+	err := s.closeFailedResume(ctx, sess)
 	if err != nil && marked {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its failed Resume cannot be closed: %v\n", sess.Name, err)
 	}
-	_ = s.Host.Sync(ctx)
 	if marked || err == nil {
 		s.broadcast()
 	}
+}
+
+// closeFailedResume kills by pane id, which tmux never reuses, so a late pass cannot reach a relaunched ship's session.
+func (s *Service) closeFailedResume(ctx context.Context, sess sessionhost.Session) error {
+	defer s.holdKill(sess.Name)()
+	err := s.Host.KillTarget(ctx, sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID)))
+	_ = s.Host.Sync(ctx)
+	// A pane someone split off keeps the session, and its name, alive.
+	if live, ok := s.find(sess.Name); err == nil && ok && live.Options["launched"] == sess.Options["launched"] {
+		err = s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
+		_ = s.Host.Sync(ctx)
+	}
+	return err
 }
 
 // markResumeFailed puts the ship back to lost and logs it. closing says its session may be closed, which it may not

@@ -3,11 +3,11 @@ package ships
 import (
 	"cmp"
 	"context"
-	"fmt"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -63,6 +63,7 @@ type lostRelaunch struct {
 func (s *Service) relaunchRequest(r moor.LaunchRecord) (lostRelaunch, *launcher.Error) {
 	req := s.resumeRequest(r)
 	req.ResumeConversation, req.KeepShipFiles, req.Bare, req.Prompt = "", false, false, ""
+	req.MemberArgs = nil // the member is read again, as it is now
 	req.RelaunchOf, req.By, req.PR = r.LostAt, r.By, r.PR
 	req.Handed, req.Wake = r.Handed, r.Wake
 	req.Dir = cmp.Or(r.Checkout, r.Dir)
@@ -136,79 +137,47 @@ func (s *Service) serveRelaunch(w http.ResponseWriter, r *http.Request) {
 
 // Relaunch starts a lost ship that cannot be resumed again, in a new conversation under its own name.
 func (s *Service) Relaunch(ctx context.Context, session string) (Ship, *launcher.Error) {
-	if lerr := s.AwaitHost(ctx); lerr != nil {
-		return Ship{}, lerr
-	}
-	if !s.startWaking(session) {
-		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "a wake of ship " + session + " is already in progress", Wait: WaitInFlight}
-	}
-	defer s.endWaking(session)
-	if !s.Host.StationKnown() {
-		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost}
-	}
-	records := s.launchRecords()
-	i := slices.IndexFunc(records, func(r moor.LaunchRecord) bool { return r.Session == session })
-	if _, lost := s.lostRecord(session); i < 0 || !lost {
-		return Ship{}, &launcher.Error{Status: http.StatusNotFound, Msg: "no lost ship " + session}
-	}
-	rec := records[i]
-	switch s.recovery(rec, records) {
-	case recoverResume:
-		return Ship{}, cannotRelaunch(session, "its conversation is still there, so resume it")
-	case "":
-		return Ship{}, cannotRelaunch(session, "it ran restricted, for an event or promoted. Dismiss it")
-	}
-	plan, lerr := s.relaunchRequest(rec)
-	if lerr != nil {
-		return Ship{}, lerr
-	}
-	req := plan.req
-	req.WokenVia = viaOfCtx(ctx)
-	// From here to the end of the launch a Dismiss is turned away, and no pass judges the new session.
-	req.Before = func(dir string) error {
-		s.recordsMu.Lock()
-		defer s.recordsMu.Unlock()
-		if r, ok := s.launchRecord(session); !ok || !r.LostAt.Equal(rec.LostAt) || s.forgetting[session] {
-			return &launcher.Error{Status: http.StatusConflict, Msg: "ship " + session + " was dismissed"}
+	return s.restartLost(ctx, session, func(rec moor.LaunchRecord, records []moor.LaunchRecord) (lostStart, *launcher.Error) {
+		switch s.recovery(rec, records) {
+		case recoverResume:
+			return lostStart{}, cannotRelaunch(session, "its conversation is still there, so resume it")
+		case "":
+			return lostStart{}, cannotRelaunch(session, "it ran restricted, for an event or promoted. Dismiss it")
 		}
-		if plan.order != nil {
-			if err := plan.order(dir); err != nil {
-				return err
+		plan, lerr := s.relaunchRequest(rec)
+		if lerr != nil {
+			return lostStart{}, lerr
+		}
+		// A failed Resume's session still holds the name the launch needs.
+		if sess, live := s.find(session); live && leftover(rec, sess) {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if s.closeFailedResume(ctx, sess) != nil {
+				return lostStart{}, cannotRelaunch(session, "the session of its failed Resume is still open and could not be closed. Try again, or Dismiss it")
 			}
 		}
-		// With nothing to copy the copies of an earlier round stay.
-		if plan.copy.Report != "" || len(plan.copy.InboxFile) > 0 {
-			if err := moor.WriteShipCopy(dir, plan.copy); err != nil {
-				return &launcher.Error{Status: http.StatusInternalServerError, Msg: "the ship's last report and inbox cannot be copied into its checkout"}
+		out := lostStart{req: plan.req}
+		out.before = func(dir string) error {
+			if plan.order != nil {
+				if err := plan.order(dir); err != nil {
+					return err
+				}
 			}
+			// With nothing to copy the copies of an earlier round stay.
+			if plan.copy.Report != "" || len(plan.copy.InboxFile) > 0 {
+				if err := moor.WriteShipCopy(dir, plan.copy); err != nil {
+					return &launcher.Error{Status: http.StatusInternalServerError, Msg: "the ship's last report and inbox cannot be copied into its checkout"}
+				}
+			}
+			return nil
 		}
-		s.relaunchingLost.Store(session, true)
-		return nil
-	}
-	defer s.relaunchingLost.Delete(session)
-	if req.Autopilot {
-		s.admitMu.Lock()
-		defer s.admitMu.Unlock()
-	}
-	release, lerr := s.admit(req)
-	if lerr != nil {
-		return Ship{}, lerr
-	}
-	got, lerr := s.LaunchOrder(req)
-	if lerr != nil {
-		release()
-		return Ship{}, lerr
-	}
-	s.releaseWhenListed(got.Session, release)
-	// The launch knows no stack layers: they stay what the launch before recorded.
-	s.amendLaunch(session, func(r *moor.LaunchRecord) { r.Layers = rec.Layers })
-	if len(rec.Reviewing) > 0 {
-		if err := s.setSessionOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(rec.Reviewing, ",")}); err != nil {
-			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
+		// The launch knows no stack layers: they stay what the launch before recorded.
+		out.started = func(got Ship) Ship {
+			s.amendLaunch(session, func(r *moor.LaunchRecord) { r.Layers = rec.Layers })
+			return got
 		}
-	}
-	s.broadcast()
-	return got, nil
+		return out, nil
+	})
 }
 
 type resumedShip struct {

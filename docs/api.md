@@ -212,6 +212,8 @@ A harness that exits before its conversation starts leaves the ship lost again: 
 
 Relaunch fresh: starts a lost ship whose `recover` is `fresh` over, in a new conversation, under the same name and round, sending again what its latest launch sent. It takes no body and answers `201 {"ship": {...}}`. The ship keeps its order, campaign reference, PRs and first-launch stamp. `max_ships` never blocks it; resources, pins, the autopilot gate and risk acceptance apply as they do for [Resume](#post-apishipssessionresume-alias-post-apiv1shipssessionresume). The outcome log gets `woken` with `by` `lost` and `fresh: true`, not a second `launched`, and the order's source is not told again that the order launched.
 
+- A Resume that did not start may have left its session open. It is closed first; if it cannot be, the relaunch is refused.
+- A crew member ship reads its member again, as it is now.
 - The ship's order is read again. A stack ship and another station's order launch from the launch record instead. An order that cannot be read refuses the relaunch.
 - A woken ship is sent its latest wake again, with a freshly written wake context.
 - The report and inbox the earlier conversation left are copied first, then cleared as a launch clears them. The prompt gets a line saying the earlier conversation was lost, naming only the copies made, after the skill, note and text and before the closing steps. A ship launched with no text gets no line and starts idle.
@@ -221,7 +223,7 @@ Errors: as Resume, and `409` for a ship that offers `resume` or only Dismiss, fo
 
 ### `POST /api/lost/resume` (alias `POST /api/v1/lost/resume`)
 
-Resume all: resumes every lost ship that offers `resume`, one after another, in the order of `GET /api/ships`. Ships that offer `fresh` or only Dismiss are left alone, and one that fails does not stop the rest. It takes no body and answers `200` with a row per ship tried, `{"ships": [{"session", "name", "ship"?, "error"?}]}`: `ship` for one that resumed and `error` for one that did not. Each resume follows the rules of [Resume](#post-apishipssessionresume-alias-post-apiv1shipssessionresume), so two calls at once never start a ship twice. A paired station gets `403`, and so does AdmiralBot.
+Resume all: resumes every lost ship that offers `resume`, one after another, in the order of `GET /api/ships`. Ships that offer `fresh` or only Dismiss are left alone, and one that fails does not stop the rest. Of two lost ships that name one conversation, one is resumed and the other's `error` names it. It takes no body and answers `200` with a row per ship tried, `{"ships": [{"session", "name", "ship"?, "error"?}]}`: `ship` for one that resumed and `error` for one that did not. Each resume follows the rules of [Resume](#post-apishipssessionresume-alias-post-apiv1shipssessionresume), so two calls at once never start a ship twice. A paired station gets `403`, and so does AdmiralBot.
 
 ### `POST /api/ships/<session>/commodore` (no `/api/v1` alias)
 
