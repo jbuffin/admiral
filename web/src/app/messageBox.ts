@@ -17,7 +17,7 @@ export function wallClockNote(ship: Pick<Ship, 'status' | 'stopped_by'>): string
 export const NOT_STARTED_BOX_NOTE = 'Not started: answer it in the terminal (Open terminal)';
 
 /** Whether the message box takes a message, and what it says when it does not. */
-export function boxState(ship: Pick<Ship, 'status' | 'exit_code' | 'exit_signal' | 'stopped_by'> & { reason?: string }): BoxState {
+export function boxState(ship: Pick<Ship, 'status' | 'exit_code' | 'exit_signal' | 'stopped_by' | 'commodore_reason'> & { reason?: string }): BoxState {
   if (ship.status === 'needs_you' && ship.reason === 'not_started') return { enabled: false, note: NOT_STARTED_BOX_NOTE };
   if (isRunning(ship)) return { enabled: true };
   if (ship.status === 'anchored') {

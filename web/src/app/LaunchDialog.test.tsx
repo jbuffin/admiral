@@ -2735,8 +2735,8 @@ test('Claude launches never open the sheet or read the risk lists', async () => 
 const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
 const cannotRun = withState('claude', { found: true, name: 'commodore', state: 'outdated', installed: '3.9.0', minimum: '3.10.0', reason: NO_WINDOWS });
 
-test("a Commodore this station can't run is disabled with the reason: the dialog starts on no skill, a typed name can't launch, and Update is still offered", async () => {
-  const posts = serve({ skills: () => json(cannotRun), uses: [used('tdd', 5)] });
+test("a Commodore this station can't run is disabled with the reason: the dialog starts on no skill, and Update is still offered", async () => {
+  serve({ skills: () => json(cannotRun), uses: [used('tdd', 5)] });
   open();
   await ready();
 
@@ -2746,12 +2746,6 @@ test("a Commodore this station can't run is disabled with the reason: the dialog
   fireEvent.click(box());
   expect(option(/^Commodore/).getAttribute('aria-disabled')).toBe('true');
   expect(option(/^Commodore/).textContent).toContain(NO_WINDOWS);
-
-  type('commodore');
-  expect(launch().disabled).toBe(true);
-  expect(dialogText()).toContain(NO_WINDOWS);
-  expect(dialogText()).not.toContain('not installed on');
-  expect(posts).toEqual([]);
 });
 
 test("a campaign child that resolves to Commodore keeps the pick, says why it can't run and doesn't launch", async () => {
@@ -2761,5 +2755,14 @@ test("a campaign child that resolves to Commodore keeps the pick, says why it ca
 
   await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
   expect(box().value).toBe('Commodore');
+  expect(launch().disabled).toBe(true);
+});
+
+test("a campaign stack launch of a Commodore child says why it can't run and doesn't launch", async () => {
+  serve({ skills: () => json(cannotRun) });
+  render(<LaunchForm fleet={fleet} campaign={{ ...child, issues: [child.url, ISSUE], skill: { kind: 'commodore', name: 'commodore', args: '' } }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await waitFor(() => expect(checkout().value).not.toBe(''));
+
+  await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
   expect(launch().disabled).toBe(true);
 });

@@ -334,3 +334,16 @@ test("Answer all reviews is disabled with the reason where Commodore can't run, 
   expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
   expect(screen.queryByRole('dialog')).toBeNull();
 });
+
+test("Fix PR is disabled with the reason where Commodore can't run, and opens nothing", async () => {
+  const sent = serve(detail({ mergeable: 'CONFLICTING', merge_state: 'DIRTY' }));
+  const conflicting: MooredPR = { ...behindPR, behind: false, conflicts: true, mergeable: 'CONFLICTING', merge_reasons: ['conflicts'] };
+  render(<PRTab ship={{ ...ship('fix-windows', conflicting), commodore_reason: NO_WINDOWS, fix: { pr: URL7, command: '/commodore resume run-7', problems: [{ pr: URL7, conflicts: true }] } }} />);
+
+  const button = await screen.findByRole('button', { name: 'Fix PR' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(posts(sent)).toEqual([]);
+});
