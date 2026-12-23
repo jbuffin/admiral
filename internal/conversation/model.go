@@ -38,6 +38,7 @@ type Item struct {
 	Kind     Kind          `json:"kind"`
 	At       string        `json:"at,omitempty"`
 	Text     string        `json:"text,omitempty"`
+	From     string        `json:"from,omitempty"` // "admiralbot" on a user item AdmiralBot is recorded to have sent
 	Meta     bool          `json:"meta,omitempty"` // a notice the chat's text view does not show
 	Tool     *ToolCall     `json:"tool,omitempty"`
 	Question *Question     `json:"question,omitempty"`
