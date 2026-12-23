@@ -233,7 +233,9 @@ func stitch(segs []segment, before string) (Page, error) {
 			if remaining == 0 { // no room for the divider: the next page opens with it
 				more = true
 			} else {
-				items = append([]conversation.Item{divider(seg, state)}, items...)
+				d := divider(seg, state)
+				d.Whole = wholeSegment(seg)
+				items = append([]conversation.Item{d}, items...)
 				remaining--
 			}
 		}
