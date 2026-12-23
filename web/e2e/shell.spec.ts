@@ -1426,12 +1426,21 @@ test('a chat terminal whose session ends returns to the conversation', async ({ 
   await expect(main.getByRole('textbox', { name: 'Message AdmiralBot' })).toBeVisible();
 });
 
+// GitHub's release list: one release, with a file for every platform these journeys run on.
+const releaseList = JSON.stringify([
+  {
+    tag_name: 'v99.0.0',
+    html_url: 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0',
+    assets: ['darwin-arm64', 'linux-amd64', 'linux-arm64'].map((p) => ({ name: `admiral-99.0.0-${p}.tar.gz` })),
+  },
+]);
+
 test('the side nav shows an update badge when the update check finds a newer release, and its dialog gives the upgrade commands and the release page', async ({ page, admiral }) => {
   const asked: string[] = [];
   const releases: Server = createServer((req, res) => {
     asked.push(`${req.method} ${req.url}`);
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0' }));
+    res.end(releaseList);
   });
   await new Promise<void>((done) => releases.listen(0, '127.0.0.1', done));
   try {
@@ -1453,7 +1462,7 @@ test('the side nav shows an update badge when the update check finds a newer rel
     await expect(dialog).toContainText('99.0.0');
     await expect(dialog).toContainText(await restartCommand(admiral));
     await expect(dialog.getByRole('link', { name: /release/i })).toHaveAttribute('href', 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0');
-    expect(asked[0]).toBe('GET /repos/jbuffin/admiral/releases/latest');
+    expect(asked[0]).toMatch(/^GET \/repos\/jbuffin\/admiral\/releases(\?|$)/);
   } finally {
     await new Promise((done) => releases.close(done));
   }
@@ -1545,7 +1554,7 @@ test('the Commodore badge offers the newer release, and Update on the dock clear
 async function withReleases(body: (url: string) => Promise<void>) {
   const releases: Server = createServer((_req, res) => {
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ tag_name: 'v99.0.0', html_url: 'https://github.com/jbuffin/admiral/releases/tag/v99.0.0' }));
+    res.end(releaseList);
   });
   await new Promise<void>((done) => releases.listen(0, '127.0.0.1', done));
   try {
