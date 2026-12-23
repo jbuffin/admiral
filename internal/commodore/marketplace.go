@@ -2,7 +2,6 @@ package commodore
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
@@ -50,7 +50,7 @@ func registeredMarketplaces(harness string, env map[string]string) []string {
 				Source string `toml:"source"`
 			} `toml:"marketplaces"`
 		}
-		if data, err := os.ReadFile(filepath.Join(identity, "config.toml")); err == nil && toml.Unmarshal(data, &cfg) == nil {
+		if data, err := savefile.ReadFile(filepath.Join(identity, "config.toml")); err == nil && toml.Unmarshal(data, &cfg) == nil {
 			for name, m := range cfg.Marketplaces {
 				add(name, isOurRepo(m.Source))
 			}
@@ -132,6 +132,6 @@ func isOurRepo(s string) bool {
 }
 
 func readJSON(path string, v any) bool {
-	data, err := os.ReadFile(path)
+	data, err := savefile.ReadFile(path)
 	return err == nil && json.Unmarshal(skillindex.DropLeadingComments(data), v) == nil
 }
