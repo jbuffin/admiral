@@ -13,6 +13,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestLostFixAMarkThatCannotBeWrittenLogsNothingUntilItCan(t *testing.T) {
@@ -25,10 +27,10 @@ func TestLostFixAMarkThatCannotBeWrittenLogsNothingUntilItCan(t *testing.T) {
 	r.wantRecord(t, sh)
 	pass()
 	dir := filepath.Join(r.home, "launched")
-	if err := os.Chmod(dir, 0o500); err != nil {
+	if err := testexe.ChmodDir(dir, 0o500); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 
 	r.kill(t, sh.Session)
 	pass()
@@ -41,7 +43,7 @@ func TestLostFixAMarkThatCannotBeWrittenLogsNothingUntilItCan(t *testing.T) {
 		t.Errorf("the failed mark was logged %d times, want once", n)
 	}
 
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	pass()
@@ -272,7 +274,7 @@ func TestLostFixASocketThatErrorsIsAskedOnceAPass(t *testing.T) {
 	tmux := filepath.Join(dir, "tmux")
 	script := "#!/bin/sh\ncase \"$*\" in *has-session*) if [ -f '" + refuse + "' ]; then echo >>'" + asked +
 		"'; echo 'permission denied' >&2; exit 1; fi;; esac\nexec '" + r.s.Launcher.Tmux + "' \"$@\"\n"
-	if err := os.WriteFile(tmux, []byte(script), 0o700); err != nil {
+	if err := testexe.WriteFile(tmux, script); err != nil {
 		t.Fatal(err)
 	}
 	r.s.Launcher.Tmux = tmux
@@ -280,7 +282,7 @@ func TestLostFixASocketThatErrorsIsAskedOnceAPass(t *testing.T) {
 	first, second := r.mustLaunch(t, nil), r.mustLaunch(t, nil)
 	pass()
 	halt()
-	r.kill(t, first.Session)
+	r.s.dropLaunch(first.Session) // listed with no record, so the backfill asks about it
 	r.kill(t, second.Session)
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
@@ -289,7 +291,7 @@ func TestLostFixASocketThatErrorsIsAskedOnceAPass(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.s.detectLost(context.Background())
+	r.s.checkLaunches(context.Background())
 
 	calls, err := os.ReadFile(asked)
 	if err != nil {
@@ -297,5 +299,61 @@ func TestLostFixASocketThatErrorsIsAskedOnceAPass(t *testing.T) {
 	}
 	if n := strings.Count(string(calls), "\n"); n != 1 {
 		t.Errorf("the socket was asked %d times in one pass, want once", n)
+	}
+}
+
+// oneUnreadFleet is a host that has read every fleet's server but one.
+type oneUnreadFleet struct {
+	sessionhost.SessionHost
+	unread string
+}
+
+func (oneUnreadFleet) Snapshot() ([]sessionhost.Session, map[string]bool) { return nil, nil }
+func (oneUnreadFleet) Unreadable() []string                               { return nil }
+func (h oneUnreadFleet) ReadFor(fleet string) bool                        { return fleet != h.unread }
+func (oneUnreadFleet) ReadAll() bool                                      { return false }
+
+func TestLostFixAnUnreadFleetIsNotAskedAndHoldsNoOtherFleet(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	dir, err := os.MkdirTemp("/tmp", "ur") // a fleet's socket path must fit in a unix socket's 103 bytes
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	f.s.Launcher.Home = dir
+	asked, tmux := filepath.Join(dir, "asked"), filepath.Join(dir, "tmux")
+	script := "#!/bin/sh\necho \"$*\" >>'" + asked + "'; echo 'no server running' >&2; exit 1\n"
+	if err := testexe.WriteFile(tmux, script); err != nil {
+		t.Fatal(err)
+	}
+	f.s.Launcher.Tmux, f.s.Launcher.Fleets = tmux, struct{ launcher.Fleets }{}
+	f.s.Host = oneUnreadFleet{f.s.Host, "work"}
+	for _, fleet := range []string{"work", "home"} {
+		sock, lerr := f.s.Launcher.FleetServer(fleet)
+		if lerr != nil {
+			t.Fatal(lerr)
+		}
+		r := moor.LaunchRecord{Record: moor.Record{Name: fleet + "-ship", Session: fleet + "-ship", Fleet: fleet, Harness: "claude"}, Socket: sock}
+		if err := moor.WriteLaunch(dir, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	f.s.checkLaunches(context.Background())
+
+	status := map[string]string{}
+	for _, sh := range f.s.List() {
+		status[sh.Session] = sh.Status
+	}
+	if status["home-ship"] != StatusLost || status["work-ship"] == StatusLost {
+		t.Errorf("statuses = %v, want only home-ship lost", status)
+	}
+	calls, err := os.ReadFile(asked)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(calls), "work.sock") || !strings.Contains(string(calls), "home.sock") {
+		t.Errorf("tmux was asked %q, want home's socket only", calls)
 	}
 }

@@ -738,9 +738,8 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 		_ = s.Host.Sync(ctx)
-		s.backfillLaunches()
 		s.repairLost()
-		s.detectLost(ctx)
+		s.checkLaunches(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
 		s.markStarted.Do(func() { close(s.startedCh()) })
@@ -786,8 +785,7 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		s.clearLateRuleStops()
 		s.observe(ctx)
-		s.updateLaunches()
-		changed = s.detectLost(ctx) || changed
+		changed = s.checkLaunches(ctx) || changed
 		s.advanceReturns()
 		s.advanceScouts()
 		s.advanceHands()

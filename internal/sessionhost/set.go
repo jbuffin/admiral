@@ -624,7 +624,7 @@ func (s *Set) AwaitRead(ctx context.Context, socket string) error {
 	return nil
 }
 
-// ReadFor is AwaitRead's question without the wait; the station must also not be lost.
+// ReadFor is AwaitRead's question without the wait, except that a socket still unclear is unread; the station must also not be lost.
 func (s *Set) ReadFor(socket string) bool { return s.read(socket, true) }
 
 // ReadAll is whether no server's sessions are still unknown: every member has been read once or is gone, and no socket's

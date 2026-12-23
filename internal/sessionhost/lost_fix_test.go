@@ -5,6 +5,9 @@ import (
 	"errors"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 func TestLostFixAServerWhoseProbeIsUnclearIsNotReadUntilItAnswersOrDies(t *testing.T) {
@@ -47,4 +50,33 @@ func TestLostFixAServerWhoseProbeIsUnclearIsNotReadUntilItAnswersOrDies(t *testi
 			}
 		})
 	}
+}
+
+func TestLostFixAServerThatNeverAnswersDoesNotHoldDiscovery(t *testing.T) {
+	t.Parallel()
+	r := newFleetRig(t)
+	r.mkTmuxDir()
+	a, b := r.fleetSock("a"), r.fleetSock("b")
+	r.serve(a, "old")
+	r.serve(b, "other")
+	fake := tmuxtest.New(t, r.home)
+	fake.HangCommand(a, "list-sessions")
+	r.set.tmux = fake.Path
+	probe := r.set.probe
+	r.set.probe = func(ctx context.Context, sock string) (probeResult, error) {
+		if sock == a { // only the hung socket's probe is cut short, so a loaded runner cannot fail the others
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, 200*time.Millisecond)
+			defer cancel()
+		}
+		return probe(ctx, sock)
+	}
+
+	r.start()
+
+	if !r.set.ReadFor(b) || r.set.ReadFor(a) || r.set.ReadAll() {
+		t.Errorf("ReadFor(b) %v, ReadFor(a) %v, ReadAll %v; want true, false, false", r.set.ReadFor(b), r.set.ReadFor(a), r.set.ReadAll())
+	}
+	fake.Release(a)
+	within(t, "a counts as read", func() bool { return r.set.ReadFor(a) && r.set.ReadAll() })
 }

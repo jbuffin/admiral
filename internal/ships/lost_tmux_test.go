@@ -603,6 +603,15 @@ func TestAShipBeingLaunchedOrWokenIsNeverLost(t *testing.T) {
 			if lerr := <-started; lerr != nil {
 				t.Fatal(lerr)
 			}
+			if c.name != "launched" { // the wake starts a new session
+				return
+			}
+			// The launch never saw its ship listed, so it waits out listedWithin before the ship is lost.
+			r.s.mu.Lock()
+			r.s.unseen[sh.Session] = time.Now().Add(-listedWithin)
+			r.s.mu.Unlock()
+			pass()
+			r.wantLost(t, sh)
 		})
 	}
 }
@@ -865,7 +874,7 @@ func TestALaunchRecordFollowsACodexShipsThread(t *testing.T) {
 	if err := r.s.Host.Sync(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	r.s.updateLaunches()
+	r.s.updateLaunches(context.Background(), map[string]bool{})
 
 	if rec, ok := r.s.launchRecord("saltpaw"); !ok || rec.Conversation != thread {
 		t.Errorf("conversation = %q, want the ship's thread %s", rec.Conversation, thread)

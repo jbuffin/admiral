@@ -128,26 +128,18 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layer
 	_ = s.saveLaunch(r)
 }
 
-// backfillLaunches records the running ships that have none.
-func (s *Service) backfillLaunches() {
-	sessions, lost := s.Host.Snapshot()
-	skip := skippedSockets(lost)
-	for _, sess := range sessions {
-		if sess.IsShip() {
-			s.backfillLaunch(sess, skip)
-		}
-	}
-}
-
-// skippedSockets starts a pass's list of sockets not to ask: a hung server would stall every ship on it in turn.
-func skippedSockets(lost map[string]bool) map[string]bool {
+// checkLaunches is one pass over the records; it says a ship changed.
+func (s *Service) checkLaunches(ctx context.Context) bool {
+	_, lost := s.Host.Snapshot()
+	// Sockets not to ask again this pass: a hung server would stall every ship on it in turn.
 	skip := map[string]bool{}
 	maps.Copy(skip, lost)
-	return skip
+	s.updateLaunches(ctx, skip)
+	return s.detectLost(ctx, skip)
 }
 
 // backfillLaunch records a running ship from its session options, unless it has a record or is moving.
-func (s *Service) backfillLaunch(sess sessionhost.Session, skip map[string]bool) {
+func (s *Service) backfillLaunch(ctx context.Context, sess sessionhost.Session, skip map[string]bool) {
 	o := sess.Options
 	if o["name"] == "" || sess.PaneDead || o[sessionhost.OptEnded] != "" || skip[sess.Socket] || s.moving(sess.Name) {
 		return
@@ -159,7 +151,7 @@ func (s *Service) backfillLaunch(sess sessionhost.Session, skip map[string]bool)
 	drops := s.drops[sess.Name]
 	s.recordsMu.Unlock()
 	// A killed ship's row outlives its record until the host reads the kill.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if live, err := sessionhost.OpenAt(s.Launcher.Tmux, sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
 		skip[sess.Socket] = err != nil
@@ -180,10 +172,9 @@ func (s *Service) backfillLaunch(sess sessionhost.Session, skip map[string]bool)
 }
 
 // updateLaunches copies what a running ship changes onto its record.
-func (s *Service) updateLaunches() {
+func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 	now := time.Now()
-	sessions, lost := s.Host.Snapshot()
-	skip := skippedSockets(lost)
+	sessions, _ := s.Host.Snapshot()
 	recorded := map[string]bool{}
 	for _, r := range s.launchRecords() {
 		recorded[r.Session] = true
@@ -193,7 +184,7 @@ func (s *Service) updateLaunches() {
 			continue
 		}
 		if !recorded[sess.Name] {
-			s.backfillLaunch(sess, skip)
+			s.backfillLaunch(ctx, sess, skip)
 			continue
 		}
 		if s.isKilling(sess.Name) {
@@ -298,9 +289,8 @@ func (s *Service) startedCh() chan struct{} {
 }
 
 // detectLost marks each recorded ship whose session is gone though its server can be read, and says it changed one.
-func (s *Service) detectLost(ctx context.Context) (changed bool) {
-	listed, lost := s.listedSessions()
-	skip := skippedSockets(lost)
+func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed bool) {
+	listed, _ := s.listedSessions()
 	for _, r := range s.launchRecords() {
 		if !r.LostAt.IsZero() {
 			s.logLossAgain(r)
