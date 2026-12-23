@@ -5,7 +5,7 @@ name: macOS
 # browser journeys). It runs on every pull request and push to main; the release
 # calls it before building, and it can be started from the Actions tab.
 on:
-  # A pull request runs this only when a label is added, so a push starts nothing; no job may
+  # A pull request runs this only when a label is added, so a push to one starts nothing; no job may
   # have a job-level `if:`, since GitHub counts a job that one skips as passed.
   pull_request:
     types: [labeled]
