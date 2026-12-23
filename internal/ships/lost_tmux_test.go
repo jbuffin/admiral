@@ -880,3 +880,44 @@ func TestALaunchRecordFollowsACodexShipsThread(t *testing.T) {
 		t.Errorf("conversation = %q, want the ship's thread %s", rec.Conversation, thread)
 	}
 }
+
+// listingHost runs check at every read a launch asks for, before the read finds the new session.
+type listingHost struct {
+	sessionhost.SessionHost
+	check func()
+}
+
+func (h listingHost) Sync(ctx context.Context) error {
+	h.check()
+	return h.SessionHost.Sync(ctx)
+}
+
+func TestALostShipStaysListedWhileItIsBroughtBack(t *testing.T) {
+	t.Parallel()
+	for _, way := range []string{"resume", "relaunch"} {
+		t.Run(way, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			pass, halt := r.running(t)
+			sh := r.mustLaunch(t, nil)
+			if way == "resume" {
+				r.writeTranscript(t, sh)
+			}
+			r.loses(t, pass, sh)
+			halt()
+			checked := false
+			r.s.Host = listingHost{r.s.Host, func() {
+				checked = true
+				if _, ok := r.listed(sh.Session); !ok {
+					t.Errorf("%s is not listed while its %s is under way", sh.Session, way)
+				}
+			}}
+			if rec := r.post(t, "/api/ships/"+sh.Session+"/"+way); rec.Code != http.StatusCreated {
+				t.Fatalf("POST %s = %d %s, want 201", way, rec.Code, rec.Body)
+			}
+			if !checked {
+				t.Fatal("the launch asked for no read")
+			}
+		})
+	}
+}

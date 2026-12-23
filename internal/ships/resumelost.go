@@ -196,7 +196,7 @@ func (s *Service) restartLost(ctx context.Context, session string, plan func(moo
 		if err := start.before(dir); err != nil {
 			return err
 		}
-		s.relaunchingLost.Store(session, true)
+		s.relaunchingLost.Store(session, rec)
 		return nil
 	}
 	defer s.relaunchingLost.Delete(session)

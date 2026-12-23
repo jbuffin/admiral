@@ -846,6 +846,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .peek-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
 .peek-who { flex: 1; min-width: 0; }
 .peek-who h2 { margin: 0; font-size: var(--font-size-heading); overflow-wrap: anywhere; }
+.peek-who:has(> h2:only-child) { align-self: center; }
 .peek-title, .peek-fleet { margin: 2px 0 0; overflow-wrap: anywhere; color: var(--color-text2); }
 .peek-fleet { font-size: var(--font-size-meta); color: var(--color-muted); }
 .peek-bridge { flex: none; display: inline-flex; align-items: center; }
@@ -1601,6 +1602,7 @@ body.dragging, body.dragging * { user-select: none; -webkit-user-select: none; c
 .phone .ship-view-head::after { content: ''; order: 4; flex-basis: 100%; }
 .phone .ship-view-head .back-link { order: 1; padding-right: 4px; }
 .phone .ship-view-head :is(h1, h2) { order: 2; flex: 1; max-width: none; }
+.phone .ship-view-head .lost-badge { order: 2; }
 .phone .ship-view-head .ship-clock { order: 3; }
 .phone .ship-view-head .ship-repo { order: 5; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .phone .ship-view-head .ship-order { order: 6; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--font-size-meta); color: var(--color-text2); }

@@ -483,6 +483,12 @@ func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) [
 	var out []Ship
 	cfg := s.Launcher.Config()
 	for _, r := range records {
+		// A Resume or Relaunch replaces the record before the host lists its session.
+		if v, ok := s.relaunchingLost.Load(r.Session); ok {
+			if before, ok := v.(moor.LaunchRecord); ok {
+				r = before
+			}
+		}
 		if _, moored := s.mooredRecord(r.Session); moored || listed[r.Session] || r.LostAt.IsZero() {
 			continue
 		}

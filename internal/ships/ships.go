@@ -412,7 +412,7 @@ type Service struct {
 	recordsMu sync.Mutex
 	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
 	saveFailed, forgetting map[string]bool
-	// relaunchingLost holds each ship whose Resume is past the point a Dismiss can stop.
+	// relaunchingLost holds the lost record of each ship whose Resume or Relaunch is past the point a Dismiss can stop.
 	relaunchingLost sync.Map
 	// missedRollouts holds each lost Codex ship whose rollout the list already looked for and did not find.
 	missedRollouts sync.Map
@@ -619,7 +619,10 @@ func (s *Service) List() []Ship {
 		if leftover(r, sess) { // listed with the lost ships
 			continue
 		}
-		live[sess.Name] = true
+		// Until a brought-back session has its ship options, the lost ship is what is listed.
+		if _, back := s.relaunchingLost.Load(sess.Name); sess.IsShip() || !back {
+			live[sess.Name] = true
+		}
 		if !sess.IsShip() {
 			continue
 		}
