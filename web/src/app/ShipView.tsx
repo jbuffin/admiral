@@ -304,7 +304,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       <p class="line">Send a message or tap Wake to start the next round.</p>
     </div>
   );
-  const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored';
+  const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored' || ship.status === 'lost';
   return (
     <section class={`ship-view on-${tab.toLowerCase()}`}>
       <div class="ship-view-head">

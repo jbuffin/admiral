@@ -62,7 +62,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
           ship={ship}
           crew={boat?.name}
-          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
+          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored' || ship.status === 'lost'}
           working={(boat ?? ship).status === 'underway'}
           noneTitle={boat ? 'No conversation for this boat' : undefined}
           openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}

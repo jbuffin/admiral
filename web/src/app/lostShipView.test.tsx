@@ -81,6 +81,11 @@ describe.each([
   });
 });
 
+test('a lost ship has no auto-merge switch, which the server would refuse', () => {
+  open(lost());
+  expect(screen.queryByRole('switch')).toBeNull();
+});
+
 test('a lost ship is marked Lost on its page', () => {
   open(lost());
   expect(screen.getAllByText(/\bLost\b/).length).toBeGreaterThan(0);
