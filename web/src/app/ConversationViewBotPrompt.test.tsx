@@ -37,7 +37,7 @@ test('a wake’s first prompt reads as a bubble, AdmiralBot’s card, then a bub
 test('the prompt shows its time once, on its last part', () => {
   const { container } = view({ text: resume }, bot, { text: after });
   expect(timesIn(container)).toEqual([at]);
-  expect(timesIn(drawn(container)[2])).toEqual([at]);
+  expect(drawn(container).map(timesIn)).toEqual([[], [], [at]]);
 });
 
 test('a wake with no resume text opens with AdmiralBot’s card', () => {

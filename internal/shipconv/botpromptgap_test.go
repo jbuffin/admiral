@@ -169,7 +169,9 @@ func TestBotPromptThatWasNeverTypedMarksNothing(t *testing.T) {
 	s.arrives("u-2", hers)
 	// Text left in the prompt is still sent: whoever presses Enter, the words are AdmiralBot's.
 	s.failing.Store("SendKey")
-	s.post(unsent, true)
+	if code := s.post(unsent, true); code != http.StatusInternalServerError {
+		t.Fatalf("POST next with Enter broken = %d, want 500", code)
+	}
 	s.arrives("u-3", unsent)
 
 	wantShown(t, "the page", partGet(t, s.f, "s/conversation"), plain("Start."), plain(lost), plain(hers), card(unsent))
@@ -184,8 +186,19 @@ func (gapOrders) Stack(string, string) (int, string, bool) { return 0, "", false
 func (gapOrders) StackPRs(string, string) []string         { return nil }
 func (gapOrders) Launched(string, string)                  {}
 
-func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
-	t.Parallel()
+// wakingShip is a moored claude ship "saltpaw" in a real ships service over a real tmux server.
+type wakingShip struct {
+	f        *fixture
+	svc      *ships.Service
+	mux      *http.ServeMux
+	home     string
+	pipe     string // the fake claude writes its prompt here
+	log      *outcomes.Writer
+	released func()
+}
+
+func newWakingShip(t *testing.T) *wakingShip {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
 	}
@@ -235,6 +248,13 @@ func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	f.svc.Ships = svc
 	mux := http.NewServeMux()
 	svc.Routes(mux)
+	return &wakingShip{f: f, svc: svc, mux: mux, home: home, pipe: pipe, log: log, released: release}
+}
+
+func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
+	t.Parallel()
+	w := newWakingShip(t)
+	f, mux, pipe, log, release := w.f, w.mux, w.pipe, w.log, w.released
 
 	if code, why := gapPost(actor.WithFleet(context.Background(), "work"), mux, "/api/ships/saltpaw/wake", botWords); code >= 300 {
 		t.Fatalf("POST wake = %d %s", code, why)
@@ -257,4 +277,32 @@ func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	release()
 	log.Flush()
 	wantShown(t, "the page once the record is written", partGet(t, f, "saltpaw/conversation"), want)
+}
+
+// noStart is a tmux that refuses every new session, so a launch fails after its prompt is built.
+type noStart struct{ sessionhost.Ops }
+
+func (noStart) StartSession(context.Context, sessionhost.SessionSpec) (sessionhost.PaneID, error) {
+	return "", errors.New("no new session")
+}
+
+func TestBotWakeThatFailedToLaunchMarksNothing(t *testing.T) {
+	t.Parallel()
+	w := newWakingShip(t)
+	w.released()
+	w.svc.Launcher.Ops = noStart{w.svc.Launcher.Ops}
+
+	code, why := gapPost(actor.WithFleet(context.Background(), "work"), w.mux, "/api/ships/saltpaw/wake", botWords)
+	if code < 300 || !strings.Contains(why, "no new session") {
+		t.Fatalf("POST wake = %d %s, want the launch to fail", code, why)
+	}
+	// The control is a send that did happen, so a server that marks nothing fails too.
+	const control = "Control: push when green."
+	(&botRig{f: w.f, home: w.home}).nextSent("saltpaw", control, botDay)
+	prompt := resume + " " + botWords
+	w.f.ship("saltpaw", w.f.path("zz"))
+	appendTo(t, w.f.path("zz"), claudeLine("user", "u-0", botDay.Add(time.Second), control)+
+		commandLine("u-1", time.Now().UTC(), prompt))
+
+	wantShown(t, "the page", partGet(t, w.f, "saltpaw/conversation"), card(control), plain(prompt))
 }

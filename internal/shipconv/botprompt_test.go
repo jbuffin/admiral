@@ -187,6 +187,8 @@ func TestBotPromptAndWakeTextInAShipsConversation(t *testing.T) {
 			{after: 2 * time.Second, text: one, want: card(one)},
 			{after: 45 * time.Second, text: one, want: plain(one)},
 		}},
+		{"a next prompt item over 30s after its record", nextSent("s", one), []line{{after: 45 * time.Second, text: one, want: plain(one)}}},
+		{"other words of the same length", nextSent("s", one), one2s(plain("Update the code."))},
 		{"the engineer's same words just before and just after", nextSent("s", one), []line{
 			{after: -time.Second, text: one, want: plain(one)},
 			{after: 2 * time.Second, text: one, want: card(one)},
@@ -197,6 +199,11 @@ func TestBotPromptAndWakeTextInAShipsConversation(t *testing.T) {
 		{"another ship's record", nextSent("t", one), one2s(plain(one))},
 		{"a record without via", resumed(map[string]any{"live": true, "sent": sentRange(at, one, 0, len(one))}), one2s(plain(one))},
 		{"a resume that was not live", resumed(map[string]any{"via": "admiralbot", "sent": sentRange(at, one, 0, len(one))}), one2s(plain(one))},
+		{"a wake via AdmiralBot with no added text", func(r *botRig) {
+			r.logged("s", "woken", at.Add(time.Second), map[string]any{"round": 1, "by": "hand", "via": "admiralbot", "launched": at.Add(time.Second).Format(time.RFC3339)})
+		}, one2s(plain(resume + "\n\n" + afterWake))},
+		{"a wake prompt with another resume text of the same length", wakeSent(wake, start, end),
+			one2s(plain("/commodore resume run-8 " + botWords + "\n\n" + afterWake))},
 		{"a wake prompt whose words run on into other text", wakeSent(wake, start, end),
 			one2s(plain(resume + " " + botWords + " Or do not.\n\n" + afterWake))},
 		{"a wake item over 2 minutes after the launch", wakeSent(wake, start, end), []line{{after: 3 * time.Minute, text: wake, want: plain(wake)}}},
@@ -268,6 +275,9 @@ func TestBotPromptAndWakeTextPushedFromTheFileAreMarked(t *testing.T) {
 	r.nextSent("s", botWords, botDay.Add(time.Minute))
 	appendTo(t, f.path("zz"), claudeLine("user", "u-1", botDay.Add(time.Minute+time.Second), botWords))
 	wantShown(t, "the next prompt's push", pushedParts(t, sub.next("the next prompt")), card(botWords))
+	// The push of a later copy holds no earlier item, and the mark is already taken.
+	appendTo(t, f.path("zz"), claudeLine("user", "u-1b", botDay.Add(time.Minute+2*time.Second), botWords))
+	wantShown(t, "the push of the engineer's copy", pushedParts(t, sub.next("the copy")), plain(botWords))
 
 	wake := resume + " " + botWords + "\n\n" + afterWake
 	r.wakeSent("s", wake, len(resume)+1, len(resume)+1+len(botWords), botDay.Add(time.Hour))
@@ -296,11 +306,13 @@ func TestBotPromptOnALiveCodexShipIsMarkedInPushesPageAndReset(t *testing.T) {
 	r.nextSent("s", words, botDay.Add(time.Minute))
 	fake.push(codexCompleted(liveThread, codexUser("um-next", words, botDay.Add(time.Minute+time.Second))))
 	wantShown(t, "push", pushedParts(t, sub.next("the next prompt")), card(words))
+	fake.push(codexCompleted(liveThread, codexUser("um-again", words, botDay.Add(time.Minute+2*time.Second))))
+	wantShown(t, "push of the engineer's copy", pushedParts(t, sub.next("the copy")), plain(words))
 	// An item with no time cannot be matched to a send.
 	r.nextSent("s", untimed, botDay.Add(2*time.Minute))
 	fake.push(codexCompleted(liveThread, codexUser("um-untimed", untimed, time.Time{})))
 	wantShown(t, "push of an item with no time", pushedParts(t, sub.next("the untimed item")), plain(untimed))
-	wantShown(t, "page", partGet(t, f, "s/conversation"), hello, woken, card(words), plain(untimed))
+	wantShown(t, "page", partGet(t, f, "s/conversation"), hello, woken, card(words), plain(words), plain(untimed))
 
 	fake.down()
 	sub.next("the view, after the server went away")
