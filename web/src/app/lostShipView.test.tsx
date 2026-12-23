@@ -110,7 +110,7 @@ test('Relaunch fresh says the conversation is not coming back before it posts', 
 });
 
 test('Dismiss says the name is freed and PR following ends, and never offers Moor', async () => {
-  const s = lost({ round: 1, open_prs: ['https://github.com/acme/widgets/pull/7'] });
+  const s = lost({ open_prs: ['https://github.com/acme/widgets/pull/7'] });
   const posts = open(s);
   fireEvent.click(need('Dismiss'));
   const sheet = await screen.findByRole('dialog');
