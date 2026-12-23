@@ -41,6 +41,8 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go build ./...
+      - run: go test -count=1 -v ./internal/elevation/
+      - run: go test -count=1 -v -run Elevated ./cmd/admiral/
       - run: go test -count=1 -v ./internal/fsguard/
       - run: go test -count=1 -v -run '^TestOnlyAConsoleIsATerminal$' ./internal/cli/
       # The FIFO tests must report SKIP here.
@@ -57,6 +59,7 @@ jobs:
       - run: go test -count=1 -v -run '^TestMakeMineOfADirectoryAtTheSidecarName$' ./internal/crewapi/
       - run: go test -count=1 -v -run '^TestRenameNoReplaceRefusesATakenNameAndLeavesBothAlone$' ./internal/launcher/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
+      - run: go test -count=1 -v ./packaging/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
