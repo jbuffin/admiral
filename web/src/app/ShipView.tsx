@@ -26,6 +26,7 @@ import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
+import { LostNotes } from './lostActions';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
 import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
@@ -324,6 +325,11 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       </div>
       <UsageRow ship={ship} />
       <SandboxWarning ship={ship} />
+      {ship.status === 'lost' ? (
+        <div class="lost-notes">
+          <LostNotes ship={ship} />
+        </div>
+      ) : null}
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
