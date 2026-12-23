@@ -129,6 +129,8 @@ export function usedSkills<T extends { name: string }>({ skills, commodore }: { 
 }
 
 export function defaultSkill(answer: Pick<SkillsAnswer, 'commodore'> & { skills: { name: string }[] }, uses: SkillUse[]): SkillChoice {
+  // A Commodore that can't run here starts no skill, not the next most used one.
+  if (answer.commodore.reason) return { kind: 'none' };
   if (answer.commodore.found) return { kind: 'commodore' };
   const [first] = usedSkills(answer, uses);
   return first ? { kind: 'skill', name: first.name } : { kind: 'none' };
@@ -232,9 +234,9 @@ export function skillOptions(answer: SkillsAnswer, typed: string, uses: SkillUse
   const query = bareSkillName(typed);
   const row = (s: SkillsAnswer['skills'][number]): SkillOption => ({ choice: { kind: 'skill', name: s.name }, label: s.name, description: s.description, mark: answer.mark });
   if (query) return matchSkills(answer.skills, query).map(row);
-  const { found } = answer.commodore;
+  const { found, reason } = answer.commodore;
   return [
-    { choice: { kind: 'commodore' }, label: 'Commodore', description: found ? '' : 'not installed', mark: '', ...(!found && { disabled: true }) },
+    { choice: { kind: 'commodore' }, label: 'Commodore', description: reason ?? (found ? '' : 'not installed'), mark: '', ...((!found || reason) && { disabled: true }) },
     ...usedSkills(answer, uses).map(row),
     { choice: { kind: 'none' }, label: 'Just launch', description: '', mark: '' },
   ];
@@ -243,13 +245,13 @@ export function skillOptions(answer: SkillsAnswer, typed: string, uses: SkillUse
 /** What a typed name stands for: the installed skill it names exactly (one leading mark dropped), else the crew picker's warning. */
 export function typedSkill(answer: SkillsAnswer, typed: string, harness: string): { choice: SkillChoice } | { warning: string } {
   const name = bareSkillName(typed);
-  const warning = skillWarning(name, answer.skills, harness);
+  const warning = commodoreRefusal(answer, { kind: 'skill', name }) ?? skillWarning(name, answer.skills, harness);
   return warning ? { warning } : { choice: { kind: 'skill', name } };
 }
 
 /** The pick after the dock or checkout changes: kept when this dock still offers it, else the default. */
 export function keepSkill(answer: SkillsAnswer, current: SkillChoice, uses: SkillUse[]): SkillChoice {
-  const offered = current.kind === 'commodore' ? answer.commodore.found : current.kind === 'skill' ? answer.skills.some((s) => s.name === current.name) : true;
+  const offered = current.kind === 'commodore' ? answer.commodore.found && !answer.commodore.reason : current.kind === 'skill' ? answer.skills.some((s) => s.name === current.name) : true;
   return offered ? current : defaultSkill(answer, uses);
 }
 
@@ -268,8 +270,16 @@ export function viewChoice(view: SkillView | undefined): SkillChoice | null {
   return view.kind === 'skill' ? { kind: 'skill', name: bareSkillName(view.name) } : { kind: view.kind };
 }
 
+/** Why a pick that runs Commodore, by name too, can't run here, else null. */
+export function commodoreRefusal(answer: SkillsAnswer, choice: SkillChoice | null): string | null {
+  const runs = choice?.kind === 'commodore' || (choice?.kind === 'skill' && choice.name.slice(choice.name.lastIndexOf(':') + 1) === 'commodore');
+  return (runs && answer.commodore.reason) || null;
+}
+
 /** The warning for a pick this dock doesn't offer, else null. */
 export function pickWarning(answer: SkillsAnswer, choice: SkillChoice, harness: string): string | null {
+  const refused = commodoreRefusal(answer, choice);
+  if (refused) return refused;
   if (choice.kind === 'skill') return skillWarning(choice.name, answer.skills, harness);
   if (choice.kind === 'commodore' && !answer.commodore.found) return harness ? `not installed on ${harness}` : 'not found';
   return null;

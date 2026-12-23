@@ -894,7 +894,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
     else setConsolidated({ fleet: fleetRef(at) });
   };
 
-  const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
+  const adding = name === null && !data?.commodore_reason && new URLSearchParams(loc.value.search).get('add') === '1';
   const toList = (replace = false) => go('/app/crew', search, replace);
   const openAdd = () => go('/app/crew', `${search}${search ? '&' : '?'}add=1`);
   const heading = title ? <h1>Crew</h1> : null;
@@ -986,7 +986,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
             <div class="crew-toolbar">
               {dock}
               <div class="crew-toolbar-actions">
-                <Button label="Add crew" onClick={openAdd} />
+                <Button label="Add crew" reason={data.commodore_reason} onClick={openAdd} />
                 <Button label="Import" onClick={() => setImporting((v) => !v)} />
                 <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
               </div>

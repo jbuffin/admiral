@@ -86,6 +86,7 @@ export function normalizeCrew(raw: Record<string, unknown>): CrewData {
   const diag = (d: Partial<Record<keyof Diagnostic, string | null>>): Diagnostic => ({ layer: d.layer ?? '', file: d.file ?? '', code: d.code ?? '', field: d.field ?? '', message: d.message ?? '' });
   return {
     harness: (raw.harness as string) ?? '',
+    commodore_reason: (raw.commodore_reason as string) || undefined,
     members: list<Record<string, unknown>>(raw.members).map((m) => ({
       name: m.name as string,
       role: m.role as string,
