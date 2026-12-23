@@ -677,7 +677,7 @@ func serve(args []string) error {
 	convService := &shipconv.Service{Ships: shipService, Config: cfg.Current, Asking: shipService.Asking, TerminalAnswered: shipService.TerminalAnswered, RuleAnswered: shipService.RuleAnswered, RuleSettled: shipService.RuleSettled}
 	shipService.Ended = convService.End
 	inboxService.DraftingConversation = func(d inbox.DraftingEnded, query string) (int, []byte) {
-		return convService.RecordedConversation(d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)
+		return convService.RecordedConversation(d.Ship, d.Harness, d.Fleet, d.Transcript, d.StartCmd, d.Thread, d.Dir, query)
 	}
 	// Live figures live in memory only; a restart starts empty.
 	liveUsage := usage.NewStore(time.Now)
@@ -729,6 +729,12 @@ func serve(args []string) error {
 			f, _ := cfg.Current().Fleet(key)
 			return f.Name
 		}}}
+	shipService.ItemGitHubFor = func(fleet, host string) ships.ItemGitHub {
+		if c, ok := supervisor.GitHubClient(fleet, host); ok {
+			return c
+		}
+		return nil
+	}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
 		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: sessionHost.Ready(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
