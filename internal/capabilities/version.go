@@ -5,8 +5,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os/exec"
+	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
@@ -23,7 +26,7 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return "", fmt.Errorf("%s not found%s", harness, h.Refusal())
+		return "", errors.New(HarnessFailure(runtime.GOOS, harness, h.ResolveError()))
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -35,6 +38,9 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	err := childproc.New(cmd).Run()
 	if ctx.Err() != nil {
 		return "", fmt.Errorf("%s --version: %w", harness, ctx.Err())
+	}
+	if runtime.GOOS == "windows" && cmd.Process == nil {
+		return "", errors.New(HarnessFailure(runtime.GOOS, harness, err))
 	}
 	if err != nil {
 		if msg := firstLine(stderr.String()); msg != "" {
@@ -50,8 +56,19 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	return v, nil
 }
 
+// Windows's ERROR_UNTRUSTED_MOUNT_POINT, as a number so every platform can test the rule.
+const untrustedMountPoint = syscall.Errno(448)
+
 // HarnessFailure says why goos could not find or start a harness's executable.
-func HarnessFailure(goos, harness string, err error) string { return harness + " not found" }
+func HarnessFailure(goos, harness string, err error) string {
+	switch {
+	case goos != "windows" || err == nil || errors.Is(err, fs.ErrNotExist):
+		return harness + " not found"
+	case errors.Is(err, untrustedMountPoint):
+		return harness + ": Windows refused the path to it (untrusted mount point), so set the fleet's executable to its real path"
+	}
+	return harness + " could not be started: " + err.Error()
+}
 
 func firstLine(s string) string {
 	for _, l := range strings.Split(s, "\n") {

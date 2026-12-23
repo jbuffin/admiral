@@ -25,3 +25,16 @@ func TestDetectingTheVersionOfARefusedHarnessDoesNotSayNotFound(t *testing.T) {
 		t.Errorf("error = %v, want why codex.cmd was refused, and never \"not found\"", err)
 	}
 }
+
+func TestAHarnessWindowsCannotStartGivesItsReason(t *testing.T) {
+	// Named as a program, so the lookup takes it, and no program inside, so starting it fails.
+	exe := filepath.Join(t.TempDir(), "codex.exe")
+	if err := os.WriteFile(exe, []byte("not a program"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fleet := config.Fleet{Key: "work", Harnesses: []config.Harness{{Name: "codex", Executable: exe}}}
+	_, err := capabilities.DetectVersion(context.Background(), fleet, "codex", time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "codex could not be started") {
+		t.Errorf("error = %v, want codex could not be started and why", err)
+	}
+}
