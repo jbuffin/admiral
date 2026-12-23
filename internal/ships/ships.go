@@ -297,6 +297,7 @@ type Service struct {
 	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
 	ServerAnswerWait time.Duration
 	Outcomes         *outcomes.Writer
+	botSends         botSends
 	// originSlug reads a checkout's origin as owner/repo; nil reads it with git.
 	originSlug func(dir string) string
 	originMu   sync.Mutex
@@ -1690,7 +1691,12 @@ func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel s
 		if req.PR != "" {
 			fields["pr"] = req.PR
 		}
-		s.record(outcomes.Record{Ship: got.Session, Event: "woken", Fields: withVia(fields, req.WokenVia)}, nil)
+		var written func(error)
+		if sent := req.BotSent; sent != nil {
+			fields["sent"] = sent
+			written = func(error) { s.dropBotSend(got.Session, *sent) }
+		}
+		s.record(outcomes.Record{Ship: got.Session, Event: "woken", Fields: withVia(fields, req.WokenVia)}, written)
 		s.track(got.Session)
 		return
 	}

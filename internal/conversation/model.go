@@ -38,13 +38,20 @@ type Item struct {
 	Kind     Kind          `json:"kind"`
 	At       string        `json:"at,omitempty"`
 	Text     string        `json:"text,omitempty"`
-	From     string        `json:"from,omitempty"` // "admiralbot" on a user item AdmiralBot is recorded to have sent
-	Meta     bool          `json:"meta,omitempty"` // a notice the chat's text view does not show
+	From     string        `json:"from,omitempty"`  // "admiralbot" on a user item AdmiralBot is recorded to have sent
+	Parts    []Part        `json:"parts,omitempty"` // of a wake's first prompt that holds AdmiralBot's words
+	Meta     bool          `json:"meta,omitempty"`  // a notice the chat's text view does not show
 	Tool     *ToolCall     `json:"tool,omitempty"`
 	Question *Question     `json:"question,omitempty"`
 	Round    int           `json:"round,omitempty"` // of a round divider
 	State    string        `json:"state,omitempty"` // of a round divider whose round cannot be shown: none, gone or unreadable
 	Duration time.Duration `json:"-"`               // of a turn end; served as durationMs
+}
+
+// Part is a stretch of a user item's text; From is as Item.From.
+type Part struct {
+	Text string `json:"text"`
+	From string `json:"from,omitempty"`
 }
 
 func (it Item) MarshalJSON() ([]byte, error) {

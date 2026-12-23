@@ -23,6 +23,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/repofinder"
@@ -144,6 +145,8 @@ type Request struct {
 	PR string `json:"-"`
 	// WokenVia stamps the `woken` event with the actor that woke the ship, apart from the ship's own via.
 	WokenVia string `json:"-"`
+	// BotSent is where AdmiralBot's words are in a wake's prompt, for the `woken` record.
+	BotSent *conversation.Sent `json:"-"`
 	// Via is "admiralbot" when AdmiralBot made the launch, and the ship carries it.
 	Via string `json:"-"`
 	// FirstLaunched is the ship's first launch stamp, carried through a wake or a hand; empty on a fresh launch.
