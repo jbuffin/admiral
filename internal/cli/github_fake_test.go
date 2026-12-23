@@ -145,6 +145,8 @@ func newGHFake(t *testing.T) *ghFake {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("ADMIRAL_FAKE_GH", srv.URL)
 	t.Setenv("ADMIRAL_HOME", t.TempDir())
+	// A race build otherwise sleeps a second as each fake gh exits.
+	t.Setenv("GORACE", "atexit_sleep_ms=0")
 	return f
 }
 
@@ -409,6 +411,9 @@ func (r ghRun) says() string {
 
 func (f *ghFake) run(args ...string) ghRun {
 	var out, errOut bytes.Buffer
+	// Pairs with the handler's lock, since the race detector sees no order through the gh process between them.
+	f.mu.Lock()
+	f.mu.Unlock()
 	err := githubCommand(args, IO{In: strings.NewReader(""), Out: &out, Err: &errOut}, f.clock)
 	r := ghRun{out: out.String(), errOut: errOut.String(), err: err}
 	var usage *UsageError
