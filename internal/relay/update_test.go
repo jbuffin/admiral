@@ -137,9 +137,16 @@ func TestAnUpdateRouteOfAnOfflineStationSaysItIsOffline(t *testing.T) {
 func TestALargeUpgradeAnswerArrivesWhole(t *testing.T) {
 	t.Parallel()
 	answer := `{"output":"` + strings.Repeat("a", 200<<10) + `"}`
-	p := newPeer(t, http.StatusOK, answer)
-	got := act(t, p.url, sent{method: http.MethodGet, path: under(aID, "update/upgrade")})
-	if got.code != http.StatusOK || got.body != answer {
-		t.Errorf("answered %d with %d bytes, want 200 with all %d", got.code, len(got.body), len(answer))
+	for _, c := range []struct {
+		status int
+		send   sent
+	}{
+		{http.StatusOK, sent{method: http.MethodGet, path: under(aID, "update/upgrade")}},
+		{http.StatusConflict, sent{method: http.MethodPost, path: under(aID, "update/restart"), token: mergeToken}},
+	} {
+		got := act(t, newPeer(t, c.status, answer).url, c.send)
+		if got.code != c.status || got.body != answer {
+			t.Errorf("%s %s answered %d with %d bytes, want %d with all %d", c.send.method, c.send.path, got.code, len(got.body), c.status, len(answer))
+		}
 	}
 }

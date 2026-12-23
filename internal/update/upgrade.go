@@ -77,7 +77,6 @@ func (u *Upgrader) Routes(mux *http.ServeMux) {
 }
 
 // A paired station applied its own merge guard before forwarding, so it passes; everyone else needs this page's.
-// The guard is looked up per request, since main wires it after the routes are registered.
 func (u *Upgrader) guarded(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {

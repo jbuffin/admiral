@@ -366,7 +366,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	}
 	if what := olderRefusal(answer); route.merges && resp.StatusCode == http.StatusForbidden && what != "" {
 		msg := station.Name + " refused this " + what + "; it may need an update"
-		if route.outdated && what == "merge" {
+		if route.outdated {
 			msg = station.Name + " needs an update for this"
 		}
 		writeError(w, http.StatusBadGateway, msg)

@@ -1,4 +1,4 @@
-# 80. A paired station can start another station's update
+# 82. A paired station can start another station's update
 
 Status: accepted. Extends [ADR 0053](0053-stations-are-peers-in-one-paired-group.md) (a station reaches the others for the browser).
 
@@ -10,7 +10,7 @@ Paired stations run their own Admiral, each on its own release. An older one is 
 
 **A paired station may ask another to run its own normal update: the same Homebrew upgrade and restart its update sheet runs.**
 
-- **Only the engineer starts it.** The station the engineer opened applies its merge guard (its own page's merge token and the origin check) and then relays. The owning station lets a paired station past its own, as for Merge. A paired station can't ask through a third, and AdmiralBot can't ask at all.
+- **It is guarded as Merge is.** The station the engineer opened applies its merge guard (its own page's merge token and the origin check) and then relays. The owning station lets a paired station past its own, as for Merge. A paired station can't ask through a third, and AdmiralBot can't ask at all.
 - **The request names nothing.** The relay sends no body and no query string, and the owning station reads neither. The formula, the commands and the restart path are fixed there, so no caller can choose a version, a download address, a file or a command.
 - **The owning station decides whether it can.** It upgrades only a Homebrew install, and restarts only after its upgrade job succeeded. Its own update check says whether there is a newer release.
 - **Ships survive.** They run in the Session host, outside Admiral's process ([ADR 0002](0002-sessions-run-in-a-headless-session-host.md), [ADR 0012](0012-ships-live-in-tmux-and-the-rest-in-admiral-home.md), [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). The station is offline for the length of the restart and terminals reconnect.
@@ -26,5 +26,5 @@ Paired stations run their own Admiral, each on its own release. An older one is 
 ## Consequences
 
 - The owning station can't tell the engineer's press from any other call with a paired station's token. It relies on the relaying station's merge guard, as Merge does.
-- A process running as the engineer on a paired computer can use that station's token to start an update. The most it can do is install the latest release the owning station's Homebrew finds, and restart Admiral.
+- The guard doesn't prove a person pressed anything. A process running as the engineer on a paired computer can use either that station's token or its page's merge token to start an update, as it can already merge. It still can't choose what gets installed: the most it can do is install the latest release the owning station's Homebrew finds, and restart Admiral.
 - A station too old for this has to be updated on that station once.

@@ -1903,7 +1903,7 @@ A `fleet-launch` for a paired station with `auto_merge: true`, in any letter cas
 
 ### Another station's update: `/api/v1/stations/<id>/update`
 
-A client reads and starts the [update](#update-check) of station `<id>` through the station it opened ([ADR 0080](adr/0080-a-paired-station-can-start-another-stations-update.md)). These four routes are the only ones:
+A client reads and starts the [update](#update-check) of station `<id>` through the station it opened ([ADR 0082](adr/0082-a-paired-station-can-start-another-stations-update.md)). These four routes are the only ones:
 
 | Method | Route | Guard on this station | Answer cap |
 | --- | --- | --- | --- |
@@ -2043,7 +2043,7 @@ Homebrew installs only: the update sheet's **Update** and **Restart Admiral** bu
 - `POST /api/update/upgrade` starts `brew update` and then `brew upgrade admiral` in the background (fixed commands, no request input; 30 minutes at most) and answers 202 with the status. When the upgrade exits 0 but `<stable path> --version` is no newer than the running version, the job is `failed` with `not_newer`. A second start while one runs is 202 with the running status, and a start while Admiral restarts is 409 `restarting`. An install that is not Homebrew is 409 `not_homebrew` and the state stays `idle`.
 - `POST /api/update/restart` is 409 `no_upgrade` unless this Admiral's job is `succeeded`. It then probes `<stable path> --version`, answers 202 and then re-executes Admiral from the stable `brew --prefix` path with the same arguments and process ID. A probe failure is 500 `restart_failed` and the old Admiral keeps serving, with the state still `succeeded`, so the sheet can offer Restart again. While an upgrade runs it is 409 `restart_failed`.
 - `kind` is `brew_missing` (no Homebrew on the Mac), `upgrade_failed` (`brew update` or `brew upgrade` failed), `not_newer`, `not_homebrew`, `restart_failed`, `no_upgrade` or `restarting`.
-- Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403. A paired station's request needs none: it checked its own page's token before [relaying](#another-stations-update-apiv1stationsidupdate) ([ADR 0080](adr/0080-a-paired-station-can-start-another-stations-update.md)).
+- Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403. A paired station's request needs none: it checked its own page's token before [relaying](#another-stations-update-apiv1stationsidupdate) ([ADR 0082](adr/0082-a-paired-station-can-start-another-stations-update.md)).
 - AdmiralBot may not call any of them.
 
 ## AdmiralBot's requests
