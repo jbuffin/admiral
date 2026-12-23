@@ -269,13 +269,23 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 			}
 		}
 		checkModuleNotices(t, g, text)
+		var copied strings.Builder
 		for _, sec := range strings.Split("\n"+text, "\n-- ")[1:] {
 			header, body, _ := strings.Cut(sec, "\n")
 			if i := strings.Index(body, "\n== "); i >= 0 {
 				body = body[:i]
 			}
+			if strings.HasPrefix(header, "internal/conpty/") {
+				copied.WriteString(body)
+			}
 			if len(strings.TrimSpace(body)) < 40 {
 				t.Errorf("%s THIRD_PARTY_NOTICES entry %q has no license text", g, header)
+			}
+		}
+		// Code copied into this repo is in no module list: the seed's MIT text and Go's BSD text are entries of their own.
+		for _, holder := range []string{"Charmbracelet", "The Go Authors"} {
+			if !strings.Contains(copied.String(), holder) {
+				t.Errorf("%s THIRD_PARTY_NOTICES has no internal/conpty/ entry with the license of %s", g, holder)
 			}
 		}
 	}
