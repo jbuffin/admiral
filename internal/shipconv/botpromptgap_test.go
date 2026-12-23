@@ -81,9 +81,7 @@ func newSendingShip(t *testing.T) *sendingShip {
 	f := newFixture(t)
 	r := newBotRig(t, f)
 	host := fakehost.New()
-	ctx, cancel := context.WithCancel(context.Background())
-	t.Cleanup(cancel)
-	go host.Run(ctx)
+	ctx := tmuxtest.Go(t, host.Run)
 	<-host.Ready()
 	if _, err := host.StartSession(ctx, sessionhost.SessionSpec{Name: "s", Dir: t.TempDir(), Argv: []string{"claude"},
 		Options: [][2]string{{"name", "S"}, {"harness", "claude"}, {"fleet", "work"}, {"state", "needs_you"}, {"reason", "stop"}}}); err != nil {
@@ -299,6 +297,31 @@ func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	release()
 	log.Flush()
 	wantShown(t, "the page once the record is written", partGet(t, f, "saltpaw/conversation"), want)
+}
+
+func TestBotWakeTextIsPushedMarkedBeforeItsRecordIsWritten(t *testing.T) {
+	t.Parallel()
+	w := newWakingShip(t)
+	f, pipe := w.f, w.pipe
+	t.Cleanup(w.released)
+
+	if code, why := gapPost(actor.WithFleet(context.Background(), "work"), w.mux, "/api/ships/saltpaw/wake", botWords); code >= 300 {
+		t.Fatalf("POST wake = %d %s", code, why)
+	}
+	b, err := os.ReadFile(pipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prompt := string(b)
+	f.ship("saltpaw", f.path("zz"))
+	appendTo(t, f.path("zz"), claudeLine("assistant", "a-0", time.Now().UTC(), "Waking."))
+	sub := dial(t, serve(t, f))
+	sub.send("conversation_open", "saltpaw")
+	sub.opened("saltpaw")
+	appendTo(t, f.path("zz"), commandLine("u-1", time.Now().UTC(), prompt))
+
+	after := strings.TrimSpace(strings.TrimPrefix(prompt, resume+" "+botWords))
+	wantShown(t, "the wake's push", pushedParts(t, sub.next("the wake")), woke(strings.TrimSpace(prompt), resume, botWords, after))
 }
 
 // noStart is a tmux that refuses every new session, so a launch fails after its prompt is built.

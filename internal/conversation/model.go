@@ -45,6 +45,7 @@ type Item struct {
 	Question *Question     `json:"question,omitempty"`
 	Round    int           `json:"round,omitempty"` // of a round divider
 	State    string        `json:"state,omitempty"` // of a round divider whose round cannot be shown: none, gone or unreadable
+	Whole    bool          `json:"-"`               // of a round divider: its round was read from the start
 	Duration time.Duration `json:"-"`               // of a turn end; served as durationMs
 }
 

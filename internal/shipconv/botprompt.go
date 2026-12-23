@@ -56,9 +56,12 @@ func (s *Service) markBotPrompts(session string, out []conversation.Item, j judg
 		if _, ok := at[j.items[first].ID]; !ok {
 			continue
 		}
-		// An item before the send, or a round's divider, shows that nothing earlier could match.
-		for !j.whole && !slices.ContainsFunc(j.items[:first], func(it conversation.Item) bool { return it.Kind == conversation.KindRound || before(it, p.At) }) {
-			if j.older == nil {
+		for first >= 0 {
+			proven, cut := nothingEarlier(j.items[:first], p.At)
+			if !cut && (proven || j.whole) {
+				break
+			}
+			if cut || j.older == nil {
 				first = -1
 				break
 			}
@@ -69,6 +72,10 @@ func (s *Service) markBotPrompts(session string, out []conversation.Item, j judg
 			}
 			j.items, j.whole = append(older, j.items...), whole
 			first = slices.IndexFunc(j.items, p.matches)
+		}
+		// An untimed copy before the match could be the one the send wrote.
+		if first >= 0 && slices.ContainsFunc(j.items[:first], p.untimedCopy) {
+			continue
 		}
 		if first < 0 {
 			continue
@@ -87,6 +94,19 @@ func (s *Service) markBotPrompts(session string, out []conversation.Item, j judg
 		}
 	}
 	return marked
+}
+
+// nothingEarlier looks back through items: one written before the send, or the divider of a round read
+// from its start, proves nothing earlier could match; the divider of any other round means none can.
+func nothingEarlier(items []conversation.Item, ms int64) (proven, cut bool) {
+	for i := len(items) - 1; i >= 0; i-- {
+		if it := items[i]; it.Kind == conversation.KindRound {
+			return it.Whole, !it.Whole
+		} else if before(it, ms) {
+			return true, false
+		}
+	}
+	return false, false
 }
 
 // promptTime is when an unmarked user item was written; ok is false for any other item.
@@ -108,7 +128,15 @@ func (p botPrompt) matches(it conversation.Item) bool {
 	if !ok || when.UnixMilli() < p.At || (!p.until.IsZero() && when.After(p.until)) {
 		return false
 	}
-	text := it.Text
+	return p.holds(it.Text)
+}
+
+func (p botPrompt) untimedCopy(it conversation.Item) bool {
+	return it.Kind == conversation.KindUser && it.From == "" && it.At == "" && p.holds(it.Text)
+}
+
+// holds reports whether text is a prompt with the send's words where the record says.
+func (p botPrompt) holds(text string) bool {
 	if p.Start < 0 || p.Start >= p.End || p.End > len(text) || !utf8.RuneStart(text[p.Start]) || (p.End < len(text) && !utf8.RuneStart(text[p.End])) {
 		return false
 	}

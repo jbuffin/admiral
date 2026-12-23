@@ -276,6 +276,60 @@ func TestBotPromptWithNothingReadableBeforeItIsServedAsTyped(t *testing.T) {
 	wantShown(t, "the page", partGet(t, f, "s/conversation"), plain(words))
 }
 
+// movedBot is a moored ship whose one round, after round 0, has the given transcript and AdmiralBot's next prompt recorded.
+func movedBot(t *testing.T, words, transcript string) *fixture {
+	t.Helper()
+	f := newFixture(t)
+	rs := withRounds(f)
+	newBotRig(t, f).nextSent("m", words, botDay)
+	path := filepath.Join(f.cfg, "projects", "zz", rsid(1)+".jsonl")
+	appendTo(t, path, transcript)
+	rs.moored("m", "claude", rs.round(0, "zero"), moor.Round{Round: 1, SessionID: rsid(1), Fleet: "work", Transcript: path, Started: botDay.Add(-time.Hour), Ended: botDay.Add(time.Hour)})
+	return f
+}
+
+func TestBotPromptAtTheTopOfAMooredShipsPageIsJudgedAgainstTheEarlierOne(t *testing.T) {
+	t.Parallel()
+	const words = "Update the docs."
+	transcript := claudeLine("user", "u-bot", botDay.Add(2*time.Second), words) + claudeLine("user", "u-eng", botDay.Add(5*time.Second), words)
+	for i := range 199 {
+		transcript += claudeLine("assistant", fmt.Sprintf("a-%d", i), botDay.Add(10*time.Second), "Working.")
+	}
+	f := movedBot(t, words, transcript)
+
+	newest := partGet(t, f, "m/conversation")
+	if len(newest) != 200 {
+		t.Fatalf("newest page holds %d items, want 200", len(newest))
+	}
+	wantShown(t, "newest page", newest, plain(words))
+	wantShown(t, "earlier page", partGet(t, f, "m/conversation?before="+newest[0].ID), plain("zero"), card(words))
+}
+
+func TestBotPromptAfterTheCutOfARoundIsServedAsTyped(t *testing.T) {
+	t.Parallel()
+	const words = "Update the docs."
+	// The long line leaves AdmiralBot's copy outside the part of the round the server reads.
+	f := movedBot(t, words, claudeLine("user", "u-bot", botDay.Add(2*time.Second), words)+
+		claudeLine("assistant", "a-0", botDay.Add(3*time.Second), strings.Repeat("x", 9<<20))+
+		claudeLine("user", "u-eng", botDay.Add(5*time.Second), words))
+
+	wantShown(t, "the page", partGet(t, f, "m/conversation"), plain("zero"), plain(words))
+}
+
+func TestBotPromptAfterAnUntimedCopyIsServedAsTyped(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	r := newBotRig(t, f)
+	const words = "Update the docs."
+	r.nextSent("s", words, botDay)
+	untimed := `{"type":"user","uuid":"u-untimed","message":{"role":"user","content":"` + words + `"}}` + "\n"
+	appendTo(t, f.path("zz"), claudeLine("user", "u-0", botDay.Add(-time.Second), "Start.")+untimed+
+		claudeLine("user", "u-eng", botDay.Add(5*time.Second), words))
+	f.ship("s", f.path("zz"))
+
+	wantShown(t, "the page", partGet(t, f, "s/conversation"), plain("Start."), plain(words), plain(words))
+}
+
 func TestBotPromptAndWakeTextPushedFromTheFileAreMarked(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)
