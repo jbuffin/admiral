@@ -4,6 +4,7 @@ package ships
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -186,13 +187,7 @@ func TestAResumedShipMoorsWithTheInheritedPR(t *testing.T) {
 		moor func(*testing.T, *resumeRig, Ship)
 	}{
 		{"automatically at the end of its turn", func(t *testing.T, r *resumeRig, sh Ship) {
-			report(t, r)
-			r.setOption(t, sh.Session, "state", "needs_you", "-p")
-			r.setOption(t, sh.Session, "reason", "stop", "-p")
-			r.s.refreshOpenPRs(r.ctx)
-			r.s.settleWG.Wait()
-			r.s.autoMoor(r.ctx)
-			r.s.settleWG.Wait()
+			r.finishTurn(t, sh, 2)
 		}},
 		{"by hand", func(t *testing.T, r *resumeRig, sh Ship) {
 			mux := http.NewServeMux()
@@ -224,10 +219,7 @@ func TestAResumedShipMoorsWithTheInheritedPR(t *testing.T) {
 
 			c.moor(t, r, second)
 
-			recs, err := moor.List(r.home)
-			if err != nil || len(recs) != 1 || recs[0].Session != second.Session || !slices.Equal(recs[0].PRs, []string{prSeven}) {
-				t.Fatalf("moored records = %+v, %v; want the resumed ship with [%s]", recs, err, prSeven)
-			}
+			r.wantMoored(t, second, prSeven)
 		})
 	}
 }
@@ -332,13 +324,9 @@ func TestAResumedShipTakesOnlyOpenPRsGitHubConfirmedAndNoOtherShipHolds(t *testi
 	r.wantPRs(t, second, "the resumed ship", prSeven)
 }
 
-func TestAResumedShipTakesThePRAfterAnAdmiralRestart(t *testing.T) {
-	t.Parallel()
-	r := newResumeRig(t)
-	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
-	r.opens(t, first, prSeven)
-	r.gone(t, first)
-
+// restart is Admiral stopping and starting over the same home.
+func (r *resumeRig) restart(t *testing.T) {
+	t.Helper()
 	if err := r.s.State.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -351,6 +339,57 @@ func TestAResumedShipTakesThePRAfterAnAdmiralRestart(t *testing.T) {
 	again.State, again.GitHub, again.Candidates = st, r.s.GitHub, r.s.Candidates
 	t.Cleanup(again.settleWG.Wait)
 	r.s = again
+}
+
+// finishTurn writes the ship's done report, ends its turn and lets auto-moor run.
+func (r *resumeRig) finishTurn(t *testing.T, sh Ship, started int) {
+	t.Helper()
+	_, env := r.started(t, started)
+	if err := os.WriteFile(reportPath(env), []byte(`{"version":2,"result":"done","why":"w","prs":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.setOption(t, sh.Session, "state", "needs_you", "-p")
+	r.setOption(t, sh.Session, "reason", "stop", "-p")
+	r.s.refreshOpenPRs(r.ctx)
+	r.s.settleWG.Wait()
+	r.s.autoMoor(r.ctx)
+	r.s.settleWG.Wait()
+}
+
+func (r *resumeRig) wantMoored(t *testing.T, sh Ship, want ...string) {
+	t.Helper()
+	recs, err := moor.List(r.home)
+	if err != nil || len(recs) != 1 || recs[0].Session != sh.Session || !slices.Equal(recs[0].PRs, want) {
+		t.Fatalf("moored records = %+v, %v; want %s with %v", recs, err, sh.Session, want)
+	}
+}
+
+// asked counts the GitHub queries that named the PR.
+func (r *resumeRig) asked(url string) int {
+	r.gh.mu.Lock()
+	defer r.gh.mu.Unlock()
+	n := 0
+	for _, call := range r.gh.calls {
+		if slices.Contains(call, url) {
+			n++
+		}
+	}
+	return n
+}
+
+func (r *resumeRig) records(session string) []state.LaunchRecord {
+	out := r.s.State.LaunchRecords()
+	return slices.DeleteFunc(out, func(b state.LaunchRecord) bool { return b.Session != session })
+}
+
+func TestAResumedShipTakesThePRAfterAnAdmiralRestart(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.gone(t, first)
+
+	r.restart(t)
 
 	second := r.launch(t, resumeRun7, keyIssueA)
 	r.poll()
@@ -415,6 +454,19 @@ func TestAResumedShipDoesNotTakeAPROlderThanTheEarlierShipsLaunch(t *testing.T) 
 	r.wantPRs(t, second, "the resumed ship", prSeven)
 }
 
+// launchAnywayAt is launchAt for a ship whose issues another ship still holds.
+func (r *resumeRig) launchAnywayAt(t *testing.T, at time.Time, text string, issues ...string) Ship {
+	t.Helper()
+	r.s.launchNow = func() time.Time { return at }
+	sh := r.mustLaunch(t, func(q *launcher.Request) {
+		commodore(text, issues...)(q)
+		q.Anyway = true
+	})
+	r.s.launchNow = nil
+	r.setOption(t, sh.Session, "launched", at.Format(time.RFC3339))
+	return sh
+}
+
 // unreadHost is a host that has not read all its servers until all is set.
 type unreadHost struct {
 	sessionhost.SessionHost
@@ -438,4 +490,154 @@ func TestAResumedShipTakesNothingUntilEveryShipHasBeenRead(t *testing.T) {
 	all.Store(true)
 	r.poll()
 	r.wantPRs(t, second, "once every ship is read", prSeven)
+}
+
+func TestAResumedShipRecordsAPRItAlreadyCarriedFromItsLaunchText(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7+"\n\nIts PR: "+prSeven, keyIssueA)
+	r.poll()
+	r.wantPRs(t, second, "carried from the text while the earlier ship runs", prSeven)
+	r.gone(t, first)
+	r.poll()
+	r.gone(t, second)
+
+	// A wider issue set than the first ship's, so only the second ship's record can be matched.
+	third := r.launch(t, resumeRun7, keyIssueA, keyIssueB)
+	r.poll()
+	r.wantPRs(t, third, "the third ship", prSeven)
+}
+
+func TestAResumedShipMoorsWithAnInheritedPRAfterAnAdmiralRestart(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.gone(t, first)
+	second := r.launch(t, resumeRun7, keyIssueA)
+	r.poll()
+	r.wantPRs(t, second, "before the restart", prSeven)
+
+	r.restart(t)
+	r.poll()
+	r.finishTurn(t, second, 2)
+	r.wantMoored(t, second, prSeven)
+}
+
+func TestAResumedShipTakesNoPRAnotherResumedShipHolds(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.gone(t, first)
+	second := r.launch(t, resumeRun7, keyIssueA)
+	third := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+
+	for range 2 {
+		r.poll()
+		if got := slices.Concat(r.prs(second), r.prs(third)); !slices.Equal(got, []string{prSeven}) {
+			t.Fatalf("the two resumed ships carry %v between them, want [%s]", got, prSeven)
+		}
+	}
+}
+
+func TestAResumedShipAsksAboutEveryEarlierPRInTurn(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	var urls []string
+	for n := range maxFreshPerPoll + 5 {
+		urls = append(urls, fmt.Sprintf("https://github.com/acme/widgets/pull/%d", 100+n))
+	}
+	merged, last := urls[0], urls[len(urls)-1]
+	for _, u := range urls {
+		r.mine(u, "CLOSED", time.Minute)
+	}
+	r.mine(merged, "MERGED", time.Minute)
+	r.mine(last, "OPEN", time.Minute)
+	if err := r.s.State.SetLaunchRecord(state.LaunchRecord{Session: "earlier", Launched: r.base, Fleet: "work",
+		SkillKind: "commodore", Run: "run-7", PRs: urls, Updated: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	second := r.launch(t, resumeRun7, keyIssueA)
+
+	r.poll()
+	r.wantPRs(t, second, "after one poll")
+	if got := r.asked(last); got != 0 {
+		t.Fatalf("the PR past the cap was asked about %d times in the first poll, want 0", got)
+	}
+	r.poll()
+	r.wantPRs(t, second, "after two polls", last)
+	if got := r.asked(merged); got != 1 {
+		t.Fatalf("the merged PR was asked about %d times, want 1", got)
+	}
+}
+
+func TestAResumedShipIsPolledAsSoonAsItLaunches(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	kick := r.s.kickChan()
+	kicked := func() bool {
+		select {
+		case <-kick:
+			return true
+		default:
+			return false
+		}
+	}
+	r.launch(t, "something else")
+	if kicked() {
+		t.Fatal("a launch that resumes nothing and names no PR asked for a poll")
+	}
+	r.launch(t, resumeRun7, keyIssueA)
+	if !kicked() {
+		t.Fatal("a resumed launch asked for no poll")
+	}
+}
+
+func TestARunningShipKeepsItsLaunchRecordWhileAGoneShipsOldOneIsPruned(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	sh := r.launch(t, "build the issues", keyIssueA)
+	old := time.Now().Add(-31 * 24 * time.Hour).UTC().Truncate(time.Second)
+	live := r.records(sh.Session)
+	if len(live) != 1 {
+		t.Fatalf("records of the launched ship = %+v, want one", live)
+	}
+	live[0].PRs, live[0].Updated = []string{prSeven}, old
+	gone := live[0]
+	gone.Session = "gone"
+	for _, b := range []state.LaunchRecord{live[0], gone} {
+		if err := r.s.State.SetLaunchRecord(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r.s.keep()
+
+	if got := r.records("gone"); len(got) != 0 {
+		t.Errorf("the gone ship's month-old record stayed: %+v", got)
+	}
+	if got := r.records(sh.Session); len(got) != 1 {
+		t.Errorf("the running ship's records = %+v, want one", got)
+	}
+}
+
+func TestARunningShipThatRewroteItsFleetRecordsNoPR(t *testing.T) {
+	t.Parallel()
+	const elsewhere = "https://github.com/elsewhere/tools/pull/3"
+	r := newResumeRig(t)
+	r.s.Launcher.Config().Fleets[1].Owners = []string{"elsewhere"}
+	sh := r.launch(t, "build the issues", keyIssueA)
+	r.setOption(t, sh.Session, "fleet", "home")
+	r.mine(elsewhere, "OPEN", 2*time.Hour)
+	r.candidates[sh.Session] = []string{elsewhere}
+
+	r.poll()
+
+	r.wantPRs(t, sh, "polled as the other fleet", elsewhere)
+	if got := r.records(sh.Session); len(got) != 1 || len(got[0].PRs) != 0 {
+		t.Errorf("records = %+v, want one with no PRs", got)
+	}
 }

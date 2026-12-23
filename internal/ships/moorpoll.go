@@ -68,7 +68,7 @@ func (s *Service) RunMoored(ctx context.Context) {
 }
 
 // PollMoored runs one pass: one batched query per fleet's client for every moored ship's PRs and the PRs live ships carry,
-// and a second one, only when a live ship has candidates to judge, so a candidate that fails cannot stale the first.
+// a second when a live ship has candidates to judge and a third when one may inherit PRs, so neither's failure stales the first.
 func (s *Service) PollMoored(ctx context.Context) {
 	s.pollMu.Lock()
 	defer s.pollMu.Unlock()
@@ -174,7 +174,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 			if route == nil {
 				route = github.RouterFromFleets(s.Launcher.Config()).Route
 			}
-			inherited = askInherited(ctx, gh, runs[fleet], fleet, route)
+			inherited = s.askInherited(ctx, gh, runs[fleet], fleet, route)
 			if ctx.Err() != nil {
 				return
 			}
@@ -200,7 +200,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				maps.Copy(with, joined)
 			}
 			added, confirmed := s.storeRun(run, with, candAnswer, candFailed)
-			s.addBuildPRs(run.sess.Name, confirmed, false)
+			s.addLaunchRecordPRs(run.sess, confirmed, false)
 			if added || len(joined) > 0 {
 				s.persistCarried(ctx, run.sess)
 			}

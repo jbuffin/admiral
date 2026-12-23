@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestABuildRecordOutlivesItsShipAndARestart(t *testing.T) {
+func TestALaunchRecordOutlivesItsShipAndARestart(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	s, err := Open(dir)
@@ -15,14 +15,14 @@ func TestABuildRecordOutlivesItsShipAndARestart(t *testing.T) {
 		t.Fatal(err)
 	}
 	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
-	first := Build{Session: "saltpaw", Launched: at, Fleet: "work", SkillKind: "commodore",
+	first := LaunchRecord{Session: "saltpaw", Launched: at, Fleet: "work", SkillKind: "commodore",
 		Issues: []string{"https://github.com/acme/widgets/issues/41"}, Run: "run-7",
 		PRs: []string{"https://github.com/acme/widgets/pull/7"}, Updated: at}
 	// A reused ship name is another ship.
 	second := first
 	second.Launched, second.Inherited = at.Add(time.Hour), first.PRs
-	for _, b := range []Build{first, second} {
-		if err := s.SetBuild(b); err != nil {
+	for _, b := range []LaunchRecord{first, second} {
+		if err := s.SetLaunchRecord(b); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -42,14 +42,14 @@ func TestABuildRecordOutlivesItsShipAndARestart(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 
-	got := s.Builds()
-	slices.SortFunc(got, func(a, b Build) int { return a.Launched.Compare(b.Launched) })
-	if want := []Build{first, second}; !reflect.DeepEqual(got, want) {
-		t.Errorf("builds after a restart = %+v, want %+v", got, want)
+	got := s.LaunchRecords()
+	slices.SortFunc(got, func(a, b LaunchRecord) int { return a.Launched.Compare(b.Launched) })
+	if want := []LaunchRecord{first, second}; !reflect.DeepEqual(got, want) {
+		t.Errorf("records after a restart = %+v, want %+v", got, want)
 	}
 }
 
-func TestBuildRecordsOfShipsThatAreOverArePruned(t *testing.T) {
+func TestLaunchRecordsOfShipsThatAreOverArePruned(t *testing.T) {
 	t.Parallel()
 	s, err := Open(t.TempDir())
 	if err != nil {
@@ -59,7 +59,7 @@ func TestBuildRecordsOfShipsThatAreOverArePruned(t *testing.T) {
 	now := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
 	pr := []string{"https://github.com/acme/widgets/pull/7"}
-	for _, b := range []Build{
+	for _, b := range []LaunchRecord{
 		{Session: "over-empty", Updated: now},
 		{Session: "over-recent", PRs: pr, Updated: now.Add(-29 * day)},
 		{Session: "over-old", PRs: pr, Updated: now.Add(-31 * day)},
@@ -67,20 +67,18 @@ func TestBuildRecordsOfShipsThatAreOverArePruned(t *testing.T) {
 		{Session: "live-old", PRs: pr, Updated: now.Add(-31 * day)},
 	} {
 		b.Launched, b.Fleet = now.Add(-40*day), "work"
-		if err := s.SetBuild(b); err != nil {
+		if err := s.SetLaunchRecord(b); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	over := func(b Build) bool {
+	over := func(b LaunchRecord) bool {
 		return b.Session == "over-empty" || b.Session == "over-recent" || b.Session == "over-old"
 	}
-	if err := s.PruneBuilds(over, now); err != nil {
-		t.Fatal(err)
-	}
+	s.PruneLaunchRecords(over, now)
 
 	var got []string
-	for _, b := range s.Builds() {
+	for _, b := range s.LaunchRecords() {
 		got = append(got, b.Session)
 	}
 	slices.Sort(got)

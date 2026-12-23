@@ -23,6 +23,8 @@ type running struct {
 	reviewing []string // carried PRs the ship reviews, found by the order check; the session's reviewing option holds them too
 
 	sawOpen map[string]bool // carried PRs a poll of this launch answered open
+	asked   map[string]int  // asks per inheritable PR, so those past the cap get their turn
+	merged  map[string]bool // inheritable PRs answered merged
 	told    map[string]bool // carried PRs the ship was told merged or closed
 
 	resolvePrompts int    // times this launch was told to resolve conflicts before mooring
@@ -188,9 +190,9 @@ func (s *Service) freshCandidates(run runAsk, fleet string, host string, route f
 	return out
 }
 
-// storeRun keeps an answer for a live ship and reports whether a candidate joined its carried PRs; a candidate whose ask fails is rejected after maxCandidateTries.
+// storeRun keeps an answer for a live ship, reporting whether a candidate joined its carried PRs and which its launch record may take; a candidate whose ask fails is rejected after maxCandidateTries.
 func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status, candFailed map[string]bool) (added bool, confirmed []string) {
-	build, recorded := s.buildOf(run.sess.Name)
+	build, recorded := s.launchRecordOf(run.sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	rs := s.runState(run.sess)
@@ -235,7 +237,8 @@ func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status
 }
 
 func newRunning(launched string) *running {
-	return &running{launched: launched, rejected: map[string]bool{}, tries: map[string]int{}, sawOpen: map[string]bool{}, told: map[string]bool{}}
+	return &running{launched: launched, rejected: map[string]bool{}, tries: map[string]int{}, sawOpen: map[string]bool{}, told: map[string]bool{},
+		asked: map[string]int{}, merged: map[string]bool{}}
 }
 
 // persistCarried writes the ship's carried and reviewed PRs to its session, so a restarted Admiral reads them back.
@@ -280,7 +283,7 @@ func (s *Service) carriedOpen(sess sessionhost.Session) []string {
 // orderOpen is the carried PRs the order named, the ship reviews or it inherited that the last poll saw open, in carried order.
 func (s *Service) orderOpen(sess sessionhost.Session) []string {
 	open := s.carriedOpen(sess)
-	build, _ := s.buildOf(sess.Name)
+	build, _ := s.launchRecordOf(sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	named, reviewing := s.runState(sess).order.open, s.reviewingOf(sess)

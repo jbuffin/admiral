@@ -915,6 +915,7 @@ func (s *Service) keep() {
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
+	all := s.Host.ReadAll() // before the sessions are read, so they are complete
 	rows, lost := s.Host.Snapshot()
 	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
@@ -928,12 +929,12 @@ func (s *Service) keep() {
 	}
 	s.State.Keep(live)
 	if !busy {
-		s.keepShips(live, launches)
+		s.keepShips(live, launches, all)
 	}
 }
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
-func (s *Service) keepShips(live map[string]bool, launches int) {
+func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return
@@ -946,12 +947,10 @@ func (s *Service) keepShips(live map[string]bool, launches int) {
 	}
 	s.addUnlisted(ships, live, records)
 	s.State.KeepShips(ships)
-	if s.Host.ReadAll() {
+	if all {
 		// An anchored ship is still listed and polled, so its record stays until its session goes.
-		over := func(b state.Build) bool { return !s.stillAround(ships, b) }
-		if err := s.State.PruneBuilds(over, time.Now()); err != nil {
-			fmt.Fprintf(s.log(), "admiral: old launch records cannot be pruned: %v\n", err)
-		}
+		over := func(b state.LaunchRecord) bool { return !s.stillAround(ships, b) }
+		s.State.PruneLaunchRecords(over, time.Now())
 	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
@@ -1115,6 +1114,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	got, lerr := s.launchOrder(req)
 	if lerr == nil {
 		s.settleHeld(req)
+		// Only now is the launch no longer in flight, so this poll can give the ship its build's PRs.
+		if _, resumes := resumedRun(req); resumes && req.Session == "" {
+			s.RefreshMoored()
+		}
 	}
 	return got, lerr
 }
@@ -1297,7 +1300,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
-		s.recordBuild(got.Session, at, req)
+		s.recordLaunchRecord(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
 	if own && !stack {

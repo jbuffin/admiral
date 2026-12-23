@@ -10,7 +10,7 @@ A running ship carries the PRs its tool results name that GitHub confirms the fl
 
 **A ship launched to resume a build inherits the open PRs that Admiral itself confirmed for the earlier ships of that build that are over.**
 
-- **A launch record.** Each fresh launch writes to `state.json` what it was asked to build, taken from the launch request: fleet, skill, order issues and the Commodore run named. It is keyed by session and first launch and outlives the ship. Admiral adds the PRs it confirmed: a transcript candidate accepted for a running ship, or one the ship inherited.
+- **A launch record.** Each fresh launch writes to `state.json` what it was asked to build, taken from the launch request: fleet, skill, order issues and the Commodore run named. It is keyed by session and first launch and outlives the ship. Admiral adds the PRs it confirmed: a transcript candidate accepted for a running ship, or one the ship inherited. A ship that rewrote its fleet records and inherits nothing.
 - **A resume** is a Commodore launch whose first line is `resume <run-name>`, alone or after the Commodore skill token. Prose that mentions resuming is not one.
 - **The same build** is an earlier launch in the same fleet that names the same run (with a repository in common when both have issues), or that names no run and has the same non-empty set of issues.
 - **Only from a ship that is over**, and never a PR another ship that is not over holds. An anchored ship is over. When Admiral cannot read every session, it takes nothing and the next poll tries again.
@@ -32,5 +32,6 @@ The created-after-launch rule stays for transcript candidates. A tool result nam
 - Only a Commodore launch without an order source is recognized (a source order replaces the launch text). Commodore added as a custom skill is not.
 - An inherited PR is never auto-merged: auto-merge keeps its stricter rule that the ship opened the PR.
 - A lost ship resumed under its own session has no first launch any more, so it inherits and records no further PRs.
-- A PR that only a ship's report listed, and no poll confirmed, is not inherited.
+- A ship launched without Commodore and handed to it later is never linked.
+- A PR opened just before the ship died, before Admiral's next GitHub poll confirmed it, is not inherited, and nor is one only a ship's report listed.
 - A record goes 30 days after its ship is gone, or sooner when it holds no PRs.
