@@ -434,7 +434,7 @@ func (s *Service) view(f Followed) campaigns.Campaign {
 }
 
 func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Campaign {
-	claims, stations := map[string]string{}, map[string]string{}
+	claims, stations, lost := map[string]string{}, map[string]string{}, map[string]bool{}
 	var held map[string]string
 	if s.Claims != nil {
 		held = s.Claims()
@@ -442,6 +442,9 @@ func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Ca
 	var walk func(n *github.TreeNode)
 	walk = func(n *github.TreeNode) {
 		if k, ok := ships.ClaimKey(n.URL); ok {
+			if group[k].Ship.Status == ships.StatusLost {
+				lost[n.URL] = true
+			}
 			if held[k] != "" {
 				claims[n.URL] = held[k]
 			} else if h := group[k]; h.Station != "" {
@@ -458,7 +461,7 @@ func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Ca
 	if f.Tree != nil {
 		walk(f.Tree)
 	}
-	return campaigns.Build(campaigns.Input{Tree: f.Tree, Claims: claims, Stations: stations, Overrides: f.Overrides})
+	return campaigns.Build(campaigns.Input{Tree: f.Tree, Claims: claims, Stations: stations, Lost: lost, Overrides: f.Overrides})
 }
 
 func (s *Service) groupClaims() map[string]ships.Holder {

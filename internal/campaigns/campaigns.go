@@ -52,6 +52,7 @@ type Input struct {
 	Tree      *github.TreeNode
 	Claims    map[string]string   // issue URL to the name of the live ship holding the claim
 	Stations  map[string]string   // issue URL to the station of a claiming ship on another station
+	Lost      map[string]bool     // issue URLs whose claiming ship is lost
 	Overrides map[string]Override // issue URL to the campaign's override
 }
 
@@ -72,9 +73,11 @@ type Node struct {
 	Ship       string           // the ship holding the claim, for an underway child
 	// ShipStation is the other station Ship runs on; empty for this station's own.
 	ShipStation string
-	Mode        Mode
-	Skill       Skill
-	Labels      []string
+	// ShipLost says Ship is lost; the child stays Underway, so nothing launches it twice.
+	ShipLost bool
+	Mode     Mode
+	Skill    Skill
+	Labels   []string
 	// Overridden is set for a child whose campaign override applies; DefaultMode and DefaultSkill are what
 	// ADR 0027's table gives it without one.
 	Overridden   bool
@@ -146,7 +149,7 @@ func (b *builder) launchable(out *Node, n *github.TreeNode, above []github.Block
 	case n.Closed:
 		out.Status = Done
 	case held:
-		out.Status, out.Ship, out.ShipStation = Underway, ship, b.in.Stations[n.URL]
+		out.Status, out.Ship, out.ShipStation, out.ShipLost = Underway, ship, b.in.Stations[n.URL], b.in.Lost[n.URL]
 	default:
 		if open := mergeBlockers(openBlockers(n.BlockedBy), above); len(open) > 0 {
 			out.Status, out.Blockers = Blocked, open

@@ -689,7 +689,7 @@ test.each([
   ["underway", "Underway"],
   ["lost", "Lost"],
 ] as const)("a child the server calls underway whose ship is %s reads %s", async (status, word) => {
-  serveChild({ status: "underway", ship: "Saltpaw" });
+  serveChild({ status: "underway", ship: "Saltpaw", ship_lost: status === "lost" });
   ships.value = [crewShip({ status })];
   const sheet = await childSheet();
   expect(sheet.textContent).toContain(`${word} · Saltpaw`);
