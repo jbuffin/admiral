@@ -419,7 +419,7 @@ func TestARelaunchOfALostShipIsRefusedAndTheShipStaysLost(t *testing.T) {
 		}, []string{"dismiss"}},
 		{"its order cannot be read", func(q *launcher.Request) { q.Source, q.OrderID, q.Prompt = "s", "o1", "" },
 			func(t *testing.T, r *wakeRig, _ Ship, orders relaunchOrder) { *orders.gone = true },
-			[]string{"order", "dismiss"}},
+			[]string{"order", "try again once the source has loaded", "dismiss"}},
 		{"its worktree is gone", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) {
 			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Worktree = true })
 		}, []string{"worktree"}},
@@ -562,32 +562,32 @@ func TestResumeAllResumesEveryShipThatCanInListOrderAndCarriesOnPastOneThatCanno
 func TestResumeAllTwiceAtOnceResumesEachShipOnce(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
-	ships := r.lostFleet(t, 2)
-	hold := make(chan struct{})
-	r.mu.Lock()
-	r.hold, r.entered, r.once = hold, make(chan struct{}), sync.Once{}
-	entered := r.entered
-	r.mu.Unlock()
-	release := sync.OnceFunc(func() { close(hold) })
-	defer release()
-	results := make(chan *httptest.ResponseRecorder, 2)
-	go func() { results <- r.resumeAll(t) }()
+	ships := r.lostFleet(t, 1) // the gate holds every launch, so a second ship would hold the second call too
+	entered, release := r.holdReserve(t)
+	first := make(chan *httptest.ResponseRecorder, 1)
+	go func() { first <- r.resumeAll(t) }()
 	select {
 	case <-entered:
-	case rec := <-results:
+	case rec := <-first:
 		t.Fatalf("POST /api/lost/resume = %d %s, want it launching: every lost ship cannot be resumed at once", rec.Code, rec.Body)
 	}
-	go func() { results <- r.resumeAll(t) }()
-	release()
 
-	for range 2 {
-		resumedRows(t, <-results)
+	// The second runs whole while the first is held inside a ship's launch.
+	refused := 0
+	for _, row := range resumedRows(t, r.resumeAll(t)) {
+		if strings.Contains(row.Error, "already in progress") {
+			refused++
+		}
 	}
+	release()
+	resumedRows(t, <-first)
 
-	r.started(t, 3)
-	r.started(t, 4)
-	if n := r.starts(t); n != 4 {
-		t.Errorf("the harness started %d times, want 4: each ship resumed once", n)
+	if refused != 1 {
+		t.Errorf("the second Resume all was refused %d ships as already in progress, want the one the first holds", refused)
+	}
+	r.started(t, 2)
+	if n := r.starts(t); n != 2 {
+		t.Errorf("the harness started %d times, want 2: the ship resumed once", n)
 	}
 	for _, sh := range ships {
 		if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 1 {
