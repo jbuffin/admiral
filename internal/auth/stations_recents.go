@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -45,7 +46,7 @@ func (s recentSet) valid() bool {
 }
 
 func (a *Auth) loadRecents() error {
-	b, err := os.ReadFile(filepath.Join(a.home, recentsFile))
+	b, err := savefile.ReadFile(filepath.Join(a.home, recentsFile))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
