@@ -1,6 +1,6 @@
 # 80. A paired station can start another station's update
 
-Status: accepted. Extends [ADR 0053](0053-stations-are-peers-in-one-paired-group.md) (what a paired station may ask of another) and [ADR 0061](0061-an-offline-station-keeps-its-last-known-ships-and-a-missing-capability-disables-with-a-reason.md) (what a station missing a capability shows).
+Status: accepted. Extends [ADR 0053](0053-stations-are-peers-in-one-paired-group.md) (a station reaches the others for the browser).
 
 ## Context
 
@@ -12,9 +12,9 @@ Paired stations run their own Admiral, each on its own release. An older one is 
 
 - **Only the engineer starts it.** The station the engineer opened applies its merge guard (its own page's merge token and the origin check) and then relays. The owning station lets a paired station past its own, as for Merge. A paired station can't ask through a third, and AdmiralBot can't ask at all.
 - **The request names nothing.** The relay sends no body and no query string, and the owning station reads neither. The formula, the commands and the restart path are fixed there, so no caller can choose a version, a download address, a file or a command.
-- **The owning station decides whether it can.** It upgrades only a Homebrew install, and restarts only after an upgrade that installed a newer release. Its own update check says whether there is one.
-- **Ships survive.** They run in the Session host, outside Admiral's process ([ADR 0002](0002-sessions-run-in-a-headless-session-host.md), [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). The station is offline for the length of the restart and terminals reconnect.
-- **The capability `station-update` says a station takes the request.** A station from before it refuses with its merge guard, which the opened station reports as needing an update.
+- **The owning station decides whether it can.** It upgrades only a Homebrew install, and restarts only after its upgrade job succeeded. Its own update check says whether there is a newer release.
+- **Ships survive.** They run in the Session host, outside Admiral's process ([ADR 0002](0002-sessions-run-in-a-headless-session-host.md), [ADR 0012](0012-ships-live-in-tmux-and-the-rest-in-admiral-home.md), [ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)). The station is offline for the length of the restart and terminals reconnect.
+- **The capability `station-update` says a station takes the request.** A station from before it refuses with its merge guard, which the opened station reports as needing an update. The page shows why, as for any missing capability ([ADR 0061](0061-an-offline-station-keeps-its-last-known-ships-and-a-missing-capability-disables-with-a-reason.md)).
 
 ## Considered options
 

@@ -1740,7 +1740,7 @@ POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"
 
 For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
 
-The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [four fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) a fleet launch and a marked launch with `auto_merge`, and the two [update `POST`s](#another-stations-update-apiv1stationsidupdate), and nowhere else.
+The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [four fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute), a fleet launch and a marked launch with `auto_merge`, and the two [update `POST`s](#another-stations-update-apiv1stationsidupdate), and nowhere else.
 
 | Status | When |
 | --- | --- |
@@ -1919,7 +1919,7 @@ For a paired station, this Admiral calls its `/api/v1/<route>` with that station
 | 403 | A paired station called, reads included; or a `POST` failed the merge check |
 | 404 | `<id>` is neither this station nor a paired one; or the path is not listed (405 when only the method is not) |
 | 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the cap. A `POST` the station answered with its own merge-guard 403 says `<name> needs an update for this` |
-| 503 | The station hasn't finished joining |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
 | 504 | No answer in time. A `POST` may still have been taken there |
 
 A station too old to have a route answers for itself: a `GET` may be 404.
