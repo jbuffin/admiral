@@ -3,12 +3,14 @@ package ships
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 )
@@ -60,7 +62,7 @@ type lostRelaunch struct {
 }
 
 // relaunchRequest sends again what the latest launch of r sent.
-func (s *Service) relaunchRequest(r moor.LaunchRecord) (lostRelaunch, *launcher.Error) {
+func (s *Service) relaunchRequest(ctx context.Context, r moor.LaunchRecord) (lostRelaunch, *launcher.Error) {
 	req := s.resumeRequest(r)
 	req.ResumeConversation, req.KeepShipFiles, req.Bare, req.Prompt = "", false, false, ""
 	req.MemberArgs = nil // the member is read again, as it is now
@@ -82,6 +84,12 @@ func (s *Service) relaunchRequest(r moor.LaunchRecord) (lostRelaunch, *launcher.
 		out.copy = moor.PlanShipCopy(report, inbox)
 	}
 
+	// Only a worktree of its own says whose the copies already there are.
+	named := out.copy
+	if place == "worktree" && named.Report == "" && len(named.InboxFile) == 0 {
+		named = moor.ShipCopiesIn(dir)
+	}
+
 	woken := r.Round > 0 && !r.Handed
 	switch {
 	case woken && r.Wake == nil:
@@ -89,7 +97,9 @@ func (s *Service) relaunchRequest(r moor.LaunchRecord) (lostRelaunch, *launcher.
 	case woken:
 		rec := r.Record
 		rec.Resume, rec.Checkout = r.Wake.Resume, dir
-		doc, orderText, haveOrder, _ := s.wakeContext(rec, r.Round)
+		in, orderText, haveOrder := s.wakeInputs(rec, r.Round)
+		in.PRs, in.Copy = s.prsNow(ctx, r), named
+		doc := wakeContextText(in)
 		prompt, ok := wakePrompt(*r.Wake, doc)
 		if !ok {
 			return out, cannotRelaunch(r.Session, "the Commodore run it was woken for isn't known. Dismiss it")
@@ -99,10 +109,55 @@ func (s *Service) relaunchRequest(r moor.LaunchRecord) (lostRelaunch, *launcher.
 	case slices.Contains(r.Unknown, "launch_text") || slices.Contains(r.Unknown, "note"):
 		return out, cannotRelaunch(r.Session, "what its launch text was isn't known, as it was launched before Admiral kept it. Dismiss it")
 	default:
-		req.LostLine = s.lostLine(r, out.copy, dir, place)
+		req.LostLine = s.lostLine(r, named, dir, place)
 	}
 	out.req = req
 	return out, nil
+}
+
+// prsNow is a lost ship's PRs as this launch last polled them, or as GitHub answers now. One that neither answers for is
+// UNKNOWN: a poll's OPEN-until-answered would send the new conversation to work on a merged PR.
+func (s *Service) prsNow(ctx context.Context, r moor.LaunchRecord) []moor.PR {
+	known := map[string]moor.PR{}
+	s.mooredMu.Lock()
+	if rs := s.running[r.Session]; rs != nil && rs.launched == r.Launched && !rs.poll.stale {
+		for u, st := range rs.poll.status {
+			known[u] = moor.View(u, st, true)
+		}
+	}
+	s.mooredMu.Unlock()
+	var ask []string
+	for _, u := range r.PRs {
+		if _, ok := known[u]; !ok {
+			ask = append(ask, u)
+		}
+	}
+	if len(ask) > 0 && s.GitHub != nil {
+		if gh := s.GitHub(r.Fleet); gh != nil {
+			ctx, cancel := context.WithTimeout(ctx, github.CallTimeout)
+			defer cancel()
+			answer, err := gh.PullRequests(ctx, ask)
+			var unanswered *moor.Unanswered
+			if partial := errors.As(err, &unanswered); err == nil || partial {
+				for _, u := range ask {
+					if !partial || !slices.Contains(unanswered.URLs, u) {
+						st, found := answer[u]
+						known[u] = moor.View(u, st, found)
+					}
+				}
+			}
+		}
+	}
+	out := make([]moor.PR, 0, len(r.PRs))
+	for _, u := range r.PRs {
+		pr, ok := known[u]
+		if !ok {
+			pr = moor.PR{URL: u, State: "UNKNOWN"}
+		}
+		pr.Reviewing = slices.Contains(r.Reviewing, u)
+		out = append(out, pr)
+	}
+	return out
 }
 
 // lostLine tells the new conversation what the lost one may have left behind.
@@ -144,7 +199,7 @@ func (s *Service) Relaunch(ctx context.Context, session string) (Ship, *launcher
 		case "":
 			return lostStart{}, cannotRelaunch(session, "it ran restricted, for an event or promoted. Dismiss it")
 		}
-		plan, lerr := s.relaunchRequest(rec)
+		plan, lerr := s.relaunchRequest(ctx, rec)
 		if lerr != nil {
 			return lostStart{}, lerr
 		}
