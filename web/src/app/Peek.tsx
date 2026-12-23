@@ -19,6 +19,7 @@ import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, Routin
 import { MergeBody } from './PeekMerge';
 import { RiskUnacceptedBody } from './PeekRisk';
 import { ReReviewBody } from './ReReview';
+import { LostBody } from './PeekLost';
 import { PeekQuestions } from './PeekQuestions';
 import { ConsolidationBody } from './PeekConsolidate';
 import { EVENTS } from './PeekItem';
@@ -240,7 +241,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
             {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
             {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
           </h2>
-          {titleLines(entry, title ?? '', shipTitle).map((t, i) => (
+          {titleLines(entry, entry.ships ? '' : (title ?? ''), shipTitle).map((t, i) => (
             <p key={i} class="peek-title"><InboxTitle entry={entry} text={t} /></p>
           ))}
           {entry.fleet?.name ? <p class="peek-fleet">{entry.fleet.name}</p> : null}
@@ -265,7 +266,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         ) : null}
       </div>
       <div class="peek-body">
-        {entry.type === 'merge' || entry.type === 'rereview' ? (
+        {entry.type === 'lost' ? (
+          <LostBody ships={entry.ships ?? []} />
+        ) : entry.type === 'merge' || entry.type === 'rereview' ? (
           ship ? (
             entry.type === 'merge' ? <MergeBody ship={ship} fold={fold} /> : <ReReviewBody ship={ship} fold={fold} />
           ) : settled ? (

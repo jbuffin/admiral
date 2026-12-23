@@ -3,11 +3,14 @@ import { useState } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { isPending, runPending } from './busy';
-import { shipApi, shipKey } from './shipAddress';
+import { otherStation, shipApi, shipKey } from './shipAddress';
 import { Sheet, useCancelFocus } from './Sheet';
 
-/** Why a ship didn't come back, by ship key. Outside any component, so it can still be read after the entry is reopened. */
+/** Why a ship didn't come back. Outside any component, so it can still be read after the entry is reopened. */
 const failures = signal<Record<string, string>>({});
+
+// A refused Resume leaves `lost_at` as it was, so words from an earlier loss never show on a later one.
+const failureKey = (ship: Ship) => `${shipKey(ship)}@${ship.lost_at}`;
 
 function setFailure(who: string, error: string) {
   const { [who]: _old, ...rest } = failures.peek();
@@ -18,7 +21,7 @@ const actionKey = (who: string, action: string) => ['ship', who, action] as cons
 
 /** Sends the lost ship's offered action; a refusal is kept for the ship in the server's own words. */
 async function bringBack(ship: Ship) {
-  const who = shipKey(ship);
+  const who = failureKey(ship);
   setFailure(who, '');
   const action = ship.recover === 'fresh' ? 'relaunch' : 'resume';
   const r = await call('POST', shipApi(ship, `/${action}`), undefined, undefined, relayBudget(ship, { timeoutMs: SLOW_TIMEOUT_MS }));
@@ -27,17 +30,34 @@ async function bringBack(ship: Ship) {
 
 const recoverKey = (ship: Ship) => actionKey(shipKey(ship), ship.recover === 'fresh' ? 'relaunch' : 'resume');
 
-/** Brings back each ship that offers it, one after another, past any that don't come back. */
-export async function bringBackEach(ships: Ship[]) {
-  for (const s of ships) if (s.recover) await runPending(recoverKey(s), () => bringBack(s));
+/** The stations a Resume all is out for. Not the button's pending key, which outlives the request while its spinner shows. */
+const resumingAll = signal<readonly string[]>([]);
+const stationOf = (ships: Ship[]) => (ships[0] && otherStation(ships[0])) ?? '';
+export const resumingEach = (ships: Ship[]) => resumingAll.value.includes(stationOf(ships));
+
+/** Resumes these ships of one station, past any that don't come back; answers a refusal of the whole call, or ''. */
+export async function resumeEach(ships: Ship[]): Promise<string> {
+  const station = stationOf(ships);
+  resumingAll.value = [...resumingAll.peek(), station];
+  const error = await resumeOffered(ships);
+  resumingAll.value = resumingAll.peek().filter((s) => s !== station);
+  return error;
 }
 
-/** This station's Resume all, which the server does in one call; answers its refusal, or null. */
-export async function resumeAll(): Promise<string | null> {
+async function resumeOffered(ships: Ship[]): Promise<string> {
+  const offered = ships.filter((s) => s.recover === 'resume');
+  // The server resumes all of its own in one call, and takes no such call from another station.
+  if (offered.some(otherStation)) {
+    for (const s of offered) await runPending(recoverKey(s), () => bringBack(s));
+    return '';
+  }
   const r = await call<{ ships?: { session: string; error?: string }[] }>('POST', '/lost/resume', undefined, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
   if (!r.ok) return r.error;
-  for (const s of r.data.ships ?? []) setFailure(s.session, s.error ?? '');
-  return null;
+  for (const row of r.data.ships ?? []) {
+    const ship = offered.find((s) => s.session === row.session);
+    if (ship) setFailure(failureKey(ship), row.error ?? '');
+  }
+  return '';
 }
 
 /** A lost ship's actions and their confirmations, apart from the controls that open them, so a menu item can open one and close. */
@@ -67,7 +87,6 @@ export function useLostActions(ship: Ship, dismissed?: () => void) {
     const r = await call('POST', shipApi(ship, '/dismiss'), undefined, undefined, relayBudget(ship));
     setSending(false);
     if (!r.ok) return setError(r.error);
-    setFailure(who, '');
     setAsking(null);
     dismissed?.();
   };
@@ -101,12 +120,13 @@ export function useLostActions(ship: Ship, dismissed?: () => void) {
   };
 }
 
-export function LostShipButtons({ ship, dismissed }: { ship: Ship; dismissed?: () => void }) {
+/** `held` turns both off while Resume all has the ship in hand. */
+export function LostShipButtons({ ship, dismissed, held = false }: { ship: Ship; dismissed?: () => void; held?: boolean }) {
   const lost = useLostActions(ship, dismissed);
   return (
     <>
-      {lost.label ? <Button label={lost.label} variant="primary" pending={lost.recoverKey} disabled={lost.busy} onClick={lost.recover} /> : null}
-      <Button label="Dismiss" pending={lost.dismissKey} disabled={lost.busy} onClick={lost.askDismiss} />
+      {lost.label ? <Button label={lost.label} variant="primary" pending={lost.recoverKey} disabled={held || lost.busy} onClick={lost.recover} /> : null}
+      <Button label="Dismiss" pending={lost.dismissKey} disabled={held || lost.busy} onClick={lost.askDismiss} />
       {lost.sheet}
     </>
   );
@@ -114,7 +134,7 @@ export function LostShipButtons({ ship, dismissed }: { ship: Ship; dismissed?: (
 
 /** What a lost ship's actions can't say: why it has none, and why it didn't come back. */
 export function LostNotes({ ship }: { ship: Ship }) {
-  const error = failures.value[shipKey(ship)];
+  const error = failures.value[failureKey(ship)];
   return (
     <>
       {ship.recover ? null : <p class="lost-note">It ran with limits Admiral can't rebuild, so it can't be resumed or relaunched.</p>}

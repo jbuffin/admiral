@@ -739,6 +739,12 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .lost-notes { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; }
 .lost-notes:empty { display: none; }
 .lost-note { margin: 0; color: var(--color-muted); overflow-wrap: anywhere; }
+.lost-body { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.lost-list { align-self: stretch; margin: 0; padding: 0; list-style: none; }
+.lost-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--color-line); }
+.lost-row > .ship-name { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
+.lost-row > .lost-note, .lost-row > .launch-error { flex-basis: 100%; }
+.lost-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .h2 { margin: 22px 0 8px; font-size: var(--font-size-title); font-weight: 600; }
 .pairing-box { display: flex; align-items: center; flex-wrap: wrap; gap: 20px; padding: 16px; }
 .qr { flex: none; width: 200px; height: 200px; border-radius: var(--shape-radius-sm); }

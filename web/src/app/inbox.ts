@@ -1,6 +1,6 @@
 import type { CrewBoat, Ship } from './api';
 import { respondedPRs, reviews } from './moored';
-import { shipKey, type ShipAddress, thisStation } from './shipAddress';
+import { otherStation, shipKey, type ShipAddress, thisStation } from './shipAddress';
 import { isRunning } from './shipList';
 
 // The Inbox queue of the new shell: items and needs-you stops across every fleet. It is pure: time comes in
@@ -57,7 +57,8 @@ export interface EntryFleet {
 
 export interface Entry {
   key: string;
-  type: 'item' | 'stop' | 'standing_by' | 'merge' | 'rereview';
+  type: 'item' | 'stop' | 'standing_by' | 'merge' | 'rereview' | 'lost';
+  /** Empty on a lost entry, which is addressed by station alone. */
   session: string;
   station?: string;
   id?: string;
@@ -65,6 +66,8 @@ export interface Entry {
   ship?: Ship;
   /** Set on a crew stop only: the crew boat that needs you. `ship` is its lead. */
   crew?: CrewBoat;
+  /** Set on a lost entry only: the station's lost ships. */
+  ships?: Ship[];
   /** The folded line's text while the entry is held after an action, else null. */
   folded: string | null;
   since: number;
@@ -80,6 +83,7 @@ export const stopKey = (a: ShipAddress) => `stop:${shipKey(a)}`;
 export const mergeKey = (a: ShipAddress) => `merge:${shipKey(a)}`;
 export const rereviewKey = (a: ShipAddress) => `rereview:${shipKey(a)}`;
 export const crewKey = (a: ShipAddress, crew: string) => `stop:${shipKey(a)}/${crew}`;
+export const lostKey = (a: { station?: string }) => `lost:${otherStation(a) ?? ''}`;
 
 // The wire says needs_you/crew while only a crew boat waits, so the ship itself needs you on any other reason.
 // A stop the engineer has looked at stays listed, muted, until it is answered or the ship stops again.
@@ -88,8 +92,8 @@ const needsYou = (s: Ship) => s.status === 'needs_you' && s.reason !== 'crew';
 const standingBy = (s: Ship) => s.status === 'standing_by';
 // A crew boat that no longer asks: an answered boat whose next turn ended between two pushes goes straight to idle.
 const isBack = (c?: CrewBoat) => c?.status === 'underway' || c?.status === 'idle';
-// A sailing-off ship's session is about to die with its crew, so none of them waits on you.
-const waiting = (s: Ship) => (s.status === 'sailing_off' ? [] : (s.crew ?? []).filter((c) => c.status === 'needs_you'));
+// A sailing-off ship's session is about to die with its crew, and a lost ship's is gone, so none of them waits on you.
+const waiting = (s: Ship) => (s.status === 'sailing_off' || s.status === 'lost' ? [] : (s.crew ?? []).filter((c) => c.status === 'needs_you'));
 
 // A moored ship whose whole stack can merge now. A reviewed PR never merges here, though the server serves stack_ready for it.
 export const readyToMerge = (s: Ship) => s.status === 'moored' && s.stack_ready === true && !reviews(s);
@@ -100,7 +104,7 @@ const shipFleet = (s: Ship): EntryFleet => ({ key: s.fleet, name: s.fleet_name ?
 const itemFleet = (it: InboxItem): EntryFleet | undefined =>
   it.fleet === undefined ? undefined : { key: it.fleet, name: it.fleet_name ?? '', color: it.fleet_color ?? '' };
 
-const RANK: Record<Entry['type'], number> = { item: 0, stop: 1, standing_by: 2, merge: 3, rereview: 4 };
+const RANK: Record<Entry['type'], number> = { item: 0, stop: 1, standing_by: 2, merge: 3, rereview: 4, lost: 5 };
 
 const compare = (a: Entry, b: Entry) =>
   a.since - b.since ||
@@ -111,6 +115,8 @@ const compare = (a: Entry, b: Entry) =>
 interface Input {
   items: InboxItem[];
   ships: Ship[];
+  /** The offline stations by ID: a lost ship there can't be acted on, so it raises no entry. */
+  offline?: Record<string, unknown>;
 }
 
 export function createInboxQueue() {
@@ -167,7 +173,19 @@ export function createInboxQueue() {
         out.push({ key: ck, type: 'stop', session: s.session, station: s.station, id: c.name, ship: s, crew: c, folded: null, since: crewSince.get(ck) ?? 0, fleet: shipFleet(s) });
       }
     }
-    return out;
+    return [...out, ...lostEntries()];
+  };
+
+  const lostEntries = (): Entry[] => {
+    const byStation = new Map<string, Ship[]>();
+    for (const s of input.ships) {
+      if (s.status !== 'lost' || (s.station !== undefined && Object.hasOwn(input.offline ?? {}, s.station))) continue;
+      byStation.set(lostKey(s), [...(byStation.get(lostKey(s)) ?? []), s]);
+    }
+    return [...byStation].map(([key, ships]) => {
+      const lostAt = ships.map((s) => Date.parse(s.lost_at ?? '') || 0);
+      return { key, type: 'lost', session: '', station: ships[0].station, ships, folded: null, since: Math.min(...lostAt) };
+    });
   };
 
   const entries = (): Entry[] =>
@@ -177,7 +195,7 @@ export function createInboxQueue() {
     sync(all: Input, now: number) {
       // An entry's key and routes depend on this station's ID, so what names a station waits for it.
       const placed = (x: { station?: string }) => thisStation.value !== '' || !x.station;
-      const next = { items: all.items.filter(placed), ships: all.ships.filter(placed) };
+      const next = { items: all.items.filter(placed), ships: all.ships.filter(placed), offline: all.offline };
       const open = new Set(next.items.map((it) => itemKey(it, it.id)));
       for (const key of answered) if (!open.has(key)) answered.delete(key);
       const ships = new Map(next.ships.map((s) => [shipKey(s), s]));
@@ -192,6 +210,14 @@ export function createInboxQueue() {
           ? ship !== undefined && ship.status !== 'sailing_off' && isBack(ship.crew?.find((c) => c.name === e.crew!.name))
           : sailing && (e.type === 'standing_by' ? ship!.status === 'underway' : !needsYou(ship!) && !standingBy(ship!));
         if (back) held.set(e.key, { entry: e, text: 'Back underway', until: now + HOLD_MS });
+      }
+      const stillLost = new Set(next.ships.filter((s) => s.status === 'lost').map(lostKey));
+      // A new loss takes the folded line's place.
+      for (const key of stillLost) held.delete(key);
+      for (const e of served) {
+        // An offline station's entry goes without a word: nothing was done about its ships.
+        if (e.type !== 'lost' || held.has(e.key) || stillLost.has(e.key) || Object.hasOwn(next.offline ?? {}, e.station ?? '')) continue;
+        held.set(e.key, { entry: e, text: 'None left', until: now + HOLD_MS });
       }
       const live = new Set<string>();
       for (const s of next.ships) {

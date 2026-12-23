@@ -19,6 +19,7 @@ export function reasonWords(code: string): string {
 }
 
 export function rowShip(e: Entry): string {
+  if (e.ships) return e.ships.length === 1 ? '1 ship was lost' : `${e.ships.length} ships were lost`;
   const name = e.item?.name || e.ship?.name || '';
   return e.crew ? `${name} › ${e.crew.name}` : name;
 }
@@ -36,7 +37,7 @@ export function titleLines(e: Entry, heading: string, shipTitle: string): string
 }
 
 /** A draft's second line names the campaign, since the item's own title repeats the verb. */
-export const rowTitle = (e: Entry): string => (e.item?.kind === 'campaign_draft' ? (e.item.campaign_draft?.title ?? '') : (e.item?.title ?? ''));
+export const rowTitle = (e: Entry): string => (e.ships ? e.ships.map((s) => s.name).join(', ') : e.item?.kind === 'campaign_draft' ? (e.item.campaign_draft?.title ?? '') : (e.item?.title ?? ''));
 
 /** Who a Bot-made item speaks for, shown muted after the verb; empty on every other item. */
 export const rowVia = (e: Entry): string => (e.item?.kind === 'campaign_draft' ? 'AdmiralBot' : '');
@@ -45,6 +46,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 // The phrase reads after the ship name: "Dory asked", "Dory wants to run Bash".
 export function rowVerb(e: Entry): string {
+  if (e.type === 'lost') return '';
   if (e.type === 'merge') return 'is ready to merge';
   if (e.type === 'rereview') {
     const [first, ...more] = respondedPRs(e.ship ?? {});
