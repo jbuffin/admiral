@@ -10,8 +10,8 @@ import (
 
 const wakePRsHead = "\n\n## Your pull requests\n\nYou opened these pull requests and they are still open. Check them before anything else:\n\n"
 
-const wakePRsTail = "\n\nFor each one, run `gh pr view <url> --json headRefName,baseRefName,mergeable,mergeStateStatus,statusCheckRollup`. " +
-	"If it is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
+const wakePRsTail = "` to read them all in one call. " +
+	"If one is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
 	"Resolve any conflicts, fix any failing checks, re-run the tests and push the PR branch."
 
 // wakePRsSection is what a hand wake appends to its prompt: the ship's own open PRs and the problems Admiral last polled
@@ -25,7 +25,7 @@ func (s *Service) wakePRsSection(rec moor.Record) string {
 
 // wakePRsText carries URLs and Admiral's fixed vocabulary only, never text GitHub or the ship supplied.
 func wakePRsText(prs []moor.PR) string {
-	var lines []string
+	var lines, urls []string
 	for _, pr := range prs {
 		if pr.Reviewing || pr.State != "OPEN" || !plainPRURL(pr.URL) {
 			continue
@@ -34,12 +34,12 @@ func wakePRsText(prs []moor.PR) string {
 		if p := wakePRProblems(pr); len(p) > 0 {
 			line += ": " + strings.Join(p, "; ")
 		}
-		lines = append(lines, line)
+		lines, urls = append(lines, line), append(urls, pr.URL)
 	}
 	if len(lines) == 0 {
 		return ""
 	}
-	return wakePRsHead + strings.Join(lines, "\n") + wakePRsTail
+	return wakePRsHead + strings.Join(lines, "\n") + "\n\nRun `admiral github prs " + strings.Join(urls, " ") + wakePRsTail
 }
 
 // githubPRURL is GitHub's own owner, repo and number charset, so free text in a ship's report cannot reach the prompt.

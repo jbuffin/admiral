@@ -197,6 +197,8 @@ const shipNote = `Admiral commands, from inside a ship:
 - To track an existing issue as a campaign (for example a tracking issue you just filed), run: admiral campaigns follow <issue URL>
 - To make a new parent issue from several issues, run: admiral campaigns link <issue URL>... and give the engineer the link it prints; only the engineer confirms a new parent in Admiral.
 - Never call Admiral's campaign API by hand.
+- For pull request state and checks, run: admiral github prs [--watch] <url>... (one read for them all), not gh pr view or gh pr checks in a loop.
+- When gh says the API rate limit is exceeded, run: admiral github limit --wait
 - When you need the engineer to answer, decide or do something before you can go on, ask with your question prompt (AskUserQuestion on Claude, the harness's question form elsewhere).
 - If you end your turn waiting on them, set "result": "partial" in the version 2 JSON report at $ADMIRAL_REPORT, keeping its other fields such as prs, inbox and resume; if there is none, create {"version": 2, "result": "partial", "prs": []}. A need written only in your last message shows as Standing by and asks for no attention.
 - Set the result back to "done" when you finish and are no longer waiting.`

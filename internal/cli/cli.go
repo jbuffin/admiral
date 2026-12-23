@@ -65,6 +65,7 @@ var usages = map[string]string{
 	"copilot-pane": "usage: admiral copilot-pane --home <dir> -- <copilot> [args…]   (run by a Copilot chat's pane: Copilot with the engineer's login from <dir>/config.json in its environment)",
 	"mcp":          "usage: admiral mcp   (AdmiralBot's MCP server over stdio; needs ADMIRAL_ACTOR_TOKEN or ADMIRAL_ACTOR_TOKEN_FILE, and takes ADMIRAL_PORT, ADMIRAL_HOME and ADMIRAL_CHAT_FLEET)",
 	"mcp-probe":    "usage: admiral mcp-probe   (the fence probe's MCP server over stdio; run by the probe, not by people)",
+	"github":       "usage: admiral github prs <pull request URL>... [--watch] [--interval <seconds>] [--json]   (one read of every PR; --watch rereads until the checks finish)\n       admiral github limit [--wait]   (the GraphQL budget; --wait returns once there is some left)",
 	"campaigns":    "usage: admiral campaigns follow <issue> [--fleet <key>] [--port <n>]   (follows an existing issue as a campaign)\n       admiral campaigns link <issue>... [--fleet <key>]   (prints the Make campaign link for a new parent; writes nothing)",
 	"message":      "usage: admiral message admiralbot [<text…>]   (inside a ship; text from stdin when none is given or it is -; put -- before text that holds -h or --help, or give it on stdin)\n       admiral message --port <n> admiralbot [<text…>]",
 	"chat":         "usage: admiral chat ask [--timeout <dur>] [--wait <id>]   (a question as JSON on stdin: {title, questions})\n       admiral chat restart [--fleet <key>] [--port <n>]",
@@ -79,7 +80,7 @@ func Usage(command string) string {
 	if u, ok := usages[first]; ok {
 		return u
 	}
-	return "usage: admiral [--listen host:port] | setup | fleet | config | ships | attach | crew | outcomes | inbox | orders | campaigns | hold | risks | pair | devices | stations | chat | message | advise | lock | completion | service | --version"
+	return "usage: admiral [--listen host:port] | setup | fleet | config | ships | attach | crew | outcomes | inbox | orders | campaigns | github | hold | risks | pair | devices | stations | chat | message | advise | lock | completion | service | --version"
 }
 
 // stationsUsage is built per call: it names the platform, which a test or the
