@@ -94,6 +94,16 @@ func TestAWindowsStationRefusesACommodoreShipBelowItsMinimum(t *testing.T) {
 					Skill: launcher.Skill{Kind: "none"}}); lerr != nil {
 					t.Errorf("a ship with no skill = %+v, want accepted", lerr)
 				}
+				for _, name := range []string{"jasonbuffin:commodore", "/commodore"} {
+					if _, lerr := launcher.CheckSpec(cfg, home, launcher.Request{Fleet: "work", Harness: harness, Dir: repo,
+						Skill: launcher.Skill{Kind: "skill", Name: name}}); lerr == nil || lerr.Msg != want {
+						t.Errorf("skill %q = %+v, want the refusal %q", name, lerr, want)
+					}
+				}
+				if _, lerr := launcher.CheckSpec(cfg, home, launcher.Request{Fleet: "work", Harness: harness, Dir: repo,
+					Skill: launcher.Skill{Kind: "skill", Name: "tdd"}}); lerr != nil {
+					t.Errorf("another skill = %+v, want accepted", lerr)
+				}
 			})
 		}
 	}

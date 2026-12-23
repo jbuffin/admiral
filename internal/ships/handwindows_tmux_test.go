@@ -2,6 +2,7 @@
 package ships
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -76,6 +77,12 @@ func TestAWindowsStationSaysWhenACommodoreShipsCommodoreIsTooOld(t *testing.T) {
 		Round: 1, MooredAt: time.Now().UTC()}); err != nil {
 		t.Fatal(err)
 	}
+	// A ship launched with no skill, whose engineer typed /commodore in it.
+	if err := moor.Write(r.home, moor.Record{Name: "Drake", Session: "drake", Fleet: "work", Harness: "claude", Model: "opus",
+		Skill: moor.Skill{Kind: "none"}, Checkout: r.checkout, PRs: []string{wakePR}, Resume: "/commodore resume run-8",
+		Round: 1, MooredAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
 	r.s.mooredMu.Lock()
 	r.s.mooredLoaded = false
 	r.s.mooredMu.Unlock()
@@ -100,5 +107,11 @@ func TestAWindowsStationSaysWhenACommodoreShipsCommodoreIsTooOld(t *testing.T) {
 	}
 	if v, ok := ships["saltpaw"]["commodore_reason"]; ok {
 		t.Errorf("a ship with no skill carries commodore_reason = %v", v)
+	}
+	if got := ships["drake"]["commodore_reason"]; got != windowsCommodoreReason {
+		t.Errorf("a ship that resumes Commodore has commodore_reason = %v, want %q", got, windowsCommodoreReason)
+	}
+	if _, lerr := r.s.Wake(context.Background(), "drake", ""); lerr == nil || lerr.Msg != windowsCommodoreReason {
+		t.Errorf("waking it = %+v, want the refusal %q", lerr, windowsCommodoreReason)
 	}
 }
