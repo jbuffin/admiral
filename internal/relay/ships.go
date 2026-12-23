@@ -59,6 +59,7 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodGet, name: "usage", maxAnswer: maxList},
 	{method: http.MethodPut, name: "position", maxBody: 4096, maxAnswer: maxAnswer, unready: "this station can't save positions yet"},
 	{method: http.MethodPost, name: "ready-seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "sandbox-off", maxBody: 4096, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "input-seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "seen", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "dismiss", maxBody: 1 << 20, maxAnswer: maxAnswer},

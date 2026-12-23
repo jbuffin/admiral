@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsnotify"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 
@@ -275,7 +276,7 @@ func (m *Manager) Reload() { m.reload() }
 func (m *Manager) reload() {
 	m.load.Lock()
 	defer m.load.Unlock()
-	data, err := os.ReadFile(m.path)
+	data, err := savefile.ReadFile(m.path)
 	m.syncWatches()
 
 	m.mu.Lock()

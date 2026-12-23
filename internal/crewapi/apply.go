@@ -236,6 +236,9 @@ func KeepAdHoc(home, key, member, definition string, builtIns []string, writes [
 	if slices.Contains(builtIns, member) {
 		return false, &MemberRefusedError{member + " is a built-in member; an ad hoc member never replaces one"}
 	}
+	if crew.ReservedName(member) {
+		return false, &MemberRefusedError{member + " " + reservedText}
+	}
 	exists, err := lstatFile(filepath.Join(crewDir, member+".md"))
 	if err != nil {
 		return false, err

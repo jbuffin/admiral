@@ -17,6 +17,7 @@ import (
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
@@ -350,7 +351,7 @@ func withShipPath(environ []string, bin string) []string {
 
 // readSettings returns settings.json and the leading // lines Copilot may put before its JSON.
 func readSettings(identity string) (settings map[string]any, comments []byte, err error) {
-	data, err := os.ReadFile(filepath.Join(identity, "settings.json"))
+	data, err := savefile.ReadFile(filepath.Join(identity, "settings.json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return map[string]any{}, nil, nil
 	}
@@ -409,21 +410,5 @@ func setAutoUpdate(identity, market string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(buf.Bytes()); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return savefile.Write(path, buf.Bytes(), savefile.Options{Mode: mode})
 }
