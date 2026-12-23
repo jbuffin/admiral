@@ -17,6 +17,7 @@ const (
 	OpReadLivePanes        = "read_live_panes"
 	OpReadPaneStartCommand = "read_pane_start_command"
 	OpReadPanePID          = "read_pane_pid"
+	OpReadPaneStarted      = "read_pane_started"
 	OpReadSession          = "read_session"
 	OpReadSessions         = "read_sessions"
 	OpStartSession         = "start_session"
@@ -81,9 +82,11 @@ type Reply struct {
 	Sessions    []Session         `json:"sessions,omitempty"`
 	PID         int               `json:"pid,omitempty"`
 	Found       bool              `json:"found,omitempty"`
-	Cols        int               `json:"cols,omitempty"`
-	Rows        int               `json:"rows,omitempty"`
-	Memo        *SizeMemo         `json:"memo,omitempty"`
+	// Started is a process's creation time in Unix nanoseconds.
+	Started int64     `json:"started,omitempty"`
+	Cols    int       `json:"cols,omitempty"`
+	Rows    int       `json:"rows,omitempty"`
+	Memo    *SizeMemo `json:"memo,omitempty"`
 }
 
 type Option struct {

@@ -46,3 +46,8 @@ Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs
 - **Join is per pane.** It returns a snapshot and the output that follows it, with no bytes missing or repeated. The pane counts as focused while at least one join is open, and the bridge leaves when its last browser on that pane is gone or hidden. Input and resize are `Ops` calls by pane, so the bridge alone keeps ADR 0011's sizing rule.
 
 The rest of that ticket's answer is easy to change and lives in its resolution.
+
+## Amendment (2026-12-23)
+
+- **The emulator is `tuios.dev/vt` as published, not a fork.** The host grows a main-screen pane the way conhost does with a step of its own: when the cursor is on the last row, it moves the cursor up one, makes the pane taller, puts the cursor back, then sets the width. Two cases still lose up to as many lines of history as the pane grew by: a one-row pane, and a pane grown while the alternate screen is active.
+- **A pane's input and output are UTF-8.** Windows gives a program U+FFFD for input that is not UTF-8, so such sequences are lost. The oldest mouse encoding past column 95 is one.

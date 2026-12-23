@@ -137,6 +137,15 @@ func (h *pipeHost) ReadPanePID(ctx context.Context, pane PaneID) (int, error) {
 	return reply.PID, err
 }
 
+// ReadPaneStarted is when the process ReadPanePID names was created, zero where the host cannot say.
+func (h *pipeHost) ReadPaneStarted(ctx context.Context, pane PaneID) (time.Time, error) {
+	reply, err := h.op(ctx, pipeproto.OpReadPaneStarted, pipeproto.Request{Pane: string(pane)})
+	if err != nil || reply.Started == 0 {
+		return time.Time{}, err
+	}
+	return time.Unix(0, reply.Started), nil
+}
+
 func (h *pipeHost) ReadSession(ctx context.Context, name string) (Session, error) {
 	reply, err := h.op(ctx, pipeproto.OpReadSession, pipeproto.Request{Session: name})
 	if err != nil {

@@ -28,6 +28,7 @@ type pane struct {
 	screen
 	pipeproto.Pane
 	command []string
+	started time.Time // when proc was made, where it can say
 	proc    Process
 	size    sessionhost.Size
 	ownSize string // the window's window-size option
@@ -179,10 +180,19 @@ func (h *Host) newPane(session, dir string, argv []string, env map[string]string
 	}
 	p := &pane{
 		Pane:    pipeproto.Pane{ID: id, Num: num, Dir: dir, Options: map[string]string{}},
+		started: startedOf(proc),
 		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}), input: newInputQueue(),
 	}
 	p.newScreen()
 	return p, nil
+}
+
+// startedOf is when a program was started, zero for a process that cannot say.
+func startedOf(proc Process) time.Time {
+	if p, ok := proc.(interface{ Started() time.Time }); ok {
+		return p.Started()
+	}
+	return time.Time{}
 }
 
 // discard ends a program no pane will hold; the caller holds mu.

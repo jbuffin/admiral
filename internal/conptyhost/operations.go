@@ -44,6 +44,13 @@ var operations = map[string]operation{
 	pipeproto.OpReadPanePID: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
 		return pipeproto.Reply{PID: p.proc.PID()}
 	}),
+	pipeproto.OpReadPaneStarted: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
+		var reply pipeproto.Reply
+		if !p.started.IsZero() {
+			reply.Started = p.started.UnixNano()
+		}
+		return reply
+	}),
 	pipeproto.OpReadSession:  {do: (*Host).readSession},
 	pipeproto.OpReadSessions: {do: (*Host).readSessions},
 	pipeproto.OpStartSession: {do: (*Host).startSession, slow: true},
