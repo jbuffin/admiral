@@ -136,6 +136,10 @@ func TestALaunchRecordHoldsWhatTheShipWasLaunchedWith(t *testing.T) {
 	})
 	argv, _ := r.started(t, 1)
 	o := r.options(t, sh.Session)
+	issues := []string{keyIssueA, keyIssueB}
+	if o["chat"] != "chat:work:m1" || o["issues"] != strings.Join(issues, ",") {
+		t.Fatalf("the launch wrote chat %q and issues %q", o["chat"], o["issues"])
+	}
 
 	rec, ok := r.launchRecord(t, sh.Name)
 	if !ok {
@@ -144,7 +148,7 @@ func TestALaunchRecordHoldsWhatTheShipWasLaunchedWith(t *testing.T) {
 	got := []any{rec.Session, rec.Fleet, rec.Harness, rec.Model, rec.Effort, rec.ExtraArgs, rec.Dir, rec.Socket,
 		rec.LaunchText, rec.Note, rec.Autopilot, rec.Chat, rec.Issues, rec.Launched, rec.FirstLaunched, rec.Conversation, rec.Unknown}
 	want := []any{sh.Session, "work", "claude", "opus", "high", []string{"--verbose"}, o["dir"], r.s.Launcher.Socket,
-		"fix the flaky thing", "start with the logs", true, o["chat"], strings.Split(o["issues"], ","), o["launched"], o["launched"], sessionIDOf(t, argv), []string(nil)}
+		"fix the flaky thing", "start with the logs", true, "chat:work:m1", issues, o["launched"], o["launched"], sessionIDOf(t, argv), []string(nil)}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("launch record = %v\nwant            %v", got, want)
 	}
@@ -447,7 +451,7 @@ func TestAShipBeingStoppedIsNeverLost(t *testing.T) {
 
 	stopped := make(chan int)
 	go func() { stopped <- r.post(t, "/api/ships/"+sh.Session+"/stop").Code }()
-	<-host.killed
+	waitUntil(t, "the ship to be stopped", func() bool { return closed(host.killed) })
 	pass()
 	pass()
 	if got, ok := r.listed(sh.Session); ok && got.Status == StatusLost {
@@ -477,6 +481,15 @@ func (o startingOps) StartSession(ctx context.Context, spec sessionhost.SessionS
 	close(o.starting)
 	<-o.release
 	return o.Ops.StartSession(ctx, spec)
+}
+
+func closed(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
+	}
 }
 
 // wantNotLost asserts no pass so far has called the session lost.
@@ -525,7 +538,11 @@ func TestAShipBeingLaunchedOrWokenIsNeverLost(t *testing.T) {
 
 			started := make(chan error)
 			go func() { started <- c.start(r) }()
-			<-ops.starting
+			select {
+			case <-ops.starting:
+			case err := <-started:
+				t.Fatalf("no session start was held, the call returned: %v", err)
+			}
 			pass()
 			pass()
 			r.wantNotLost(t, "saltpaw", "while it starts")
@@ -552,7 +569,7 @@ func TestAShipBeingHandedOverIsNeverLost(t *testing.T) {
 	pass, _ := r.running(t)
 	r.turn(t, "needs_you", "stop")
 	pass()
-	<-host.killed
+	waitUntil(t, "the ship to be stopped", func() bool { return closed(host.killed) })
 	pass()
 	pass()
 	r.wantNotLost(t, sh.Session, "between its stop and its relaunch")
