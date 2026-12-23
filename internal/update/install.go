@@ -16,7 +16,7 @@ type Command struct {
 
 // Install says how this Admiral was installed and the commands that upgrade it.
 type Install struct {
-	Method      string // homebrew, script or source
+	Method      string // homebrew, winget, script or source
 	Commands    []Command
 	RestartNote string
 }
@@ -41,8 +41,11 @@ func quote(s string) string {
 // InstallFor derives the install method and upgrade commands from the running version and the resolved executable path.
 func InstallFor(version, exe string) Install { return InstallForOS(runtime.GOOS, version, exe) }
 
-// InstallForOS is InstallFor for goos, which picks how the service restarts.
+// InstallForOS is InstallFor for goos, which picks the upgrade commands and how Admiral restarts.
 func InstallForOS(goos, version, exe string) Install {
+	if goos == "windows" {
+		return installForWindows(version, exe)
+	}
 	root := filepath.Dir(filepath.Dir(exe))
 	var steps []Command
 	method := "script"
