@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -428,38 +429,74 @@ func TestAShipAdmiralCannotBeSureIsGoneIsNotLost(t *testing.T) {
 	}
 }
 
+// gate holds the first caller until open, or until that caller's context ends.
+type gate struct {
+	held, release chan struct{}
+	claimed       atomic.Bool
+	open          func()
+}
+
+func newGate(t *testing.T) *gate {
+	g := &gate{held: make(chan struct{}), release: make(chan struct{})}
+	g.open = sync.OnceFunc(func() { close(g.release) })
+	t.Cleanup(g.open)
+	return g
+}
+
+func (g *gate) hold(ctx context.Context) {
+	if !g.claimed.CompareAndSwap(false, true) {
+		return
+	}
+	close(g.held)
+	select {
+	case <-g.release:
+	case <-ctx.Done():
+	}
+}
+
+// behind runs call on its own goroutine, which cleanup releases from g and waits for.
+func behind[T any](t *testing.T, g *gate, call func() T) <-chan T {
+	out, done := make(chan T, 1), make(chan struct{})
+	go func() {
+		defer close(done)
+		out <- call()
+	}()
+	t.Cleanup(func() {
+		g.open()
+		<-done
+	})
+	return out
+}
+
 // stoppingHost holds a kill open after tmux has done it, so a pass sees the session gone while the stop is under way.
 type stoppingHost struct {
 	sessionhost.SessionHost
-	killed, release chan struct{}
-	once            *sync.Once
+	gate *gate
 }
 
 func (h stoppingHost) KillTarget(ctx context.Context, target sessionhost.Target) error {
 	err := h.SessionHost.KillTarget(ctx, target)
-	h.once.Do(func() { close(h.killed) })
-	<-h.release
+	h.gate.hold(ctx)
 	return err
 }
 
 func TestAShipBeingStoppedIsNeverLost(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
-	host := stoppingHost{SessionHost: r.s.Host, killed: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
-	r.s.Host = host
+	g := newGate(t)
+	r.s.Host = stoppingHost{r.s.Host, g}
 	pass, _ := r.running(t)
 	sh := r.mustLaunch(t, nil)
 	r.wantRecord(t, sh)
 
-	stopped := make(chan int)
-	go func() { stopped <- r.post(t, "/api/ships/"+sh.Session+"/stop").Code }()
-	waitUntil(t, "the ship to be stopped", func() bool { return closed(host.killed) })
+	stopped := behind(t, g, func() int { return r.post(t, "/api/ships/"+sh.Session+"/stop").Code })
+	waitUntil(t, "the ship to be stopped", func() bool { return closed(g.held) })
 	pass()
 	pass()
 	if got, ok := r.listed(sh.Session); ok && got.Status == StatusLost {
 		t.Errorf("a ship being stopped is listed as lost: %+v", got)
 	}
-	close(host.release)
+	g.open()
 	if code := <-stopped; code != http.StatusOK {
 		t.Fatalf("stop = %d", code)
 	}
@@ -473,16 +510,18 @@ func TestAShipBeingStoppedIsNeverLost(t *testing.T) {
 	r.wantNoRecord(t, sh, "after the stop")
 }
 
-// startingOps holds a session start before tmux has the session.
-type startingOps struct {
-	sessionhost.Ops
-	starting, release chan struct{}
+// syncingHost holds the first read a launch asks for once it has kept the ship's record.
+type syncingHost struct {
+	sessionhost.SessionHost
+	gate     *gate
+	recorded func() bool
 }
 
-func (o startingOps) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
-	close(o.starting)
-	<-o.release
-	return o.Ops.StartSession(ctx, spec)
+func (h syncingHost) Sync(ctx context.Context) error {
+	if h.recorded() {
+		h.gate.hold(ctx)
+	}
+	return h.SessionHost.Sync(ctx)
 }
 
 func closed(ch chan struct{}) bool {
@@ -508,54 +547,62 @@ func (r *wakeRig) wantNotLost(t *testing.T, session, while string) {
 	}
 }
 
+// Each case holds its call once the record is kept, where only that call's own mark says the ship is moving.
 func TestAShipBeingLaunchedOrWokenIsNeverLost(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		setup func(t *testing.T, r *wakeRig)
-		start func(r *wakeRig) error
+		hold  func(r *wakeRig, g *gate, recorded func() bool)
+		start func(r *wakeRig) *launcher.Error
 	}{
-		{"launched", func(*testing.T, *wakeRig) {}, func(r *wakeRig) error {
+		{"launched", func(*testing.T, *wakeRig) {}, func(r *wakeRig, g *gate, recorded func() bool) {
+			r.s.Host = syncingHost{r.s.Host, g, recorded}
+		}, func(r *wakeRig) *launcher.Error {
 			_, lerr := r.s.Launch(context.Background(), r.keyReq(func(q *launcher.Request) { q.Name, q.Session = "Saltpaw", "saltpaw" }))
-			if lerr != nil {
-				return lerr
-			}
-			return nil
+			return lerr
 		}},
-		{"woken", func(t *testing.T, r *wakeRig) { r.moored(t, 0) }, func(r *wakeRig) error {
-			_, lerr := r.s.Wake(context.Background(), "saltpaw", "")
-			if lerr != nil {
-				return lerr
+		// The launch is over here and the ship still moored: only the wake's mark is left.
+		{"woken", func(t *testing.T, r *wakeRig) { r.moored(t, 0) }, func(r *wakeRig, g *gate, recorded func() bool) {
+			r.s.RiskAccepted = func(string, string) (string, bool, error) {
+				if recorded() {
+					g.hold(context.Background())
+				}
+				return "", true, nil
 			}
-			return nil
+		}, func(r *wakeRig) *launcher.Error {
+			_, lerr := r.s.Wake(context.Background(), "saltpaw", "")
+			return lerr
 		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := newWakeRig(t, 0)
 			c.setup(t, r)
-			ops := startingOps{Ops: r.s.Launcher.Ops, starting: make(chan struct{}), release: make(chan struct{})}
-			r.s.Launcher.Ops = ops
+			g := newGate(t)
+			c.hold(r, g, func() bool {
+				_, ok := r.launchRecord(t, "Saltpaw")
+				return ok
+			})
 			pass, _ := r.running(t)
+			sh := Ship{Session: "saltpaw", Name: "Saltpaw"}
 
-			started := make(chan error)
-			go func() { started <- c.start(r) }()
+			started := behind(t, g, func() *launcher.Error { return c.start(r) })
 			select {
-			case <-ops.starting:
-			case err := <-started:
-				t.Fatalf("no session start was held, the call returned: %v", err)
+			case <-g.held:
+			case lerr := <-started:
+				t.Fatalf("nothing was held, the call returned: %v", lerr)
 			}
+			r.kill(t, sh.Session)
 			pass()
 			pass()
-			r.wantNotLost(t, "saltpaw", "while it starts")
-			close(ops.release)
-			if err := <-started; err != nil {
-				t.Fatal(err)
-			}
-			pass()
+			r.wantNotLost(t, sh.Session, "while it starts")
+			r.wantRecord(t, sh)
 
-			r.wantNotLost(t, "saltpaw", "once started")
-			r.wantRecord(t, Ship{Session: "saltpaw", Name: "Saltpaw"})
+			g.open()
+			if lerr := <-started; lerr != nil {
+				t.Fatal(lerr)
+			}
 		})
 	}
 }
@@ -563,19 +610,23 @@ func TestAShipBeingLaunchedOrWokenIsNeverLost(t *testing.T) {
 func TestAShipBeingHandedOverIsNeverLost(t *testing.T) {
 	t.Parallel()
 	r := newHandRig(t)
-	host := stoppingHost{SessionHost: r.s.Host, killed: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
-	r.s.Host = host
+	g := newGate(t)
+	r.s.Host = stoppingHost{r.s.Host, g}
 	sh := Ship{Session: "saltpaw", Name: "Saltpaw"}
 	r.wantRecord(t, sh)
 	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/Acme/Widgets/issues/9\n")
 	pass, _ := r.running(t)
 	r.turn(t, "needs_you", "stop")
 	pass()
-	waitUntil(t, "the ship to be stopped", func() bool { return closed(host.killed) })
+	t.Cleanup(func() {
+		g.open()
+		r.s.settleWG.Wait()
+	})
+	waitUntil(t, "the ship to be stopped", func() bool { return closed(g.held) })
 	pass()
 	pass()
 	r.wantNotLost(t, sh.Session, "between its stop and its relaunch")
-	close(host.release)
+	g.open()
 	r.s.settleWG.Wait()
 	pass()
 
