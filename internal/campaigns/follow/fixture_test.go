@@ -2,6 +2,7 @@ package follow
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -45,6 +47,7 @@ if [ "$1" = api ] && [ "$2" = --method ]; then
 	echo "no canned answer for $key" >&2
 	exit 1
 fi
+[ "$1" = api ] && [ "$2" = graphql ] && exec "$FAKEGH_GRAPHQL" "$d" "$@"
 owner= repo= number= after= q=
 for a in "$@"; do
 	case "$a" in
@@ -98,13 +101,17 @@ func TestMain(m *testing.M) {
 
 // iss is one issue of the fixture tree.
 type iss struct {
-	num       int
-	repo      string // owner/name; acme/widgets when empty
-	closed    bool
-	labels    []string
-	assignees []string
-	blockedBy []int
-	kids      []iss
+	num          int
+	repo         string // owner/name; acme/widgets when empty
+	closed       bool
+	labels       []string
+	assignees    []string
+	blockedBy    []int
+	kids         []iss
+	updatedAt    string // the fake's constant when empty
+	doneBlockers []int  // the blockedBy issues that are closed
+	body         string
+	host         string // github.com when empty
 }
 
 const rootURL = "https://github.com/acme/widgets/issues/20"
@@ -131,21 +138,29 @@ func (i iss) node() map[string]any {
 		assignees = append(assignees, map[string]any{"login": a})
 	}
 	for _, b := range i.blockedBy {
-		blockers = append(blockers, map[string]any{"url": issURL(b), "title": fmt.Sprintf("Issue %d", b), "state": "OPEN"})
+		is := "OPEN"
+		if slices.Contains(i.doneBlockers, b) {
+			is = "CLOSED"
+		}
+		blockers = append(blockers, map[string]any{"url": issURL(b), "title": fmt.Sprintf("Issue %d", b), "state": is})
 	}
 	for _, k := range i.kids {
 		kids = append(kids, k.node())
 	}
 	page := map[string]any{"hasNextPage": false, "endCursor": nil}
-	return map[string]any{
+	n := map[string]any{
 		"__typename": "Issue", "number": i.num, "title": fmt.Sprintf("Issue %d", i.num),
-		"url": fmt.Sprintf("https://github.com/%s/issues/%d", i.repoName(), i.num), "state": state, "body": "",
+		"url": fmt.Sprintf("https://%s/%s/issues/%d", cmp.Or(i.host, "github.com"), i.repoName(), i.num), "state": state, "body": i.body,
 		"repository": map[string]any{"nameWithOwner": i.repoName()},
 		"labels":     map[string]any{"nodes": labels, "pageInfo": page},
 		"assignees":  map[string]any{"nodes": assignees},
 		"blockedBy":  map[string]any{"nodes": blockers, "pageInfo": page},
 		"subIssues":  map[string]any{"totalCount": len(i.kids), "nodes": kids, "pageInfo": page},
 	}
+	if i.updatedAt != "" {
+		n["updatedAt"] = i.updatedAt
+	}
+	return n
 }
 
 // fixtureTree is the campaign the service tests follow: 21 ready, 22 blocked by 21, 23 done, 24 a research
@@ -177,7 +192,7 @@ func newFakeGH(t *testing.T, root iss) *fakeGH {
 			t.Fatal(err)
 		}
 	}
-	g := &fakeGH{t: t, dir: dir, env: append(os.Environ(), "FAKEGH_DIR="+dir)}
+	g := &fakeGH{t: t, dir: dir, env: append(os.Environ(), "FAKEGH_DIR="+dir, "FAKEGH_GRAPHQL="+testexe.Build(t, "github.com/jbuffin/admiral/internal/github/fakegraphql"))}
 	g.set(root)
 	g.respond("__", "fake-token-work-1")
 	g.respond("search", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
@@ -683,6 +698,9 @@ func (r *rig) idle() {
 
 // reading says whether any campaign has a read under way.
 func (r *rig) reading() bool {
+	if r.svc.passes.Load() != 0 {
+		return true
+	}
 	r.svc.mu.Lock()
 	defer r.svc.mu.Unlock()
 	for _, rd := range r.svc.reads {

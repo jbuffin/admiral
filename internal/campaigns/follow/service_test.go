@@ -121,7 +121,7 @@ func TestUnfollowEndsTheCampaignAndKeepsItReadable(t *testing.T) {
 	if strings.Contains(string(active), c.ID) || !strings.Contains(string(ended), c.ID) {
 		t.Errorf("ended=false lists %s, ended=true lists %s; want the campaign only under ended", active, ended)
 	}
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	reads := r.gh.rootReads()
 	r.svc.Tick()
 	r.holds("an ended campaign was reread", func() bool { return r.gh.rootReads() > reads })
@@ -448,17 +448,16 @@ func TestShipsChangedDoesNotBlockOnTheReread(t *testing.T) {
 	r.idle()
 }
 
-func TestTickRereadsEveryFiveMinutesByTheInjectedClock(t *testing.T) {
+func TestTickChecksEveryFiveMinutesByTheInjectedClock(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, fixtureTree())
 	r.follow(rootURL)
-	reads := r.gh.rootReads()
-	r.clock.Advance(4 * time.Minute)
-	r.svc.Tick()
-	r.holds("a tick before 5 min reread", func() bool { return r.gh.rootReads() > reads })
-	r.clock.Advance(90 * time.Second)
-	r.svc.Tick()
-	r.reaches("a reread at the tick after 5 min", func() bool { return r.gh.rootReads() > reads })
+	if n := r.sent(func() { r.sweep(4 * time.Minute) }); n != 0 {
+		t.Errorf("a tick before 5 min made %d requests", n)
+	}
+	if n := r.sent(func() { r.sweep(time.Minute) }); n == 0 {
+		t.Error("the tick at 5 min asked nothing")
+	}
 }
 
 func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
@@ -468,7 +467,7 @@ func TestAFailedRereadKeepsTheLastTreeAndShowsTheError(t *testing.T) {
 	if err := writeFail(r.gh, "acme_widgets_20", "gh: HTTP 502"); err != nil {
 		t.Fatal(err)
 	}
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	r.reaches("the read error showing", func() bool { return r.get(c.ID).ReadErr != "" })
 	if got := r.get(c.ID); got.Root == nil || got.Root.find(21) == nil {
@@ -497,7 +496,7 @@ func TestACampaignEndsWhenEveryNodeIsClosed(t *testing.T) {
 			r := newRig(t, fixtureTree())
 			c := r.follow(rootURL)
 			r.gh.set(tc.tree())
-			r.clock.Advance(10 * time.Minute)
+			r.clock.Advance(31 * time.Minute)
 			r.svc.Tick()
 			if tc.ends {
 				r.reaches("the campaign ending", func() bool { return r.get(c.ID).Ended })
@@ -599,7 +598,7 @@ func TestShutdownIsNotRecordedAsAReadError(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	g := r.gh.hold(rootKey)
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	await(t, "the read to start", g.reached())
 	r.svc.Close()
@@ -702,7 +701,7 @@ func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 	r := newRig(t, fixtureTree())
 	c := r.follow(rootURL)
 	g := r.gh.hold(rootKey)
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	await(t, "the read to start", g.reached())
 	if !r.get(c.ID).Reading {
@@ -720,7 +719,7 @@ func TestTheViewSaysWhileAReadIsInFlightAndWhenItLastTried(t *testing.T) {
 	if err := writeFail(r.gh, "acme_widgets_20", "gh: HTTP 502"); err != nil {
 		t.Fatal(err)
 	}
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	want = r.clock.Now().UTC().Format(time.RFC3339)
 	r.reaches("a failed attempt showing in last_tried", func() bool {

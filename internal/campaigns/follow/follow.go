@@ -88,6 +88,8 @@ type Service struct {
 	reads map[string]*reader
 	tried map[string]time.Time // the last attempt at a read, good or not, for the floors
 	poke  chan struct{}
+	// passes counts the sweeps under way; raised before Tick returns, lowered before reads are signaled ended.
+	passes atomic.Int32
 }
 
 type shipSeen struct {

@@ -100,7 +100,7 @@ func TestRigGateHoldsAReadUntilReleased(t *testing.T) {
 	if isClosed(g.reached()) {
 		t.Fatal("the gate says a read reached it before any started")
 	}
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	await(t, "a read to reach the gate", g.reached())
 	done := r.readsDone()
@@ -115,7 +115,7 @@ func TestRigGateHoldsAReadUntilReleased(t *testing.T) {
 	}
 
 	// a released gate stays open: the next read goes straight through
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	await(t, "a read after the release to finish", r.readsDone())
 	if got := r.gh.rootReads() - reads; got != 2 {
@@ -208,7 +208,7 @@ func TestRigGateDiesWithTheGhThatCloseKills(t *testing.T) {
 	c := r.follow(rootURL)
 	gone := ghAlive(t, r.gh)
 	g := r.gh.hold(rootKey)
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	await(t, "a read to reach the gate", g.reached())
 	// a pipe no process ever opened also reads as end of file
