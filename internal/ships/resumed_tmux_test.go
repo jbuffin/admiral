@@ -117,12 +117,30 @@ func (r *resumeRig) opens(t *testing.T, sh Ship, urls ...string) {
 	r.wantPRs(t, sh, "the ship that opened them", slices.Clone(urls)...)
 }
 
-// gone ends the ship with its session, without a report.
+// loseShip ends the ship's session behind Admiral's back, which leaves the ship lost.
+func (r *resumeRig) loseShip(t *testing.T, sh Ship) {
+	t.Helper()
+	r.s.keep() // seen running, so no longer just launched
+	r.kill(t, sh.Session)
+	r.s.checkLaunches(context.Background())
+	delete(r.candidates, sh.Session)
+	if got, ok := r.listed(sh.Session); !ok || got.Status != StatusLost {
+		t.Fatalf("%s is listed %v as %q, want lost", sh.Session, ok, got.Status)
+	}
+}
+
+func (r *resumeRig) dismiss(t *testing.T, sh Ship) {
+	t.Helper()
+	if rec := r.post(t, "/api/ships/"+sh.Session+"/dismiss"); rec.Code != http.StatusOK {
+		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
+	}
+}
+
+// gone ends the ship for good, without a report: its session is lost and the engineer dismisses it.
 func (r *resumeRig) gone(t *testing.T, sh Ship) {
 	t.Helper()
-	r.kill(t, sh.Session)
-	r.s.keep()
-	delete(r.candidates, sh.Session)
+	r.loseShip(t, sh)
+	r.dismiss(t, sh)
 }
 
 // anchor has the harness exit with an error, which leaves the session listed.
@@ -151,7 +169,7 @@ func TestAResumedShipShowsThePRAnEarlierShipLeftOpen(t *testing.T) {
 		anyway bool // the ended ship is still listed and holds the issues
 	}{
 		{"the earlier ship is anchored", (*resumeRig).anchor, true},
-		{"the earlier ship's session is gone", (*resumeRig).gone, false},
+		{"the earlier ship was lost and dismissed", (*resumeRig).gone, false},
 		{"the engineer stopped the earlier ship", func(r *resumeRig, t *testing.T, sh Ship) {
 			r.stopShip(t, sh.Session)
 			delete(r.candidates, sh.Session)
@@ -239,6 +257,25 @@ func TestAThirdShipOfARunTakesThePRFromTheSecond(t *testing.T) {
 	third := r.launch(t, resumeRun7, keyIssueA, keyIssueB)
 	r.poll()
 	r.wantPRs(t, third, "the third ship", prSeven)
+}
+
+// A lost ship can still be resumed, so its PRs are not free to take.
+func TestAResumedShipTakesALostShipsPROnlyOnceItIsDismissed(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.loseShip(t, first)
+
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+	r.poll()
+	r.s.keep()
+	r.poll()
+	r.wantPRs(t, second, "while the earlier ship is lost")
+
+	r.dismiss(t, first)
+	r.poll()
+	r.wantPRs(t, second, "once the lost ship is dismissed", prSeven)
 }
 
 func TestAShipOfAnotherBuildInheritsNothing(t *testing.T) {
