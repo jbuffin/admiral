@@ -23,6 +23,7 @@ import (
 	"unicode"
 
 	"github.com/jbuffin/admiral/internal/codexpane"
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
@@ -495,6 +496,12 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 				return Checked{}, lerr
 			}
 			memberArgs, memberPrompt, warnings = got.ModelArgs, &got.Prompt, got.Warnings
+		}
+	}
+	// Outside the block above, so a clone launch is refused before anything is cloned.
+	if req.Skill.Kind == "commodore" || commodore.IsSkill(skill) {
+		if reason := commodore.RefusalFor(dock, req.Dir); reason != "" {
+			return Checked{}, refuse(http.StatusBadRequest, "%s", reason)
 		}
 	}
 	// opts was built before the directory was cleaned and Commodore resolved.

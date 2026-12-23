@@ -60,6 +60,14 @@ func TestOnAWindowsStationTheCrewSaysWhyCommodoreCantDraftAMember(t *testing.T) 
 			if got["commodore_reason"] != c.reason {
 				t.Errorf("commodore_reason = %v, want %v", got["commodore_reason"], c.reason)
 			}
+			status, body = f.do("POST", "/api/fleets/work/crew/draft?harness=claude", map[string]string{"description": "a scribe"})
+			var drafted map[string]any
+			if err := json.Unmarshal([]byte(body), &drafted); err != nil {
+				t.Fatalf("draft = %d %s", status, body)
+			}
+			if refused := drafted["error"] == "This Commodore doesn't run on Windows yet"; refused != (c.reason != nil) {
+				t.Errorf("draft = %d %s, want refused %t", status, body, c.reason != nil)
+			}
 		})
 	}
 }

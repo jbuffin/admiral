@@ -23,6 +23,19 @@ import (
 const MinVersion = "3.5.0"
 
 const (
+	// windowsMinVersion is the oldest Commodore that runs on Windows.
+	windowsMinVersion = "3.10.0"
+	windowsRefusal    = "This Commodore doesn't run on Windows yet"
+)
+
+func minimum(goos string) string {
+	if goos == "windows" {
+		return windowsMinVersion
+	}
+	return MinVersion
+}
+
+const (
 	marketplaceRepo = "jbuffin/skills"
 	// marketplaceName is the name jbuffin/skills's marketplace gives itself; a dock may have registered it under another.
 	marketplaceName = "jbuffinskills"
@@ -85,8 +98,8 @@ func StateOf(c skillindex.Commodore, detected bool, latest, goos string) State {
 		s.State = StateMissing
 	case c.Plugin == "" || c.Version == "":
 		s.State = StateUnknownVersion
-	case skillindex.VersionLess(c.Version, MinVersion):
-		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, MinVersion
+	case skillindex.VersionLess(c.Version, minimum(goos)):
+		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, minimum(goos)
 	case behind(c.Version, latest):
 		s.State, s.Installed = StateUpdateAvailable, c.Version
 	}
@@ -94,7 +107,33 @@ func StateOf(c skillindex.Commodore, detected bool, latest, goos string) State {
 }
 
 // Refusal is why goos can't run the looked-up Commodore, or "" when it can.
-func Refusal(c skillindex.Commodore, detected bool, goos string) string { return "" }
+// Windows also refuses a version it can't read; a Mac or Linux computer refuses nothing.
+func Refusal(c skillindex.Commodore, detected bool, goos string) string {
+	if goos != "windows" {
+		return ""
+	}
+	switch StateOf(c, detected, "", goos).State {
+	case StateOutdated, StateUnknownVersion:
+		return windowsRefusal
+	}
+	return ""
+}
+
+// RefusalFor is Refusal for the Commodore a launch of dock in dir would use on this computer.
+func RefusalFor(dock config.Harness, dir string) string {
+	goos := computer.GOOS()
+	// Every ship in a list asks, so the disk is read only where the answer can be a refusal.
+	if goos != "windows" {
+		return ""
+	}
+	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), dir)
+	return Refusal(c, detected, goos)
+}
+
+// IsSkill reports whether a skill name, bare or plugin-qualified, is Commodore.
+func IsSkill(name string) bool {
+	return name[strings.LastIndex(name, ":")+1:] == "commodore"
+}
 
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
@@ -265,7 +304,9 @@ func withShipPath(environ []string, bin string) []string {
 	path := bin
 	out := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
-		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+		// Windows spells it Path, and a second PATH would hide one of the two.
+		name, p, ok := strings.Cut(kv, "=")
+		if ok && (name == "PATH" || computer.GOOS() == "windows" && strings.EqualFold(name, "PATH")) {
 			if p != "" {
 				path += string(os.PathListSeparator) + p
 			}

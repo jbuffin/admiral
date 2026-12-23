@@ -21,6 +21,7 @@ func TestOnlyWindowsRefusesACommodoreBelowItsOwnMinimum(t *testing.T) {
 		{"darwin", "3.5.0", "ok", "", ""},
 		{"linux", "3.4.0", "outdated", "3.5.0", ""},
 		{"linux", "3.9.9", "ok", "", ""},
+		{"windows", "", "unknown-version", "", reason},
 	} {
 		found := skillindex.Commodore{Name: "j:commodore", Plugin: "j@m", Version: c.version}
 		s := commodore.StateOf(found, true, "", c.goos)

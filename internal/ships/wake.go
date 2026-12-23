@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -205,6 +206,9 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		if lerr := opts.check(rec); lerr != nil {
 			return Ship{}, lerr
 		}
+	}
+	if reason := s.commodoreReason(rec.Fleet, rec.Harness, rec.Checkout, rec.Skill.Kind, rec.Skill.Name, rec.Resume); reason != "" {
+		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: reason}
 	}
 	if (by == "feedback" || by == "proposal") && !slices.Contains(rec.PRs, pr) {
 		return Ship{}, &launcher.Error{Status: http.StatusBadRequest, Msg: "ship " + session + " carries no PR " + pr}
@@ -456,11 +460,24 @@ func commodoreToken(resume string) (string, bool) {
 	if !moor.ValidResume(resume) {
 		return "", false
 	}
-	name := tok[1:]
-	if i := strings.LastIndex(name, ":"); i >= 0 {
-		name = name[i+1:]
+	return tok, commodore.IsSkill(tok[1:])
+}
+
+// commodoreReason is why this computer can't run the Commodore a ship leads or would resume, or "".
+func (s *Service) commodoreReason(fleetKey, harness, dir, kind, skill, resume string) string {
+	_, resumes := commodoreToken(resume)
+	if (kind != "commodore" && !commodore.IsSkill(skill) && !resumes) || s.Launcher == nil || s.Launcher.Config == nil {
+		return ""
 	}
-	return tok, name == "commodore"
+	fleet, ok := s.Launcher.Config().Fleet(fleetKey)
+	if !ok {
+		return ""
+	}
+	dock, ok := fleet.Harness(harness)
+	if !ok {
+		return ""
+	}
+	return commodore.RefusalFor(dock, dir)
 }
 
 func notCommodore(session string) *launcher.Error {

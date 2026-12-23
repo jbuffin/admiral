@@ -326,10 +326,13 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	cmd := struct {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
+		// Reason is why this computer can't run the Commodore found.
+		Reason string `json:"reason,omitempty"`
 		answerState
 	}{answerState: detectAnswer(dock, "")} // no latest: the launch dialog never offers an update for being behind
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
+	cmd.Reason = commodore.RefusalFor(dock, dir)
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
 }
 
@@ -502,7 +505,9 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	// Read once, so every answer to this request is judged against the same version.
 	latest := s.latest()
 	before := detectAnswer(dock, latest)
-	if action == commodore.Update && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
+	// Windows refuses a Commodore whose version can't be read, so Update stays open for it.
+	unreadable := computer.GOOS() == "windows" && before.State.State == commodore.StateUnknownVersion
+	if action == commodore.Update && !unreadable && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "Commodore is " + before.State.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,
