@@ -5,8 +5,7 @@ import (
 	"strings"
 )
 
-// powershellScript is the script of a command that runs one PowerShell script and nothing else, and ok is false for
-// any other, so the log never shows part of a command as the whole.
+// ok is false unless command runs one PowerShell script and nothing else, so part of one never shows as the whole.
 func powershellScript(command string) (script string, ok bool) {
 	argv, ok := splitCodexCommand(command)
 	if !ok || len(argv) < 3 {
@@ -25,8 +24,7 @@ func powershellScript(command string) (script string, ok bool) {
 	return script, strings.EqualFold(argv[len(argv)-2], "-Command") && script != ""
 }
 
-// splitCodexCommand reverses the quoting of the Rust shlex crate, which Codex joins an argv with, and refuses a string
-// that crate could not have written.
+// Codex joins an argv with the Rust shlex crate, whose quoting this reverses.
 func splitCodexCommand(s string) ([]string, bool) {
 	var argv []string
 	var word strings.Builder
