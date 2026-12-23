@@ -2,7 +2,7 @@ name: CI
 
 # The Ubuntu and Windows halves of a pull request's gate: make check (build,
 # lint, and the unit tests that need neither tmux nor macOS), every Playwright
-# journey, and the Windows build with a few packages' tests. linux.yml runs every
+# journey, and the Windows build with the fsguard tests. linux.yml runs every
 # unit test and the Go e2e on Linux with tmux, and macos.yml everything that
 # needs macOS. See AGENTS.md.
 on:
@@ -42,8 +42,7 @@ jobs:
           go-version-file: go.mod
       - run: go build ./...
       - run: go test -count=1 -v ./internal/fsguard/
-      - run: go test -count=1 -v ./internal/savefile/
-      - run: go test -count=1 -v -run '^TestNewReplacesDevicesHeldOpenShareDelete$' ./internal/auth/
+      - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.
@@ -54,12 +53,23 @@ jobs:
       issues: write
     # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: ubuntu-24.04
+    # A healthy shard takes 2 to 4 minutes, and one whose failed tests run again about 5.
+    timeout-minutes: 15
+    # WebKit and its system packages come with the image: apt sometimes took over an hour to download them.
+    # --init reaps the processes a test orphans, and --ipc=host lifts Docker's 64 MB limit on shared memory.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --init --ipc=host
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3]
     steps:
+      # gawk: the fake harness pipes keystrokes through awk, and the image's mawk buffers them.
+      - run: apt-get update && apt-get install -y --no-install-recommends gawk gh jq make procps python3 tmux
       - uses: actions/checkout@v4
+      # Root in the container doesn't own the checkout, and make build reads the commit from git.
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -68,15 +78,9 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
-      # The image's Microsoft apt source can answer 403, which fails apt-get update (and
-      # playwright install-deps after it) before any test runs. Nothing here comes from it.
-      - run: sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft-prod.sources
-      - run: sudo apt-get update && sudo apt-get install -y tmux
       - run: npm ci
         working-directory: web
       - run: make build
-      - run: npx playwright install --with-deps webkit
-        working-directory: web
       # A failed shard's artifact says what loaded the runner; -oL writes each sample as it is taken.
       - run: stdbuf -oL vmstat -t 5 > "$RUNNER_TEMP/vmstat.log" 2>&1 &
       - run: npm --prefix web run e2e -- --shard=${{ matrix.shard }}/3

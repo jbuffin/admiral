@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -207,6 +208,13 @@ func codexFlags() []string {
 		out = append(out, "-c", fmt.Sprintf(`hooks.%s=[{hooks=[{type="command",command="%s"}]}]`, e, hookCommand(e)))
 	}
 	return append(out, "-c", `tui.notification_method="bel"`)
+}
+
+const codexUpdateKey = "check_for_update_on_startup"
+
+// Trust for this run only. The path sits in the value because Codex splits a -c key on every dot.
+func codexTrustFlags(dir string) []string {
+	return []string{"-c", "projects={" + strconv.Quote(dir) + `={trust_level="trusted"}}`}
 }
 
 // The link is replaced at every start, so it follows a rebuilt or moved binary.
