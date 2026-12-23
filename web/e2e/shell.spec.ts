@@ -1716,7 +1716,7 @@ async function keepConversation(a: Admiral, ship: { session: string }) {
   writeFileSync(join(dir, `${argv[argv.indexOf('--session-id') + 1]}.jsonl`), '{}\n');
 }
 
-test('ships lost with their tmux server show as Lost with an Inbox entry, Resume all brings one back underway and Dismiss removes the other', { tag: '@critical' }, async ({ page, admiral }) => {
+test('ships lost with their tmux server show as Lost with an Inbox entry, Resume all brings one back underway and Dismiss removes the other', async ({ page, admiral }) => {
   seedFleets(admiral, { live: true });
   await admiral.start({ env: withFakeGh(admiral) });
   const kept = await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });

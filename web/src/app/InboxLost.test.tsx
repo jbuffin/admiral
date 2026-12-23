@@ -73,7 +73,7 @@ const resumeAll = () => screen.queryByRole('button', { name: 'Resume all' });
 test.each([
   ['one lost ship', [lost('s-a', 'Able', 'resume')], /1 ship was lost/],
   ['two lost ships', [lost('s-a', 'Able', 'resume'), lost('s-b', 'Baker', 'fresh')], /2 ships were lost/],
-])('%s make one entry that needs an answer', async (_, list, words) => {
+])('%s: one entry that needs an answer', async (_, list, words) => {
   await open(list);
   expect(screen.getByRole('link', { name: words })).toBeTruthy();
   const answer = screen.getByRole('region', { name: /Needs an answer/ });

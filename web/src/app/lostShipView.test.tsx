@@ -109,18 +109,25 @@ test('Relaunch fresh says the conversation is not coming back before it posts', 
   await waitFor(() => expect(posts).toEqual([`/api/v1/ships/${s.session}/relaunch`]));
 });
 
-test('Dismiss says the name is freed and PR following ends, and never offers Moor', async () => {
-  const s = lost({ open_prs: ['https://github.com/acme/widgets/pull/7'] });
+test('Dismiss says the name is freed and PR following ends', async () => {
+  const s = lost();
   const posts = open(s);
   fireEvent.click(need('Dismiss'));
   const sheet = await screen.findByRole('dialog');
   expect(sheet.textContent).toContain('Dory');
   expect(sheet.textContent).toMatch(/name/i);
   expect(sheet.textContent).toMatch(/PRs/);
-  expect(within(sheet).queryByRole('button', { name: /moor/i })).toBeNull();
   expect(posts).toEqual([]);
   fireEvent.click(within(sheet).getByRole('button', { name: 'Dismiss' }));
   await waitFor(() => expect(posts).toEqual([`/api/v1/ships/${s.session}/dismiss`]));
+});
+
+test('Dismiss never offers Moor, even for a ship that carries open PRs', async () => {
+  open(lost({ open_prs: ['https://github.com/acme/widgets/pull/7'] }));
+  fireEvent.click(need('Dismiss'));
+  const sheet = await screen.findByRole('dialog');
+  expect(within(sheet).getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+  expect(within(sheet).queryByRole('button', { name: /moor/i })).toBeNull();
 });
 
 test('a second tap while Resume is pending posts nothing more', async () => {

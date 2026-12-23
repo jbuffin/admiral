@@ -40,7 +40,7 @@ func TestCount(t *testing.T) {
 	otherFleet.Fleet = "other"
 
 	lostWithBoat := lost("l", "2026-12-01T10:00:00Z")
-	lostWithBoat.Crew = []ships.CrewBoat{{Name: "x", Status: "needs_you"}}
+	lostWithBoat.Crew = []ships.CrewBoat{{Name: "x", Status: "needs_you"}, {Name: "y", Status: "needs_you"}}
 
 	question := inbox.Item{Session: "q", ID: "1", Kind: inbox.KindQuestion}
 	review := inbox.Item{Session: "q", ID: "2", Kind: inbox.KindReview}
@@ -72,7 +72,7 @@ func TestCount(t *testing.T) {
 		{"one lost ship counts once", []ships.Ship{lost("a", "2026-12-01T10:00:00Z")}, nil, 1},
 		{"three lost ships count once together", []ships.Ship{lost("a", "2026-12-01T10:00:00Z"), lost("b", "2026-12-01T10:00:00Z"), lost("c", "2026-12-01T11:00:00Z")}, nil, 1},
 		{"lost ships add one to a needs-you stop and a question", []ships.Ship{lost("a", "2026-12-01T10:00:00Z"), lost("b", "2026-12-01T10:00:00Z"), stop("s", "stop")}, []inbox.Item{question}, 3},
-		{"a waiting boat on a lost ship adds nothing", []ships.Ship{lostWithBoat}, nil, 1},
+		{"waiting boats on a lost ship add nothing", []ships.Ship{lostWithBoat}, nil, 1},
 		{"ships of every fleet add up", []ships.Ship{stop("a", "idle"), otherFleet, ready}, []inbox.Item{question}, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
