@@ -1,8 +1,10 @@
 package shipconv
 
 import (
+	"cmp"
 	"context"
 	"os"
+	"runtime"
 	"sync"
 	"time"
 
@@ -30,6 +32,7 @@ type follow struct {
 	size     int64
 	mtime    time.Time
 	tail     string
+	sandbox  ships.Sandbox // zero is no warning
 }
 
 // Tails follows the Claude Code, Codex and Copilot ships' transcripts and holds each ship's tail. Other harnesses have no
@@ -39,18 +42,21 @@ type Tails struct {
 	locate func(session string) (w where, ok, none bool)
 	open   func(w where, path string, find bool) (*os.File, os.FileInfo, string, error)
 
-	mu      sync.Mutex
-	follows map[string]*follow
-	tails   map[string]string
-	seeds   map[string]Seed
-	reads   int // refreshes of a reader, for tests
+	mu          sync.Mutex
+	follows     map[string]*follow
+	tails       map[string]string
+	seeds       map[string]Seed
+	warned      map[string]ships.Sandbox
+	sandboxedAt map[string]time.Time
+	goos        string
+	reads       int // refreshes of a reader, for tests
 
 	pollEvery time.Duration // zero is the production poll; tests set it short
 }
 
 // Tails returns the follower of the service's ships; run it with Run and read it with Tail.
 func (s *Service) Tails() *Tails {
-	return &Tails{list: s.Ships.List, locate: s.locate, open: openAt, pollEvery: s.pollEvery}
+	return &Tails{list: s.Ships.List, locate: s.locate, open: openAt, pollEvery: s.pollEvery, goos: cmp.Or(s.goos, runtime.GOOS)}
 }
 
 // Tail is the ship's last known tail, "" when nothing is readable.
@@ -58,6 +64,16 @@ func (t *Tails) Tail(session string) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.tails[session]
+}
+
+// Sandbox is the warning the ship carries while its command sandbox is on, or nil.
+func (t *Tails) Sandbox(session string) *ships.Sandbox {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if warning, ok := t.warned[session]; ok {
+		return &warning
+	}
+	return nil
 }
 
 // Seed is what a ship's transcript says to title it by.
@@ -88,7 +104,7 @@ func (t *Tails) Run(ctx context.Context) {
 	}
 }
 
-// Poll follows each ship once, forgets the ships that are gone, and reports whether a tail changed.
+// Poll follows each ship once, forgets the ships that are gone, and reports whether a tail or a warning changed.
 func (t *Tails) Poll() bool {
 	live := map[string]ships.Ship{}
 	for _, sh := range t.list() {
@@ -98,13 +114,15 @@ func (t *Tails) Poll() bool {
 	}
 	t.mu.Lock()
 	if t.follows == nil {
-		t.follows, t.tails, t.seeds = map[string]*follow{}, map[string]string{}, map[string]Seed{}
+		t.follows, t.tails, t.seeds, t.warned = map[string]*follow{}, map[string]string{}, map[string]Seed{}, map[string]ships.Sandbox{}
 	}
 	for name, f := range t.follows {
 		if sh, ok := live[name]; !ok || sh.Launched != f.launched {
 			delete(t.follows, name)
 			delete(t.tails, name)
 			delete(t.seeds, name)
+			delete(t.warned, name)
+			delete(t.sandboxedAt, name)
 		}
 	}
 	t.mu.Unlock()
@@ -122,16 +140,26 @@ func (t *Tails) Poll() bool {
 			continue
 		}
 		t.mu.Lock()
-		if t.follows[name] == f && t.tails[name] != tail {
-			t.tails[name] = tail
-			changed = true
+		if t.follows[name] == f {
+			if t.tails[name] != tail {
+				t.tails[name] = tail
+				changed = true
+			}
+			if t.warned[name] != f.sandbox {
+				changed = true
+				if f.sandbox == (ships.Sandbox{}) {
+					delete(t.warned, name)
+				} else {
+					t.warned[name] = f.sandbox
+				}
+			}
 		}
 		t.mu.Unlock()
 	}
 	return changed
 }
 
-// step reads what the transcript gained, if anything. ok is false when the tail is unchanged.
+// step reads what the transcript gained, if anything. ok is false when the tail and the warning are unchanged.
 func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 	if !f.located {
 		if f.retry == 0 {
@@ -170,10 +198,11 @@ func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 	}
 	file, info, p, err := t.open(f.loc, f.path, find)
 	if err != nil || file == nil {
-		if f.tail == "" {
+		t.setSandboxedAt(f, session, time.Time{})
+		if f.tail == "" && f.sandbox == (ships.Sandbox{}) {
 			return "", false
 		}
-		f.tail, f.size, f.mtime = "", 0, time.Time{}
+		f.tail, f.sandbox, f.size, f.mtime = "", ships.Sandbox{}, 0, time.Time{}
 		return "", true
 	}
 	defer file.Close()
@@ -189,11 +218,43 @@ func (t *Tails) step(f *follow, session string) (tail string, ok bool) {
 		t.seeds[session] = Seed{FirstPrompt: f.reader.FirstPrompt(), Title: f.reader.Title()}
 	}
 	t.mu.Unlock()
+	// Here and not in Poll: a newer sandboxed call leaves the warning as it was.
+	t.setSandboxedAt(f, session, f.reader.SandboxedAt())
 	f.size, f.mtime = f.reader.Offset(), info.ModTime()
 	tail = conversation.Tail(f.reader.Items())
-	changed := tail != f.tail
-	f.tail = tail
+	sandbox := f.sandbox
+	switch {
+	case !f.reader.SandboxApplied():
+		sandbox = ships.Sandbox{}
+	case sandbox == (ships.Sandbox{}):
+		sandbox = sandboxWarning(t.goos, f.loc)
+	}
+	changed := tail != f.tail || sandbox != f.sandbox
+	f.tail, f.sandbox = tail, sandbox
 	return tail, changed
+}
+
+func (t *Tails) setSandboxedAt(f *follow, session string, at time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.follows[session] != f {
+		return
+	}
+	if at.IsZero() {
+		delete(t.sandboxedAt, session)
+		return
+	}
+	if t.sandboxedAt == nil {
+		t.sandboxedAt = map[string]time.Time{}
+	}
+	t.sandboxedAt[session] = at
+}
+
+// SandboxedAt is when the ship's latest sandboxed tool call was written, zero when there is none.
+func (t *Tails) SandboxedAt(session string) time.Time {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.sandboxedAt[session]
 }
 
 func tailReader(w where) *conversation.Reader {

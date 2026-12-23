@@ -792,3 +792,38 @@ func TestAPromptAdmiralHasAnsweredDoesNotHideOneClosedInTheTerminal(t *testing.T
 		t.Errorf("TerminalClosed() = %v, %v, want the denial typed in the terminal", terminal, denied)
 	}
 }
+
+// Enter would go into any of these, and Admiral has no handle to answer the plan or the URL form.
+func TestSandboxOffSeesEveryOpenPrompt(t *testing.T) {
+	p, r, _, _ := attached(t)
+	p.send(map[string]any{"jsonrpc": "2.0", "method": "session.lifecycle", "params": map[string]any{"type": "session.updated", "sessionId": wireSession}})
+	open := func(want bool, when string) {
+		t.Helper()
+		p.settle(r)
+		if got := r.PromptOpen(); got != want {
+			t.Errorf("PromptOpen = %v %s, want %v", got, when, want)
+		}
+	}
+	open(false, "with nothing asked")
+	for _, c := range []struct {
+		prompt string
+		data   map[string]any
+	}{
+		{"elicitation", map[string]any{"requestId": "form-1", "mode": "form", "message": "Red or blue?"}},
+		{"elicitation", map[string]any{"requestId": "url-1", "mode": "url", "message": "Sign in"}},
+		{"user_input", map[string]any{"requestId": "input-1", "question": "Which branch?"}},
+		{"exit_plan_mode", map[string]any{"requestId": "plan-2", "summary": "s"}},
+		{"auto_mode_switch", map[string]any{"requestId": "switch-1"}},
+		{"auto_mode_recovery_consent", map[string]any{"requestId": "consent-1"}},
+		{"session_limits_exhausted", map[string]any{"requestId": "limit-1"}},
+		{"sampling", map[string]any{"requestId": "sample-1"}},
+	} {
+		p.event(c.prompt+".requested", c.data)
+		open(true, "after "+c.prompt+".requested")
+		p.event(c.prompt+".completed", map[string]any{"requestId": c.data["requestId"]})
+		open(false, "after "+c.prompt+".completed")
+	}
+	plan := map[string]any{"requestId": "plan-1", "request": map[string]any{"requestId": "plan-1", "summary": "s"}}
+	p.recover(map[string]any{"pendingExitPlanModeRequests": []any{plan}}, map[string]any{"items": []any{}})
+	open(true, "with a plan asked before Admiral attached")
+}
