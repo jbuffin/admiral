@@ -78,7 +78,9 @@ beforeEach(() => {
   vi.stubGlobal('fetch', async (url: string) => {
     const path = new URL(url, 'http://admiral.test').pathname.replace('/api/v1', '').replace(/^\/api/, '');
     asked.push(path);
-    const [status, body] = loads[path] ?? [200, figures(1)];
+    // Every station is up to date here; StationUpdate.test.tsx covers the update part of a row.
+    const quiet = path.endsWith('/upgrade') ? { state: 'idle' } : path.endsWith('/update') ? { current_version: '0.42.0', latest_version: '0.42.0', update_available: false, enabled: true, install_method: 'homebrew', upgrade_commands: [] } : figures(1);
+    const [status, body] = loads[path] ?? [200, quiet];
     return new Response(JSON.stringify(body), { status });
   });
 });

@@ -18,6 +18,8 @@ export interface Stations {
   b: Admiral;
   /** B's station id. */
   id: string;
+  /** Starts B again from `binary` (such as `b.fakeKeg`'s), with `env` over the environment it was paired with. */
+  restartB(binary: string, env: Record<string, string>): Promise<void>;
 }
 
 /** What `tailscale serve` does for a call from `from`: it proxies to the Admiral on `port` and says who is calling. */
@@ -99,12 +101,13 @@ async function pairStations(a: Admiral, b: Instance, copilotEnv: Record<string, 
     delete config.fleets.alpha;
     config.fleets.zulu.claude = withChat(b, 'zulu', config.fleets.zulu.claude);
     b.writeConfig(config);
-    const joinTailnet = async (x: Admiral, node: TailnetNode, peer: TailnetNode, front: string, env: Record<string, string> = {}) => {
+    const joinTailnet = async (x: Admiral, node: TailnetNode, peer: TailnetNode, front: string, env: Record<string, string> = {}, binary?: string) => {
       setRemote(x, { tailscale: true, allowedLogins: [TS_LOGIN] });
       const ts = fakeTailscale(x, node);
       const gh = withFakeGh(x);
-      const PATH = [join(testdata, 'faketailscale'), join(testdata, 'fakegh'), process.env.PATH].join(':');
-      await x.start({ env: { ...gh, ...ts.env, PATH, ADMIRAL_STATION_TEST_PEERS: `${peer.dns}=${front}`, ...env } });
+      // A PATH in `env`, such as a fake keg's without Homebrew, replaces this Mac's but keeps the fake tailscale.
+      const PATH = [join(testdata, 'faketailscale'), ...(env.PATH ? [env.PATH] : [join(testdata, 'fakegh'), process.env.PATH])].join(':');
+      await x.start({ binary, env: { ...gh, ...ts.env, ADMIRAL_STATION_TEST_PEERS: `${peer.dns}=${front}`, ...env, PATH } });
       ts.serve(portOf(x)());
       await expect.poll(async () => (await json<{ url?: string }>(`${x.url}api/remote`)).url).toBe(`https://${node.dns}/`);
     };
@@ -114,7 +117,12 @@ async function pairStations(a: Admiral, b: Instance, copilotEnv: Record<string, 
     const { code } = await json<{ code: string }>(`${a.url}api/v1/pairing-codes`, undefined, 'POST');
     await json(`${b.url}api/v1/stations`, { name: 'station-a', code });
     await expect.poll(async () => (await fetch(`${a.url}api/v1/stations/${id}/launch-orders/station`)).status).toBe(200);
-    await use({ b, id });
+    const restartB = async (binary: string, env: Record<string, string>) => {
+      await b.stopServer();
+      await joinTailnet(b, nodeB, nodeA, toA, { ...envB, ...env }, binary);
+      await expect.poll(async () => (await json<{ stations: { id: string; online: boolean }[] }>(`${a.url}api/v1/stations`)).stations.find((s) => s.id === id)?.online).toBe(true);
+    };
+    await use({ b, id, restartB });
   } finally {
     try {
       await b.stop();

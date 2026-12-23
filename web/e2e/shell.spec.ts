@@ -733,6 +733,33 @@ twoStations("Stop ship on another station's ship ends it on that station", async
   expectCleanTraffic(watch);
 });
 
+twoStations("the Stations view updates another station's Admiral, which restarts onto the new version with its ship still running", async ({ page, admiral, stations }) => {
+  const { b } = stations;
+  const keg = b.fakeKeg('0.9.1', '99.0.0');
+  await withReleases(async (releases) => {
+    await stations.restartB(keg.binary, { ...keg.env, ADMIRAL_UPDATE_TEST_URL: releases, ADMIRAL_UPDATE_FIRST_CHECK: '200ms' });
+    const ship = await launchShip(b, { fleet: 'zulu', harness: 'claude', order: 'ord-billing' });
+    setState(b, ship, 'working');
+    await updateChecked(b);
+    expect(tmuxHas(b, ship.session)).toBe(true);
+    await page.goto(`${admiral.url}app/preferences/admiral/stations`);
+    const station = page.getByRole('listitem', { name: STATION_B, exact: true });
+    await station.getByRole('button', { name: 'Update', exact: true }).tap();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('99.0.0');
+    await dialog.getByRole('button', { name: /^Update/ }).tap();
+
+    // The fake brew waits on its gate, so the row shows the running upgrade for as long as the test wants.
+    await expect(station).toContainText(`Updating ${STATION_B} with Homebrew…`);
+    expect(await runningVersion(b)).toBe('0.9.1');
+    await keg.release();
+
+    await expect(station).toContainText('Updated to 99.0.0');
+    expect(await runningVersion(b)).toBe('99.0.0');
+    expect(tmuxHas(b, ship.session)).toBe(true);
+  });
+});
+
 // The user line the fake harness appends to the transcript after its reply delay: the record the sent bubble waits for.
 function recordedInTranscript(a: Admiral, ship: { session: string }, text: string): boolean {
   // The fake writes argv only once its pane has started, after the launch call returned.
