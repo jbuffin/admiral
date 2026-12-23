@@ -9,6 +9,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -29,6 +30,21 @@ func runtimeGOOS() string { return runtime.GOOS }
 // serviceSleep spaces launchctl retries; tests replace it so none of them waits.
 var serviceSleep = time.Sleep
 
+// serviceEUID is who the service commands run as; tests replace it to stand in for sudo.
+var serviceEUID = os.Geteuid
+
+// rootLaunchctl is what root runs, never what the engineer's PATH names; tests replace it.
+var rootLaunchctl = "/bin/launchctl"
+
+// serviceHomeOf finds a user's home, which under `sudo -H` is not $HOME; tests replace it.
+var serviceHomeOf = func(uid string) (string, error) {
+	u, err := user.LookupId(uid)
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
+}
+
 // fallbackPathFor is what ships inherit when the login shell's PATH can't be read;
 // launchd's own is only /usr/bin:/bin:/usr/sbin:/sbin (ADR 0010).
 func fallbackPathFor(goos string) string {
@@ -39,7 +55,7 @@ func fallbackPathFor(goos string) string {
 	return prefix + "/bin:" + prefix + "/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 }
 
-// Service runs launchctl on a Mac and systemctl --user on Linux, each from PATH, so tests can put a fake first.
+// Service runs launchctl on a Mac and systemctl --user on Linux, from PATH except as root on a Mac.
 func Service(args []string, std IO) error {
 	if len(args) != 1 {
 		return usagef("%s", Usage("service"))
@@ -78,14 +94,41 @@ func servicePlistPath() (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("find home directory: %w", err)
 	}
-	return filepath.Join(user, "Library", "LaunchAgents", ServiceLabel+".plist"), nil
+	return plistIn(user), nil
+}
+
+func plistIn(home string) string {
+	return filepath.Join(home, "Library", "LaunchAgents", ServiceLabel+".plist")
 }
 
 func serviceDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
+// Under sudo, start, stop and restart act on the engineer's agent, never root's.
+func launchdAgent(verb string) (domain, plist string, err error) {
+	if serviceEUID() != 0 {
+		plist, err = servicePlistPath()
+		return serviceDomain(), plist, err
+	}
+	asYourself := fmt.Errorf("can't tell whose service this is; run admiral service %s in a normal terminal, without sudo", verb)
+	uid, err := strconv.ParseUint(os.Getenv("SUDO_UID"), 10, 32)
+	if err != nil || uid == 0 {
+		return "", "", asYourself
+	}
+	id := strconv.FormatUint(uid, 10)
+	home, err := serviceHomeOf(id)
+	if err != nil {
+		return "", "", fmt.Errorf("%w: %v", asYourself, err)
+	}
+	return "gui/" + id, plistIn(home), nil
+}
+
 func launchctl(args ...string) (string, error) {
 	var errb bytes.Buffer
-	cmd := exec.Command("launchctl", args...)
+	name := "launchctl"
+	if serviceEUID() == 0 {
+		name = rootLaunchctl
+	}
+	cmd := exec.Command(name, args...)
 	cmd.Stderr = &errb
 	err := cmd.Run()
 	return strings.TrimSpace(errb.String()), err
@@ -118,7 +161,7 @@ func serviceInstall(std IO) error {
 	}
 	// A job that isn't loaded makes bootout fail; that's the normal first install.
 	_, _ = launchctl("bootout", serviceDomain()+"/"+ServiceLabel)
-	if err := bootstrapAgent(plist); err != nil {
+	if err := bootstrapAgent(serviceDomain(), plist); err != nil {
 		return err
 	}
 	fmt.Fprintf(std.Out, "Admiral will start at login and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
@@ -126,7 +169,7 @@ func serviceInstall(std IO) error {
 }
 
 // bootstrapAgent loads the LaunchAgent, which starts it.
-func bootstrapAgent(plist string) error {
+func bootstrapAgent(domain, plist string) error {
 	// A job that was running may still be shutting down (Admiral drains for
 	// up to 2 s), and bootstrap fails until it is gone.
 	var msg string
@@ -135,7 +178,7 @@ func bootstrapAgent(plist string) error {
 		if try > 0 {
 			serviceSleep(time.Second)
 		}
-		if msg, err = launchctl("bootstrap", serviceDomain(), plist); err == nil {
+		if msg, err = launchctl("bootstrap", domain, plist); err == nil {
 			return nil
 		}
 	}
@@ -143,11 +186,14 @@ func bootstrapAgent(plist string) error {
 }
 
 func launchdControl(verb string, std IO) error {
-	var err error
+	domain, plist, err := launchdAgent(verb)
+	if err != nil {
+		return err
+	}
 	if verb == "stop" {
-		err = stopAgent()
+		err = stopAgent(domain)
 	} else {
-		err = startAgent(verb == "restart")
+		err = startAgent(domain, plist, verb == "restart")
 	}
 	if err != nil {
 		return err
@@ -157,16 +203,22 @@ func launchdControl(verb string, std IO) error {
 }
 
 // stopAgent unloads the job, since KeepAlive would bring back one that is only killed.
-func stopAgent() error {
-	target := serviceDomain() + "/" + ServiceLabel
+func stopAgent(domain string) error {
+	target := domain + "/" + ServiceLabel
 	msg, err := launchctl("bootout", target)
+	return awaitUnload(target, msg, err)
+}
+
+// awaitUnload takes what bootout said and returns once the job is gone.
+func awaitUnload(target, msg string, err error) error {
 	// bootout can return, or fail, while the job is still draining; a start then would act on a job about to vanish.
 	for try := 0; try < 5; try++ {
 		if try > 0 {
 			serviceSleep(time.Second)
 		}
 		out, look := launchctl("print", target)
-		if jobNotFound(look) {
+		// A login domain that doesn't exist can hold no job.
+		if jobNotFound(look) || exitedWith(look, 112) {
 			return nil
 		}
 		if look != nil {
@@ -184,24 +236,22 @@ func stopAgent() error {
 }
 
 // jobNotFound reports launchctl's exit 113, "Could not find specified service".
-func jobNotFound(err error) bool {
+func jobNotFound(err error) bool { return exitedWith(err, 113) }
+
+func exitedWith(err error, code int) bool {
 	var exit *exec.ExitError
-	return errors.As(err, &exit) && exit.ExitCode() == 113
+	return errors.As(err, &exit) && exit.ExitCode() == code
 }
 
-func startAgent(restart bool) error {
-	plist, err := servicePlistPath()
-	if err != nil {
-		return err
-	}
+func startAgent(domain, plist string, restart bool) error {
 	if _, err := os.Stat(plist); errors.Is(err, os.ErrNotExist) {
 		return errors.New("the service is not installed; run: admiral service install")
 	} else if err != nil {
 		return err
 	}
-	target := serviceDomain() + "/" + ServiceLabel
+	target := domain + "/" + ServiceLabel
 	if _, err := launchctl("print", target); err != nil {
-		return bootstrapAgent(plist)
+		return bootstrapAgent(domain, plist)
 	}
 	// A loaded job may have exited cleanly, which KeepAlive leaves stopped.
 	args := []string{"kickstart", target}
@@ -211,7 +261,7 @@ func startAgent(restart bool) error {
 	msg, err := launchctl(args...)
 	if jobNotFound(err) {
 		// It was still draining when we looked, and is gone now.
-		return bootstrapAgent(plist)
+		return bootstrapAgent(domain, plist)
 	}
 	if err != nil {
 		return fmt.Errorf("launchctl kickstart: %v: %s", err, msg)
@@ -224,7 +274,13 @@ func serviceUninstall(std IO) error {
 	if err != nil {
 		return err
 	}
-	_, _ = launchctl("bootout", serviceDomain()+"/"+ServiceLabel)
+	target := serviceDomain() + "/" + ServiceLabel
+	// bootout also fails with nothing loaded, so it's an error unless print confirms that.
+	if msg, err := launchctl("bootout", target); err != nil {
+		if err := awaitUnload(target, msg, err); err != nil {
+			return err
+		}
+	}
 	if err := os.Remove(plist); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
