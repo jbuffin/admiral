@@ -451,11 +451,15 @@ func newRig(t *testing.T, root iss) *rig {
 		MaxShipsDefault: func() int { return 3 },
 		Store:           store,
 		Route: func(host, nwo string) string {
+			r.mu.Lock()
 			r.routed = append(r.routed, host+" "+nwo)
+			r.mu.Unlock()
 			return "work"
 		},
 		Clients: func(fleet, host string) (*github.Client, bool) {
+			r.mu.Lock()
 			r.hostSeen = append(r.hostSeen, host)
+			r.mu.Unlock()
 			if fleet != "work" || !r.hasHost(host) {
 				return nil, false
 			}
