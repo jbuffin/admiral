@@ -14,7 +14,7 @@ import (
 
 // Host holds the sessions and their panes in memory and answers connections about them.
 type Host struct {
-	// after times the wait for an ended program's last output.
+	// after times the host's waits, so a test can hold and end them.
 	after   func(time.Duration) <-chan time.Time
 	version string
 	spawn   Spawner
