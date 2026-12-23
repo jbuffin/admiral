@@ -11,10 +11,10 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -189,7 +189,7 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := os.Remove(filepath.Join(home, "token")); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	b, err := os.ReadFile(filepath.Join(home, devicesFile))
+	b, err := savefile.ReadFile(filepath.Join(home, devicesFile))
 	switch {
 	case errors.Is(err, os.ErrNotExist):
 	case err != nil:
@@ -259,19 +259,7 @@ func (a *Auth) writeStore(name string, v any) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(a.home, "."+strings.TrimSuffix(name, ".json")+".*") // created 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(b); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(a.home, name))
+	return savefile.Write(filepath.Join(a.home, name), b, savefile.Options{})
 }
 
 // prune drops devices unseen for 90 days and reports whether any went. Callers hold mu.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"os"
+	"time"
 )
 
 // The safety limits of reading a transcript; the chat's own, so it looks the same read through here.
@@ -319,6 +320,26 @@ func (r *Reader) FirstPrompt() string { return r.h.firstPrompt }
 
 // Title is the latest name the harness wrote for the session, "" when it writes none.
 func (r *Reader) Title() string { return r.h.title }
+
+// SandboxApplied is whether the latest tool call that says so ran inside Copilot's command sandbox.
+func (r *Reader) SandboxApplied() bool {
+	d, ok := r.h.dec.(*copilotDecoder)
+	return ok && d.sandboxed
+}
+
+// SandboxedAt is when that call was written, zero when it ran outside the sandbox.
+func (r *Reader) SandboxedAt() time.Time {
+	if d, ok := r.h.dec.(*copilotDecoder); ok {
+		return d.sandboxedAt
+	}
+	return time.Time{}
+}
+
+// ApprovalPending is whether Copilot's transcript shows a permission prompt still open.
+func (r *Reader) ApprovalPending() bool {
+	d, ok := r.h.dec.(*copilotDecoder)
+	return ok && len(d.asking) > 0
+}
 
 // Refresh reads what was added to f since the last call. A file larger than tailStart
 // is read from tailStart before its end the first time, and at most readBudget bytes

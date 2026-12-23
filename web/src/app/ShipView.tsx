@@ -39,6 +39,7 @@ import { atSea } from '../crew';
 import { KEYS, touchKeyboard } from '../keys';
 import { bridgeSocketPath, shipKey, shipPath, type ShipAddress, canTellLocal, isLocal, localShip } from './shipAddress';
 import { StationPill } from './StationPill';
+import { SandboxWarning } from './SandboxWarning';
 import { offlineDetail, offlineReason, relayReason } from './stations';
 import { MooredPRs } from './MooredPRs';
 import { reasonWords } from './inboxRow';
@@ -316,6 +317,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         ) : null}
       </div>
       <UsageRow ship={ship} />
+      <SandboxWarning ship={ship} />
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
