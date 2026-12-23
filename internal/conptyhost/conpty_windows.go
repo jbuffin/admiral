@@ -137,5 +137,7 @@ func (p *pseudoconsole) Resize(size sessionhost.Size) error {
 	return p.Pane.Resize(size.Cols, size.Rows)
 }
 
+func (p *pseudoconsole) repaints() {}
+
 // Wait reports no signal: Windows has none.
 func (p *pseudoconsole) Wait() (int, string) { return p.Pane.Wait(), "" }

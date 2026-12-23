@@ -17,3 +17,31 @@ func (p *pane) resizeScreen(size sessionhost.Size) {
 	}
 	p.term.Resize(size.Cols, size.Rows)
 }
+
+// repainter is a process whose terminal repaints its screen after a resize, as a pseudoconsole does.
+type repainter interface{ repaints() }
+
+// resizeLive sizes the screen of a running program, and remembers a grow until its repaint.
+func (p *pane) resizeLive(size sessionhost.Size) {
+	width, height := p.term.Width(), p.term.Height()
+	p.resizeScreen(size)
+	switch _, repaints := p.proc.(repainter); {
+	case size.Cols < width || size.Rows < height:
+		p.grewFrom = 0
+	case repaints && p.grewFrom == 0 && size.Rows > height && height > 1 && p.term.CursorPosition().Y < height:
+		p.grewFrom = height
+	}
+}
+
+// scrollOvershoot scrolls off the lines that ran past the old height before the program's terminal had
+// grown: it scrolled them, and its repaint would otherwise overwrite as many rows at the top.
+func (p *pane) scrollOvershoot() {
+	height := p.grewFrom
+	p.grewFrom = 0
+	if height == 0 || p.term.IsAltScreen() || p.term.CursorPosition().Y < height {
+		return
+	}
+	size := sessionhost.Size{Cols: p.term.Width(), Rows: p.term.Height()}
+	p.term.Resize(size.Cols, height)
+	p.resizeScreen(size)
+}

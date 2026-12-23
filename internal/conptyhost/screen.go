@@ -35,6 +35,8 @@ type screen struct {
 	// focusAsked is the program's ?1004, and focused what it was last told.
 	focusAsked, focused bool
 	rang                bool
+	// grewFrom is the height the screen had before a grow whose repaint has not begun, or 0.
+	grewFrom int
 }
 
 func (p *pane) newScreen() {
@@ -46,6 +48,11 @@ func (p *pane) newScreen() {
 		Bell:        func() { p.rang = true },
 		EnableMode:  func(m ansi.Mode) { p.askFocus(m, true) },
 		DisableMode: func(m ansi.Mode) { p.askFocus(m, false) },
+	})
+	// A repaint begins by positioning the cursor; false leaves the positioning to the emulator.
+	term.RegisterCsiHandler('H', func(ansi.Params) bool {
+		p.scrollOvershoot()
+		return false
 	})
 	p.screen = screen{term: term, joins: map[*join]struct{}{}}
 }

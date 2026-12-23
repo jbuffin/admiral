@@ -135,7 +135,7 @@ func (p *pane) resize(size sessionhost.Size) {
 	if !changed {
 		return
 	}
-	p.resizeScreen(size)
+	p.resizeLive(size)
 	p.answerProgram(p.term.TakeResponses())
 	body, _ := json.Marshal(pipeproto.SizeChange{Event: pipeproto.EventSize, Cols: size.Cols, Rows: size.Rows})
 	for j := range p.joins {

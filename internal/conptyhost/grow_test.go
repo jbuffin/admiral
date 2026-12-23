@@ -42,6 +42,8 @@ func (p *repainting) Read(b []byte) (int, error) {
 	return n, nil
 }
 
+func (p *repainting) repaints() {}
+
 func (p *repainting) Resize(sessionhost.Size) error {
 	select {
 	case chunk := <-p.next:
@@ -251,5 +253,27 @@ func TestAGrowKeepsTheWrapPendingAtTheEndOfTheLastRow(t *testing.T) {
 	s := g.join(t).Snapshot()
 	if !strings.Contains(strings.ReplaceAll(s.Scrollback+"\n"+s.Screen, "\n", ""), full+"z") {
 		t.Errorf("the character after a full row did not follow it: screen %q", s.Screen)
+	}
+}
+
+func TestAPaneGrownWhileItsProgramPrintsKeepsEveryLine(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		// last is the newest line still on its way when the pane grows.
+		last int
+		// marker is what conhost sends ahead of a repaint while it has output in flight.
+		marker string
+	}{
+		{"fewer lines in flight than rows grown", 276, ""},
+		{"behind conhost's size report", 276, "\x1b[8;40;80t"},
+		{"more lines in flight than rows grown", 304, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			g := growing(t)
+			g.print(t, lines(numbered(1, 264)))
+			inFlight := strings.Join(numbered(265, c.last), "\r\n")
+			g.resize(t, 80, 40, inFlight+c.marker+painted(40, numbered(c.last-23, c.last), 24, 6))
+			g.kept(t, c.last)
+		})
 	}
 }
