@@ -47,8 +47,8 @@ type file struct {
 	// Keyed per claim, so a second launch of one order never overwrites the first's.
 	SentOrders         map[string]SentOrder           `json:"sent_orders,omitempty"`
 	AdmiralBotMessages map[string][]AdmiralBotMessage `json:"admiralbot_messages,omitempty"` // by tmux session
-	// Outlives its ship, so ForgetShip and KeepShips leave it and PruneLaunchRecords drops it.
-	LaunchRecords map[string]LaunchRecord `json:"launch_records,omitempty"` // by session and first launch
+	// Outlives its ship, so ForgetShip and KeepShips leave it and PruneBuildRecords drops it.
+	BuildRecords map[string]BuildRecord `json:"build_records,omitempty"` // by session and first launch
 }
 
 // SentOrder is an order launched on another station, held until that station's ship for it ends.
@@ -135,7 +135,7 @@ func Open(dir string) (*Store, error) {
 	s.data.CodexThreads = f.CodexThreads
 	s.data.SentOrders = f.SentOrders
 	s.data.AdmiralBotMessages = f.AdmiralBotMessages
-	s.data.LaunchRecords = f.LaunchRecords
+	s.data.BuildRecords = f.BuildRecords
 	if f.Resumes != nil {
 		s.data.Resumes = f.Resumes
 	}

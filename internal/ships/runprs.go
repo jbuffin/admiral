@@ -190,9 +190,9 @@ func (s *Service) freshCandidates(run runAsk, fleet string, host string, route f
 	return out
 }
 
-// storeRun keeps an answer for a live ship, reporting whether a candidate joined its carried PRs and which its launch record may take; a candidate whose ask fails is rejected after maxCandidateTries.
+// storeRun keeps an answer for a live ship, reporting whether a candidate joined its carried PRs and which its build record may take; a candidate whose ask fails is rejected after maxCandidateTries.
 func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status, candFailed map[string]bool) (added bool, confirmed []string) {
-	build, recorded := s.launchRecordOf(run.sess.Name)
+	build, recorded := s.buildRecordOf(run.sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	rs := s.runState(run.sess)
@@ -283,7 +283,7 @@ func (s *Service) carriedOpen(sess sessionhost.Session) []string {
 // orderOpen is the carried PRs the order named, the ship reviews or it inherited that the last poll saw open, in carried order.
 func (s *Service) orderOpen(sess sessionhost.Session) []string {
 	open := s.carriedOpen(sess)
-	build, _ := s.launchRecordOf(sess.Name)
+	build, _ := s.buildRecordOf(sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	named, reviewing := s.runState(sess).order.open, s.reviewingOf(sess)

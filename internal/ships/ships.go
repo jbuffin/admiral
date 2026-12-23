@@ -949,8 +949,8 @@ func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 	s.State.KeepShips(ships)
 	if all {
 		// An anchored ship is still listed and polled, so its record stays until its session goes.
-		over := func(b state.LaunchRecord) bool { return !s.stillAround(ships, b) }
-		s.State.PruneLaunchRecords(over, time.Now())
+		over := func(b state.BuildRecord) bool { return !s.stillAround(ships, b) }
+		s.State.PruneBuildRecords(over, time.Now())
 	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
@@ -1300,7 +1300,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
-		s.recordLaunchRecord(got.Session, at, req)
+		s.recordBuild(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
 	if own && !stack {

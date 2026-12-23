@@ -47,25 +47,25 @@ func TestAResumedShipContinuesOnlyItsOwnBuild(t *testing.T) {
 	at := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
 	for _, c := range []struct {
 		name   string
-		change func(next, earlier *state.LaunchRecord)
+		change func(next, earlier *state.BuildRecord)
 		want   bool
 	}{
-		{"the same run and issues", func(_, _ *state.LaunchRecord) {}, true},
-		{"the same run, another issue of the repository", func(n, _ *state.LaunchRecord) { n.Issues = []string{issueB} }, true},
-		{"the same run, the resume naming no issues", func(n, _ *state.LaunchRecord) { n.Issues = nil }, true},
-		{"the same run, issues of another repository", func(n, _ *state.LaunchRecord) { n.Issues = []string{other} }, false},
-		{"another fleet", func(n, _ *state.LaunchRecord) { n.Fleet = "home" }, false},
-		{"launched at the same time", func(n, e *state.LaunchRecord) { e.Launched = n.Launched }, false},
-		{"launched later", func(n, e *state.LaunchRecord) { e.Launched = n.Launched.Add(time.Second) }, false},
-		{"another run on the same issues", func(_, e *state.LaunchRecord) { e.Run = "run-8" }, false},
-		{"an earlier ship of no run, the same issues", func(_, e *state.LaunchRecord) { e.Run = "" }, true},
-		{"an earlier ship of no run, more issues", func(_, e *state.LaunchRecord) { e.Run, e.Issues = "", []string{issueA, issueB} }, false},
-		{"neither ship of a run nor issues", func(n, e *state.LaunchRecord) { e.Run, e.Issues, n.Issues = "", nil, nil }, false},
-		{"the next ship resumes nothing", func(n, e *state.LaunchRecord) { n.Run, e.Run = "", "" }, false},
-		{"the earlier ship without Commodore", func(_, e *state.LaunchRecord) { e.SkillKind = "none" }, false},
+		{"the same run and issues", func(_, _ *state.BuildRecord) {}, true},
+		{"the same run, another issue of the repository", func(n, _ *state.BuildRecord) { n.Issues = []string{issueB} }, true},
+		{"the same run, the resume naming no issues", func(n, _ *state.BuildRecord) { n.Issues = nil }, true},
+		{"the same run, issues of another repository", func(n, _ *state.BuildRecord) { n.Issues = []string{other} }, false},
+		{"another fleet", func(n, _ *state.BuildRecord) { n.Fleet = "home" }, false},
+		{"launched at the same time", func(n, e *state.BuildRecord) { e.Launched = n.Launched }, false},
+		{"launched later", func(n, e *state.BuildRecord) { e.Launched = n.Launched.Add(time.Second) }, false},
+		{"another run on the same issues", func(_, e *state.BuildRecord) { e.Run = "run-8" }, false},
+		{"an earlier ship of no run, the same issues", func(_, e *state.BuildRecord) { e.Run = "" }, true},
+		{"an earlier ship of no run, more issues", func(_, e *state.BuildRecord) { e.Run, e.Issues = "", []string{issueA, issueB} }, false},
+		{"neither ship of a run nor issues", func(n, e *state.BuildRecord) { e.Run, e.Issues, n.Issues = "", nil, nil }, false},
+		{"the next ship resumes nothing", func(n, e *state.BuildRecord) { n.Run, e.Run = "", "" }, false},
+		{"the earlier ship without Commodore", func(_, e *state.BuildRecord) { e.SkillKind = "none" }, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			next := state.LaunchRecord{Fleet: "work", SkillKind: "commodore", Run: "run-7", Issues: []string{issueA}, Launched: at}
+			next := state.BuildRecord{Fleet: "work", SkillKind: "commodore", Run: "run-7", Issues: []string{issueA}, Launched: at}
 			earlier := next
 			earlier.Launched = at.Add(-time.Hour)
 			c.change(&next, &earlier)

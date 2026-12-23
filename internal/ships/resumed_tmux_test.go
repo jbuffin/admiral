@@ -377,9 +377,9 @@ func (r *resumeRig) asked(url string) int {
 	return n
 }
 
-func (r *resumeRig) records(session string) []state.LaunchRecord {
-	out := r.s.State.LaunchRecords()
-	return slices.DeleteFunc(out, func(b state.LaunchRecord) bool { return b.Session != session })
+func (r *resumeRig) records(session string) []state.BuildRecord {
+	out := r.s.State.BuildRecords()
+	return slices.DeleteFunc(out, func(b state.BuildRecord) bool { return b.Session != session })
 }
 
 func TestAResumedShipTakesThePRAfterAnAdmiralRestart(t *testing.T) {
@@ -556,7 +556,7 @@ func TestAResumedShipAsksAboutEveryEarlierPRInTurn(t *testing.T) {
 	}
 	r.mine(merged, "MERGED", time.Minute)
 	r.mine(last, "OPEN", time.Minute)
-	if err := r.s.State.SetLaunchRecord(state.LaunchRecord{Session: "earlier", Launched: r.base, Fleet: "work",
+	if err := r.s.State.SetBuildRecord(state.BuildRecord{Session: "earlier", Launched: r.base, Fleet: "work",
 		SkillKind: "commodore", Run: "run-7", PRs: urls, Updated: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +596,7 @@ func TestAResumedShipIsPolledAsSoonAsItLaunches(t *testing.T) {
 	}
 }
 
-func TestARunningShipKeepsItsLaunchRecordWhileAGoneShipsOldOneIsPruned(t *testing.T) {
+func TestARunningShipKeepsItsBuildRecordWhileAGoneShipsOldOneIsPruned(t *testing.T) {
 	t.Parallel()
 	r := newResumeRig(t)
 	sh := r.launch(t, "build the issues", keyIssueA)
@@ -608,8 +608,8 @@ func TestARunningShipKeepsItsLaunchRecordWhileAGoneShipsOldOneIsPruned(t *testin
 	live[0].PRs, live[0].Updated = []string{prSeven}, old
 	gone := live[0]
 	gone.Session = "gone"
-	for _, b := range []state.LaunchRecord{live[0], gone} {
-		if err := r.s.State.SetLaunchRecord(b); err != nil {
+	for _, b := range []state.BuildRecord{live[0], gone} {
+		if err := r.s.State.SetBuildRecord(b); err != nil {
 			t.Fatal(err)
 		}
 	}

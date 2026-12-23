@@ -39,8 +39,8 @@ func resumedRun(req launcher.Request) (string, bool) {
 	return name, true
 }
 
-// recordLaunchRecord keeps what a fresh launch was asked to build, from the request alone: a ship can rewrite its options.
-func (s *Service) recordLaunchRecord(session string, at time.Time, req launcher.Request) {
+// recordBuild keeps what a fresh launch was asked to build, from the request alone: a ship can rewrite its options.
+func (s *Service) recordBuild(session string, at time.Time, req launcher.Request) {
 	var issues []string
 	for _, u := range claimed(req) {
 		if k, ok := ClaimKey(u); ok {
@@ -49,39 +49,39 @@ func (s *Service) recordLaunchRecord(session string, at time.Time, req launcher.
 	}
 	slices.Sort(issues)
 	run, _ := resumedRun(req)
-	err := s.State.SetLaunchRecord(state.LaunchRecord{Session: session, Launched: at, Fleet: req.Fleet, SkillKind: req.Skill.Kind,
+	err := s.State.SetBuildRecord(state.BuildRecord{Session: session, Launched: at, Fleet: req.Fleet, SkillKind: req.Skill.Kind,
 		Issues: slices.Compact(issues), Run: run, Updated: at})
 	if err != nil {
-		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be written, so a restart loses it for a resume: %v\n", session, err)
+		fmt.Fprintf(s.log(), "admiral: ship %s: its build record cannot be written, so a restart loses it for a resume: %v\n", session, err)
 	}
 }
 
-func (s *Service) launchRecordOf(session string) (state.LaunchRecord, bool) {
+func (s *Service) buildRecordOf(session string) (state.BuildRecord, bool) {
 	if s.State == nil {
-		return state.LaunchRecord{}, false
+		return state.BuildRecord{}, false
 	}
 	at, ok := s.State.FirstLaunch(session)
 	if !ok {
-		return state.LaunchRecord{}, false
+		return state.BuildRecord{}, false
 	}
-	return s.State.LaunchRecord(session, at)
+	return s.State.BuildRecord(session, at)
 }
 
-// addLaunchRecordPRs records PRs GitHub confirmed for the ship; the caller does not hold mooredMu, since it writes the state file.
-func (s *Service) addLaunchRecordPRs(sess sessionhost.Session, urls []string, inherited bool) {
+// addBuildRecordPRs records PRs GitHub confirmed for the ship; the caller does not hold mooredMu, since it writes the state file.
+func (s *Service) addBuildRecordPRs(sess sessionhost.Session, urls []string, inherited bool) {
 	session := sess.Name
-	b, ok := s.launchRecordOf(session)
+	b, ok := s.buildRecordOf(session)
 	// A ship can rewrite its fleet, and another fleet's answer is not this build's.
 	if !ok || len(urls) == 0 || sess.Options["fleet"] != b.Fleet {
 		return
 	}
-	if err := s.State.AddLaunchPRs(session, b.Launched, urls, inherited, time.Now()); err != nil {
-		fmt.Fprintf(s.log(), "admiral: ship %s: its PRs cannot be written to its launch record: %v\n", session, err)
+	if err := s.State.AddBuildPRs(session, b.Launched, urls, inherited, time.Now()); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its PRs cannot be written to its build record: %v\n", session, err)
 	}
 }
 
 // sameBuild is whether next, a resume, continues the build earlier was launched on.
-func sameBuild(next, earlier state.LaunchRecord) bool {
+func sameBuild(next, earlier state.BuildRecord) bool {
 	if next.Run == "" || next.SkillKind != "commodore" || earlier.SkillKind != "commodore" ||
 		next.Fleet != earlier.Fleet || !earlier.Launched.Before(next.Launched) {
 		return false
@@ -123,7 +123,7 @@ func (s *Service) addUnlisted(ships, listed map[string]bool, records []moor.Reco
 }
 
 // stillAround is whether the record's own ship is among ships; a later ship under a reused name is not it.
-func (s *Service) stillAround(ships map[string]bool, b state.LaunchRecord) bool {
+func (s *Service) stillAround(ships map[string]bool, b state.BuildRecord) bool {
 	at, ok := s.State.FirstLaunch(b.Session)
 	return ships[b.Session] && (!ok || at.Equal(b.Launched))
 }
@@ -174,10 +174,10 @@ func (s *Service) inheritable(ships []sessionhost.Session) (map[string][]string,
 	if s.State == nil {
 		return nil, afloatShips{}
 	}
-	builds := s.State.LaunchRecords()
-	earlier := map[string][]state.LaunchRecord{}
+	builds := s.State.BuildRecords()
+	earlier := map[string][]state.BuildRecord{}
 	for _, sess := range ships {
-		next, ok := s.launchRecordOf(sess.Name)
+		next, ok := s.buildRecordOf(sess.Name)
 		if !ok || sess.PaneDead || sess.Options["fleet"] != next.Fleet {
 			continue
 		}
@@ -222,7 +222,7 @@ func (s *Service) heldElsewhere(session string, now afloatShips) map[string]bool
 	for _, r := range slices.Concat(now.records, s.moored) {
 		add(r.PRs)
 	}
-	for _, b := range s.State.LaunchRecords() {
+	for _, b := range s.State.BuildRecords() {
 		if b.Session != session && s.stillAround(now.ships, b) {
 			add(b.PRs)
 		}
@@ -259,7 +259,7 @@ func (s *Service) askInherited(ctx context.Context, gh moor.GitHub, runs []runAs
 
 // inheritedToAsk is the run's inheritable PRs this poll asks about, at most maxFreshPerPoll, the least asked first.
 func (s *Service) inheritedToAsk(run runAsk, fleet, host string, route func(host, repo string) string) []string {
-	b, _ := s.launchRecordOf(run.sess.Name)
+	b, _ := s.buildRecordOf(run.sess.Name)
 	s.mooredMu.Lock()
 	defer s.mooredMu.Unlock()
 	rs := s.runState(run.sess)
@@ -311,6 +311,6 @@ func (s *Service) join(run runAsk, answer map[string]moor.Status, now afloatShip
 		rs.poll.status = status
 	}
 	s.mooredMu.Unlock()
-	s.addLaunchRecordPRs(run.sess, slices.Sorted(maps.Keys(got)), true)
+	s.addBuildRecordPRs(run.sess, slices.Sorted(maps.Keys(got)), true)
 	return got
 }

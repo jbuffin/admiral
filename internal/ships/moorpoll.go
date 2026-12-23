@@ -200,7 +200,7 @@ func (s *Service) PollMoored(ctx context.Context) {
 				maps.Copy(with, joined)
 			}
 			added, confirmed := s.storeRun(run, with, candAnswer, candFailed)
-			s.addLaunchRecordPRs(run.sess, confirmed, false)
+			s.addBuildRecordPRs(run.sess, confirmed, false)
 			if added || len(joined) > 0 {
 				s.persistCarried(ctx, run.sess)
 			}
