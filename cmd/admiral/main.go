@@ -755,7 +755,7 @@ func serve(args []string) error {
 	routineStore := &routines.Store{Home: absDir, Now: clock.Now, AllFleets: func() []config.Fleet { return cfg.Current().Fleets }, Fleets: func(k string) (config.Fleet, bool) { return cfg.Current().Fleet(k) },
 		ResourceKnown: func(name string) bool { _, ok := cfg.Current().Resources[name]; return ok }}
 	cfg.RoutineNamer = func(fleet string) standing.RoutineNamer { return routineStore.Namer(fleet) }
-	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: sessionHost.Ready(), HostKnown: sessionHost.StationKnown,
+	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: shipService.Started(), HostKnown: sessionHost.StationKnown,
 		GitHubHosts: func(fleet string) []string {
 			c := cfg.Current()
 			if f, ok := c.Fleet(fleet); ok {
@@ -785,7 +785,7 @@ func serve(args []string) error {
 		return nil
 	}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
-		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: sessionHost.Ready(),
+		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: shipService.Started(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
 			if c, ok := supervisor.GitHubClient(fleet, host); ok {
 				return c
