@@ -203,6 +203,7 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 				return
 			}
 			r.Status, r.Reason, r.Ended, r.LostAt = state, reason, sess.PaneDead, time.Time{}
+			r.PRs = splitResources(o["prs"]) // what it carries by now
 			r.Title, r.Link = o["title"], o["link"]
 			boats := slices.Clone(r.CrewBoats)
 			for _, c := range sess.Crew {

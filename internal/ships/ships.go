@@ -970,8 +970,12 @@ func (s *Service) keep() {
 	for _, name := range s.Host.Unreadable() { // alive, only unreadable
 		live[name] = true
 	}
+	launched, err := moor.ListLaunches(s.Launcher.Home)
+	if err != nil {
+		return // which ships are lost is not known
+	}
 	kept := maps.Clone(live)
-	for _, r := range s.launchRecords() { // a ship whose session is gone keeps its place
+	for _, r := range launched { // a ship whose session is gone keeps its place
 		kept[r.Session] = true
 	}
 	s.State.Keep(kept)
@@ -982,7 +986,10 @@ func (s *Service) keep() {
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
 func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
-	launched := s.launchRecords() // before the moored records, which take a ship over before its launch record goes
+	launched, err := moor.ListLaunches(s.Launcher.Home) // before the moored records, which take a ship over before its launch record goes
+	if err != nil {
+		return
+	}
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return

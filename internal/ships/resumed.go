@@ -134,8 +134,9 @@ func (s *Service) stillAround(ships map[string]bool, b state.BuildRecord) bool {
 }
 
 type afloatShips struct {
-	ships   map[string]bool // by session
-	records []moor.Record   // the moored ones
+	ships    map[string]bool // by session
+	records  []moor.Record   // the moored ones
+	launched []moor.LaunchRecord
 }
 
 // afloat reads which ships are not over; ok is false when that cannot be told now, so nothing is taken from any ship.
@@ -172,7 +173,7 @@ func (s *Service) afloat() (afloatShips, bool) {
 		return afloatShips{}, false
 	}
 	s.addUnlisted(ships, listed, records, launched)
-	return afloatShips{ships, records}, true
+	return afloatShips{ships, records, launched}, true
 }
 
 // mayHold is whether a listed ship still holds its PRs: an anchored one does not, one that exited cleanly is about to moor.
@@ -230,6 +231,11 @@ func (s *Service) heldElsewhere(session string, now afloatShips) map[string]bool
 	s.loadMoored()
 	for _, r := range slices.Concat(now.records, s.moored) {
 		add(r.PRs)
+	}
+	for _, r := range now.launched { // a lost ship also holds what it was launched on, which no build record has
+		if r.Session != session && now.ships[r.Session] {
+			add(r.PRs)
+		}
 	}
 	for _, b := range s.State.BuildRecords() {
 		if b.Session != session && s.stillAround(now.ships, b) {

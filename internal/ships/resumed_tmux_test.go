@@ -278,6 +278,50 @@ func TestAResumedShipTakesALostShipsPROnlyOnceItIsDismissed(t *testing.T) {
 	r.wantPRs(t, second, "once the lost ship is dismissed", prSeven)
 }
 
+func TestAResumedShipLeavesAPRThatALostShipWasLaunchedOn(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.anchor(t, first)
+	onIt := r.mustLaunch(t, commodore("look at "+prSeven))
+	r.poll()
+	r.wantPRs(t, onIt, "the ship launched on the PR", prSeven)
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.s.checkLaunches(context.Background())
+	r.loseShip(t, onIt)
+
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+	r.poll()
+	r.wantPRs(t, second, "while the ship on the PR is lost")
+
+	r.dismiss(t, onIt)
+	r.poll()
+	r.wantPRs(t, second, "once that ship is dismissed", prSeven)
+}
+
+func TestALostShipKeepsItsFirstLaunchWhileTheLaunchRecordsCannotBeRead(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	sh := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.loseShip(t, sh)
+	dir := filepath.Join(r.home, "launched")
+	if err := os.Rename(dir, dir+".away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	r.s.keep()
+
+	if _, ok := r.s.State.FirstLaunch(sh.Session); !ok {
+		t.Error("the lost ship's first launch is forgotten")
+	}
+}
+
 func TestAShipOfAnotherBuildInheritsNothing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
