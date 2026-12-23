@@ -191,3 +191,57 @@ func TestServeAloneSwitchesToTheFreshBlockBeforeItStartsAnything(t *testing.T) {
 		t.Error("serve switches after station.Load, which starts children")
 	}
 }
+
+// Programs Windows has none of, so no registry PATH finds them.
+var notOnWindows = []string{"tmux", "lsof", "mdfind", "brew", "bwrap", "ps"}
+
+// Lookups of tmux, of Linux's sandbox tools and of brew, or made in a person's terminal.
+var ownPathLookups = []string{
+	"internal/cli/doctor.go",
+	"internal/probes/bwrap.go",
+	"internal/sessionhost/sessionhost_api.go:noBinary",
+	"cmd/admiral/update_brew.go",
+}
+
+// exec looks a bare name up on the server's own PATH whatever Env says, which misses a tool installed since logon.
+func TestServerToolsAreNotLookedUpOnTheProcessPath(t *testing.T) {
+	t.Parallel()
+	eachSource(t, func(path string, fset *token.FileSet, file *ast.File) {
+		for _, decl := range file.Decls {
+			function := ""
+			if f, ok := decl.(*ast.FuncDecl); ok {
+				function = f.Name.Name
+			}
+			if exempt(path, function) || slices.Contains(ownPathLookups, path) || slices.Contains(ownPathLookups, path+":"+function) {
+				continue
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				switch n := n.(type) {
+				case *ast.SelectorExpr:
+					if types.ExprString(n) == "exec.LookPath" {
+						t.Errorf("%s:%d: exec.LookPath: use childenv.Find with the child's environment", path, fset.Position(n.Pos()).Line)
+					}
+				case *ast.CallExpr:
+					arg := -1
+					switch types.ExprString(n.Fun) {
+					case "exec.Command":
+						arg = 0
+					case "exec.CommandContext":
+						arg = 1
+					}
+					if arg < 0 || arg >= len(n.Args) {
+						return true
+					}
+					lit, ok := n.Args[arg].(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						return true
+					}
+					if name := strings.Trim(lit.Value, "\"`"); !strings.ContainsAny(name, `/\`) && !slices.Contains(notOnWindows, name) {
+						t.Errorf("%s:%d: exec.Command(%q): find it with childenv.Find first", path, fset.Position(n.Pos()).Line, name)
+					}
+				}
+				return true
+			})
+		}
+	})
+}
