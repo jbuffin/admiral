@@ -833,6 +833,13 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 	}
 
+	// Unset as well as left out: a running tmux server may hold them.
+	for _, k := range sessionhost.ClaudeSessionVars {
+		if !childenv.Has(env, k) {
+			unset = append(unset, k)
+		}
+	}
+
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.
 	if req.Skill.Kind == "commodore" && req.Harness == "claude" {
@@ -1233,12 +1240,17 @@ func defaultCompactWindow(env, dock map[string]string) {
 }
 
 // shipEnv is the fleet's environment over Admiral's, minus the tmux variables
-// the pane gets from its own tmux, with $ADMIRAL_HOME/bin first on PATH (hooks
-// run `admiral`) and the tmux directory last.
+// the pane gets from its own tmux and the Claude Code session variables the
+// dock's env doesn't set, with $ADMIRAL_HOME/bin first on PATH (hooks run
+// `admiral`) and the tmux directory last.
 func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	env := map[string]string{}
 	for _, kv := range dock.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
+		k, v, ok := strings.Cut(kv, "=")
+		if !childenv.Has(dock.Env, k) && childenv.Listed(sessionhost.ClaudeSessionVars, k) {
+			continue
+		}
+		if ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
 			env[k] = v
 		}
 	}

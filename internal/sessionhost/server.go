@@ -118,16 +118,16 @@ func (s Server) run(c call) (string, error) {
 	cmd := exec.CommandContext(ctx, s.tmux, append(argv, c.args...)...)
 	// A client hands its output to the server, so a hung server holds the pipe open after the client is killed.
 	cmd.WaitDelay = cmp.Or(s.waitDelay, time.Second)
+	var drop []string
 	if !s.keepEnv {
-		for _, kv := range os.Environ() {
-			if strings.HasPrefix(kv, "TMUX=") || strings.HasPrefix(kv, "TMUX_PANE=") || (c.path != "" && strings.HasPrefix(kv, "PATH=")) {
-				continue
-			}
-			cmd.Env = append(cmd.Env, kv)
-		}
-		if c.path != "" {
-			cmd.Env = append(cmd.Env, "PATH="+c.path)
-		}
+		drop = []string{"TMUX", "TMUX_PANE"}
+	}
+	if c.path != "" {
+		drop = append(drop, "PATH")
+	}
+	cmd.Env = clientEnv(drop...)
+	if c.path != "" {
+		cmd.Env = append(cmd.Env, "PATH="+c.path)
 	}
 	if c.stdin != "" {
 		cmd.Stdin = strings.NewReader(c.stdin)
@@ -514,7 +514,12 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 		kill()
 		return fmt.Errorf("could not make the setup terminal's private tmux directory: %w", err)
 	}
-	if _, err := s.runSpawn(call{args: respawnIsolated(target, "", "", env, paneEnv, argv)}); err != nil {
+	// A server already running may hold another Claude Code session's variables.
+	var hide []string
+	for _, k := range ClaudeSessionVars {
+		hide = append(hide, "set-environment", "-r", "-t", target, k, ";")
+	}
+	if _, err := s.runSpawn(call{args: append(hide, respawnIsolated(target, "", "", env, paneEnv, argv)...)}); err != nil {
 		kill()
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
