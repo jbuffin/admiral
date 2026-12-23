@@ -120,6 +120,7 @@ func TestACopilotShipsRecordFollowsAResume(t *testing.T) {
 func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
+	r.moored(t, 1) // before the launches, so neither draws its name
 	sh, other := r.mustLaunch(t, nil), r.mustLaunch(t, nil)
 	dir := r.recordOf(t, sh).Dir
 	write := func(id string) { conversationFile(t, r.claudeTranscript(dir, id)) }
@@ -150,7 +151,6 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	write(moored)
-	r.moored(t, 1)
 	if err := moor.AppendRound(r.home, "Saltpaw", moor.Round{SessionID: moored, Fleet: "work", Transcript: r.claudeTranscript(dir, moored)}); err != nil {
 		t.Fatal(err)
 	}
