@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"syscall"
 	"unsafe"
 
@@ -32,11 +33,7 @@ func (t *Tree) adopt() (err error) {
 		}
 	}()
 	if !t.keep {
-		info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
-			BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
-		}
-		if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
-			uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+		if err := limitJob(job); err != nil {
 			return fmt.Errorf("childproc: set job object limits: %w", err)
 		}
 	}
@@ -55,6 +52,20 @@ func (t *Tree) adopt() (err error) {
 	}
 	t.handle.job = job
 	return nil
+}
+
+// limitJob makes closing the job end every process in it.
+func limitJob(job windows.Handle) error {
+	info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{
+		BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{LimitFlags: windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE},
+	}
+	// Pinned: the call takes a uintptr, which would not follow info if a growing stack moved it.
+	var pin runtime.Pinner
+	pin.Pin(&info)
+	defer pin.Unpin()
+	_, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+		uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return err
 }
 
 // Every thread of pid is resumed: exec keeps no handle to the main one, and an injected thread may be listed first.
