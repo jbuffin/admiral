@@ -1,20 +1,35 @@
-// Tests that a Windows Codex approval is logged with the command inside its pwsh wrapper.
+// Tests that a Windows Codex approval is logged with the script inside its PowerShell wrapper.
 package permlog_test
 
 import (
-	"strings"
+	"encoding/json"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/permlog"
 )
 
-// wrapped is a command as a JSON string's content, the way Codex on Windows hands it to pwsh.
-const wrapped = `\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -Command 'git status'`
+// Each command is written as Codex joins its argv into one string.
+const pwsh = `"C:\\Program Files\\PowerShell\\7\\pwsh.exe"`
 
-const unwrapped = `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git status'`
+const wrapped = pwsh + ` -Command 'git status'`
 
-func approval(actions string) string {
-	return `{"id":1,"method":"item/commandExecution/requestApproval","params":{"threadId":"th","itemId":"i1","command":"` + wrapped + `","cwd":"C:\\w"` + actions + `}}`
+func jsonString(s string) string {
+	b, _ := json.Marshal(s)
+	return string(b)
+}
+
+func approval(command, extra string) string {
+	return `{"id":1,"method":"item/commandExecution/requestApproval","params":{"threadId":"th","itemId":"i1","command":` +
+		jsonString(command) + `,"cwd":"C:\\w"` + extra + `}}`
+}
+
+func reviewed(action string) string {
+	return `{"method":"item/autoApprovalReview/completed","params":{"threadId":"th","reviewId":"r1","targetItemId":"i1",` +
+		`"review":{"status":"approved"},"action":` + action + `}}`
+}
+
+func reviewedCommand(command string) string {
+	return reviewed(`{"type":"command","command":` + jsonString(command) + `,"cwd":"C:\\w","source":"unifiedExec"}`)
 }
 
 func asked(t *testing.T, tr *permlog.CodexTracker, lines ...string) permlog.Call {
@@ -26,74 +41,65 @@ func asked(t *testing.T, tr *permlog.CodexTracker, lines ...string) permlog.Call
 	return *evs[0].Call
 }
 
-func TestAWindowsCodexApprovalLogsTheCommandInsideThePwshWrapper(t *testing.T) {
-	c := asked(t, permlog.NewCodexTrackerFor("windows"), approval(`,"commandActions":[{"type":"unknown","command":"git status"}]`))
-	if c.Command != "git status" || c.Kind != "shell" || c.Cwd != `C:\w` {
-		t.Errorf("call = %+v, want the shell command %q in C:\\w", c, "git status")
-	}
+var powershellCommands = map[string]struct{ command, script string }{
+	"pwsh":                 {wrapped, "git status"},
+	"Windows PowerShell":   {`"C:\\WINDOWS\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" -NoProfile -Command 'git status'`, "git status"},
+	"by name, any case":    {`PowerShell.EXE -nologo -noprofile -command 'git status'`, "git status"},
+	"a quote inside":       {pwsh + ` -Command "echo 'hi there'; git status"`, `echo 'hi there'; git status`},
+	"joined quoted chunks": {pwsh + ` -Command "echo 'a' "'$env:X'`, `echo 'a' $env:X`},
+	"a caret":              {pwsh + ` -Command 'git log HEAD''^'`, `git log HEAD^`},
+	"a backslash":          {pwsh + ` -Command "Get-Content C:\\w\\a \"b\""`, `Get-Content C:\w\a "b"`},
+	"several lines":        {pwsh + " -Command 'git fetch\ngit status'", "git fetch\ngit status"},
 }
 
-func TestAWindowsCodexApprovalOfSeveralCommandsLogsEachInOrder(t *testing.T) {
-	c := asked(t, permlog.NewCodexTrackerFor("windows"),
-		approval(`,"commandActions":[{"type":"unknown","command":"git fetch"},{"type":"unknown","command":"git status"}]`))
-	first, second := strings.Index(c.Command, "git fetch"), strings.Index(c.Command, "git status")
-	if first < 0 || second < first || strings.Contains(c.Command, "pwsh") {
-		t.Errorf("command = %q, want git fetch then git status without the wrapper", c.Command)
-	}
-}
-
-func TestAWindowsCodexApprovalWithNoReadableActionKeepsTheWholeCommand(t *testing.T) {
-	for name, actions := range map[string]string{
-		"missing":       ``,
-		"null":          `,"commandActions":null`,
-		"empty":         `,"commandActions":[]`,
-		"no command":    `,"commandActions":[{"type":"unknown"}]`,
-		"another shape": `,"commandActions":"git status"`,
-	} {
+func TestAWindowsCodexApprovalLogsTheScriptInsideThePowerShellWrapper(t *testing.T) {
+	for name, c := range powershellCommands {
 		t.Run(name, func(t *testing.T) {
-			if c := asked(t, permlog.NewCodexTrackerFor("windows"), approval(actions)); c.Command != unwrapped {
-				t.Errorf("command = %q, want the request's own %q", c.Command, unwrapped)
+			call := asked(t, permlog.NewCodexTrackerFor("windows"), approval(c.command, ""))
+			if call.Command != c.script || call.Kind != "shell" || call.Cwd != `C:\w` {
+				t.Errorf("call = %+v, want the shell command %q in C:\\w", call, c.script)
 			}
 		})
 	}
 }
 
-func TestAMacOrLinuxCodexApprovalStillLogsTheRequestsCommand(t *testing.T) {
-	for _, goos := range []string{"darwin", "linux"} {
-		c := asked(t, permlog.NewCodexTrackerFor(goos),
-			`{"id":1,"method":"item/commandExecution/requestApproval","params":{"itemId":"i1","command":"/bin/zsh -lc 'echo hello'","commandActions":[{"type":"unknown","command":"echo hello"}]}}`)
-		if c.Command != "/bin/zsh -lc 'echo hello'" {
-			t.Errorf("%s: command = %q, want it unchanged", goos, c.Command)
-		}
-	}
-}
-
-// The reviewer's frame carries no commandActions of its own: only the item it names does.
-func started(item string) string {
-	return `{"method":"item/started","params":{"threadId":"th","item":{"type":"commandExecution","id":"` + item + `","command":"` + wrapped +
-		`","cwd":"C:\\w","status":"inProgress","commandActions":[{"type":"unknown","command":"git status"}]}}}`
-}
-
-func reviewed(target, action string) string {
-	return `{"method":"item/autoApprovalReview/completed","params":{"threadId":"th","reviewId":"r1",` + target +
-		`"review":{"status":"approved"},"action":` + action + `}}`
-}
-
-const reviewedCommand = `{"type":"command","command":"` + wrapped + `","cwd":"C:\\w","source":"shell"}`
-
-func TestAWindowsCodexReviewLogsTheCommandOfTheItemItReviewed(t *testing.T) {
-	c := asked(t, permlog.NewCodexTrackerFor("windows"), started("i1"), reviewed(`"targetItemId":"i1",`, reviewedCommand))
-	if c.Command != "git status" {
-		t.Errorf("command = %q, want %q", c.Command, "git status")
-	}
-}
-
-func TestAWindowsCodexReviewOfAnUnseenItemKeepsTheActionsCommand(t *testing.T) {
-	for name, target := range map[string]string{"no target": `"targetItemId":null,`, "another item": `"targetItemId":"i2",`} {
+func TestAWindowsCodexReviewLogsTheScriptInsideThePowerShellWrapper(t *testing.T) {
+	for name, c := range powershellCommands {
 		t.Run(name, func(t *testing.T) {
-			c := asked(t, permlog.NewCodexTrackerFor("windows"), started("i1"), reviewed(target, reviewedCommand))
-			if c.Command != unwrapped {
-				t.Errorf("command = %q, want the action's own %q", c.Command, unwrapped)
+			if call := asked(t, permlog.NewCodexTrackerFor("windows"), reviewedCommand(c.command)); call.Command != c.script {
+				t.Errorf("command = %q, want %q", call.Command, c.script)
+			}
+		})
+	}
+}
+
+// commandActions is Codex's summary of a bash command, which leaves parts of it out.
+func TestAWindowsCodexBashCommandIsLoggedWhole(t *testing.T) {
+	const bash = `bash -lc 'npm test | tee out'`
+	c := asked(t, permlog.NewCodexTrackerFor("windows"), approval(bash, `,"commandActions":[{"type":"unknown","command":"npm test"}]`))
+	if c.Command != bash {
+		t.Errorf("command = %q, want %q", c.Command, bash)
+	}
+}
+
+func TestAWindowsCodexCommandThatIsNotOnePowerShellScriptIsLoggedWhole(t *testing.T) {
+	for name, command := range map[string]string{
+		"encoded":                pwsh + ` -EncodedCommand ZwBpAHQA`,
+		"a file":                 pwsh + ` -File deploy.ps1`,
+		"an unknown flag":        pwsh + ` -ExecutionPolicy Bypass -Command 'git status'`,
+		"after the script":       pwsh + ` -Command 'git status' extra`,
+		"no script":              pwsh + ` -Command`,
+		"an empty script":        pwsh + ` -Command ''`,
+		"no flag":                pwsh + ` 'git status'`,
+		"a broken quote":         pwsh + ` -Command 'git status`,
+		"a broken double quote":  pwsh + ` -Command "git status\"`,
+		"not as Codex quotes it": `C:\pwsh.exe -Command 'git status'`,
+		"another program":        `cmd.exe /c 'git status'`,
+		"a look-alike program":   `pwsh.cmd -Command 'git status'`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c := asked(t, permlog.NewCodexTrackerFor("windows"), approval(command, "")); c.Command != command {
+				t.Errorf("command = %q, want it unchanged", c.Command)
 			}
 		})
 	}
@@ -101,16 +107,19 @@ func TestAWindowsCodexReviewOfAnUnseenItemKeepsTheActionsCommand(t *testing.T) {
 
 // One command item can raise several execve reviews, so each keeps its own program's arguments.
 func TestAWindowsCodexReviewOfOneProgramKeepsItsArguments(t *testing.T) {
-	c := asked(t, permlog.NewCodexTrackerFor("windows"), started("i1"),
-		reviewed(`"targetItemId":"i1",`, `{"type":"execve","program":"git.exe","argv":["git","push"],"cwd":"C:\\w","source":"shell"}`))
+	c := asked(t, permlog.NewCodexTrackerFor("windows"),
+		reviewed(`{"type":"execve","program":"git.exe","argv":["git","push"],"cwd":"C:\\w","source":"shell"}`))
 	if c.Command != "git push" {
 		t.Errorf("command = %q, want %q", c.Command, "git push")
 	}
 }
 
-func TestAMacCodexReviewStillLogsTheActionsCommand(t *testing.T) {
-	c := asked(t, permlog.NewCodexTrackerFor("darwin"), started("i1"), reviewed(`"targetItemId":"i1",`, reviewedCommand))
-	if c.Command != unwrapped {
-		t.Errorf("command = %q, want it unchanged", c.Command)
+func TestAMacOrLinuxCodexCommandIsStillLoggedAsSent(t *testing.T) {
+	for _, goos := range []string{"darwin", "linux"} {
+		for _, frame := range []string{approval(wrapped, ""), reviewedCommand(wrapped)} {
+			if c := asked(t, permlog.NewCodexTrackerFor(goos), frame); c.Command != wrapped {
+				t.Errorf("%s: command = %q, want it unchanged", goos, c.Command)
+			}
+		}
 	}
 }
