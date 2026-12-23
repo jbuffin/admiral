@@ -1,6 +1,6 @@
 # 15. Outcomes are an append-only history beside tmux
 
-Status: accepted, amended by  [ADR 0025](0025-outside-events-are-quarantined.md) (`launched` gains a `trigger` field, and a trigger log sits beside the outcome log), [ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md) (outcome events for moored, woken, round and merged), [ADR 0029](0029-the-bridge-answers-simple-prompts-by-sending-the-harness-keys.md) (a `stopped` event when the engineer or AdmiralBot stops a ship) and [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md) (no retro count reads the log back), [ADR 0037](0037-a-lost-ship-is-recorded-and-resumable.md) (a lost ship gets `ended` with reason `lost`), on 2026-11-10 (the `usage` event, below) and on 2026-12-22 (`sent` on `resumed` and `woken`, below)
+Status: accepted, amended by  [ADR 0025](0025-outside-events-are-quarantined.md) (`launched` gains a `trigger` field, and a trigger log sits beside the outcome log), [ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md) (outcome events for moored, woken, round and merged), [ADR 0029](0029-the-bridge-answers-simple-prompts-by-sending-the-harness-keys.md) (a `stopped` event when the engineer or AdmiralBot stops a ship) and [ADR 0034](0034-autopilot-is-a-launch-mode-not-a-view-setting.md) (no retro count reads the log back), [ADR 0037](0037-a-lost-ship-is-recorded-and-resumable.md) (a lost ship gets `ended` with reason `lost`), on 2026-11-10 (the `usage` event, below) on 2026-12-22 (`sent` on `resumed` and `woken`, below) and on 2026-12-23 (what follows a `/clear`, below)
 
 ## Context
 
@@ -69,3 +69,7 @@ Autopilot (rung 1 is [#113](https://github.com/jbuffin/admiral/issues/113)) need
 
 - **`sent`.** A `resumed` or `woken` record written for AdmiralBot's next prompt or wake text carries `sent`: `at` (Unix ms), `start` and `end` (the byte range of AdmiralBot's words in the prompt the harness was given) and `sha256` (of that prompt up to `end`), never the text.
 - **Read back for display only.** Admiral reads these records to mark AdmiralBot's words in a ship's conversation, and decides nothing from them. A lost record means the words show as typed.
+
+## Amendment (2026-12-23)
+
+- **A `/clear` is followed by the launch record only.** A Claude ship's settings now register `SessionStart`, and its hook writes the conversation id the ship is in to `@admiral-conversation`, which only the launch record reads ([ADR 0037](0037-a-lost-ship-is-recorded-and-resumable.md)). Usage still does not follow: `@admiral-transcript` stays on the launch file, so usage after the clear goes uncounted.

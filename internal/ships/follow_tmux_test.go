@@ -120,6 +120,11 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 	dir := r.recordOf(t, sh).Dir
 	write := func(id string) { conversationFile(t, r.claudeTranscript(dir, id)) }
 	write(nextID)
+	missingFolder := func() {
+		if err := os.RemoveAll(filepath.Dir(r.claudeTranscript(dir, nextID))); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	const (
 		version7  = "01a2622a-36f0-7ac1-bbd7-7cee05503ed6"
@@ -169,6 +174,11 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		pass()
 		r.wantConversation(t, sh, nextID, c.name)
 	}
+
+	missingFolder()
+	r.inConversation(t, sh, "clear", laterID)
+	pass()
+	r.wantConversation(t, sh, nextID, "no project folder")
 }
 
 func TestAConversationWithNoTranscriptYetIsTakenOnceItIsWritten(t *testing.T) {
@@ -194,9 +204,14 @@ func TestAWorktreeShipsConversationIsLookedForInItsWorktreesProject(t *testing.T
 	if err := os.MkdirAll(filepath.Join(r.home, "worktrees", sh.Session), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	worktree, ok := launcher.WorktreeOf(r.home, sh.Session)
+	made, ok := launcher.WorktreeOf(r.home, sh.Session)
 	if !ok {
 		t.Fatal("the rig made no worktree")
+	}
+	// A worktree ship runs in the real path, which is what Claude names its project after.
+	worktree, err := filepath.EvalSymlinks(made)
+	if err != nil {
+		t.Fatal(err)
 	}
 	conversationFile(t, r.claudeTranscript(worktree, nextID))
 	conversationFile(t, r.claudeTranscript(r.recordOf(t, sh).Dir, laterID))

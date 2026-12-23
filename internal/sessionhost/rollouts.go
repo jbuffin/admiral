@@ -13,7 +13,7 @@ import (
 const RolloutsOption = Prefix + "rollouts"
 
 // ConversationOption is `<unix ns> <source> <id>`: the conversation a ship's lead harness is in now.
-const ConversationOption = Prefix + "conversation"
+const ConversationOption = Prefix + OptConversation
 
 // OptClosedCrew is a session option holding the boats closed before their ship exited, as `name:harness:path`
 // tokens in encodeList's form, so the ship's exit can still count what they used.

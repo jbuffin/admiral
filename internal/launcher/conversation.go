@@ -79,13 +79,16 @@ func newUUID() (string, error) {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
 }
 
+// IsConversationID says id is one a Claude or Copilot ship can resume.
+func IsConversationID(id string) bool { return conversationID.MatchString(id) }
+
 var conversationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 func checkResume(req Request, dock config.Harness) *Error {
 	if req.ResumeConversation == "" {
 		return nil
 	}
-	valid := conversationID.MatchString
+	valid := IsConversationID
 	switch req.Harness {
 	case "claude", "copilot":
 	case "codex": // its thread ids are version 7
@@ -96,15 +99,8 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if !valid(req.ResumeConversation) {
 		return refuse(http.StatusBadRequest, "the conversation to resume is not a session id")
 	}
-	if choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs) {
-		return refuse(http.StatusBadRequest, "the dock or the launch already chooses a session, so the conversation cannot be resumed")
-	}
-	for _, args := range [][]string{dock.Args, req.ExtraArgs} {
-		for _, a := range args {
-			if name, _, _ := strings.Cut(a, "="); name == "--fork-session" {
-				return refuse(http.StatusBadRequest, "--fork-session would give the resumed conversation a new id")
-			}
-		}
+	if why := ArgsRefusal(req.Harness, dock.Args, req.ExtraArgs); why != "" {
+		return refuse(http.StatusBadRequest, "%s", why)
 	}
 	if req.Restricted != "" || req.eventShip() || req.StartFrom != nil {
 		return refuse(http.StatusBadRequest, "a restricted, event or promoted launch works in its own checkout, so it cannot resume a conversation")
@@ -117,6 +113,21 @@ func checkResume(req Request, dock config.Harness) *Error {
 		return refuse(http.StatusBadRequest, "the conversation to resume has no usable transcript path under the dock's %s config dir", req.Harness)
 	}
 	return nil
+}
+
+// ArgsRefusal is why a dock's or a launch's arguments leave no conversation to resume, "" when they don't.
+func ArgsRefusal(harness string, dockArgs, extraArgs []string) string {
+	if choosesSession(harness, dockArgs) || choosesSession(harness, extraArgs) {
+		return "the dock or the launch already chooses a session, so the conversation cannot be resumed"
+	}
+	for _, args := range [][]string{dockArgs, extraArgs} {
+		for _, a := range args {
+			if name, _, _ := strings.Cut(a, "="); name == "--fork-session" {
+				return "--fork-session would give the resumed conversation a new id"
+			}
+		}
+	}
+	return ""
 }
 
 func noRollout() *Error {
@@ -139,10 +150,15 @@ func transcriptPath(req Request, dock config.Harness, id string) string {
 		path, _ := transcriptfs.FindCodexRollout(home, id)
 		return path
 	}
-	if req.Harness == "copilot" {
-		return filepath.Join(home, "session-state", id, "events.jsonl")
+	return ConversationPath(req.Harness, home, req.Dir, id)
+}
+
+// ConversationPath is where a Claude ship running in dir, or a Copilot ship, keeps conversation id under its config dir.
+func ConversationPath(harness, configDir, dir, id string) string {
+	if harness == "copilot" {
+		return filepath.Join(configDir, "session-state", id, "events.jsonl")
 	}
-	return filepath.Join(home, "projects", ProjectSlug(req.Dir), id+".jsonl")
+	return filepath.Join(configDir, "projects", ProjectSlug(dir), id+".jsonl")
 }
 
 // conversationAnchor names a new Claude Code or Copilot session, or the one a ship resumes, so the transcript is
