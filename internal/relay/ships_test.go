@@ -209,7 +209,8 @@ type relayed struct{ method, rest, body string }
 
 func relayedRoutes() map[string]relayed {
 	routes := map[string]relayed{
-		"usage": {http.MethodGet, "usage", ""},
+		"usage":       {http.MethodGet, "usage", ""},
+		"sandbox off": {http.MethodPost, "sandbox-off", ""},
 	}
 	for prefix, boat := range map[string]string{"": "", "boat ": "crew/lookout/"} {
 		routes[prefix+"conversation"] = relayed{http.MethodGet, boat + "conversation", ""}

@@ -1,11 +1,13 @@
 package launcher
 
 import (
+	"cmp"
 	"fmt"
 	"log"
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -22,7 +24,7 @@ var memberModel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/@\[\]-]{0,127}$`
 var modelFlag = map[string]string{"claude": "--model", "codex": "-m", "copilot": "--model"}
 
 // CheckMember refuses a member on any launch but Just launch, and a name that is no member name.
-func CheckMember(skillKind, member string) *Error {
+func CheckMember(goos, skillKind, member string) *Error {
 	switch {
 	case member == "":
 		return nil
@@ -31,7 +33,7 @@ func CheckMember(skillKind, member string) *Error {
 	case !crew.ValidName(member):
 		return refuse(http.StatusBadRequest, "crew member name %q is not a lowercase slug of at most 64 characters", member)
 	}
-	return nil
+	return deviceNameRefusal(goos, member)
 }
 
 type memberLaunch struct {
@@ -52,11 +54,21 @@ type memberAsk struct {
 	Prompt   string // the caller's
 	Model    string // the caller's own model, which a member's refuses
 	Args     []string
+	GOOS     string // the host the member runs on; empty is this host
+}
+
+// Windows can't hold a file named after a device, so a member made elsewhere has to be renamed to launch there.
+func deviceNameRefusal(goos, member string) *Error {
+	if cmp.Or(goos, runtime.GOOS) != "windows" || !crew.ReservedName(member) {
+		return nil
+	}
+	return refuse(http.StatusBadRequest, "rename this member: %q is a name Windows reserves for a device", member)
 }
 
 // resolveMember is the one path a ship and a crew boat take to become a crew member: it resolves the
 // member over the layers, picks its harness, applies the model rule and builds its prompt.
 func (l *Launcher) resolveMember(ask memberAsk) (*memberLaunch, *Error) {
+	ask.GOOS = l.GOOS
 	return resolveMember(l.Home, ask)
 }
 
@@ -71,6 +83,9 @@ func resolveMember(homeDir string, ask memberAsk) (*memberLaunch, *Error) {
 	start := ask.Explicit
 	if start == "" {
 		start = ask.Default
+	}
+	if lerr := deviceNameRefusal(ask.GOOS, ask.Name); lerr != nil {
+		return nil, lerr
 	}
 	var environ []string
 	if dock, ok := ask.Fleet.Harness(start); ok {

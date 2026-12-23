@@ -167,6 +167,9 @@ func LocalOnly(dir string) bool {
 	return !github
 }
 
+// worktreeBaseRef is the commit a worktree was cut from. Git keeps refs/worktree/ per worktree and drops it with it.
+const worktreeBaseRef = "refs/worktree/admiral-base"
+
 func (g GitWorktrees) Add(home, session, dir, tracking string) (string, error) {
 	if session == "." || !filepath.IsLocal(session) || strings.ContainsRune(session, filepath.Separator) {
 		return "", fmt.Errorf("%q is not a name a ship can have", session)
@@ -194,6 +197,8 @@ func (g GitWorktrees) Add(home, session, dir, tracking string) (string, error) {
 		}
 		return "", err
 	}
+	// What a relaunch compares .codex/ against; without it the ship is only not trusted.
+	_, _ = g.git(path, "update-ref", worktreeBaseRef, tracking)
 	// Claude's cwd is the real path.
 	real, err := filepath.EvalSymlinks(path)
 	if err != nil {

@@ -23,7 +23,7 @@
 //	FSNOTIFY_DEBUG: 11:34:23.633202319     4:IN_ATTRIB            → "/tmp/file-1"
 //	FSNOTIFY_DEBUG: 11:34:28.989728764   512:IN_DELETE            → "/tmp/file-1"
 //
-// This is github.com/fsnotify/fsnotify v1.9.0, kept here to fix a kqueue race that left a new watch silent.
+// This is github.com/fsnotify/fsnotify v1.9.0, kept here to fix kqueue races that left a new watch silent.
 package fsnotify
 
 import (
