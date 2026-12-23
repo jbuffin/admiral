@@ -24,8 +24,17 @@ func wakeLaunch(resume, stack, prompt, doc string) *moor.WakeLaunch {
 		w.WithDoc = true
 	default:
 		w.Prompt, w.WithDoc = strings.CutSuffix(prompt, "\n\n"+doc)
+		w.Prompt = withoutPRsSection(w.Prompt)
 	}
 	return w
+}
+
+// A relaunch can be long after the wake, and its rebuilt document states each PR as it is then.
+func withoutPRsSection(p string) string {
+	if i := strings.LastIndex(p, wakePRsHead); i >= 0 && strings.HasSuffix(p, wakePRsTail) {
+		return p[:i]
+	}
+	return p
 }
 
 func wakePrompt(w moor.WakeLaunch, doc string) (string, bool) {

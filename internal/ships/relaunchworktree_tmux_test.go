@@ -191,3 +191,34 @@ func wantPRLines(t *testing.T, doc string, lines ...string) {
 		}
 	}
 }
+
+// The PR list a hand wake appended is as old as the wake, so a relaunch leaves it to the rebuilt document.
+func TestARelaunchOfALostWokenShipDoesNotRepeatTheWakesPRList(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	g := r.polling()
+	g.status = map[string]moor.Status{wakePR: {State: "OPEN"}}
+	pass, _ := r.running(t)
+	r.moored(t, 0)
+	r.s.PollMoored(context.Background())
+	sh, lerr := r.s.Wake(context.Background(), "saltpaw", "WORDS-MARKER")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	argv, _ := r.started(t, 1)
+	if !strings.Contains(prompt(argv), wakePRsHead) {
+		t.Fatalf("the wake's prompt = %q, want its PR list", prompt(argv))
+	}
+	r.loses(t, pass, sh)
+	r.s.running, r.s.mooredPolls = nil, nil
+	g.mu.Lock()
+	g.status = map[string]moor.Status{wakePR: {State: "MERGED"}}
+	g.mu.Unlock()
+
+	argv, _ = r.mustRelaunch(t, sh.Session, 2)
+
+	got := prompt(argv)
+	if !strings.Contains(got, "WORDS-MARKER") || strings.Contains(got, "## Your pull requests") || strings.Contains(got, "still open") {
+		t.Errorf("prompt = %q, want the words the wake sent and no PR list", got)
+	}
+}
