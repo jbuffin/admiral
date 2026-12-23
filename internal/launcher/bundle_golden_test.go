@@ -17,7 +17,7 @@ import (
 func ruledSettings(t *testing.T, goos, home string) string {
 	t.Helper()
 	dir := t.TempDir()
-	l := &Launcher{Home: home, goos: goos, Config: func() *config.Config { return &config.Config{} }}
+	l := &Launcher{Home: home, GOOS: goos, Config: func() *config.Config { return &config.Config{} }}
 	if err := l.AllowRules().Add("work", allowrules.Rule{Harness: "claude", Repo: RepoKey(dir), Rule: "Bash(make check)"}); err != nil {
 		t.Fatal(err)
 	}

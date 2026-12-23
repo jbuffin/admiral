@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 func Config(args []string, std IO) error {
@@ -20,7 +21,7 @@ func Config(args []string, std IO) error {
 	}
 	switch args[0] {
 	case "show":
-		data, err := os.ReadFile(filepath.Join(dir, config.FileName))
+		data, err := savefile.ReadFile(filepath.Join(dir, config.FileName))
 		if err != nil {
 			return err
 		}
@@ -69,7 +70,7 @@ func configEdit(dir string, std IO) error {
 		_ = os.RemoveAll(tmp)
 		return fmt.Errorf("the editor failed: %w", err)
 	}
-	edited, err := os.ReadFile(path)
+	edited, err := savefile.ReadFile(path)
 	if err != nil {
 		return err
 	}

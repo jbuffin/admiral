@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -68,12 +69,26 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	undo := s.markStopAnswered(r.Context(), target{pane: sessionhost.PaneID(sess.PaneID), needsYou: true}, "", viaOf(r))
+	fields := map[string]any{"live": true}
+	var sent *conversation.Sent
+	if words := strings.TrimSpace(body.Text); viaOf(r) != "" {
+		held := conversation.NewSent(words, 0, len(words))
+		sent = &held
+		s.holdBotSend(session, held)
+	}
 	_, typed, err := s.TypeResume(session, body.Text)
-	if !typed {
-		undo()
+	var written func(error)
+	if sent != nil {
+		fields["sent"] = sent
+		written = func(error) { s.dropBotSend(session, *sent) }
 	}
 	if typed {
-		s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, viaOf(r))}, nil)
+		s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(fields, viaOf(r))}, written)
+	} else {
+		undo()
+		if sent != nil {
+			s.dropBotSend(session, *sent)
+		}
 	}
 	switch {
 	case err != nil && !typed:

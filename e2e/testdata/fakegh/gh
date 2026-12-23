@@ -12,7 +12,7 @@
 #                NAME=value lines; a variable that was not set has no line
 #   cwd          the working directory the call ran in
 #
-# It answers fifteen kinds of call and nothing else (anything else exits 2):
+# It answers fourteen kinds of call and nothing else (anything else exits 2):
 #
 #   gh --version
 #
@@ -28,16 +28,6 @@
 #     prints that file on stderr, or with $FAKEGH_DIR/pr_view.sleep sleeps that
 #     many seconds first (it execs sleep, so a killed gh dies at once). With no
 #     pr_view.json it is not found: stderr says so, exit 1. --json is required.
-#
-#   gh pr view URL --json state,headRefName
-#     the moor check's lookup of one pull request by its URL (a first argument
-#     that starts with https://). Prints {"state":"<STATE>"} from the file
-#     $FAKEGH_DIR/pr_state/<URL with every / and : turned into _> (its content
-#     is OPEN, CLOSED or MERGED), plus "headRefName" when --json asks for it, from
-#     $FAKEGH_DIR/pr_head/<same key> ("" without the file). With $FAKEGH_DIR/pr_state.fail it exits 1 and
-#     prints that file on stderr. A URL with no file is one GitHub cannot
-#     confirm: stderr says so, exit 1. A pr view with no URL is the guard's
-#     lookup above.
 #
 #   gh repo clone [--] REPO DIR
 #     REPO is OWNER/REPO (host github.com) or HOST/OWNER/REPO. Makes DIR a git
@@ -150,14 +140,15 @@
 #     single-PR detail query from pr_detail/KEY, whose nodes may carry `id`s (the
 #     PR's and each review author's).
 #
-#   gh api graphql ...   (the moor poll's batched pull request query)
+#   gh api graphql ...   (the batched pull request query of the moor poll and the moor check)
 #     Taken when an argument holds `pullRequest(number:`, before the search
 #     match below. It reads each `ALIAS: repository(owner: "O", name: "N")
 #     { pullRequest(number: 7)` out of the query (literal values) and answers
 #     every alias as GitHub does, under data. The PR is
-#     https://HOST/O/N/pull/7 (HOST from --hostname, else github.com), keyed
-#     like pr_state below. Its files, each holding one word:
+#     https://HOST/O/N/pull/7 (HOST from --hostname, else github.com), and its
+#     KEY is that URL with every / and : turned into _. Its files, each holding one word:
 #       pr_state/KEY      state: OPEN, CLOSED or MERGED. No file: NOT_FOUND.
+#       pr_head/KEY       headRefName, unless pr_events has one (none: left out)
 #       pr_review/KEY     reviewDecision (none: null)
 #       pr_checks/KEY     statusCheckRollup.state (none: null)
 #       pr_mergeable/KEY  mergeable (none: UNKNOWN)
@@ -345,33 +336,16 @@ pr)
 	fi
 	[ "$2" = view ] || { echo "fakegh: unsupported: gh $*" >&2; exit 2; }
 	shift 2
-	json= prurl=
+	json=
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--json) json=$2; shift 2 ;;
 		-R|--repo) shift 2 ;;
 		-*) echo "fakegh: unsupported argument to gh pr view: $1" >&2; exit 2 ;;
-		https://*) prurl=$1; shift ;;
 		*) shift ;;
 		esac
 	done
 	[ -n "$json" ] || { echo "fakegh: gh pr view needs --json" >&2; exit 2; }
-	if [ -n "$prurl" ]; then
-		if [ -e "$FAKEGH_DIR/pr_state.fail" ]; then
-			cat "$FAKEGH_DIR/pr_state.fail" >&2
-			exit 1
-		fi
-		skey=$(printf '%s' "$prurl" | tr '/:' '__')
-		stfile="$FAKEGH_DIR/pr_state/$skey"
-		if [ -s "$stfile" ]; then
-			head=
-			case ",$json," in *,headRefName,*) head=",\"headRefName\":\"$(cat "$FAKEGH_DIR/pr_head/$skey" 2>/dev/null)\"" ;; esac
-			printf '{"state":"%s"%s}\n' "$(cat "$stfile")" "$head"
-			exit 0
-		fi
-		echo "fakegh: no canned state for $prurl" >&2
-		exit 1
-	fi
 	[ -s "$FAKEGH_DIR/pr_view.sleep" ] && exec sleep "$(cat "$FAKEGH_DIR/pr_view.sleep")"
 	if [ -e "$FAKEGH_DIR/pr_view.fail" ]; then
 		cat "$FAKEGH_DIR/pr_view.fail" >&2
@@ -697,6 +671,10 @@ EOF3
 					esac
 					extra="$extra,\"mergeStateStatus\":\"$ms\""
 					;;
+				esac
+				case "$extra" in
+				*'"headRefName"'*) ;;
+				*) [ -s "$FAKEGH_DIR/pr_head/$key" ] && extra="$extra,\"headRefName\":\"$(cat "$FAKEGH_DIR/pr_head/$key")\"" ;;
 				esac
 				case "$extra" in
 				*'"headRefOid"'*) ;;

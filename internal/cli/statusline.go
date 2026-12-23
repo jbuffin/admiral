@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -238,7 +239,7 @@ func engineerStatusline(env statuslineEnv) string {
 		files = append(files, settingsFile{filepath.Join(userDir, "settings.json"), false})
 	}
 	for _, f := range files {
-		b, err := os.ReadFile(f.path)
+		b, err := savefile.ReadFile(f.path)
 		if err != nil {
 			continue
 		}

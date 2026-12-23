@@ -599,6 +599,8 @@ func TestStateFile(t *testing.T) {
 		t.Errorf("state.json last_dirs = %v, want work/claude → %s and work/codex → %s", dirs, a.Dir, b.Dir)
 	}
 
+	until(t, "state.json holding the position of "+b.Session, func() bool { return hasPosition(t, w.home, b.Session) })
+
 	w.in.Stop()
 	w.mustTmux("kill-session", "-t", b.Session)
 	w.restart()
@@ -606,6 +608,8 @@ func TestStateFile(t *testing.T) {
 	if p := list[0].Position; list[0].Name != a.Name || p == nil || p.X != 0.25 || p.Y != 0.75 {
 		t.Errorf("after restart ship = %+v, want %s at (0.25, 0.75)", list[0], a.Name)
 	}
+	// Ships are listed before Admiral drops gone positions; a session recreated in that gap keeps its own.
+	until(t, "state.json dropping the position of "+b.Session, func() bool { return !hasPosition(t, w.home, b.Session) })
 	w.mustTmux("new-session", "-d", "-s", b.Session, "sleep", "3600")
 	for _, kv := range [][2]string{{"@admiral-name", b.Name}, {"@admiral-fleet", "work"}, {"@admiral-harness", "codex"}} {
 		w.mustTmux("set-option", "-t", b.Session, kv[0], kv[1])
