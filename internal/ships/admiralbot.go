@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
@@ -32,6 +33,15 @@ const (
 	botMessageReply = "\n" + `Reply with: admiral message admiralbot "<your reply>"`
 )
 
+// CutMessage takes off what a delivered AdmiralBot message is typed with; ok is false for text not typed that way.
+func CutMessage(typed string) (words string, ok bool) {
+	words, ok = strings.CutPrefix(typed, botMessageLead)
+	if ok {
+		words = strings.TrimSuffix(words, botMessageReply)
+	}
+	return words, ok
+}
+
 func (s *Service) messageTime() time.Time {
 	if s.messageNow != nil {
 		return s.messageNow()
@@ -47,7 +57,8 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		KnownClosed []string `json:"known_closed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
@@ -66,6 +77,11 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste))
 		return
 	}
+	// checked now and not at delivery, when AdmiralBot isn't there to correct or confirm
+	unchecked, refused := s.staleText(w, r, text, body.KnownClosed)
+	if refused {
+		return
+	}
 	msg, fleet, status, why := s.addMessage(r, r.PathValue("session"), text)
 	if status != http.StatusOK {
 		writeError(w, status, why)
@@ -77,7 +93,7 @@ func (s *Service) serveAdmiralBotMessage(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "the message could not be put in the chat, so it is not sent: "+err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": msg.ID})
+	writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"ok": true, "id": msg.ID}, unchecked))
 }
 
 // addMessage holds the ship's lock, so a ship that ends meanwhile refuses the message or leaves it undelivered.

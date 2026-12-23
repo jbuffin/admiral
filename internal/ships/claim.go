@@ -254,10 +254,10 @@ func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *laun
 	if lerr := checkScout(req); lerr != nil {
 		return Ship{}, lerr
 	}
-	if lerr := launcher.CheckMember(req.Skill.Kind, req.Member); lerr != nil {
+	if lerr := launcher.CheckMember(s.Launcher.GOOS, req.Skill.Kind, req.Member); lerr != nil {
 		return Ship{}, lerr
 	}
-	if lerr := launcher.CheckPins(req.Skill.Kind, req.Crew); lerr != nil {
+	if lerr := launcher.CheckPins(s.Launcher.GOOS, req.Skill.Kind, req.Crew); lerr != nil {
 		return Ship{}, lerr
 	}
 	// The wait holds no lock and no reservation, and comes before admit so the cap counts real ships.
@@ -330,6 +330,8 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	var sent struct {
 		launcher.Request
 		LaunchingFleet string `json:"launching_fleet"`
+		// read here too, so a held launch never saves it
+		KnownClosed []string `json:"known_closed"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20))
 	if err := dec.Decode(&sent); err != nil {
@@ -371,7 +373,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 		req.LaunchingStation, req.LaunchingFleet = station, sent.LaunchingFleet
 	}
 	if !req.AutoMerge {
-		s.launchRequest(w, r, req)
+		s.launchRequest(w, r, req, sent.KnownClosed)
 		return
 	}
 	if req.Drafting || req.Scout {
@@ -384,20 +386,30 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	}
 	// A station checks its merge token before a fleet launch, and before any other launch it marks as checked; an older one doesn't.
 	if station != "" && (r.URL.Query().Has(launcher.FleetLaunchQuery) || r.URL.Query().Has(launcher.MergeCheckedQuery)) {
-		s.launchRequest(w, r, req)
+		s.launchRequest(w, r, req, sent.KnownClosed)
 		return
 	}
 	// AdmiralBot's request turns it on for its fleet's launch as for a campaign's; anyone else needs the merge token, as it alone merges
 	if _, ok := actor.FleetOf(r.Context()); ok {
-		s.launchRequest(w, r, req)
+		s.launchRequest(w, r, req, sent.KnownClosed)
 		return
 	}
-	s.mergeGuarded(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.launchRequest(w, r, req) })).ServeHTTP(w, r)
+	s.mergeGuarded(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.launchRequest(w, r, req, sent.KnownClosed) })).ServeHTTP(w, r)
 }
 
-func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req launcher.Request) {
+func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req launcher.Request, knownClosed []string) {
 	req.Via = viaOf(r)
 	req.OnInstruction = req.Via == actor.Via
+	var unchecked []uncheckedURL
+	// an order launch carries its source's item, not text AdmiralBot wrote
+	if req.OnInstruction && req.Source == "" {
+		refused, un := s.closedRefusal(r.Context(), launchWording, req.Fleet, append([]string{req.Text}, req.Issues...), knownClosed)
+		if refused != nil {
+			writeRefusal(w, r, refused)
+			return
+		}
+		unchecked = un
+	}
 	got, lerr := s.Launch(r.Context(), req)
 	if lerr != nil {
 		writeRefusal(w, r, lerr)
@@ -412,7 +424,7 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 			log.Printf("ships: launch line for %s: %v", got.Session, err)
 		}
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
+	writeJSON(w, http.StatusCreated, withUnchecked(map[string]any{"ship": got}, unchecked))
 }
 
 // launchKind is what a chat launch's line calls the ship: scout, quick_ship, commodore, or the skill's name.

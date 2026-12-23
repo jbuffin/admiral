@@ -283,6 +283,14 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 	var kind HandleKind
 	closes := false
 	switch typ {
+	case "exit_plan_mode.requested", "auto_mode_switch.requested", "auto_mode_recovery_consent.requested",
+		"session_limits_exhausted.requested", "sampling.requested":
+		r.dialogEvent(raw, true)
+		return
+	case "exit_plan_mode.completed", "auto_mode_switch.completed", "auto_mode_recovery_consent.completed",
+		"session_limits_exhausted.completed", "sampling.completed":
+		r.dialogEvent(raw, false)
+		return
 	case "elicitation.requested":
 		kind = HandleElicitation
 	case "permission.requested":
@@ -334,6 +342,7 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 	// An absent mode is a form; a URL is opened, not answered.
 	if kind == HandleElicitation && d.Mode != "" && d.Mode != "form" {
+		r.dialog(d.RequestID, true)
 		return
 	}
 	if len(r.handles) >= maxPending {
@@ -354,6 +363,9 @@ func (r *ServerReader) openHandle(kind HandleKind, d promptData) {
 
 func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
 	r.handlesMoved = true
+	if _, ok := r.dialogs[d.RequestID]; ok {
+		r.dialog(d.RequestID, false)
+	}
 	if h, ok := r.handles[d.RequestID]; ok {
 		// Only a prompt that was open can have been answered in the terminal: a completion for one never seen settles nothing here.
 		if kind == HandlePermission && !r.unjudged {
@@ -384,6 +396,34 @@ func (r *ServerReader) dropHandles() {
 	r.handlesMoved = true
 	clear(r.handles)
 	clear(r.handleCalls)
+	clear(r.dialogs)
+}
+
+// dialog records a prompt Admiral has no way to answer. A closed one is kept, so an older pending list cannot reopen it.
+func (r *ServerReader) dialog(requestID string, open bool) {
+	if r.dialogs == nil || len(r.dialogs) >= maxPending {
+		r.dialogs = map[string]bool{}
+	}
+	r.dialogs[requestID] = open
+}
+
+func (r *ServerReader) dialogEvent(raw json.RawMessage, open bool) {
+	var d promptData
+	if json.Unmarshal(raw, &d) == nil && d.RequestID != "" {
+		r.dialog(d.RequestID, open)
+	}
+}
+
+// PromptOpen is whether any prompt is open in the terminal, whether or not Admiral could answer it.
+func (r *ServerReader) PromptOpen() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, open := range r.dialogs {
+		if open {
+			return true
+		}
+	}
+	return len(r.handles) > 0
 }
 
 type pendingPrompt struct {
@@ -397,12 +437,18 @@ func (r *ServerReader) recovered(result json.RawMessage) {
 		Elicitations []pendingPrompt `json:"pendingElicitationRequests"`
 		UserInputs   []pendingPrompt `json:"pendingUserInputRequests"`
 		Permissions  []pendingPrompt `json:"items"`
+		Plans        []pendingPrompt `json:"pendingExitPlanModeRequests"`
 	}
 	if json.Unmarshal(result, &res) != nil {
 		return
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	for _, p := range res.Plans {
+		if _, seen := r.dialogs[p.RequestID]; !seen && p.RequestID != "" {
+			r.dialog(p.RequestID, true)
+		}
+	}
 	for kind, list := range map[HandleKind][]pendingPrompt{
 		HandleElicitation: res.Elicitations, HandleUserInput: res.UserInputs, HandlePermission: res.Permissions,
 	} {

@@ -29,6 +29,7 @@ type ServerReader struct {
 	conn        *uiConn                 // set only while a connection that passed its ownership check is up
 	unjudged    bool                    // nobody can tell whose the latest connection is, so its prompts stay hidden
 	handles     map[string]AnswerHandle // by requestId
+	dialogs     map[string]bool         // prompts with no handle, by request id; false once closed
 	handleCalls map[string]string       // toolCallId -> requestId
 	ends        map[string]HandleEnd    // by requestId
 	endCalls    map[string]string
