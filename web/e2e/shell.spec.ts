@@ -1737,7 +1737,8 @@ test('ships lost with their tmux server show as Lost with an Inbox entry, Resume
   await expect(group(page, 'Lost')).toContainText(gone.name);
 
   const peek = page.getByRole('region', { name: 'Peek' });
-  await nav(page, 'Inbox').tap();
+  // Two lost ships count once toward the attention count, which the link's name carries.
+  await nav(page, 'Inbox 1').tap();
   await page.getByRole('main').getByRole('link', { name: '2 ships were lost' }).tap();
   await peek.getByRole('button', { name: 'Resume all' }).tap();
   await page.getByRole('main').getByRole('link', { name: '1 ship was lost' }).tap();
