@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -747,6 +748,31 @@ func (r *wakeRig) wantRunningPastTwoPasses(t *testing.T, sh Ship, pass func()) {
 	if got := r.endings(t, sh.Session); !slices.Equal(got, lostThenResumeFailed) {
 		t.Errorf("ended reasons = %v, want %v", got, lostThenResumeFailed)
 	}
+}
+
+// A pane split off a failed Resume's keeps its session, and so the ship's name, after that pane is killed.
+func TestARelaunchClosesAFailedResumesSessionThatASplitPaneKeepsAlive(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	var stuck atomic.Bool
+	stuck.Store(true)
+	t.Cleanup(func() { stuck.Store(false) })
+	r.s.Host = unkillableHost{r.s.Host, &stuck}
+	pass, _ := r.running(t)
+	sh := r.failedResumeLeftOpen(t, pass)
+	out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "split-window", "-d", "-t", sh.Session, "sleep 600").CombinedOutput()
+	if err != nil {
+		t.Fatalf("split-window: %v: %s", err, out)
+	}
+	pass()
+	if err := os.Remove(filepath.Join(r.rec, "exit")); err != nil {
+		t.Fatal(err)
+	}
+	stuck.Store(false)
+
+	r.mustRelaunch(t, sh.Session, 3)
+
+	r.wantRunningPastTwoPasses(t, sh, pass)
 }
 
 func TestARelaunchClosesAFailedResumesSessionFirstOrIsRefused(t *testing.T) {
