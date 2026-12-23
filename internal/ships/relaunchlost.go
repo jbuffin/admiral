@@ -49,7 +49,7 @@ func cannotRelaunch(session, why string) *launcher.Error {
 func orderUnread(lerr *launcher.Error) *launcher.Error {
 	out := *lerr
 	out.Status = http.StatusConflict
-	out.Msg = "the ship's order cannot be read: " + lerr.Msg + ". Dismiss the ship if the order is gone"
+	out.Msg = "the ship's order cannot be read: " + lerr.Msg + ". Try again once the source has loaded, or Dismiss the ship if the order is gone"
 	return &out
 }
 
