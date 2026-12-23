@@ -22,9 +22,23 @@ A folder in `$ADMIRAL_HOME/plugins/<name>/` holding a `plugin.json`:
 | --- | --- |
 | `name` | Must equal the folder name: letters, digits, `-` and `_`. A plugin whose manifest name differs is listed as invalid and cannot be added as a source. |
 | `description` | One line, shown in the Add source dialog. |
-| `command` | A command with no `/` is looked up on Admiral's `PATH` (`python3`, `node`). One with a `/` is a path relative to the plugin folder (`./run.sh`). There is no shell. |
+| `command` | A bare name is looked up on Admiral's `PATH` (`python3`, `node`), with `PATHEXT` on Windows. One with a `/` (or, on Windows, a `\`, written `\\` in JSON) is a path relative to the plugin folder (`./run.sh`). On Windows, a drive with no folder after it (`C:run.exe`) is refused: write the full path. There is no shell. |
 | `args` | Passed to the command as they are. The working directory is the plugin folder, so `plugin.py` means `plugins/<name>/plugin.py`. |
+| `windows` | Optional. `{"command", "args"}`, used instead of the two fields above on Windows and ignored elsewhere. It replaces both: without `args`, the command gets none. On Windows, a block with no `command`, or a wrongly typed one, makes the plugin invalid; Mac and Linux don't check the block. Without the block, Windows runs `command` and `args`. |
 | `icon` | Optional. A `.svg` or `.png` file name in the plugin folder. Admiral serves it at `/api/plugins/<name>/icon`. A name with a path in it is invalid. |
+
+A script is not run by itself on Windows: name its interpreter in `command` and the script in `args`, `pwsh` for a `.ps1` and `bash` for a `.sh`.
+
+```json
+{
+  "name": "board",
+  "command": "bash",
+  "args": ["plugin.sh"],
+  "windows": { "command": "pwsh", "args": ["-NoProfile", "-File", "plugin.ps1"] }
+}
+```
+
+`-NoProfile` keeps a PowerShell profile from printing on the plugin's stdout. A `.cmd` or `.bat` command runs through `cmd.exe`, which reads its arguments too: characters such as `&`, `|` and `%` in them can change what runs.
 
 `GET /api/plugins` lists every folder: `[{name, description, icon_url, valid, error}]`. A broken manifest shows `valid: false` and an `error` saying why.
 
