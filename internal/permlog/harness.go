@@ -82,12 +82,20 @@ func CopilotEvent(typ, at string, data json.RawMessage) (Event, bool) {
 					Cwd string `json:"workingDirectory"`
 				} `json:"commandSegments"`
 			} `json:"permissionRequest"`
+			Prompt json.RawMessage `json:"promptRequest"`
 		}
 		if json.Unmarshal(data, &d) != nil || d.RequestID == "" || d.Req.Kind == "" {
 			return Event{}, false
 		}
 		r := d.Req
 		c := Call{Tool: r.Kind, Kind: r.Kind, Command: r.FullCommand, Paths: r.Paths, URLs: r.URLs}
+		var prompt struct {
+			Kind string `json:"kind"`
+		}
+		// An odd promptRequest must not lose the ask.
+		if json.Unmarshal(d.Prompt, &prompt) == nil {
+			c.PromptKind = prompt.Kind
+		}
 		for _, cmd := range r.Commands {
 			c.Identifiers = append(c.Identifiers, cmd.Identifier)
 		}

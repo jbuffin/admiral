@@ -214,6 +214,11 @@ func TestWritesReachOnlyTheWorktreeAndAdmiralsReportAndInbox(t *testing.T) {
 	}
 }
 
+func TestACodexPowerShellWrapperByPathIsNotCalledSeveralCommands(t *testing.T) {
+	p := codex("a", "1", `"C:\Program Files\PowerShell\7\pwsh.exe" -Command 'git log'`)
+	refusedFor(t, p, "never list ("+NeverInterpreter+")")
+}
+
 func TestAWholeToolRuleIsNeverProposed(t *testing.T) {
 	for _, p := range []Prompt{claude("a", "1", "Bash", ""), claude("a", "2", "Edit", "**")} {
 		if got, refused := Candidates([]Prompt{p}, nil, home); len(got) != 0 || len(refused) != 1 {

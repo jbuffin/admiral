@@ -2,7 +2,10 @@ package allowrules
 
 // The Claude rule spellings, every-file globs and script suffixes refused on every platform.
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestADriveWithAColonAfterTwoSlashesIsRefusedAsNeverMatching(t *testing.T) {
 	for tool, content := range map[string]string{
@@ -41,10 +44,28 @@ func TestARuleThatNeverMatchesKeepsItsNeverListReason(t *testing.T) {
 }
 
 func TestEveryFileSpelledAnotherWayIsRefused(t *testing.T) {
-	for _, content := range []string{".//**", ".//*", "**/*", "./**/*"} {
+	for _, content := range []string{".//**", ".//*", "**/*", "./**/*", "***", "?*", "**/?*", "** "} {
 		t.Run(content, func(t *testing.T) {
 			refusedFor(t, claude("a", "1", "Edit", content), "it would allow every file")
 		})
+	}
+}
+
+// A glob that skips the top-level files is not said to allow every file.
+func TestAGlobThatSkipsTopLevelFilesIsSaidToNameNothing(t *testing.T) {
+	for _, content := range []string{"*/*", "*/**"} {
+		t.Run(content, func(t *testing.T) {
+			refusedFor(t, claude("a", "1", "Edit", content), "it names no file or folder")
+		})
+	}
+}
+
+func TestAColonDriveRefusalNamesTheRulesOwnDrive(t *testing.T) {
+	for content, want := range map[string]string{"//C:/work/notes.md": "//c/", "//D:/work/notes.md": "//d/"} {
+		_, refused := Candidates([]Prompt{claude("a", "1", "Edit", content)}, nil, home)
+		if len(refused) != 1 || !strings.Contains(strings.ToLower(refused[0].Reason), want) {
+			t.Errorf("%s: refusals %+v, want one naming %s", content, refused, want)
+		}
 	}
 }
 

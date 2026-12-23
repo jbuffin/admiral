@@ -90,9 +90,10 @@ var neverList = slices.Concat(
 	// PowerShell cmdlets with their default aliases, and Windows programs, judged on every platform.
 	nv(NeverDelete, "remove-item", "del", "erase", "rd", "ri"),
 	nv(NeverNetwork, "invoke-webrequest", "iwr", "invoke-restmethod", "irm", "certutil", "bitsadmin", "winget"),
-	nv(NeverInterpreter, "invoke-expression", "iex", "start-process", "saps", "start", "cmd", "wsl"),
-	nv(NeverOutside, "set-content", "sc", "robocopy"),
-	nv(NeverSecret, "cmdkey"),
+	nv(NeverInterpreter, "invoke-expression", "iex", "invoke-command", "icm", "start-process", "saps", "start", "cmd", "wsl"),
+	nv(NeverOutside, "set-content", "sc", "robocopy", "copy-item", "cpi", "copy", "move-item", "mi", "move",
+		"rename-item", "rni", "new-item", "ni", "out-file", "add-content", "clear-content"),
+	nv(NeverSecret, "cmdkey", "get-content", "gc", "select-string", "sls"),
 	nv(NeverWiring, "set-executionpolicy", "reg", "schtasks", "icacls"),
 )
 
@@ -157,6 +158,14 @@ func refuseShell(r shellRule, at place) string {
 	for _, w := range r.words[1:] {
 		if why := refusePathWord(w, at); why != "" {
 			return why
+		}
+		if !strings.ContainsAny(w, `/\`) {
+			continue
+		}
+		for _, s := range otherSpellings(w) {
+			if why := refusePathWord(s, at); why != "" {
+				return why
+			}
 		}
 	}
 	return ""
@@ -294,8 +303,22 @@ func admiralPath(p string, at place) admiralPlace {
 	if err != nil {
 		return admiralOther
 	}
-	head, tail := splitGlob(p)
+	got := placeOf(p, "*?[", home, at)
+	// A [ may be a folder's own name, a junction included, so the path is also read without it as a glob.
+	if got != admiralOther && strings.Contains(p, "[") {
+		got = max(got, placeOf(p, "*?", home, at))
+	}
+	return got
+}
+
+// placeOf is admiralPath for one reading of p: globs are the characters that make a segment a glob.
+func placeOf(p, globs, home string, at place) admiralPlace {
+	head, tail := splitGlob(p, globs)
 	if tail != "" {
+		// A UNC glob is refused before anything on the share is opened.
+		if len(filepath.VolumeName(p)) > 2 {
+			return admiralOther
+		}
 		// A glob above the home can match into it.
 		if over, err := pathid.Inside(home, head); err != nil || over {
 			return admiralOther
@@ -381,15 +404,25 @@ func refusePath(rel, abs string, at place) string {
 		return "Claude Code never matches a backslash in a relative rule: write it with /"
 	}
 	if everyFile(slashed) {
+		parts := strings.Split(slashed, "/")
+		// Only "**" reaches the top-level files from above the last part.
+		if slices.ContainsFunc(parts[:len(parts)-1], func(seg string) bool { return seg != "" && seg != "." && seg != "**" }) {
+			return "it names no file or folder"
+		}
 		return "it would allow every file"
+	}
+	if respelled(rel) {
+		return refusedSpelling + rel
 	}
 	return ""
 }
 
+const refusedSpelling = "Windows may open a part of it under another name: "
+
 // everyFile is whether a relative glob names no folder or file, so it matches them all.
 func everyFile(slashed string) bool {
 	return !slices.ContainsFunc(strings.Split(slashed, "/"), func(seg string) bool {
-		return seg != "" && seg != "." && seg != "*" && seg != "**"
+		return seg != "." && strings.Trim(seg, "*? ") != ""
 	})
 }
 
