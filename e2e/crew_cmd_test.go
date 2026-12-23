@@ -179,6 +179,11 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 		if mate.env["ADMIRAL_CREW_DIR"] != crewDir {
 			t.Errorf("mate ADMIRAL_CREW_DIR = %q, want the ship's fleet crew directory %s", mate.env["ADMIRAL_CREW_DIR"], crewDir)
 		}
+		for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"} {
+			if v, ok := mate.env[k]; ok {
+				t.Errorf("mate has %s=%q: a teammate must not inherit a Claude Code session's variables", k, v)
+			}
+		}
 		if _, ok := mate.env["FAKE_CALLER_ONLY"]; ok {
 			t.Errorf("mate has FAKE_CALLER_ONLY: a teammate must not inherit the caller's environment")
 		}

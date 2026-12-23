@@ -4,6 +4,7 @@ package launcher
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -63,14 +64,17 @@ func (p *pinRig) shipAndBoat(t *testing.T) (ship, boat map[string]string) {
 
 func TestShipAndCrewBoatGetNoClaudeSessionVarsFromAdmiralsEnvironment(t *testing.T) {
 	clearClaudeSessionVars(t)
+	p := newPinRig(t, nil)
+	p.ship(t) // starts the server while the environment is clean, so only the launch can carry what is set below
+	setClaudeSessionVars(t, "admiral-env")
 	t.Setenv("ENGINEER_VAR", "engineer-says")
 	t.Setenv("CLAUDE_CODE_AUTO_COMPACT_WINDOW", "123456")
-	p := newPinRig(t, nil)
-	p.ship(t) // starts the server while the environment is clean, so only the launch can leak below
-	setClaudeSessionVars(t, "admiral-env")
 
 	ship, boat := p.shipAndBoat(t)
 
+	if ship["ADMIRAL_SHIP"] == "" || !strings.HasPrefix(ship["PATH"], filepath.Join(p.l.Home, "bin")+string(os.PathListSeparator)) {
+		t.Errorf("the ship got ADMIRAL_SHIP=%q PATH=%q, want the launch's own", ship["ADMIRAL_SHIP"], ship["PATH"])
+	}
 	for pane, env := range map[string]map[string]string{"ship": ship, "crew boat": boat} {
 		wantNoClaudeSessionVars(t, pane, env)
 		for k, want := range map[string]string{"ENGINEER_VAR": "engineer-says", "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "123456"} {
@@ -119,13 +123,30 @@ func TestFleetChatGetsNoClaudeSessionVars(t *testing.T) {
 
 			_, dump := c.start(t)
 
-			env := map[string]string{}
-			for _, line := range strings.Split(dump, "\n") {
-				if k, v, ok := strings.Cut(line, "="); ok {
-					env[k] = v
-				}
-			}
-			wantNoClaudeSessionVars(t, "fleet chat", env)
+			wantNoClaudeSessionVars(t, "fleet chat", envOfDump(dump))
 		})
 	}
+}
+
+func TestASessionVarTheDockSetsReachesTheFleetChat(t *testing.T) {
+	clearClaudeSessionVars(t)
+	c := newChatRun(t)
+	setClaudeSessionVars(t, "admiral-env")
+	c.l.Config().Fleets[0].Harnesses[0].Env = map[string]string{"CLAUDE_CODE_CHILD_SESSION": "dock-says"}
+
+	_, dump := c.start(t)
+
+	if got := envOfDump(dump)["CLAUDE_CODE_CHILD_SESSION"]; got != "dock-says" {
+		t.Errorf("the fleet chat got CLAUDE_CODE_CHILD_SESSION=%q, want the dock env's %q", got, "dock-says")
+	}
+}
+
+func envOfDump(dump string) map[string]string {
+	env := map[string]string{}
+	for _, line := range strings.Split(dump, "\n") {
+		if k, v, ok := strings.Cut(line, "="); ok {
+			env[k] = v
+		}
+	}
+	return env
 }
