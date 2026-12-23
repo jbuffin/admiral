@@ -28,6 +28,9 @@ import (
 
 // TestMain pins the platform: Linux has no risk lists, so nothing could be accepted there.
 func TestMain(m *testing.M) {
+	if server := os.Getenv("ADMIRAL_FAKE_GH"); server != "" && filepath.Base(os.Args[0]) == "gh" {
+		os.Exit(runFakeGH(server))
+	}
 	autopilotgate.SetPlatform("darwin")
 	computer.SetGOOS("darwin")
 	// No test may start the engineer's real bubblewrap through doctor or setup.

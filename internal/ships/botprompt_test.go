@@ -203,8 +203,8 @@ func TestBotWakeLaunchesWithTheSamePromptForAdmiralBotAsForTheEngineer(t *testin
 	const want = "/commodore resume run-7 also check the café docs.\n\nThen push ✓\n\n" +
 		"## Your pull requests\n\nYou opened these pull requests and they are still open. Check them before anything else:\n\n" +
 		"- https://github.com/acme/widgets/pull/7\n\n" +
-		"For each one, run `gh pr view <url> --json headRefName,baseRefName,mergeable,mergeStateStatus,statusCheckRollup`. " +
-		"If it is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
+		"Run `admiral github prs https://github.com/acme/widgets/pull/7` to read them all in one call. " +
+		"If one is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
 		"Resolve any conflicts, fix any failing checks, re-run the tests and push the PR branch.\n\n" +
 		"You are Admiral ship Saltpaw, woken for round 1. This is a fresh session that does not hold your earlier conversation, so work from this context and from your run's own notes.\n\n" +
 		"What you were launched to do:\n" +
