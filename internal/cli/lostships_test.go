@@ -51,6 +51,8 @@ func newLostServer(t *testing.T, answers map[string]struct {
 				ship("twin", "Twin", "work", "lost"),
 				ship("twin-2", "Twin", "home", "lost"),
 				ship("cove", "Cove", "work", "anchored"),
+				ship("drifter", "Drifter", "work", "underway"),
+				ship("mole", "Mole", "work", "moored"),
 			}})
 			return
 		}
@@ -135,6 +137,26 @@ func TestShipsNamesIncludeLostShipsForCompletion(t *testing.T) {
 
 	if err != nil || linesNaming(out, "Saltpaw II") != 1 {
 		t.Errorf("ships --names = %v, printed %q; want the lost ship Saltpaw II", err, out)
+	}
+}
+
+func TestShipsNamesForAnActAreTheShipsItActsOn(t *testing.T) {
+	lost := []string{"Saltpaw II", "Bravo", "Twin", "Twin"}
+	for verb, want := range map[string][]string{
+		"resume": lost, "relaunch": lost, "dismiss": append(slices.Clone(lost), "Cove", "Mole"),
+	} {
+		t.Run(verb, func(t *testing.T) {
+			newLostServer(t, nil)
+
+			out, err := runShips("--names", "--for", verb)
+
+			got := strings.Split(strings.TrimSpace(out), "\n")
+			slices.Sort(got)
+			slices.Sort(want)
+			if err != nil || !slices.Equal(got, want) {
+				t.Errorf("ships --names --for %s = %v %q, want %q", verb, err, got, want)
+			}
+		})
 	}
 }
 
@@ -247,14 +269,21 @@ func TestShipsListsALostShipAsLost(t *testing.T) {
 
 	out, err := runShips()
 
-	if err != nil || linesNaming(out, "bravo") != 1 || !strings.Contains(out, "lost") {
+	var row string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, "Bravo\t") {
+			row = line
+		}
+	}
+	if err != nil || !strings.Contains(row, "\tlost") {
 		t.Errorf("ships = %v, printed %q; want Bravo shown as lost", err, out)
 	}
 }
 
 func TestBashCompletionOffersShipNamesToTheLostShipCommands(t *testing.T) {
 	bin := t.TempDir()
-	fake := "#!/bin/sh\n[ \"$1 $2\" = \"ships --names\" ] && printf 'Saltpaw II\\nBravo\\n'\n"
+	fake := "#!/bin/sh\n[ \"$1 $2\" = \"ships --names\" ] || exit 0\n" +
+		"[ \"$3\" = --for ] && printf 'Saltpaw II\\n%s ship\\n' \"$4\"\n"
 	testexe.Write(t, filepath.Join(bin, "admiral"), fake)
 	for _, verb := range []string{"resume", "relaunch", "dismiss"} {
 		script := bashCompletion + `COMP_WORDS=(admiral ships ` + verb + ` ""); COMP_CWORD=3; _admiral; printf '%s\n' "${COMPREPLY[@]}"`
@@ -263,8 +292,8 @@ func TestBashCompletionOffersShipNamesToTheLostShipCommands(t *testing.T) {
 
 		out, err := cmd.CombinedOutput()
 
-		if err != nil || !strings.Contains(string(out), `Saltpaw\ II`) || !strings.Contains(string(out), "Bravo") {
-			t.Errorf("completing ships %s = %q %v, want the ships' names", verb, out, err)
+		if err != nil || !strings.Contains(string(out), `Saltpaw\ II`) || !strings.Contains(string(out), verb+`\ ship`) {
+			t.Errorf("completing ships %s = %q %v, want the names of the ships it acts on", verb, out, err)
 		}
 	}
 }

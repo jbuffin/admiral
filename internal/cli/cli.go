@@ -46,7 +46,7 @@ var usages = map[string]string{
 	"setup":        "usage: admiral setup [--answers <file> --yes] [--dry-run]",
 	"fleet":        "usage: admiral fleet list | add <key> --name <name> [flags] | edit <key> [flags] | check [<key>] | default [<key>]\nflags: --color --harness --executable <h>=<path> --arg <h>=<arg> --env <h>=<NAME>=<value> --unset-env <h>=<NAME> --search-root --remove-search-root",
 	"config":       "usage: admiral config show | validate | edit",
-	"ships":        "usage: admiral ships [--port <n>] [--names]\n       admiral ships resume <name> | resume --all | relaunch <name> | dismiss <name>",
+	"ships":        "usage: admiral ships [--port <n>] [--names [--for resume|relaunch|dismiss]]\n       admiral ships resume <name> | resume --all | relaunch <name> | dismiss <name>",
 	"attach":       "usage: admiral attach <ship>   (a display name or a session name; Ctrl-b d detaches)",
 	"outcomes":     "usage: admiral outcomes [--since <date>] [--ship <name>]   (JSON lines; a date is YYYY-MM-DD in UTC, or RFC 3339)",
 	"crew":         "usage: admiral crew launch --dir <dir> [--name <name>] [--member <member>] [--harness <h>] [--ship <ship>] [--role <role>] [--arg <value>]... -- <prompt>\n       admiral crew send <name> [text] [--ship <ship>]   (text from stdin without an argument)\n       admiral crew list [--json] [--ship <ship>]\n       admiral crew close <name> [--ship <ship>]",
