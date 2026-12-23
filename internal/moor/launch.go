@@ -67,6 +67,20 @@ type LaunchRecord struct {
 	FailedExit *int `json:"failed_exit,omitempty"`
 	// FailedAt dates that failure's outcome, so a restart finds its line in the right month.
 	FailedAt time.Time `json:"failed_at"`
+	// Handed says a hand to Commodore launched this round, from the ref in LaunchText.
+	Handed bool `json:"handed,omitempty"`
+	// Wake is what a wake's prompt was made of, for sending it again.
+	Wake *WakeLaunch `json:"wake,omitempty"`
+}
+
+// WakeLaunch is a wake's prompt less its context document, which is built again when it is sent again.
+type WakeLaunch struct {
+	Resume string `json:"resume,omitempty"`
+	Prompt string `json:"prompt,omitempty"`
+	// WithDoc says the document followed the prompt; with no Prompt, the ship was told to wait after it.
+	WithDoc bool `json:"with_doc,omitempty"`
+	// Stack is the stack an Answer all reviews run was started on.
+	Stack string `json:"stack,omitempty"`
 }
 
 func launchDir(home string) string { return filepath.Join(home, "launched") }

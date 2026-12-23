@@ -692,8 +692,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/unfollow", s.serveUnfollow)
 	mux.HandleFunc("POST /api/ships/{session}/wake", s.serveWake)
 	mux.HandleFunc("POST /api/ships/{session}/resume", s.serveResume)
-	mux.HandleFunc("POST /api/ships/{session}/relaunch", notBuilt)
-	mux.HandleFunc("POST /api/lost/resume", notBuilt)
+	mux.HandleFunc("POST /api/ships/{session}/relaunch", s.serveRelaunch)
+	mux.HandleFunc("POST /api/lost/resume", s.serveResumeAll)
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)
@@ -1162,8 +1162,8 @@ func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Er
 			return release, &launcher.Error{Status: http.StatusBadRequest, Msg: "no resource named " + strconv.Quote(name)}
 		}
 	}
-	// A Resume is a ship that already counted. A proposal launch and an instruction launch are the engineer's own act: like a hand wake they count toward the cap and are never blocked by it. A scout counts, and is never blocked.
-	if req.Autopilot && req.By != "proposal" && !req.OnInstruction && !req.Scout && !req.Resume() {
+	// A Resume or relaunch is a ship that already counted. A proposal launch and an instruction launch are the engineer's own act: like a hand wake they count toward the cap and are never blocked by it. A scout counts, and is never blocked.
+	if req.Autopilot && req.By != "proposal" && !req.OnInstruction && !req.Scout && !req.Resume() && !req.Relaunch() {
 		// Ships the host lists, ships launched but not listed yet, and launches
 		// still running (a hand launch is not counted twice by much: it errs
 		// towards refusing).
@@ -1275,11 +1275,14 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			return Ship{}, s.orderRefused(req, key)
 		}
 		defer s.unlockOrder(key)
-		if _, elsewhere := s.orderElsewhere(key); !another && (elsewhere || HiddenOrders(s.List())[key]) {
+		if _, elsewhere := s.orderElsewhere(key); !another && !req.Relaunch() && (elsewhere || HiddenOrders(s.List())[key]) {
 			return Ship{}, s.orderRefused(req, key)
 		}
 		order, lerr := s.ResolveOrder(req.Source, layer)
 		if lerr != nil {
+			if req.Relaunch() {
+				return Ship{}, orderUnread(lerr)
+			}
 			return Ship{}, lerr
 		}
 		if stack {
@@ -1397,7 +1400,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		s.recordBuild(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
-	if own && !stack {
+	if own && !stack && !req.Relaunch() {
 		s.Orders.Launched(req.Source, req.OrderID)
 	}
 	// Not the request's context: a client that hangs up must not abandon the read.
@@ -1797,10 +1800,14 @@ func (s *Service) tellEnded(session, crew string) {
 // No other record of a ship comes before `launched`.
 func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel string) {
 	o := got.Options
-	if req.Round > 0 || req.Resume() {
+	if req.Round > 0 || req.Resume() || req.Relaunch() {
 		fields := map[string]any{"round": req.Round, "by": req.By, "launched": o["launched"]}
 		if req.PR != "" {
 			fields["pr"] = req.PR
+		}
+		if req.Relaunch() { // By and PR stay the wake's on the request, which the launch record keeps
+			delete(fields, "pr")
+			fields["by"], fields["fresh"] = lostReason, true
 		}
 		var written func(error)
 		if sent := req.BotSent; sent != nil {

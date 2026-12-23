@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/standing"
 )
@@ -351,6 +352,29 @@ func TestARelaunchInItsExistingWorktreeGetsNoOtherRepositoriesSection(t *testing
 		t.Errorf("a relaunch's launch text = %q, want no %q section: it reuses the worktree", later, section)
 	}
 	wantNoPRGuidance(t, later)
+}
+
+func TestARelaunchOfALostShipInItsWorktreeKeepsTheOtherRepositoriesSection(t *testing.T) {
+	t.Parallel()
+	p := githubRig(t, "https://github.com/acme/api.git")
+	req := p.noSkill()
+	req.Text = "ship the fix"
+	first, err := p.l.Launch(req)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	p.killSession(t, first.Session)
+	again := p.noSkill()
+	again.Text, again.Session, again.Name = "ship the fix", first.Session, first.Options["name"]
+	again.RelaunchOf = time.Now()
+	if _, err := p.l.Launch(again); err != nil {
+		t.Fatalf("relaunch: %v", err)
+	}
+	later := p.lastArg(t)
+	if !strings.Contains(later, section) {
+		t.Errorf("the relaunch's text = %q, want the %q section: it is a new conversation", later, section)
+	}
+	wantPRGuidance(t, later)
 }
 
 func TestARefusedOverLongOrderLeavesNoBranchAndNoWorktree(t *testing.T) {

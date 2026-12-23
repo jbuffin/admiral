@@ -107,11 +107,11 @@ func (r *wakeRig) lostShip(t *testing.T, mod func(*launcher.Request)) (Ship, str
 	return sh, sessionIDOf(t, argv)
 }
 
-func (r *wakeRig) seedInbox(t *testing.T, name, body string) {
+func (r *wakeRig) seedInbox(t *testing.T, session, name, body string) {
 	t.Helper()
-	_, dir, ok := launcher.ShipFiles(r.home, "saltpaw")
+	_, dir, ok := launcher.ShipFiles(r.home, session)
 	if !ok {
-		t.Fatal("saltpaw has no ship files")
+		t.Fatalf("%s has no ship files", session)
 	}
 	writeRef(t, filepath.Join(dir, name), body)
 }
@@ -151,17 +151,18 @@ func TestALostShipRelaunchedFreshGetsItsSkillNoteAndTextWithTheLostLineBeforeThe
 		mod   func(*launcher.Request)
 		order []string
 	}{
-		{"just launch", func(q *launcher.Request) { q.Prompt, q.Text, q.Note = "", "TEXT-MARKER", "NOTE-MARKER" },
-			[]string{"NOTE-MARKER", "TEXT-MARKER", lostLineMarker}},
+		{"just launch", func(q *launcher.Request) { q.Prompt, q.Source, q.OrderID, q.Note = "", "s", "o1", "NOTE-MARKER" },
+			[]string{"NOTE-MARKER", "ORDER-TEXT-FIRST", lostLineMarker}},
 		{"a skill ship", func(q *launcher.Request) {
 			q.Prompt, q.Text, q.Skill = "", "TEXT-MARKER", launcher.Skill{Kind: "skill", Name: "review"}
 		}, []string{"/review", "TEXT-MARKER", lostLineMarker}},
 		{"a ship launched on an instruction", func(q *launcher.Request) { q.Prompt, q.Text, q.OnInstruction = "", "TEXT-MARKER", true },
-			[]string{"TEXT-MARKER", lostLineMarker, "done report"}},
+			[]string{"TEXT-MARKER", lostLineMarker, "## Closing steps"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := newWakeRig(t, 0)
+			r.s.Orders = newRelaunchOrder()
 			sh, old := r.lostShip(t, c.mod)
 
 			argv, _ := r.mustRelaunch(t, sh.Session, 2)
@@ -189,12 +190,12 @@ func TestARelaunchOfALostShipNamesOnlyTheCopiesItMade(t *testing.T) {
 			t.Parallel()
 			r := newWakeRig(t, 0)
 			sh, _ := r.lostShip(t, func(q *launcher.Request) { q.Prompt, q.Text = "", "TEXT-MARKER" })
-			report, _, _ := launcher.ShipFiles(r.home, "saltpaw")
+			report, _, _ := launcher.ShipFiles(r.home, sh.Session)
 			if c.report {
-				r.seedReport(t, "done")
+				writeRef(t, report, `{"version":2,"result":"done","why":"x","prs":[]}`)
 			}
 			if c.inbox {
-				r.seedInbox(t, "note.md", "INBOX-MARKER")
+				r.seedInbox(t, sh.Session, "note.json", "INBOX-MARKER")
 			}
 
 			argv, _ := r.mustRelaunch(t, sh.Session, 2)
@@ -363,8 +364,7 @@ func TestARelaunchOfALostDraftingShipKeepsItsCampaignRefAndSaysSo(t *testing.T) 
 	sh, _ := r.lostShip(t, func(q *launcher.Request) {
 		q.Prompt, q.Text, q.Drafting, q.Skill = "", "TEXT-MARKER", true, launcher.Skill{Kind: "skill", Name: "review"}
 	})
-	report, _, _ := launcher.ShipFiles(r.home, "saltpaw")
-	ref := filepath.Join(filepath.Dir(report), launcher.CampaignRefFile)
+	ref := filepath.Join(r.home, "ships", sh.Session, launcher.CampaignRefFile)
 	writeRef(t, ref, "https://github.com/acme/widgets/issues/40\n")
 
 	argv, _ := r.mustRelaunch(t, sh.Session, 2)
@@ -497,7 +497,7 @@ func (r *wakeRig) lostFleet(t *testing.T, n int, fresh ...int) []Ship {
 	pass, _ := r.running(t)
 	ships := make([]Ship, n)
 	for i := range ships {
-		ships[i] = r.mustLaunch(t, nil)
+		ships[i] = r.mustLaunch(t, func(q *launcher.Request) { q.Resources = []string{"phone"} })
 		r.started(t, i+1)
 		if !slices.Contains(fresh, i) {
 			r.writeTranscript(t, ships[i])
@@ -519,7 +519,7 @@ func TestResumeAllResumesEveryShipThatCanInListOrderAndCarriesOnPastOneThatCanno
 	r := newWakeRig(t, 0)
 	ships := r.lostFleet(t, 4, 3)
 	stuck, fresh := ships[1], ships[3]
-	r.amendRecordFile(t, stuck.Name, func(rec *moor.LaunchRecord) { rec.Dir = filepath.Join(r.home, "gone") })
+	r.amendRecordFile(t, stuck.Name, func(rec *moor.LaunchRecord) { rec.Resources = []string{"gone"} })
 	var want []string
 	for _, sh := range r.s.List() {
 		if sh.Session != fresh.Session {
@@ -548,6 +548,9 @@ func TestResumeAllResumesEveryShipThatCanInListOrderAndCarriesOnPastOneThatCanno
 	for _, sh := range []Ship{stuck, fresh} {
 		r.wantListedLost(t, sh.Session)
 	}
+	// A harness records its start after the launch answers.
+	r.started(t, 5)
+	r.started(t, 6)
 	if n := r.starts(t); n != 6 {
 		t.Errorf("the harness started %d times, want 6: four launches and one more for each of two ships", n)
 	}
@@ -578,6 +581,8 @@ func TestResumeAllTwiceAtOnceResumesEachShipOnce(t *testing.T) {
 		resumedRows(t, <-results)
 	}
 
+	r.started(t, 3)
+	r.started(t, 4)
 	if n := r.starts(t); n != 4 {
 		t.Errorf("the harness started %d times, want 4: each ship resumed once", n)
 	}
@@ -594,5 +599,61 @@ func TestResumeAllWithNothingToResumeAnswersNoRows(t *testing.T) {
 	rec := r.resumeAll(t)
 	if rows := resumedRows(t, rec); len(rows) != 0 || !strings.Contains(rec.Body.String(), `"ships":[]`) {
 		t.Errorf("body = %s, want an empty ships list", rec.Body)
+	}
+}
+
+func TestARelaunchedShipWhoseHarnessEndsBeforeItsFirstHookIsLostAgainAndOffersFresh(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.loses(t, pass, sh)
+	r.mustRelaunch(t, sh.Session, 2)
+
+	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "the relaunched ship to be listed as lost", func() bool {
+		pass()
+		got, ok := r.listed(sh.Session)
+		return !ok || got.Status == StatusLost || got.Status == StatusAnchored
+	})
+
+	r.wantListedLost(t, sh.Session)
+	if o := r.offered(t, sh.Session); o != "fresh" {
+		t.Errorf("recover = %q, want fresh again", o)
+	}
+}
+
+func TestARelaunchWhileOneIsUnderWayStartsNothing(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	sh, _ := r.lostShip(t, func(q *launcher.Request) { q.Resources = []string{"phone"} })
+	hold := make(chan struct{})
+	r.mu.Lock()
+	r.hold, r.entered, r.once = hold, make(chan struct{}), sync.Once{}
+	entered := r.entered
+	r.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() { done <- r.post(t, "/api/ships/"+sh.Session+"/relaunch") }()
+	select {
+	case <-entered:
+	case rec := <-done:
+		t.Fatalf("POST relaunch = %d %s before it took the ship's resource, want it to be relaunching", rec.Code, rec.Body)
+	}
+	if rec := r.post(t, "/api/ships/"+sh.Session+"/relaunch"); rec.Code != http.StatusConflict {
+		t.Errorf("the second relaunch = %d %s, want 409", rec.Code, rec.Body)
+	}
+	release()
+
+	if rec := <-done; rec.Code != http.StatusCreated {
+		t.Errorf("the first relaunch = %d %s, want 201", rec.Code, rec.Body)
+	}
+	r.started(t, 2)
+	if n := r.starts(t); n != 2 {
+		t.Errorf("the harness started %d times, want 2: the launch and one relaunch", n)
 	}
 }

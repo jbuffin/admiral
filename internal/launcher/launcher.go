@@ -155,6 +155,13 @@ type Request struct {
 	// By and PR say what started a round, for the `woken` event.
 	By string `json:"-"`
 	PR string `json:"-"`
+	// RelaunchOf is when the lost ship this launch starts over was lost, zero for any other launch.
+	RelaunchOf time.Time `json:"-"`
+	// LostLine ends a relaunch's prompt, saying the earlier conversation is gone.
+	LostLine string `json:"-"`
+	// Handed marks a Hand to Commodore's launch, and Wake a wake's: what the launch record keeps of each.
+	Handed bool             `json:"-"`
+	Wake   *moor.WakeLaunch `json:"-"`
 	// WokenVia stamps the `woken` event with the actor that woke the ship, apart from the ship's own via.
 	WokenVia string `json:"-"`
 	// BotSent is where AdmiralBot's words are in a wake's prompt, for the `woken` record.
@@ -198,11 +205,17 @@ type Request struct {
 // Resume reports the relaunch of a lost ship in the conversation it had.
 func (r Request) Resume() bool { return r.KeepShipFiles && r.ResumeConversation != "" }
 
-// KeepsOwnClaims reports a launch of a ship Admiral has had before, which its own holds and claims must not refuse.
-func (r Request) KeepsOwnClaims() bool { return r.Round > 0 || r.Resume() }
+// Relaunch reports a lost ship started over under its own name, in a new conversation.
+func (r Request) Relaunch() bool { return !r.RelaunchOf.IsZero() }
 
-// KeepsRecordedOrder reports a launch that takes the order as the ship carried it and never reads its source again.
-func (r Request) KeepsRecordedOrder() bool { return r.Round > 0 || r.Resume() }
+// KeepsOwnClaims reports a launch of a ship Admiral has had before, which its own holds and claims must not refuse.
+func (r Request) KeepsOwnClaims() bool { return r.Round > 0 || r.Resume() || r.Relaunch() }
+
+// KeepsRecordedOrder reports a launch that takes the order as the ship carried it and never reads its source again. A
+// relaunch reads this station's own ordinary order again at round 0.
+func (r Request) KeepsRecordedOrder() bool {
+	return r.Round > 0 || r.Resume() || r.Relaunch() && (r.Source == "" || r.Stack || r.OrderStation != "")
+}
 
 // StartFrom names the restricted clone and the branch a promoted ship starts from. Tip is the commit the caller read
 // (empty for an uncommitted diff); the launch fails when the work it reads again is not that.
@@ -662,6 +675,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		prompt = withScoutContract(req, prompt)
 		prompt = withMessageLines(req, prompt)
 	}
+	if req.LostLine != "" && prompt != "" {
+		prompt += "\n\n" + req.LostLine
+	}
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -754,7 +770,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, refuse(http.StatusInternalServerError, "could not resolve %s: %v", l.Home, err)
 		}
 		ref := filepath.Join(home, "ships", session, CampaignRefFile)
-		if !req.KeepShipFiles {
+		if !req.KeepShipFiles && !req.Relaunch() {
 			// A reused name must not inherit the ref of the ship that had it before.
 			if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
 				return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
@@ -822,7 +838,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		if localOnly {
 			opts = append(opts, [2]string{"local-only", "1"})
 		}
-		if wt != "" && req.Session == "" {
+		if wt != "" && (req.Session == "" || req.Relaunch()) {
 			prompt = withClosingSteps(req, withOtherRepositories(req, beforeSteps, wt, session, localOnly), localOnly)
 		}
 	}

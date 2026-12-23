@@ -93,7 +93,7 @@ func riskPlace(platform string) string {
 
 // unattendedRisk says nobody asked for this launch in the moment. A wake is classed by what woke it, never by the launch's route or its via.
 func unattendedRisk(req launcher.Request) bool {
-	if req.By == "feedback" || req.By == "return" {
+	if retriesItself(req) {
 		return true
 	}
 	if isWake(req) {
