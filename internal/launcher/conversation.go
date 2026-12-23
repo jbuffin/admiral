@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,22 +89,9 @@ func checkResume(req Request, dock config.Harness) *Error {
 	if req.ResumeConversation == "" {
 		return nil
 	}
-	valid := IsConversationID
-	switch req.Harness {
-	case "claude", "copilot":
-	case "codex": // its thread ids are version 7
-		valid = transcriptfs.IsSessionID
-	default:
-		return refuse(http.StatusBadRequest, "a %s ship cannot resume its conversation", req.Harness)
-	}
-	if !valid(req.ResumeConversation) {
-		return refuse(http.StatusBadRequest, "the conversation to resume is not a session id")
-	}
-	if why := ArgsRefusal(req.Harness, dock.Args, req.ExtraArgs); why != "" {
+	ownCheckout := req.Restricted != "" || req.eventShip() || req.StartFrom != nil
+	if why := ResumeRefusal(req.Harness, req.ResumeConversation, dock.Args, req.ExtraArgs, ownCheckout); why != "" {
 		return refuse(http.StatusBadRequest, "%s", why)
-	}
-	if req.Restricted != "" || req.eventShip() || req.StartFrom != nil {
-		return refuse(http.StatusBadRequest, "a restricted, event or promoted launch works in its own checkout, so it cannot resume a conversation")
 	}
 	path := transcriptPath(req, dock, req.ResumeConversation)
 	if req.Harness == "codex" && path == "" {
@@ -115,17 +103,29 @@ func checkResume(req Request, dock config.Harness) *Error {
 	return nil
 }
 
-// ArgsRefusal is why a dock's or a launch's arguments leave no conversation to resume, "" when they don't.
-func ArgsRefusal(harness string, dockArgs, extraArgs []string) string {
+// ResumeRefusal is why a launch may not resume the conversation id, "" when it may; ownCheckout is a restricted, event or promoted one.
+func ResumeRefusal(harness, id string, dockArgs, extraArgs []string, ownCheckout bool) string {
+	valid := IsConversationID
+	switch harness {
+	case "claude", "copilot":
+	case "codex": // its thread ids are version 7
+		valid = transcriptfs.IsSessionID
+	default:
+		return "a " + harness + " ship cannot resume its conversation"
+	}
+	if !valid(id) {
+		return "the conversation to resume is not a session id"
+	}
 	if choosesSession(harness, dockArgs) || choosesSession(harness, extraArgs) {
 		return "the dock or the launch already chooses a session, so the conversation cannot be resumed"
 	}
-	for _, args := range [][]string{dockArgs, extraArgs} {
-		for _, a := range args {
-			if name, _, _ := strings.Cut(a, "="); name == "--fork-session" {
-				return "--fork-session would give the resumed conversation a new id"
-			}
+	for _, a := range slices.Concat(dockArgs, extraArgs) {
+		if name, _, _ := strings.Cut(a, "="); name == "--fork-session" {
+			return "--fork-session would give the resumed conversation a new id"
 		}
+	}
+	if ownCheckout {
+		return "a restricted, event or promoted launch works in its own checkout, so it cannot resume a conversation"
 	}
 	return ""
 }

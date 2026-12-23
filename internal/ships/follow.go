@@ -28,15 +28,14 @@ func (s *Service) followedConversation(sess sessionhost.Session, rec moor.Launch
 		return ""
 	}
 	id := said[2]
-	if id == rec.Conversation || rec.Harness != "claude" && rec.Harness != "copilot" || !launcher.IsConversationID(id) ||
-		rec.Restricted || rec.Event || rec.Promoted || s.inOwnCheckout(sess) {
+	if id == rec.Conversation || rec.Harness == "codex" || s.inOwnCheckout(sess) {
 		return ""
 	}
 	cfg := s.Launcher.Config()
 	fleet, _ := cfg.Fleet(rec.Fleet)
 	dock, _ := fleet.Harness(rec.Harness)
 	configDir := s.dockConfig(rec.Fleet, rec.Harness)
-	if configDir == "" || launcher.ArgsRefusal(rec.Harness, dock.Args, rec.ExtraArgs) != "" {
+	if configDir == "" || launcher.ResumeRefusal(rec.Harness, id, dock.Args, rec.ExtraArgs, rec.Restricted || rec.Event || rec.Promoted) != "" {
 		return ""
 	}
 	dir := rec.Dir
