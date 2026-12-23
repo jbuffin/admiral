@@ -726,14 +726,10 @@ func (c *Client) binary(base []string) (string, error) {
 }
 
 // FindGh finds gh on the PATH in env, which a fleet may set, else in the base environment.
-func FindGh(env []string) (string, error) {
-	runnable := childenv.Runnable(runtime.GOOS)
-	// Never a batch file: cmd.exe would read a branch name in the arguments as commands.
-	noBatch := func(p string) bool { return !childenv.IsBatch(p) && runnable(p) }
-	if p, err := childenv.Find(runtime.GOOS, "gh", env, noBatch); err == nil {
-		return p, nil
-	}
-	return childenv.Find(runtime.GOOS, "gh", childenv.Base(), noBatch)
+func FindGh(env []string) (string, error) { return findGh(runtime.GOOS, env, nil) }
+
+func findGh(goos string, env []string, runnable func(string) bool) (string, error) {
+	return childenv.Find(goos, "gh", env, runnable, childenv.Base())
 }
 
 func (c *Client) base() []string {

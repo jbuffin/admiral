@@ -76,3 +76,22 @@ func TestNoProgramFilesMeansNoFolderAtTheDrivesRoot(t *testing.T) {
 		}
 	}
 }
+
+func TestGitAndTailscaleNeverResolveToABatchFile(t *testing.T) {
+	t.Cleanup(childenv.SetGOOS("windows"))
+	env := []string{`Path=C:\shims;C:\bin`, "PATHEXT=.CMD;.BAT;.EXE"}
+	files := map[string]bool{}
+	for _, f := range []string{`C:\shims\git.cmd`, `C:\shims\tailscale.bat`, `C:\shims\npx.cmd`, `C:\bin\git.exe`, `C:\bin\tailscale.exe`} {
+		files[anyHost(f)] = true
+	}
+	for _, c := range []struct{ tool, want string }{
+		{"git", `C:\bin\git.exe`},
+		{"tailscale", `C:\bin\tailscale.exe`},
+		{"npx", `C:\shims\npx.cmd`},
+	} {
+		got, err := childenv.Find("windows", c.tool, env, func(p string) bool { return files[anyHost(p)] })
+		if err != nil || anyHost(got) != anyHost(c.want) {
+			t.Errorf("Find(%s) = %q, %v; want %s", c.tool, got, err, c.want)
+		}
+	}
+}

@@ -7,35 +7,46 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 )
 
-// Find is the path of the program name on env's PATH by goos's rules, on Windows then in the
-// Tailscale and GitHub CLI folders under Program Files. It may name a batch file. A nil runnable
-// reads the disk.
-func Find(goos, name string, env []string, runnable func(path string) bool) (string, error) {
+// Find is the path of the program name by goos's rules: on env's PATH, then on each fallback's, and
+// on Windows then in the Tailscale and GitHub CLI folders under their Program Files. It names no
+// batch file for git, gh or tailscale. A nil runnable reads the disk.
+func Find(goos, name string, env []string, runnable func(path string) bool, fallbacks ...[]string) (string, error) {
 	if runnable == nil {
 		runnable = Runnable(goos)
 	}
-	list, _ := Lookup(env, "PATH")
+	envs := append([][]string{env}, fallbacks...)
 	var candidates []string
 	if goos == "windows" {
-		dirs := SplitWindowsPath(list)
-		// An installer may leave these off PATH.
-		if programs, _ := Lookup(env, "ProgramFiles"); programs != "" {
-			dirs = append(dirs, programs+`\Tailscale`, programs+`\GitHub CLI`)
+		var dirs, installed []string
+		for _, e := range envs {
+			list, _ := Lookup(e, "PATH")
+			dirs = append(dirs, SplitWindowsPath(list)...)
+			// An installer may leave these off PATH.
+			if programs, _ := Lookup(e, "ProgramFiles"); programs != "" {
+				installed = append(installed, programs+`\Tailscale`, programs+`\GitHub CLI`)
+			}
 		}
 		pathext, _ := Lookup(env, "PATHEXT")
-		for _, dir := range dirs {
+		for _, dir := range append(dirs, installed...) {
 			if WindowsAbs(dir) { // a relative entry would resolve against whatever the cwd is
 				base := strings.ReplaceAll(strings.TrimRight(dir, `\/`)+`\`+name, "/", `\`)
 				candidates = append(candidates, WindowsNames(base, pathext)...)
 			}
 		}
+		if noBatch(name) {
+			candidates = slices.DeleteFunc(candidates, IsBatch)
+		}
 	} else {
-		for _, dir := range strings.Split(list, ":") {
-			if path.IsAbs(dir) {
-				candidates = append(candidates, path.Join(dir, name))
+		for _, e := range envs {
+			list, _ := Lookup(e, "PATH")
+			for _, dir := range strings.Split(list, ":") {
+				if path.IsAbs(dir) {
+					candidates = append(candidates, path.Join(dir, name))
+				}
 			}
 		}
 	}
@@ -45,6 +56,15 @@ func Find(goos, name string, env []string, runnable func(path string) bool) (str
 		}
 	}
 	return "", &exec.Error{Name: name, Err: exec.ErrNotFound}
+}
+
+// noBatch reports the programs given names from a remote, which cmd.exe would read again as commands.
+func noBatch(name string) bool {
+	switch strings.ToLower(name) {
+	case "git", "gh", "tailscale":
+		return true
+	}
+	return false
 }
 
 // Runnable reports whether the file at a path can be started, by goos's rules.

@@ -32,4 +32,15 @@ func TestFindGhLooksOnTheEnvironmentsPathThenTheBaseEnvironments(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the base PATH before a dock's Program Files", func(t *testing.T) {
+		t.Cleanup(childenv.SetGOOS("windows"))
+		t.Cleanup(childenv.Use(func() []string { return []string{`Path=C:\fresh`} }))
+		const want = `C:\fresh\gh.exe`
+		files := map[string]bool{strings.ToLower(want): true, `c:\program files\github cli\gh.exe`: true}
+		dock := []string{`Path=C:\dock`, `ProgramFiles=C:\Program Files`}
+		got, err := findGh("windows", dock, func(p string) bool { return files[strings.ToLower(p)] })
+		if err != nil || !strings.EqualFold(got, want) {
+			t.Errorf("findGh = %q, %v; want %s", got, err, want)
+		}
+	})
 }

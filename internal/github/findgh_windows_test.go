@@ -31,6 +31,7 @@ func TestFindGhNeverReturnsABatchFile(t *testing.T) {
 }
 
 func TestFindGhLooksInTheGitHubCLIFolderWhenPathHasNone(t *testing.T) {
+	childenvtest.SplitPath(t) // the runner's own PATH has a gh, which would come first
 	programs := t.TempDir()
 	want := childenvtest.Program(t, filepath.Join(programs, "GitHub CLI"), "gh")
 	got, err := FindGh([]string{"Path=" + t.TempDir(), "ProgramFiles=" + programs})

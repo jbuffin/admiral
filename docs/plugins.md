@@ -22,7 +22,7 @@ A folder in `$ADMIRAL_HOME/plugins/<name>/` holding a `plugin.json`:
 | --- | --- |
 | `name` | Must equal the folder name: letters, digits, `-` and `_`. A plugin whose manifest name differs is listed as invalid and cannot be added as a source. |
 | `description` | One line, shown in the Add source dialog. |
-| `command` | A command with no `/` is looked up on Admiral's `PATH` (`python3`, `node`). One with a `/` is a path relative to the plugin folder (`./run.sh`). There is no shell. |
+| `command` | A command with no `/` (`python3`, `node`) is looked up on Admiral's `PATH` on macOS and Linux. On Windows it is looked up on the `PATH` a program the user started just then would get, then in `%ProgramFiles%\Tailscale` and `%ProgramFiles%\GitHub CLI`. A fleet's `env.PATH` does not change either. One with a `/` is a path relative to the plugin folder (`./run.sh`). There is no shell. |
 | `args` | Passed to the command as they are. The working directory is the plugin folder, so `plugin.py` means `plugins/<name>/plugin.py`. |
 | `icon` | Optional. A `.svg` or `.png` file name in the plugin folder. Admiral serves it at `/api/plugins/<name>/icon`. A name with a path in it is invalid. |
 

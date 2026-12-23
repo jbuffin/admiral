@@ -139,6 +139,7 @@ func TestTokenErrors(t *testing.T) {
 	})
 	t.Run("gh missing", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
+		t.Setenv("ProgramFiles", t.TempDir()) // where Windows would find an installed gh anyway
 		_, err := NewClient("github.com", "", nil, os.Environ()).Token(context.Background())
 		var si *SignInError
 		if !errors.As(err, &si) || si.Kind != KindGHMissing || !strings.Contains(err.Error(), "Install the GitHub CLI") || !strings.Contains(err.Error(), "gh auth login") {
@@ -281,6 +282,7 @@ func TestSearchErrors(t *testing.T) {
 	}
 	t.Run("gh missing", func(t *testing.T) {
 		t.Setenv("PATH", t.TempDir())
+		t.Setenv("ProgramFiles", t.TempDir()) // where Windows would find an installed gh anyway
 		_, err := NewClient("github.com", "", nil, os.Environ()).Search(context.Background(), "fake-token-work-2", "is:open")
 		if err == nil || err.Error() != "Couldn't reach github.com" {
 			t.Fatalf("err = %v, want Couldn't reach github.com", err)
