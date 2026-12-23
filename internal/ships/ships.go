@@ -1884,7 +1884,3 @@ func (s *Service) log() io.Writer {
 	}
 	return s.Log
 }
-
-func notBuilt(w http.ResponseWriter, _ *http.Request) {
-	http.Error(w, "not built yet", http.StatusNotImplemented)
-}
