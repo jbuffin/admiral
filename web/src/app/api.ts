@@ -187,6 +187,8 @@ export interface Ship {
   handing?: boolean;
   // Why the ship cannot be handed to Commodore, when its own options say so.
   hand_refusal?: string;
+  // Why this Commodore ship's Commodore can't run on its station.
+  commodore_reason?: string;
   // Why the last hand failed on a ship that stayed live, until the next hand starts.
   hand_failed?: string;
   // The skill the ship was launched with; null when none.

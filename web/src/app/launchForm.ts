@@ -17,7 +17,7 @@ export type CommodoreState = 'missing' | 'ok' | 'outdated' | 'unknown-version' |
 export interface SkillsAnswer {
   /** What the dock's harness types before a skill name: / for Claude Code and Copilot, $ for Codex. */
   mark: string;
-  commodore: { found: boolean; name: string; state: CommodoreState; installed?: string; minimum?: string; loose?: boolean; path?: string };
+  commodore: { found: boolean; name: string; state: CommodoreState; installed?: string; minimum?: string; loose?: boolean; path?: string; reason?: string };
   skills: { name: string; description: string }[];
 }
 /** One skill the engineer has launched ships with, as the home station keeps it. */

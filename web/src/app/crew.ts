@@ -54,6 +54,7 @@ export interface CrewData {
   unclaimed: Unclaimed[];
   warnings: Diagnostic[];
   errors: Diagnostic[];
+  commodore_reason?: string;
 }
 
 export interface MemberForm {

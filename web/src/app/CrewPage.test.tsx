@@ -27,14 +27,14 @@ interface Call {
 }
 
 // A fake crew API: GET serves `state`, every other request is recorded and answered by `reply`.
-function server(state: { members: unknown[]; unclaimed?: unknown[] }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
+function server(state: { members: unknown[]; unclaimed?: unknown[]; commodore_reason?: string }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       const c: Call = { method, path, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined };
-      if (method === 'GET' && path.startsWith('/api/v1/fleets/zulu/crew')) return new Response(JSON.stringify({ harness: 'claude', members: state.members, unclaimed: state.unclaimed ?? [] }));
+      if (method === 'GET' && path.startsWith('/api/v1/fleets/zulu/crew')) return new Response(JSON.stringify({ harness: 'claude', members: state.members, unclaimed: state.unclaimed ?? [], commodore_reason: state.commodore_reason }));
       if (method === 'GET') return new Response(JSON.stringify({ skills: [] }));
       calls.push(c);
       return reply(c) ?? new Response('{}');
@@ -520,4 +520,19 @@ test("Consolidate crew notes shows the server's refusal and stays on the page", 
   await consolidate(() => new Response(JSON.stringify({ error: 'no such fleet' }), { status: 404 }));
   expect((await screen.findByRole('alert')).textContent).toBe('no such fleet');
   expect(loc.value.path).toBe('/app/crew');
+});
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Add crew is disabled with the reason where Commodore can't run, and a link to it opens no form", async () => {
+  server({ members: [member('ada', 'Pick for parser work.')], commodore_reason: NO_WINDOWS });
+  loc.value = { ...loc.value, path: '/app/crew', search: '?add=1' };
+  page();
+  await screen.findByRole('region', { name: /^Fleet\b/ });
+
+  const button = screen.getByRole('button', { name: 'Add crew' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('region', { name: 'Add crew' })).toBeNull();
 });

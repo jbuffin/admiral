@@ -70,3 +70,19 @@ test('Peek\'s body is the confirmation: one tap posts the URL and folds the entr
   await waitFor(() => expect(fold).toHaveBeenCalledWith('Re-reviewing'));
   expect(calls).toEqual([{ path: '/api/v1/ships/rr-peek/rereview', body: JSON.stringify({ url }) }]);
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test.each([
+  ['sheet', (s: Ship) => <ReReviewSheet ship={s} onClose={() => undefined} />],
+  ['Peek', (s: Ship) => <ReReviewBody ship={s} fold={() => undefined} />],
+])("the %s's Re-review is disabled with the reason where Commodore can't run", (where, body) => {
+  const calls = stub();
+  render(body(ship(`rr-windows-${where}`, { commodore_reason: NO_WINDOWS })));
+
+  const confirm = screen.getByRole('button', { name: 'Re-review' });
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(confirm);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(calls).toEqual([]);
+});

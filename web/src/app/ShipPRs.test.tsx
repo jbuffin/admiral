@@ -322,3 +322,15 @@ test('Answer all reviews refused for unaccepted risks opens the Accept sheet', a
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Answer all reviews' })).getByRole('button', { name: 'Answer all reviews' }));
   expect(await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" })).toBeTruthy();
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Answer all reviews is disabled with the reason where Commodore can't run, and opens nothing", () => {
+  render(<AnswerAll ship={{ ...ship('answer-all-windows', behindPR), commodore_reason: NO_WINDOWS }} stackUrl="https://github.com/acme/api/stack/4" command="/commodore x" locked={false} onBusy={() => undefined} />);
+
+  const button = screen.getByRole('button', { name: 'Answer all reviews' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
