@@ -217,7 +217,7 @@ Relaunch fresh: starts a lost ship whose `recover` is `fresh` over, in a new con
 - The report and inbox the earlier conversation left are copied first, then cleared as a launch clears them. The prompt gets a line saying the earlier conversation was lost, naming only the copies made, after the skill, note and text and before the closing steps. A ship launched with no text gets no line and starts idle.
 - A drafting ship is told where its campaign reference is. A ship in a worktree needs that worktree: a missing one refuses the relaunch.
 
-Errors: as Resume, and `409` for a ship that offers `resume` or only Dismiss, for an order that cannot be read and for a record that lacks what its launch or wake said (the message says to dismiss the ship), and the launch's own refusal for a crew member or pin that is gone. A refused relaunch leaves the ship lost and writes no outcome. A harness that exits before its first hook leaves the ship lost again, offering `fresh`.
+Errors: as Resume, and `409` for a ship that offers `resume` or only Dismiss, for an order that cannot be read and for a record that lacks what its launch or wake said (the message says to dismiss the ship), and the launch's own refusal for a crew member or pin that is gone. A refused relaunch leaves the ship lost and writes no outcome. A harness that exits before its first hook leaves the ship lost again, offering `fresh`, and writes `ended` with `reason` `resume_failed`.
 
 ### `POST /api/lost/resume` (alias `POST /api/v1/lost/resume`)
 

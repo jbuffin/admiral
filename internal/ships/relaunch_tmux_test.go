@@ -4,11 +4,13 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -602,6 +604,37 @@ func TestResumeAllWithNothingToResumeAnswersNoRows(t *testing.T) {
 	}
 }
 
+func TestARelaunchOfAWokenShipLostAgainAfterAGoodResumeStillSendsTheWake(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	r.moored(t, 0)
+	sh, lerr := r.s.Wake(context.Background(), "saltpaw", "")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	r.started(t, 1)
+	r.writeTranscript(t, sh)
+	r.loses(t, pass, sh)
+	r.mustResume(t, sh.Session)
+	r.started(t, 2)
+	rec, _ := r.launchRecord(t, sh.Name)
+	r.tmux(t, "set-option", "-p", "-t", "="+sh.Session+":", sessionhost.ConversationOption,
+		strconv.FormatInt(time.Now().UnixNano(), 10)+" resume "+rec.Conversation)
+	pass()
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+	r.wantListedLost(t, sh.Session)
+	r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Conversation = "" })
+
+	argv, _ := r.mustRelaunch(t, sh.Session, 3)
+
+	if got := prompt(argv); !strings.Contains(got, "/commodore resume run-7") {
+		t.Errorf("prompt = %q, want the wake's prompt again", got)
+	}
+}
+
 func TestARelaunchedShipWhoseHarnessEndsBeforeItsFirstHookIsLostAgainAndOffersFresh(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
@@ -622,6 +655,10 @@ func TestARelaunchedShipWhoseHarnessEndsBeforeItsFirstHookIsLostAgainAndOffersFr
 	r.wantListedLost(t, sh.Session)
 	if o := r.offered(t, sh.Session); o != "fresh" {
 		t.Errorf("recover = %q, want fresh again", o)
+	}
+	ended := r.eventsOf(t, sh.Session, "ended")
+	if len(ended) != 2 || ended[0]["reason"] != "lost" || ended[1]["reason"] != "resume_failed" {
+		t.Errorf("ended outcomes = %v, want lost then resume_failed", ended)
 	}
 }
 
