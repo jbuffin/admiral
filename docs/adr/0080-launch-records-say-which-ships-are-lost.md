@@ -16,4 +16,4 @@ Status: accepted
 
 - Supersedes [ADR 0012](0012-ships-live-in-tmux-and-the-rest-in-admiral-home.md)'s rule that an order shows again once its ship is lost with tmux.
 - A ship whose pane had already ended when its session went just goes, as before.
-- The conversation id is the one part of a record that later comes from a session option the ship can rewrite, `@admiral-conversation`, and only after the server checks it.
+- A record's title, link, crew boats and, later, conversation id come from tmux options the ship can write. Only the id, from `@admiral-conversation`, is checked by the server before it is taken.

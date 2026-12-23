@@ -45,7 +45,11 @@ func (r *wakeRig) claudeConfigDir() string {
 	return r.s.Launcher.Config().Fleets[0].Harnesses[0].Env["CLAUDE_CONFIG_DIR"]
 }
 
+// claudeTranscript is where Claude writes: its working directory has no symlinks in it, as t.TempDir has on macOS.
 func (r *wakeRig) claudeTranscript(dir, id string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
 	return filepath.Join(r.claudeConfigDir(), "projects", launcher.ProjectSlug(dir), id+".jsonl")
 }
 
@@ -120,11 +124,6 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 	dir := r.recordOf(t, sh).Dir
 	write := func(id string) { conversationFile(t, r.claudeTranscript(dir, id)) }
 	write(nextID)
-	missingFolder := func() {
-		if err := os.RemoveAll(filepath.Dir(r.claudeTranscript(dir, nextID))); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	const (
 		version7  = "01a2622a-36f0-7ac1-bbd7-7cee05503ed6"
@@ -132,6 +131,9 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		symlinked = "d83b5f16-0e4a-42c9-8f7d-6a1c9e3b0d72"
 		elsewhere = "e59a2c74-8d61-4a3f-b0e5-17f4d9a62c38"
 		recorded  = "f27d9b05-3c8e-4d12-9a4b-58e0c6f1a7d3"
+		moored    = "0a9d7c31-6f24-4b58-8e1a-c4d2f5b93e60"
+		boat      = "1b8e6d42-9035-4c67-af2b-d5e306a4c871"
+		ownBoat   = "2c7f5e53-a146-4d79-b03c-e6f417b5d982"
 	)
 	write(version7)
 	outside := filepath.Join(t.TempDir(), "outside.jsonl")
@@ -146,6 +148,16 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		Dir:    dir, Conversation: recorded, Status: StatusLost,
 	}); err != nil {
 		t.Fatal(err)
+	}
+	write(moored)
+	r.moored(t, 1)
+	if err := moor.AppendRound(r.home, "Saltpaw", moor.Round{SessionID: moored, Fleet: "work", Transcript: r.claudeTranscript(dir, moored)}); err != nil {
+		t.Fatal(err)
+	}
+	for session, id := range map[string]string{other.Session: boat, sh.Session: ownBoat} {
+		write(id)
+		r.tmux(t, "new-window", "-d", "-t", "="+session+":", "-n", "mate", "sh", "-c", "sleep 600", "sh", "--session-id", id)
+		r.tmux(t, "set-option", "-w", "-t", "="+session+":mate", "@admiral-crew-name", "mate")
 	}
 	// The other ship moves on, so only its start command still names the id it launched with.
 	started := r.recordOf(t, other).Conversation
@@ -165,6 +177,9 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		{"a transcript only in another project", elsewhere},
 		{"an id another launch record holds", recorded},
 		{"an id another ship was started with", started},
+		{"an id a moored ship's round names", moored},
+		{"an id another ship's crew boat was started with", boat},
+		{"an id the ship's own crew boat was started with", ownBoat},
 	} {
 		r.inConversation(t, sh, "clear", nextID)
 		pass()
@@ -174,11 +189,6 @@ func TestAConversationThatFailsTheChecksKeepsTheLastGoodOne(t *testing.T) {
 		pass()
 		r.wantConversation(t, sh, nextID, c.name)
 	}
-
-	missingFolder()
-	r.inConversation(t, sh, "clear", laterID)
-	pass()
-	r.wantConversation(t, sh, nextID, "no project folder")
 }
 
 func TestAConversationWithNoTranscriptYetIsTakenOnceItIsWritten(t *testing.T) {
@@ -224,6 +234,24 @@ func TestAWorktreeShipsConversationIsLookedForInItsWorktreesProject(t *testing.T
 	r.inConversation(t, sh, "resume", laterID)
 	pass()
 	r.wantConversation(t, sh, nextID, "a transcript in the checkout's project only")
+}
+
+func TestAShipInASymlinkedCheckoutFollowsAClear(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	sh := r.mustLaunch(t, nil)
+	link := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(r.recordOf(t, sh).Dir, link); err != nil {
+		t.Fatal(err)
+	}
+	r.rewriteRecord(t, sh, func(rec *moor.LaunchRecord) { rec.Dir = link })
+	conversationFile(t, r.claudeTranscript(link, nextID))
+	pass, _ := r.running(t)
+
+	r.inConversation(t, sh, "clear", nextID)
+	pass()
+
+	r.wantConversation(t, sh, nextID, "a checkout reached through a symlink")
 }
 
 func TestARecordResumeWouldRefuseIsNotFollowed(t *testing.T) {

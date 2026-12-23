@@ -153,6 +153,14 @@ func transcriptPath(req Request, dock config.Harness, id string) string {
 	return ConversationPath(req.Harness, home, req.Dir, id)
 }
 
+// ResumePath is ConversationPath for a harness that is already running in dir, or resuming in it: it names its project after the real directory.
+func ResumePath(harness, configDir, dir, id string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	return ConversationPath(harness, configDir, dir, id)
+}
+
 // ConversationPath is where a Claude ship running in dir, or a Copilot ship, keeps conversation id under its config dir.
 func ConversationPath(harness, configDir, dir, id string) string {
 	if harness == "copilot" {

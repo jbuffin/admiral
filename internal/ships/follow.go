@@ -1,7 +1,6 @@
 package ships
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -17,7 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
-// startedID is the conversation a ship's start command names, "" for none. A pane's start command never changes.
+// startedID is the conversation a pane's start command names, "" for none. A pane's start command never changes.
 type startedID struct{ pane, id string }
 
 // followedConversation is the conversation the ship's hook says it moved to, "" to keep the one its record holds.
@@ -42,14 +41,14 @@ func (s *Service) followedConversation(sess sessionhost.Session, rec moor.Launch
 	}
 	dir := rec.Dir
 	if worktree, ok := launcher.WorktreeOf(s.Launcher.Home, sess.Name); ok {
-		dir = cmp.Or(resolved(worktree), worktree)
+		dir = worktree
 	}
 	// Not transcriptfs.Find: a transcript in another project is another directory's conversation.
-	if _, _, err := transcriptfs.ResolveFor(rec.Harness, configDir, launcher.ConversationPath(rec.Harness, configDir, dir, id)); err != nil {
+	if _, _, err := transcriptfs.ResolveFor(rec.Harness, configDir, launcher.ResumePath(rec.Harness, configDir, dir, id)); err != nil {
 		return ""
 	}
 	if slices.ContainsFunc(records, func(r moor.LaunchRecord) bool { return r.Name != rec.Name && r.Conversation == id }) ||
-		s.startedElsewhere(sess.Name, id, sessions) {
+		s.startedElsewhere(sess.Name, id, sessions) || s.mooredRoundHolds(rec.Name, id) {
 		return ""
 	}
 	return id
@@ -67,40 +66,69 @@ func (s *Service) inOwnCheckout(sess sessionhost.Session) bool {
 	return perr == nil && cerr == nil && os.SameFile(parent, checkouts)
 }
 
-// startedElsewhere says another ship was started with the conversation. A start command that cannot be read counts.
+// startedElsewhere says another ship, or any live ship's crew boat, was started with the conversation.
 func (s *Service) startedElsewhere(session, id string, sessions []sessionhost.Session) bool {
 	for _, other := range sessions {
-		if other.Name == session || !other.IsShip() || other.PaneID == "" {
+		if !other.IsShip() {
 			continue
 		}
-		pane := other.Options["launched"] + " " + other.PaneID
-		started, ok := s.startedIDs[other.Name]
-		if !ok || started.pane != pane {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			cmd, err := s.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(other.PaneID))
-			cancel()
-			if errors.Is(err, sessionhost.ErrPaneGone) {
-				continue
-			}
-			if err != nil {
+		if other.Name != session && other.PaneID != "" &&
+			s.paneStartedWith(other.Name, other.Options["launched"], other.PaneID, other.Options["harness"], id) {
+			return true
+		}
+		for _, c := range other.Crew {
+			if c.PaneID != "" && s.paneStartedWith(other.Name+"/"+c.Name, c.Launched, c.PaneID, c.Harness, id) {
 				return true
 			}
-			started = startedID{pane: pane}
-			started.id, _ = transcriptfs.StartedSession(other.Options["harness"], cmd)
-			if s.startedIDs == nil {
-				s.startedIDs = map[string]startedID{}
-			}
-			s.startedIDs[other.Name] = started
-		}
-		if started.id == id {
-			return true
 		}
 	}
 	return false
 }
 
+// paneStartedWith reads a pane's start command once, under key. One that cannot be read counts as started with id.
+func (s *Service) paneStartedWith(key, launched, paneID, harness, id string) bool {
+	pane := launched + " " + paneID
+	started, ok := s.startedIDs[key]
+	if !ok || started.pane != pane {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		cmd, err := s.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(paneID))
+		if errors.Is(err, sessionhost.ErrPaneGone) {
+			return false
+		}
+		if err != nil {
+			return true
+		}
+		started = startedID{pane: pane}
+		started.id, _ = transcriptfs.StartedSession(harness, cmd)
+		if s.startedIDs == nil {
+			s.startedIDs = map[string]startedID{}
+		}
+		s.startedIDs[key] = started
+	}
+	return started.id == id
+}
+
 func (s *Service) forgetStartedIDs(sessions []sessionhost.Session) {
-	maps.DeleteFunc(s.startedIDs, func(name string, _ startedID) bool {
+	maps.DeleteFunc(s.startedIDs, func(key string, _ startedID) bool {
+		name, _, _ := strings.Cut(key, "/")
 		return !slices.ContainsFunc(sessions, func(o sessionhost.Session) bool { return o.Name == name })
+	})
+}
+
+// mooredRoundHolds says a round of another moored ship was on the conversation. A history that cannot be read counts.
+func (s *Service) mooredRoundHolds(name, id string) bool {
+	s.mooredMu.Lock()
+	s.loadMoored()
+	var others []string
+	for _, r := range s.moored {
+		if r.Name != name {
+			others = append(others, r.Name)
+		}
+	}
+	s.mooredMu.Unlock()
+	return slices.ContainsFunc(others, func(other string) bool {
+		rounds, err := s.Rounds(other)
+		return err != nil || slices.ContainsFunc(rounds, func(r moor.Round) bool { return r.SessionID == id })
 	})
 }

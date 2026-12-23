@@ -4,6 +4,7 @@
 package sessionhost
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -755,6 +756,9 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 			s.Options[n] = f[fixedFields+i]
 		}
 		if first, dup := sessions[name]; dup {
+			// The hook sets the conversation on one pane, so a split ship's other panes have none.
+			conversation := cmp.Or(first.Options[OptConversation], s.Options[OptConversation])
+			first.Options[OptConversation], s.Options[OptConversation] = conversation, conversation
 			if !maps.Equal(first.Options, s.Options) {
 				bad[name] = true
 			}
