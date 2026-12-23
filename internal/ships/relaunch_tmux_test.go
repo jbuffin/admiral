@@ -563,8 +563,20 @@ func TestResumeAllResumesEveryShipThatCanInListOrderAndCarriesOnPastOneThatCanno
 func TestResumeAllTwiceAtOnceResumesEachShipOnce(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
-	ships := r.lostFleet(t, 1) // the gate holds every launch, so a second ship would hold the second call too
-	entered, release := r.holdReserve(t)
+	ships := r.lostFleet(t, 2)
+	// Only the first launch is held, so the second call can go on to the other ship.
+	var held atomic.Bool
+	entered, gate := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
+	t.Cleanup(release)
+	reserve := r.s.Reserve
+	r.s.Reserve = func(names []string) (func(), string, string) {
+		if held.CompareAndSwap(false, true) {
+			close(entered)
+			<-gate
+		}
+		return reserve(names)
+	}
 	first := make(chan *httptest.ResponseRecorder, 1)
 	go func() { first <- r.resumeAll(t) }()
 	select {
@@ -586,9 +598,10 @@ func TestResumeAllTwiceAtOnceResumesEachShipOnce(t *testing.T) {
 	if refused != 1 {
 		t.Errorf("the second Resume all was refused %d ships as already in progress, want the one the first holds", refused)
 	}
-	r.started(t, 2)
-	if n := r.starts(t); n != 2 {
-		t.Errorf("the harness started %d times, want 2: the ship resumed once", n)
+	r.started(t, 3)
+	r.started(t, 4)
+	if n := r.starts(t); n != 4 {
+		t.Errorf("the harness started %d times, want 4: each ship resumed once", n)
 	}
 	for _, sh := range ships {
 		if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 1 {
