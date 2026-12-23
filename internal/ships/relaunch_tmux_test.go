@@ -1,0 +1,598 @@
+// A lost ship that cannot resume starts over under its own name, and one call resumes every lost ship that can.
+package ships
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
+)
+
+const lostLineMarker = "conversation was lost"
+
+// relaunchOrder is a source whose order can change or go between a launch and a relaunch.
+type relaunchOrder struct {
+	stubOrder
+	text     *string
+	gone     *bool
+	launched *int
+}
+
+func newRelaunchOrder() relaunchOrder {
+	text, gone, launched := "ORDER-TEXT-FIRST", false, 0
+	return relaunchOrder{text: &text, gone: &gone, launched: &launched}
+}
+
+func (o relaunchOrder) Order(source, id string) (string, string, string, string, string, *launcher.Error) {
+	if *o.gone {
+		return "", "", "", "", "", &launcher.Error{Status: http.StatusNotFound, Msg: "no such order"}
+	}
+	return *o.text, "Fix it", "", "", "p", nil
+}
+
+func (o relaunchOrder) Launched(source, id string) { *o.launched++ }
+
+type goneStack struct{ relaunchOrder }
+
+func (goneStack) Stack(source, id string) (int, string, bool) { return 12, reviewStack, true }
+
+func (r *wakeRig) starts(t *testing.T) int {
+	t.Helper()
+	m, err := filepath.Glob(filepath.Join(r.rec, "slot-*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(m)
+}
+
+// mustRelaunch relaunches a ship that offers `fresh` and answers the harness's nth start.
+func (r *wakeRig) mustRelaunch(t *testing.T, session string, nth int) (argv []string, env string) {
+	t.Helper()
+	if got := r.offered(t, session); got != "fresh" {
+		t.Fatalf("recover = %q, want fresh", got)
+	}
+	rec := r.post(t, "/api/ships/"+session+"/relaunch")
+	var body struct {
+		Ship Ship `json:"ship"`
+	}
+	if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &body) != nil || body.Ship.Session != session {
+		t.Fatalf("POST relaunch = %d %s, want 201 naming %s as wake answers: a lost ship cannot be relaunched fresh", rec.Code, rec.Body, session)
+	}
+	return r.started(t, nth)
+}
+
+// wantNewConversation is the prompt of a start that names a conversation of its own and resumes none.
+func wantNewConversation(t *testing.T, argv []string, old string) string {
+	t.Helper()
+	if slices.Contains(argv, "--resume") || slices.Contains(argv, old) {
+		t.Errorf("argv = %q, want a new conversation, not %s", argv, old)
+	}
+	if id := sessionIDOf(t, argv); id == "" {
+		t.Errorf("argv = %q, want a new --session-id", argv)
+	}
+	return prompt(argv)
+}
+
+// wantInOrder asserts each part is in s and starts after the one before it.
+func wantInOrder(t *testing.T, s string, parts ...string) {
+	t.Helper()
+	at := 0
+	for _, p := range parts {
+		i := strings.Index(strings.ToLower(s[at:]), strings.ToLower(p))
+		if i < 0 {
+			t.Errorf("prompt = %q, want %q after what comes before it in %q", s, p, parts)
+			return
+		}
+		at += i + len(p)
+	}
+}
+
+// lostShip launches saltpaw with mod, loses it with no transcript, and answers the ship and its first conversation.
+func (r *wakeRig) lostShip(t *testing.T, mod func(*launcher.Request)) (Ship, string) {
+	t.Helper()
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, mod)
+	argv, _ := r.started(t, 1)
+	r.loses(t, pass, sh)
+	return sh, sessionIDOf(t, argv)
+}
+
+func (r *wakeRig) seedInbox(t *testing.T, name, body string) {
+	t.Helper()
+	_, dir, ok := launcher.ShipFiles(r.home, "saltpaw")
+	if !ok {
+		t.Fatal("saltpaw has no ship files")
+	}
+	writeRef(t, filepath.Join(dir, name), body)
+}
+
+func TestALostShipRelaunchedFreshGetsANewConversationWithItsOrderReadAgain(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 1) // the cap is full of the lost ship itself, which must not turn it away
+	orders := newRelaunchOrder()
+	r.s.Orders = orders
+	sh, old := r.lostShip(t, func(q *launcher.Request) {
+		q.Source, q.OrderID, q.Prompt, q.Resources = "s", "o1", "", []string{"phone"}
+	})
+	r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Conversation = "" })
+	*orders.text = "ORDER-TEXT-SECOND"
+
+	argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+	got := wantNewConversation(t, argv, old)
+	wantInOrder(t, got, "ORDER-TEXT-SECOND", lostLineMarker)
+	if *orders.launched != 1 {
+		t.Errorf("the source was told of a launch %d times, want once: the order launched before the loss", *orders.launched)
+	}
+	listed, ok := r.listed(sh.Session)
+	if !ok || listed.Name != sh.Name || listed.Status == StatusLost {
+		t.Errorf("listed = %+v %v, want %s back under its own name", listed, ok, sh.Name)
+	}
+	woken := r.eventsOf(t, sh.Session, "woken")
+	if len(woken) != 1 || woken[0]["by"] != "lost" || woken[0]["fresh"] != true {
+		t.Errorf("woken events = %v, want one by lost with fresh true", woken)
+	}
+}
+
+func TestALostShipRelaunchedFreshGetsItsSkillNoteAndTextWithTheLostLineBeforeTheClosingSteps(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		mod   func(*launcher.Request)
+		order []string
+	}{
+		{"just launch", func(q *launcher.Request) { q.Prompt, q.Text, q.Note = "", "TEXT-MARKER", "NOTE-MARKER" },
+			[]string{"NOTE-MARKER", "TEXT-MARKER", lostLineMarker}},
+		{"a skill ship", func(q *launcher.Request) {
+			q.Prompt, q.Text, q.Skill = "", "TEXT-MARKER", launcher.Skill{Kind: "skill", Name: "review"}
+		}, []string{"/review", "TEXT-MARKER", lostLineMarker}},
+		{"a ship launched on an instruction", func(q *launcher.Request) { q.Prompt, q.Text, q.OnInstruction = "", "TEXT-MARKER", true },
+			[]string{"TEXT-MARKER", lostLineMarker, "done report"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			sh, old := r.lostShip(t, c.mod)
+
+			argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+			got := wantNewConversation(t, argv, old)
+			wantInOrder(t, got, c.order...)
+			if strings.HasPrefix(c.order[0], "/") && !strings.HasPrefix(got, c.order[0]) {
+				t.Errorf("prompt = %q, want the slash command first", got)
+			}
+		})
+	}
+}
+
+func TestARelaunchOfALostShipNamesOnlyTheCopiesItMade(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name          string
+		report, inbox bool
+	}{
+		{"a report and an inbox", true, true},
+		{"a report alone", true, false},
+		{"neither", false, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			sh, _ := r.lostShip(t, func(q *launcher.Request) { q.Prompt, q.Text = "", "TEXT-MARKER" })
+			report, _, _ := launcher.ShipFiles(r.home, "saltpaw")
+			if c.report {
+				r.seedReport(t, "done")
+			}
+			if c.inbox {
+				r.seedInbox(t, "note.md", "INBOX-MARKER")
+			}
+
+			argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+			got := prompt(argv)
+			wantInOrder(t, got, "TEXT-MARKER", lostLineMarker)
+			reportCopy, inboxCopy := moor.LastReportPath(r.checkout), moor.InboxCopyPath(r.checkout)
+			if strings.Contains(got, reportCopy) != c.report || strings.Contains(got, inboxCopy) != c.inbox {
+				t.Errorf("prompt = %q, want the report's copy named: %v, the inbox's: %v", got, c.report, c.inbox)
+			}
+			if b, err := os.ReadFile(reportCopy); c.report && !strings.Contains(string(b), `"done"`) {
+				t.Errorf("the report's copy = %q %v, want the old report", b, err)
+			}
+			if c.inbox {
+				files, _ := filepath.Glob(filepath.Join(inboxCopy, "*"))
+				if len(files) != 1 {
+					t.Errorf("the inbox's copy holds %v, want the one message", files)
+				}
+			}
+			if _, err := os.Stat(report); err == nil {
+				t.Errorf("%s is still there, want it cleared as a launch clears it", report)
+			}
+		})
+	}
+}
+
+func TestALostShipLaunchedWithNoTextRelaunchesIdle(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	sh, old := r.lostShip(t, func(q *launcher.Request) { q.Prompt = "" })
+
+	argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+	wantNewConversation(t, argv, old)
+	if all := strings.Join(argv, "\x00"); strings.Contains(all, lostLineMarker) {
+		t.Errorf("argv = %q, want no lost line: it would set an idle ship to work", argv)
+	}
+}
+
+func TestARelaunchOfALostWokenShipSendsTheWakeAgainAtItsRound(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	r.moored(t, 0)
+	sh, lerr := r.s.Wake(context.Background(), "saltpaw", "")
+	if lerr != nil {
+		t.Fatal(lerr)
+	}
+	argv, _ := r.started(t, 1)
+	old := sessionIDOf(t, argv)
+	r.loses(t, pass, sh)
+
+	argv, env := r.mustRelaunch(t, sh.Session, 2)
+
+	got := wantNewConversation(t, argv, old)
+	if !strings.Contains(got, "/commodore resume run-7") || strings.Contains(got, lostLineMarker) {
+		t.Errorf("prompt = %q, want the wake's prompt again with no lost line", got)
+	}
+	if doc := r.contextOf(t, env); !strings.Contains(doc, "woken for round 1") {
+		t.Errorf("context = %q, want the wake's document at the same round", doc)
+	}
+	if o := r.options(t, sh.Session); o["round"] != "1" {
+		t.Errorf("round = %q, want 1", o["round"])
+	}
+	woken := r.eventsOf(t, sh.Session, "woken")
+	if last := woken[len(woken)-1]; len(woken) != 2 || last["by"] != "lost" || last["fresh"] != true || last["round"] != float64(1) {
+		t.Errorf("woken events = %v, want the wake and then one by lost, fresh, for round 1", woken)
+	}
+}
+
+func TestARelaunchOfALostShipThatAnswersAStackKeepsTheStack(t *testing.T) {
+	t.Parallel()
+	a := newAnswerRig(t, 0)
+	pass, _ := a.running(t)
+	a.stacked(t, "/commodore resume run-7")
+	if rec := a.answerStack(`{"stack":"` + wakeStack + `"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("answer = %d %s", rec.Code, rec.Body)
+	}
+	argv, _ := a.started(t, 1)
+	old, want := sessionIDOf(t, argv), prompt(argv)
+	sh, _ := a.listed("saltpaw")
+	a.loses(t, pass, sh)
+	rec, _ := a.launchRecord(t, sh.Name)
+	if b, _ := json.Marshal(rec); strings.Contains(string(b), "/commodore "+wakeStack) {
+		t.Errorf("record = %s, want the stack recorded without the Commodore command", b)
+	}
+
+	argv, _ = a.mustRelaunch(t, sh.Session, 2)
+
+	if got := wantNewConversation(t, argv, old); got != want {
+		t.Errorf("prompt = %q, want the wake's %q", got, want)
+	}
+	if o := a.options(t, sh.Session); o["round"] != "3" {
+		t.Errorf("round = %q, want 3", o["round"])
+	}
+}
+
+func TestALostShipThatWasHandedToCommodoreRelaunchesAsCommodore(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	argv, _ := r.started(t, 1)
+	old := sessionIDOf(t, argv)
+	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/acme/widgets/issues/9\n")
+	r.endTurn(t)
+	argv, _ = r.started(t, 2)
+	want := prompt(argv)
+	r.s.settleWG.Wait()
+	pass, _ := r.running(t)
+	sh, ok := r.listed("saltpaw")
+	if !ok {
+		t.Fatal("the handed ship is not listed")
+	}
+	r.kill(t, "saltpaw")
+	pass()
+	pass()
+	r.wantListedLost(t, "saltpaw")
+
+	argv, _ = r.mustRelaunch(t, sh.Session, 3)
+
+	got := wantNewConversation(t, argv, old)
+	wantInOrder(t, got, want, lostLineMarker)
+	if o := r.options(t, "saltpaw"); o["skill-kind"] != "commodore" || o["round"] != "1" {
+		t.Errorf("options = %v, want Commodore at round 1", o)
+	}
+}
+
+// wantListedLost is wantLost for a ship that has an earlier ended outcome of its own.
+func (r *wakeRig) wantListedLost(t *testing.T, session string) {
+	t.Helper()
+	if sh, ok := r.listed(session); !ok || sh.Status != StatusLost {
+		t.Fatalf("listed = %+v %v, want %s lost", sh, ok, session)
+	}
+}
+
+func TestARelaunchOfALostStackOrOtherStationsShipNeedsNoOrderRead(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, want string
+		mod        func(*launcher.Request)
+	}{
+		{"a stack ship", reviewStack, func(q *launcher.Request) { q.Source, q.OrderID, q.Prompt, q.Stack = "s", "o1", "", true }},
+		{"another station's order", "THEIR-ORDER-TEXT", func(q *launcher.Request) {
+			q.Source, q.OrderID, q.Prompt, q.OrderStation = "s", "o1", "", "other"
+			q.Order = &launcher.SentOrder{Text: "THEIR-ORDER-TEXT", Title: "Theirs", View: "p"}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			orders := newRelaunchOrder()
+			r.s.Orders = goneStack{orders}
+			sh, old := r.lostShip(t, c.mod)
+			*orders.gone = true
+
+			argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+			wantInOrder(t, wantNewConversation(t, argv, old), c.want, lostLineMarker)
+		})
+	}
+}
+
+func TestARelaunchOfALostDraftingShipKeepsItsCampaignRefAndSaysSo(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	writeRef(t, filepath.Join(r.checkout, ".claude", "skills", "review", "SKILL.md"), "---\nname: review\n---\n")
+	sh, _ := r.lostShip(t, func(q *launcher.Request) {
+		q.Prompt, q.Text, q.Drafting, q.Skill = "", "TEXT-MARKER", true, launcher.Skill{Kind: "skill", Name: "review"}
+	})
+	report, _, _ := launcher.ShipFiles(r.home, "saltpaw")
+	ref := filepath.Join(filepath.Dir(report), launcher.CampaignRefFile)
+	writeRef(t, ref, "https://github.com/acme/widgets/issues/40\n")
+
+	argv, _ := r.mustRelaunch(t, sh.Session, 2)
+
+	got := prompt(argv)
+	_, line, _ := strings.Cut(got, lostLineMarker)
+	if !strings.Contains(line, ref) {
+		t.Errorf("prompt = %q, want the lost line to send the ship to read %s before filing another parent issue", got, ref)
+	}
+	if b, err := os.ReadFile(ref); err != nil || !strings.Contains(string(b), "issues/40") {
+		t.Errorf("campaign ref = %q %v, want it kept", b, err)
+	}
+}
+
+func TestARelaunchOfALostRoundZeroShipKeepsItsFirstLaunch(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	sh, _ := r.lostShip(t, func(q *launcher.Request) { q.Prompt, q.Text = "", "TEXT-MARKER" })
+	first := time.Date(2026, 11, 1, 9, 0, 0, 0, time.UTC)
+	stamp := first.Format(time.RFC3339)
+	if err := r.s.State.SetFirstLaunch(sh.Session, first); err != nil {
+		t.Fatal(err)
+	}
+	r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.FirstLaunched = stamp })
+
+	r.mustRelaunch(t, sh.Session, 2)
+
+	if got, _ := r.s.State.FirstLaunch(sh.Session); !got.Equal(first) {
+		t.Errorf("first launch = %v, want %v kept", got, first)
+	}
+	if got, _ := r.listed(sh.Session); got.FirstLaunched != stamp {
+		t.Errorf("listed first_launched = %q, want %q", got.FirstLaunched, stamp)
+	}
+}
+
+func TestARelaunchOfALostShipIsRefusedAndTheShipStaysLost(t *testing.T) {
+	t.Parallel()
+	freeform := func(q *launcher.Request) { q.Prompt, q.Text = "", "TEXT-MARKER" }
+	for _, c := range []struct {
+		name  string
+		mod   func(*launcher.Request)
+		set   func(t *testing.T, r *wakeRig, sh Ship, orders relaunchOrder)
+		words []string
+	}{
+		{"it offers resume", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) { r.writeTranscript(t, sh) },
+			[]string{"resume"}},
+		{"it offers only Dismiss", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) {
+			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Restricted = true })
+		}, []string{"dismiss"}},
+		{"its order cannot be read", func(q *launcher.Request) { q.Source, q.OrderID, q.Prompt = "s", "o1", "" },
+			func(t *testing.T, r *wakeRig, _ Ship, orders relaunchOrder) { *orders.gone = true },
+			[]string{"order", "dismiss"}},
+		{"its worktree is gone", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) {
+			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) { rec.Worktree = true })
+		}, []string{"worktree"}},
+		{"its launch text is not known", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) {
+			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) {
+				rec.LaunchText, rec.Note, rec.Unknown = "", "", []string{"launch_text", "note"}
+			})
+		}, []string{"text", "know"}},
+		{"its wake recorded no stack to answer", freeform, func(t *testing.T, r *wakeRig, sh Ship, _ relaunchOrder) {
+			r.amendRecordFile(t, sh.Name, func(rec *moor.LaunchRecord) {
+				rec.Round, rec.By, rec.PR, rec.Stack, rec.LaunchText, rec.Layers = 3, "hand", "", false, "", nil
+				rec.Skill, rec.Resume, rec.PRs = moor.Skill{Kind: "skill", Name: "commodore"}, "/commodore resume run-7", []string{wakePR, wakePR2}
+				rec.Unknown = []string{"layers", "stack"}
+			})
+		}, []string{"dismiss"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			orders := newRelaunchOrder()
+			r.s.Orders = orders
+			sh, _ := r.lostShip(t, c.mod)
+			c.set(t, r, sh, orders)
+
+			rec := r.post(t, "/api/ships/"+sh.Session+"/relaunch")
+
+			body := strings.ToLower(rec.Body.String())
+			if rec.Code < 400 || rec.Code >= 500 || rec.Code == http.StatusNotFound {
+				t.Errorf("POST relaunch = %d %s, want a refusal saying why", rec.Code, rec.Body)
+			}
+			for _, w := range c.words {
+				if !strings.Contains(body, w) {
+					t.Errorf("refusal = %s, want it to say %q", rec.Body, w)
+				}
+			}
+			r.wantLost(t, sh)
+			if n := r.starts(t); n != 1 {
+				t.Errorf("the harness started %d times, want once", n)
+			}
+		})
+	}
+	t.Run("there is no such lost ship", func(t *testing.T) {
+		t.Parallel()
+		r := newWakeRig(t, 0)
+		rec := r.post(t, "/api/ships/nobody/relaunch")
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "no lost ship nobody") {
+			t.Errorf("POST relaunch = %d %s, want 404 naming the missing lost ship", rec.Code, rec.Body)
+		}
+	})
+}
+
+type resumedRow struct {
+	Session string `json:"session"`
+	Name    string `json:"name"`
+	Ship    *Ship  `json:"ship"`
+	Error   string `json:"error"`
+}
+
+func (r *wakeRig) resumeAll(t *testing.T) *httptest.ResponseRecorder {
+	t.Helper()
+	return r.post(t, "/api/lost/resume")
+}
+
+func resumedRows(t *testing.T, rec *httptest.ResponseRecorder) []resumedRow {
+	t.Helper()
+	var body struct {
+		Ships []resumedRow `json:"ships"`
+	}
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+		t.Fatalf("POST /api/lost/resume = %d %s, want 200 with a row per ship tried: every lost ship cannot be resumed at once", rec.Code, rec.Body)
+	}
+	return body.Ships
+}
+
+// lostFleet launches n ships and loses them all, giving a transcript to each but those at fresh.
+func (r *wakeRig) lostFleet(t *testing.T, n int, fresh ...int) []Ship {
+	t.Helper()
+	pass, _ := r.running(t)
+	ships := make([]Ship, n)
+	for i := range ships {
+		ships[i] = r.mustLaunch(t, nil)
+		r.started(t, i+1)
+		if !slices.Contains(fresh, i) {
+			r.writeTranscript(t, ships[i])
+		}
+	}
+	for _, sh := range ships {
+		r.kill(t, sh.Session)
+	}
+	pass()
+	pass()
+	for _, sh := range ships {
+		r.wantLost(t, sh)
+	}
+	return ships
+}
+
+func TestResumeAllResumesEveryShipThatCanInListOrderAndCarriesOnPastOneThatCannot(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	ships := r.lostFleet(t, 4, 3)
+	stuck, fresh := ships[1], ships[3]
+	r.amendRecordFile(t, stuck.Name, func(rec *moor.LaunchRecord) { rec.Dir = filepath.Join(r.home, "gone") })
+	var want []string
+	for _, sh := range r.s.List() {
+		if sh.Session != fresh.Session {
+			want = append(want, sh.Session)
+		}
+	}
+
+	rows := resumedRows(t, r.resumeAll(t))
+
+	var got []string
+	for _, row := range rows {
+		got = append(got, row.Session)
+		failed := row.Session == stuck.Session
+		if (row.Error != "") != failed || (row.Ship != nil) == failed || row.Name == "" {
+			t.Errorf("row = %+v, want a named refusal for %s and a resumed ship for the others", row, stuck.Name)
+		}
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want %v, the order of the list", got, want)
+	}
+	for _, sh := range []Ship{ships[0], ships[2]} {
+		if listed, _ := r.listed(sh.Session); listed.Status == StatusLost {
+			t.Errorf("%s is still lost, want it resumed", sh.Name)
+		}
+	}
+	for _, sh := range []Ship{stuck, fresh} {
+		r.wantListedLost(t, sh.Session)
+	}
+	if n := r.starts(t); n != 6 {
+		t.Errorf("the harness started %d times, want 6: four launches and one more for each of two ships", n)
+	}
+}
+
+func TestResumeAllTwiceAtOnceResumesEachShipOnce(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	ships := r.lostFleet(t, 2)
+	hold := make(chan struct{})
+	r.mu.Lock()
+	r.hold, r.entered, r.once = hold, make(chan struct{}), sync.Once{}
+	entered := r.entered
+	r.mu.Unlock()
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	results := make(chan *httptest.ResponseRecorder, 2)
+	go func() { results <- r.resumeAll(t) }()
+	select {
+	case <-entered:
+	case rec := <-results:
+		t.Fatalf("POST /api/lost/resume = %d %s, want it launching: every lost ship cannot be resumed at once", rec.Code, rec.Body)
+	}
+	go func() { results <- r.resumeAll(t) }()
+	release()
+
+	for range 2 {
+		resumedRows(t, <-results)
+	}
+
+	if n := r.starts(t); n != 4 {
+		t.Errorf("the harness started %d times, want 4: each ship resumed once", n)
+	}
+	for _, sh := range ships {
+		if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 1 {
+			t.Errorf("%s has woken events %v, want one", sh.Session, woken)
+		}
+	}
+}
+
+func TestResumeAllWithNothingToResumeAnswersNoRows(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	rec := r.resumeAll(t)
+	if rows := resumedRows(t, rec); len(rows) != 0 || !strings.Contains(rec.Body.String(), `"ships":[]`) {
+		t.Errorf("body = %s, want an empty ships list", rec.Body)
+	}
+}

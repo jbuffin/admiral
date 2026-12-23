@@ -692,6 +692,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/unfollow", s.serveUnfollow)
 	mux.HandleFunc("POST /api/ships/{session}/wake", s.serveWake)
 	mux.HandleFunc("POST /api/ships/{session}/resume", s.serveResume)
+	mux.HandleFunc("POST /api/ships/{session}/relaunch", notBuilt)
+	mux.HandleFunc("POST /api/lost/resume", notBuilt)
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)
@@ -1874,4 +1876,8 @@ func (s *Service) log() io.Writer {
 		return os.Stderr
 	}
 	return s.Log
+}
+
+func notBuilt(w http.ResponseWriter, _ *http.Request) {
+	http.Error(w, "not built yet", http.StatusNotImplemented)
 }
