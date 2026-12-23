@@ -27,6 +27,8 @@ func transcriptFile(t *testing.T, path string) {
 
 func claudeTranscript(t *testing.T, configDir, cwd string) {
 	t.Helper()
+	// Claude Code names the project folder after the directory with its symlinks resolved.
+	cwd = resolvedDir(cwd)
 	transcriptFile(t, filepath.Join(configDir, "projects", ProjectSlug(cwd), lostConversation+".jsonl"))
 }
 
@@ -45,8 +47,9 @@ func TestAResumeFromARecordPassesTheConversationToEachHarness(t *testing.T) {
 			codexHome := t.TempDir()
 			p := newPinRig(t, map[string]string{"CODEX_HOME": codexHome})
 			codexRolloutFile(t, codexHome, codexThread, p.work)
+			p.l.Guidance = func(string) (string, error) { return "GUIDANCE-MARKER", nil }
 			first := p.noSkill()
-			first.Harness = tc.harness
+			first.Harness, first.WorkerLaunched = tc.harness, true
 			out, err := p.l.Launch(first)
 			if err != nil {
 				t.Fatalf("Launch: %v", err)
@@ -57,6 +60,9 @@ func TestAResumeFromARecordPassesTheConversationToEachHarness(t *testing.T) {
 				t.Fatalf("resume: %v", err)
 			}
 			argv := p.argv(t, tc.harness)
+			if strings.Contains(strings.Join(argv, "\n"), "GUIDANCE-MARKER") {
+				t.Errorf("argv = %q, want no Guidance added to a Resume", argv)
+			}
 			i := slices.Index(argv, tc.want[0])
 			if i < 0 || i+1 >= len(argv) || argv[i+1] != tc.want[1] {
 				t.Errorf("argv = %q, want %q followed by the recorded conversation", argv, tc.want[0])

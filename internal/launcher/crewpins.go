@@ -110,6 +110,17 @@ func removeRunCrew(home, session string) error {
 	return root.RemoveAll(filepath.Join(runCrewName, session))
 }
 
+func keptRunCrew(home, session string) string {
+	dir, ok := RunCrewDir(home, session)
+	if !ok {
+		return ""
+	}
+	if fi, err := os.Lstat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
+}
+
 func writeRunCrew(home, session string, pins []pinnedFile) (string, error) {
 	dir, ok := RunCrewDir(home, session)
 	if !ok {

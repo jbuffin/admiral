@@ -2,6 +2,7 @@
 package ships
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -34,7 +37,8 @@ func (r *wakeRig) transcriptOf(t *testing.T, sh Ship) string {
 	if !ok || rec.Conversation == "" {
 		t.Fatalf("%s has no launch record with a conversation: %+v", sh.Session, rec)
 	}
-	return launcher.ConversationPath("claude", r.claudeDir(), rec.Dir, rec.Conversation)
+	// Claude Code names the project folder after the directory with its symlinks resolved.
+	return launcher.ConversationPath("claude", r.claudeDir(), resolved(rec.Dir), rec.Conversation)
 }
 
 func (r *wakeRig) writeTranscript(t *testing.T, sh Ship) {
@@ -51,6 +55,7 @@ func (r *wakeRig) writeTranscript(t *testing.T, sh Ship) {
 // loses kills the ship's session and lets the service find it lost.
 func (r *wakeRig) loses(t *testing.T, pass func(), sh Ship) {
 	t.Helper()
+	r.started(t, 1) // a harness killed before it records its start would leave the Resume to take slot 1
 	r.kill(t, sh.Session)
 	pass()
 	pass()
@@ -537,5 +542,57 @@ func TestADismissThatGetsToALostShipFirstWinsOverItsResume(t *testing.T) {
 	r.wantNoRecord(t, sh, "after the Dismiss")
 	if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 0 {
 		t.Errorf("woken outcomes = %v, want none", woken)
+	}
+}
+
+func TestAResumeByAdmiralBotUnderAPIv1IsMarkedAsItsOwn(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.writeTranscript(t, sh)
+	r.loses(t, pass, sh)
+	h := (&server.Server{Modules: []server.Module{r.s}}).Handler()
+	req := httptest.NewRequest("POST", "/api/v1/ships/"+sh.Session+"/resume", nil)
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, req.WithContext(actor.WithFleet(req.Context(), "work")))
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("POST resume = %d %s, want 201", rec.Code, rec.Body)
+	}
+	if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 1 || woken[0]["via"] != actor.Via {
+		t.Errorf("woken outcomes = %v, want one by AdmiralBot", woken)
+	}
+}
+
+func TestAResumedWokenStackShipIsStillAStackShip(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.moored(t, 0)
+	moored, ok := r.s.mooredRecord("saltpaw")
+	if !ok {
+		t.Fatal("no mooring")
+	}
+	stack := "https://github.com/acme/widgets/stack/3"
+	moored.OrderID, moored.URL = stack, stack
+	if err := moor.Write(r.home, moored); err != nil {
+		t.Fatal(err)
+	}
+	r.s.mooredMu.Lock()
+	r.s.mooredLoaded = false
+	r.s.mooredMu.Unlock()
+	pass, _ := r.running(t)
+	sh, lerr := r.s.Wake(context.Background(), "saltpaw", "")
+	if lerr != nil {
+		t.Fatalf("Wake = %v", lerr)
+	}
+	r.writeTranscript(t, sh)
+	r.loses(t, pass, sh)
+
+	r.mustResume(t, sh.Session)
+
+	if rec, _ := r.launchRecord(t, sh.Name); !rec.Stack || rec.OrderID != stack {
+		t.Errorf("record after Resume: stack %v order %q, want the stack's", rec.Stack, rec.OrderID)
 	}
 }

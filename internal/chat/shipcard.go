@@ -219,7 +219,7 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			continue
 		}
 		inSnap[v] = true
-		if s.Status != ships.StatusLost {
+		if s.Status != ships.StatusLost && !s.Resuming {
 			delete(v.Done, ShipLost) // a later loss is news again
 		}
 		switch s.Status {

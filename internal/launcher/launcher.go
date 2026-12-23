@@ -138,6 +138,8 @@ type Request struct {
 	ResumeConversation string `json:"-"`
 	// KeepShipFiles keeps what the ship of this name already wrote, for a relaunch of that same ship.
 	KeepShipFiles bool `json:"-"`
+	// InWorktree says the session ran in a worktree, so a relaunch without it is refused.
+	InWorktree bool
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
 	Prompt string `json:"-"`
 	// Bare makes Prompt the harness's prompt even when empty, with no skill invocation: a wake with no resume text.
@@ -190,6 +192,15 @@ type Request struct {
 	// StartFrom starts the ship from a restricted ship's work: its own clone, with Branch of Clone as the start.
 	StartFrom *StartFrom `json:"-"`
 }
+
+// Resume reports the relaunch of a lost ship in the conversation it had.
+func (r Request) Resume() bool { return r.KeepShipFiles && r.ResumeConversation != "" }
+
+// KeepsOwnClaims reports a launch of a ship Admiral has had before, which its own holds and claims must not refuse.
+func (r Request) KeepsOwnClaims() bool { return r.Round > 0 || r.Resume() }
+
+// KeepsRecordedOrder reports a launch that takes the order as the ship carried it and never reads its source again.
+func (r Request) KeepsRecordedOrder() bool { return r.Round > 0 || r.Resume() }
 
 // StartFrom names the restricted clone and the branch a promoted ship starts from. Tip is the commit the caller read
 // (empty for an uncommitted diff); the launch fails when the work it reads again is not that.
@@ -253,7 +264,7 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
-	case CauseClosedURLs:
+	case CauseClosedURLs, CauseNoConversation:
 		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
@@ -613,7 +624,11 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// The member rule, not modelFlags' list, has judged a member's model.
 	argv = append(argv, memberArgs...)
 	argv = append(argv, req.ExtraArgs...)
-	sessionFlags, paneOpts, lerr := anchorLaunch(req, dock, time.Now())
+	at := req
+	if at.ResumeConversation != "" {
+		at.Dir = l.runDir(req)
+	}
+	sessionFlags, paneOpts, lerr := anchorLaunch(at, dock, time.Now())
 	if lerr != nil {
 		return nil, lerr
 	}
@@ -632,9 +647,11 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
 	}
 	prompt := askedPrompt(req, skill, memberPrompt)
-	prompt = l.withGuidance(req, prompt)
-	prompt = withScoutContract(req, prompt)
-	prompt = withMessageLines(req, prompt)
+	if !req.Resume() {
+		prompt = l.withGuidance(req, prompt)
+		prompt = withScoutContract(req, prompt)
+		prompt = withMessageLines(req, prompt)
+	}
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -693,8 +710,11 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 
 	// A scout runs in the checkout it was launched in so its guard fences that checkout.
-	wantsWorktree := !restricted && !evented && !promoted && !req.Scout
-	tracking, err := l.fetchForWorktree(req, wantsWorktree)
+	if lerr := l.worktreeThere(req); lerr != nil {
+		return nil, lerr
+	}
+	worktree := wantsWorktree(req)
+	tracking, err := l.fetchForWorktree(req, worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -724,11 +744,15 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, refuse(http.StatusInternalServerError, "could not resolve %s: %v", l.Home, err)
 		}
 		ref := filepath.Join(home, "ships", session, CampaignRefFile)
-		// A reused name must not inherit the ref of the ship that had it before.
-		if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
-			return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
+		if !req.KeepShipFiles {
+			// A reused name must not inherit the ref of the ship that had it before.
+			if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
+				return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
+			}
 		}
-		prompt, beforeSteps = withCampaignRef(prompt, ref), withCampaignRef(beforeSteps, ref)
+		if !req.Resume() {
+			prompt, beforeSteps = withCampaignRef(prompt, ref), withCampaignRef(beforeSteps, ref)
+		}
 		if restricted || evented {
 			argv = addPrompt(argv, prompt)
 			if err := tooLong(); err != nil {
@@ -764,7 +788,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, err
 		}
 	}
-	if wantsWorktree {
+	if worktree {
 		wt, undo, err := l.shipWorktree(req, session, tracking)
 		if err != nil {
 			return nil, err
@@ -803,20 +827,25 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, err
 		}
 	}
-	if err := l.shipContract(env, session, fleet.Key); err != nil {
+	if err := l.shipContract(env, session, fleet.Key, req.KeepShipFiles); err != nil {
 		return nil, err
 	}
 	if !restricted {
 		roots, clone := fleetRepoRoots(fleet)
 		env[SearchRootsEnv], env[CloneRootEnv] = roots, clone
 	}
-	if req.Context != "" {
+	if req.KeepShipFiles {
+		l.keptContext(env, session)
+	} else if req.Context != "" {
 		if err := l.writeContext(env, session, req.Context); err != nil {
 			return nil, err
 		}
 	}
 	var runCrew string
-	if len(pins) > 0 {
+	if req.KeepShipFiles {
+		home, _ := filepath.Abs(l.Home)
+		runCrew = keptRunCrew(home, session)
+	} else if len(pins) > 0 {
 		home, _ := filepath.Abs(l.Home)
 		if runCrew, err = writeRunCrew(home, session, pins); err != nil {
 			return nil, err
@@ -867,7 +896,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 	}
 	if err := l.createSession(sock, fleet.Key, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
-		if runCrew != "" {
+		if runCrew != "" && !req.KeepShipFiles {
 			home, _ := filepath.Abs(l.Home)
 			_ = removeRunCrew(home, session)
 		}
@@ -885,7 +914,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 
 // A source's order is titled at launch, and a later round keeps its first round's title.
 func titledOption(req Request) string {
-	if req.Source != "" || req.Round > 0 {
+	if req.Source != "" || req.KeepsRecordedOrder() {
 		return "1"
 	}
 	return ""
@@ -1340,7 +1369,7 @@ func realDir(root *os.Root, name string) bool {
 
 // A name can be reused, so any report or inbox left under it by a ship that never sailed
 // off is removed.
-func (l *Launcher) shipContract(env map[string]string, session, fleetKey string) error {
+func (l *Launcher) shipContract(env map[string]string, session, fleetKey string, keep ...bool) error {
 	home, err := filepath.Abs(l.Home)
 	if err != nil {
 		return refuse(http.StatusInternalServerError, "could not resolve %s: %v", l.Home, err)
@@ -1357,14 +1386,16 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 	if err != nil {
 		return err
 	}
-	if err := removeRunCrew(home, session); err != nil {
-		return refuse(http.StatusInternalServerError, "could not clear the run layer of %s: %v", session, err)
-	}
 	findings, _ := FindingsFile(home, session)
 	contextFile, _ := ContextFile(home, session)
-	for _, p := range []string{report, findings, contextFile, inbox} {
-		if err := os.RemoveAll(p); err != nil {
-			return refuse(http.StatusInternalServerError, "could not clear %s: %v", p, err)
+	if !slices.Contains(keep, true) {
+		if err := removeRunCrew(home, session); err != nil {
+			return refuse(http.StatusInternalServerError, "could not clear the run layer of %s: %v", session, err)
+		}
+		for _, p := range []string{report, findings, contextFile, inbox} {
+			if err := os.RemoveAll(p); err != nil {
+				return refuse(http.StatusInternalServerError, "could not clear %s: %v", p, err)
+			}
 		}
 	}
 	for _, d := range []string{filepath.Dir(report), inbox} {
@@ -1418,7 +1449,7 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 	if req.startedByEvent() {
 		ours[EventShipEnv] = "1"
 	}
-	if req.Context != "" {
+	if env["ADMIRAL_CONTEXT"] != "" && (req.Context != "" || req.KeepShipFiles) {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
 	}
 	for _, k := range []string{SearchRootsEnv, CloneRootEnv} {
@@ -1427,6 +1458,20 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 		}
 	}
 	return ours, nil
+}
+
+// keptContext names the context document a relaunched ship kept, when it has one.
+func (l *Launcher) keptContext(env map[string]string, session string) {
+	delete(env, "ADMIRAL_CONTEXT")
+	home, err := filepath.Abs(l.Home)
+	if err != nil {
+		return
+	}
+	if path, ok := ContextFile(home, session); ok {
+		if _, err := os.Lstat(path); err == nil {
+			env["ADMIRAL_CONTEXT"] = path
+		}
+	}
 }
 
 // writeContext puts a woken ship's context document beside its report, after shipContract cleared the old one.

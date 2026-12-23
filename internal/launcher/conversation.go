@@ -2,8 +2,11 @@ package launcher
 
 import (
 	"crypto/rand"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -131,14 +134,76 @@ func ResumeRefusal(harness, id string, dockArgs, extraArgs []string, ownCheckout
 }
 
 func noRollout() *Error {
-	return refuse(http.StatusBadRequest, "the conversation to resume has no rollout yet under the dock's Codex home")
+	e := refuse(http.StatusBadRequest, "the conversation to resume has no rollout yet under the dock's Codex home")
+	e.Cause = CauseNoConversation
+	return e
+}
+
+// CanResume says why req cannot resume its conversation, nil when it can. It reads where the relaunch would run.
+func (l *Launcher) CanResume(req Request) *Error {
+	fleet, ok := l.Config().Fleet(req.Fleet)
+	if !ok {
+		return refuse(http.StatusNotFound, "fleet %q not found", req.Fleet)
+	}
+	dock, ok := fleet.Harness(req.Harness)
+	if !ok {
+		return refuse(http.StatusBadRequest, "fleet %s has no %s dock", fleet.Name, req.Harness)
+	}
+	if lerr := l.worktreeThere(req); lerr != nil {
+		return lerr
+	}
+	req.Dir = l.runDir(req)
+	if lerr := checkResume(req, dock); lerr != nil {
+		return lerr
+	}
+	if _, err := os.Stat(transcriptPath(req, dock, req.ResumeConversation)); errors.Is(err, fs.ErrNotExist) {
+		return noConversation()
+	}
+	return nil
+}
+
+func wantsWorktree(req Request) bool {
+	return req.Restricted == "" && !req.eventShip() && req.StartFrom == nil && !req.Scout
+}
+
+// runDir is where a relaunch of req runs, as the harness names it: the session's worktree when it has one.
+func (l *Launcher) runDir(req Request) string {
+	if wantsWorktree(req) && req.Session != "" {
+		if home, err := filepath.Abs(l.Home); err == nil {
+			if wt, ok := WorktreeOf(home, req.Session); ok {
+				return resolvedDir(wt)
+			}
+		}
+	}
+	return resolvedDir(req.Dir)
+}
+
+// worktreeThere refuses to run a ship that had a worktree in its checkout instead.
+func (l *Launcher) worktreeThere(req Request) *Error {
+	if !req.InWorktree {
+		return nil
+	}
+	if home, err := filepath.Abs(l.Home); err == nil && HasWorktree(home, req.Session) {
+		return nil
+	}
+	return refuse(http.StatusBadRequest, "the ship's worktree is not there any more, so it cannot run in it")
+}
+
+// resolvedDir is dir as a harness started in it names it, or dir when it cannot be resolved.
+func resolvedDir(dir string) string {
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		return real
+	}
+	return dir
+}
+
+func noConversation() *Error {
+	e := refuse(http.StatusBadRequest, "the conversation to resume is not there any more")
+	e.Cause = CauseNoConversation
+	return e
 }
 
 // anchorLaunch is conversationAnchor, refusing a resume whose rollout went away since the check: it would start a new conversation.
-// CanResume says why req cannot resume its conversation, nil when it can.
-func (l *Launcher) CanResume(req Request) *Error {
-	return nil
-}
 
 func anchorLaunch(req Request, dock config.Harness, now time.Time) (flags []string, pane [][2]string, lerr *Error) {
 	flags, pane = conversationAnchor(req, dock, now)

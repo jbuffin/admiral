@@ -11,6 +11,9 @@ Status: accepted
 - **A launch record** is one private file per ship, named after its session, in `$ADMIRAL_HOME/launched/`, written from the launch request and what started, not from session options the ship can rewrite. A running ship seen without one, at startup or later, gets a record from its options that names what it could not know.
 - **Lost needs positive evidence.** The ship's server has been read and is running or definitely gone (a socket whose probe was unclear counts as not read), the session is neither listed nor unreadable, Admiral is not launching, waking, handing over or ending the ship, and `tmux has-session` on the record's socket answers no. Anything less waits for a later pass.
 - **A lost ship keeps its name, order and place** until it is dismissed. It counts toward no cap and holds no resources.
+- **Resume is the same launch again**, from the record, on the recorded conversation. It is not a new ship: no second `launched`, no new round, and no cap, since the ship already counted.
+- **A Resume has not happened until a hook says so.** A harness that exits first leaves the ship lost, offering only a fresh start, so a bad conversation is not resumed again and again.
+- **Restricted, event and promoted ships are not resumed.** A relaunch cannot rebuild the fence they ran behind.
 
 ## Consequences
 

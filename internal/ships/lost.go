@@ -121,8 +121,9 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layer
 		Conversation: got.Conversation, Effort: req.Effort, ExtraArgs: req.ExtraArgs, LaunchText: req.Text, Note: req.Note,
 		Autopilot: req.Autopilot, Scout: req.Scout, Context: req.Context, Crew: req.Crew, Member: req.Member, Drafting: req.Drafting,
 		Restricted: got.Restricted, Event: got.Event, Promoted: got.Promoted, OwnSession: got.OwnSession,
-		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, Stack: req.Stack, OnInstruction: req.OnInstruction,
-		WakeText: req.Words, Layers: layers}
+		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, OnInstruction: req.OnInstruction,
+		Stack:    req.Stack || isStackOrder(got.Options["order"]), // a wake asks for no stack, though its order is one
+		WakeText: req.Words, Layers: layers, Worktree: launcher.HasWorktree(s.Launcher.Home, got.Session)}
 	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
 	s.recordsMu.Lock()
 	defer s.recordsMu.Unlock()
@@ -160,7 +161,8 @@ func (s *Service) backfillLaunch(ctx context.Context, sess sessionhost.Session, 
 	}
 	r := moor.LaunchRecord{Record: sessionRecord(sess.Name, o), Dir: o["dir"], Socket: sess.Socket,
 		Autopilot: o[sessionhost.OptAutopilot] != "", Scout: o["scout"] != "", Drafting: o["drafting"] != "",
-		PromptKey: o["prompt-key"], Unknown: slices.Clone(recordsUnknown)}
+		PromptKey: o["prompt-key"], Unknown: slices.Clone(recordsUnknown),
+		Worktree: launcher.HasWorktree(s.Launcher.Home, sess.Name)}
 	r.PRs, r.LaunchPRs, r.AutoMerge = splitResources(o["prs"]), splitResources(o["launch-prs"]), s.State.AutoMerge(sess.Name)
 	if _, _, id, ok := s.conversationBinding(sess, o["harness"]); ok {
 		r.Conversation = id
@@ -191,7 +193,11 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			s.backfillLaunch(ctx, sess, skip)
 			continue
 		}
-		if s.isKilling(sess.Name) {
+		if _, resuming := s.relaunchingLost.Load(sess.Name); resuming || s.isKilling(sess.Name) || (records[i].ResumeFailed && !records[i].LostAt.IsZero()) {
+			continue
+		}
+		started := !records[i].Resuming.IsZero() && s.resumeStarted(ctx, sess, records[i])
+		if !records[i].Resuming.IsZero() && !started && sess.PaneDead {
 			continue
 		}
 		o, state, reason := sess.Options, status(sess, now), ""
@@ -212,6 +218,9 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			r.PRs = splitResources(o["prs"]) // what it carries by now
 			r.Title, r.Link = o["title"], o["link"]
 			boats := slices.Clone(r.CrewBoats)
+			if started { // the boats of before the loss are gone once the ship has had its note
+				r.Resuming, r.ResumeStopped, boats = time.Time{}, false, nil
+			}
 			for _, c := range sess.Crew {
 				if b := (moor.Boat{Name: c.Name, Role: c.Role}); !slices.Contains(boats, b) {
 					boats = append(boats, b)
@@ -336,6 +345,7 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 	}
 	// Whole seconds, as the log writes them, so a restart can tell the line is there.
 	r.LostAt = time.Now().UTC().Truncate(time.Second)
+	r.Resuming, r.ResumeStopped, r.FailedExit = time.Time{}, false, nil
 	err := s.saveLaunch(r)
 	s.recordsMu.Unlock()
 	if err != nil { // logged only once the mark is on disk, or the next pass would log it again
@@ -347,8 +357,12 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 
 // recordLoss is the loss's `ended`: nothing exited, so it has no exit code, signal or result.
 func (s *Service) recordLoss(r moor.LaunchRecord) {
-	s.record(outcomes.Record{Ship: r.Session, Event: "ended", At: r.LostAt,
-		Fields: map[string]any{"reason": lostReason, "launched": r.Launched}}, func(err error) {
+	end := outcomes.Record{Ship: r.Session, Event: "ended", At: r.LostAt,
+		Fields: map[string]any{"reason": lostReason, "launched": r.Launched}}
+	if r.FailedExit != nil {
+		end = resumeFailedRecord(r)
+	}
+	s.record(end, func(err error) {
 		if err != nil { // no lock: a dropped record calls this on the caller's goroutine
 			s.unlogged.Store(r.Session, true)
 		}
@@ -365,6 +379,9 @@ func (s *Service) logLossAgain(r moor.LaunchRecord) {
 func (s *Service) lossLogged(r moor.LaunchRecord) bool {
 	at := r.LostAt.UTC().Format(time.RFC3339)
 	return s.Outcomes != nil && s.Outcomes.Logged(r.LostAt, func(l map[string]any) bool {
+		if r.FailedExit != nil {
+			return l["ship"] == r.Session && l["reason"] == resumeFailedReason && l["launched"] == r.Launched
+		}
 		return l["ship"] == r.Session && l["event"] == "ended" && l["reason"] == lostReason && l["launched"] == r.Launched && l["ts"] == at
 	})
 }
@@ -383,7 +400,7 @@ func (s *Service) repairLost() {
 func (s *Service) forgetLost(r moor.LaunchRecord) bool {
 	s.recordsMu.Lock()
 	cur, ok := s.launchRecord(r.Session)
-	if !ok || cur.Launched != r.Launched || s.forgetting[r.Session] {
+	if _, resuming := s.relaunchingLost.Load(r.Session); resuming || !ok || cur.Launched != r.Launched || s.forgetting[r.Session] {
 		s.recordsMu.Unlock()
 		return false
 	}
@@ -442,11 +459,11 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 }
 
 // lostShips lists the lost ships that no session or mooring lists.
-func (s *Service) lostShips(live map[string]bool) []Ship {
+func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) []Ship {
 	listed := maps.Clone(live)
 	var out []Ship
 	cfg := s.Launcher.Config()
-	for _, r := range s.launchRecords() {
+	for _, r := range records {
 		if _, moored := s.mooredRecord(r.Session); moored || listed[r.Session] || r.LostAt.IsZero() {
 			continue
 		}
@@ -468,6 +485,7 @@ func (s *Service) lostShips(live map[string]bool) []Ship {
 		if p, ok := s.State.Position(r.Session); ok {
 			sh.Position = &p
 		}
+		sh.Recover = s.recovery(r, records)
 		out = append(out, sh)
 	}
 	return out

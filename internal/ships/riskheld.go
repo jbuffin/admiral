@@ -21,7 +21,7 @@ import (
 func retriesItself(req launcher.Request) bool { return req.By == "feedback" || req.By == "return" }
 
 // isWake says the request is a round of a moored ship, not a launch.
-func isWake(req launcher.Request) bool { return retriesItself(req) || req.Round > 0 }
+func isWake(req launcher.Request) bool { return retriesItself(req) || req.Round > 0 || req.Resume() }
 
 // heldKey is the same for the same work held again, so a retry replaces its entry: a commitment or its child under the commitment key,
 // a routine run under its trigger, a chat launch under its chat key, an order under its id, and anything else under a hash of what makes it that launch.

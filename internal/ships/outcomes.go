@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
@@ -190,6 +191,13 @@ func (s *Service) observe(ctx context.Context) {
 	}
 	var writes []write
 	var endings []ending
+	var failed []sessionhost.Session
+	resuming := map[string]moor.LaunchRecord{}
+	for _, r := range s.launchRecords() {
+		if !r.Resuming.IsZero() {
+			resuming[r.Session] = r
+		}
+	}
 	live := map[string]bool{}
 	sessions, lost := s.Host.Snapshot()
 	s.mu.Lock()
@@ -201,6 +209,13 @@ func (s *Service) observe(ctx context.Context) {
 		}
 		tr.seen = true
 		tr.sock = sess.Socket
+		if _, busy := s.relaunchingLost.Load(sess.Name); busy {
+			continue
+		}
+		if r, ok := resuming[sess.Name]; ok && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
+			failed = append(failed, sess)
+			continue
+		}
 		at := now
 		if sess.PaneDead && !endedAt(sess).IsZero() {
 			at = endedAt(sess)
@@ -230,6 +245,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 	}
 	s.mu.Unlock()
+	for _, sess := range failed {
+		s.failResume(ctx, sess)
+	}
 	if s.SeeShips != nil {
 		s.SeeShips(sessions)
 	}
