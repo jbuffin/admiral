@@ -220,6 +220,67 @@ func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// serveSandboxOff types Copilot's command for turning its sandbox off in this session. It answers nothing the ship asked.
+func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
+	session := r.PathValue("session")
+	t, ok := s.resolve(w, session, "")
+	if !ok {
+		return
+	}
+	switch {
+	case t.exited:
+		writeError(w, http.StatusConflict, t.what+" has exited")
+		return
+	case t.harness != "copilot":
+		writeError(w, http.StatusConflict, t.what+" does not run Copilot")
+		return
+	}
+	mu, _ := s.answering.LoadOrStore(string(t.pane), new(sync.Mutex))
+	mu.(*sync.Mutex).Lock()
+	defer mu.(*sync.Mutex).Unlock()
+	// Not the request's context: a client that hangs up must not leave a half-sent command.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// The poll cache can trail a hook, so the pane's own options are read under the lock.
+	state, err := s.readPaneOption(ctx, t.pane, "state")
+	reason := ""
+	if err == nil {
+		reason, err = s.readPaneOption(ctx, t.pane, "reason")
+	}
+	launched := ""
+	if err == nil {
+		launched, err = s.readPaneOption(ctx, t.pane, "launched")
+	}
+	if err != nil {
+		writeError(w, http.StatusBadGateway, t.what+" could not be read: "+err.Error())
+		return
+	}
+	// A sandbox that stops the hooks leaves a working ship with no state, but so does a trust dialog.
+	if state == "" && !s.sandboxedSince(session, launched) {
+		writeError(w, http.StatusConflict, t.what+" has not started: answer it in the Terminal tab")
+		return
+	}
+	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
+	if state == "needs_you" && reason != "stop" ||
+		s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
+		s.Questions != nil && len(s.Questions(session, "")) > 0 {
+		writeError(w, http.StatusConflict, t.what+" is waiting on your answer: give it, then turn the sandbox off")
+		return
+	}
+	if err := s.Host.PasteMessage(ctx, t.pane, "/sandbox disable session"); err != nil {
+		writeError(w, http.StatusBadGateway, "could not send the command: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
+}
+
+// sandboxedSince is whether this launch, not an earlier one of the same conversation, ran a call in the sandbox.
+func (s *Service) sandboxedSince(session, launched string) bool {
+	start, err := time.Parse(time.RFC3339, launched)
+	// launched drops the fraction of its second.
+	return err == nil && s.SandboxedAt != nil && !s.SandboxedAt(session).Before(start.Add(time.Second))
+}
+
 // serveStop ends a ship, live or anchored.
 func (s *Service) serveStop(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
