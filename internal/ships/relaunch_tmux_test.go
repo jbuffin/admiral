@@ -849,6 +849,7 @@ func TestARelaunchIsNotKilledByAPassStillClosingTheFailedResume(t *testing.T) {
 	t.Cleanup(release)
 	r.s.Host = held
 	pass, _ := r.running(t)
+	t.Cleanup(release) // again, so it runs before Run is stopped
 	sh := r.failedResumeLeftOpen(t, pass)
 	done := make(chan struct{})
 	go func() {
@@ -860,9 +861,14 @@ func TestARelaunchIsNotKilledByAPassStillClosingTheFailedResume(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r.mustRelaunch(t, sh.Session, 3)
-	release()
+	answer := make(chan *httptest.ResponseRecorder, 1)
+	go func() { answer <- r.post(t, "/api/ships/"+sh.Session+"/relaunch") }()
+	release() // the relaunch waits out the pass's close, however far it got first
+	if w := <-answer; w.Code != http.StatusCreated {
+		t.Fatalf("relaunch = %d %s, want 201", w.Code, w.Body)
+	}
 	<-done
+	r.started(t, 3)
 
 	r.wantRunningPastTwoPasses(t, sh, pass)
 }

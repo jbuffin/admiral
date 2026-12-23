@@ -342,6 +342,16 @@ func (s *Service) failResume(ctx context.Context, sess sessionhost.Session) {
 	if !closing {
 		return
 	}
+	lock := s.closeLock(sess.Name)
+	select {
+	case lock <- struct{}{}:
+		defer func() { <-lock }()
+	default: // its holder is closing the session, and a later pass looks again
+		if marked {
+			s.broadcast()
+		}
+		return
+	}
 	err := s.closeFailedResume(ctx, sess)
 	if err != nil && marked {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its failed Resume cannot be closed: %v\n", sess.Name, err)
@@ -351,29 +361,62 @@ func (s *Service) failResume(ctx context.Context, sess sessionhost.Session) {
 	}
 }
 
-// closeFailedResume kills by pane id, which a live tmux server never reuses, so a late pass cannot reach a relaunched ship.
+// closeLock holds a value while a caller closes this ship's failed Resume.
+func (s *Service) closeLock(session string) chan struct{} {
+	lock, _ := s.closing.LoadOrStore(session, make(chan struct{}, 1))
+	return lock.(chan struct{})
+}
+
+// lockClose waits for this ship's closeLock, so what the caller reads next is not halfway through another close.
+func (s *Service) lockClose(ctx context.Context, session string) (unlock func(), err error) {
+	lock := s.closeLock(session)
+	select {
+	case lock <- struct{}{}:
+		return func() { <-lock }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// closeFailedResume is nil only once the view shows that sess no longer holds the name.
+// It kills by pane id, which a live tmux server never reuses, so a late pass cannot reach a relaunched ship.
 func (s *Service) closeFailedResume(ctx context.Context, sess sessionhost.Session) error {
 	defer s.holdKill(sess.Name)()
 	kill := func(t sessionhost.Target) (gone bool, err error) {
 		err = s.Host.KillTarget(ctx, t)
-		_ = s.Host.Sync(ctx)
-		if errors.Is(err, sessionhost.ErrPaneGone) || errors.Is(err, sessionhost.ErrNoSession) {
-			return true, nil
+		gone = errors.Is(err, sessionhost.ErrPaneGone) || errors.Is(err, sessionhost.ErrNoSession)
+		if err != nil && !gone {
+			return false, err
 		}
-		return false, err
+		return gone, s.Host.SyncSocket(ctx, sess.Socket)
 	}
 	if sess.PaneID != "" {
-		// Gone already: whatever holds the name now is not ours to kill, as launch stamps tell only seconds apart.
-		if gone, err := kill(sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID))); gone || err != nil {
+		gone, err := kill(sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID)))
+		if err != nil || !s.holdsName(sess) {
 			return err
 		}
-		// A pane someone split off keeps the session, and its name, alive.
-		if live, ok := s.find(sess.Name); !ok || live.Options["launched"] != sess.Options["launched"] {
-			return nil
+		// Gone already, or unreadable: whatever holds the name may not be ours to kill, as launch stamps tell only seconds apart.
+		if gone || slices.Contains(s.Host.Unreadable(), sess.Name) {
+			return errors.New("a session still holds the ship's name, and it may not be the failed Resume's")
 		}
+		// Else a pane someone split off keeps the session, and its name, alive.
 	}
-	_, err := kill(sessionhost.Target{Session: sess.Name, Socket: sess.Socket})
-	return err
+	if _, err := kill(sessionhost.Target{Session: sess.Name, Socket: sess.Socket}); err != nil {
+		return err
+	}
+	if s.holdsName(sess) {
+		return errors.New("its session was closed and the view still shows the ship's name held")
+	}
+	return nil
+}
+
+// holdsName is whether the view shows sess's launch under its name, or cannot read the name's row.
+func (s *Service) holdsName(sess sessionhost.Session) bool {
+	if slices.Contains(s.Host.Unreadable(), sess.Name) {
+		return true
+	}
+	live, ok := s.find(sess.Name)
+	return ok && live.Options["launched"] == sess.Options["launched"]
 }
 
 // markResumeFailed puts the ship back to lost and logs it. closing says its session may be closed, which it may not

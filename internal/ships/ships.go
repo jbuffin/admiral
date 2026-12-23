@@ -405,6 +405,8 @@ type Service struct {
 	open   map[string]*openState
 	// waking holds the moored ships with a wake under way, by session.
 	waking map[string]bool
+	// closing holds each ship's closeLock, by session.
+	closing sync.Map
 	// killing counts, by session, the kills under way; recordsMu makes each change of a launch record whole.
 	killing   map[string]int
 	recordsMu sync.Mutex

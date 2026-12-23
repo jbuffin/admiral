@@ -213,11 +213,17 @@ func (s *Service) Relaunch(ctx context.Context, session string) (Ship, *launcher
 			return lostStart{}, lerr
 		}
 		// A failed Resume's session still holds the name the launch needs.
+		closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		const stillOpen = "the session of its failed Resume is still open and could not be closed. Try again, or Dismiss it"
+		unlock, err := s.lockClose(closeCtx, session) // before the find, so a pass's close is over
+		if err != nil {
+			return lostStart{}, cannotRelaunch(session, stillOpen)
+		}
+		defer unlock()
 		if sess, live := s.find(session); live && leftover(rec, sess) {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if s.closeFailedResume(ctx, sess) != nil {
-				return lostStart{}, cannotRelaunch(session, "the session of its failed Resume is still open and could not be closed. Try again, or Dismiss it")
+			if s.closeFailedResume(closeCtx, sess) != nil {
+				return lostStart{}, cannotRelaunch(session, stillOpen)
 			}
 		}
 		out := lostStart{req: plan.req}
