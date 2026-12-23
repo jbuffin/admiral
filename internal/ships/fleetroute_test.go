@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -234,12 +235,12 @@ func TestAStationShipOfAServiceWithNoServersViewIsStillListedAndGetsInput(t *tes
 }
 
 // A3 at the ships layer: one fleet's server dying leaves the other fleet's ship alone.
-func TestAKilledFleetServersShipLeavesTheListWithNoOutcomeAndTheOtherFleetCarriesOn(t *testing.T) {
+func TestAKilledFleetServersShipIsLostAndTheOtherFleetCarriesOn(t *testing.T) {
 	t.Parallel()
 	killFleetAServer(t, nil)
 }
 
-// A ship whose `ended` is already recorded is pruned when its server goes Gone, and nothing is written for it again.
+// A ship whose `ended` is already recorded goes with its server, and nothing is written for it again.
 func TestAGoneServersShipWithARecordedOutcomeIsPrunedWithNoNewOutcome(t *testing.T) {
 	t.Parallel()
 	killFleetAServer(t, &endState{written: true, clean: true})
@@ -256,6 +257,12 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	if f.s.tracks == nil {
 		f.s.tracks = map[string]*track{}
 	}
+	if endA != nil {
+		rec := moor.LaunchRecord{Record: moor.Record{Name: "alpha", Session: "alpha", Fleet: "work", Harness: "claude"}, Socket: a, Ended: true}
+		if err := moor.WriteLaunch(f.home, rec); err != nil {
+			t.Fatal(err)
+		}
+	}
 	trA, trB := &track{seen: true, end: endA}, &track{seen: true}
 	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
 	f.s.mu.Unlock()
@@ -266,7 +273,11 @@ func killFleetAServer(t *testing.T, endA *endState) {
 
 	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
 	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })
-	waitUntil(t, "alpha to leave the list", func() bool { _, ok := f.listed("alpha"); return !ok })
+	if endA != nil {
+		waitUntil(t, "alpha to leave the list", func() bool { _, ok := f.listed("alpha"); return !ok })
+	} else {
+		waitUntil(t, "alpha to be listed as lost", func() bool { got, _ := f.listed("alpha"); return got.Status == StatusLost })
+	}
 	waitUntil(t, "alpha's track to be dropped", func() bool {
 		f.s.mu.Lock()
 		defer f.s.mu.Unlock()

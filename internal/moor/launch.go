@@ -27,8 +27,13 @@ type LaunchRecord struct {
 	Crew         []string `json:"crew,omitempty"`
 	Member       string   `json:"member,omitempty"`
 	Drafting     bool     `json:"drafting"`
-	PromptKey    string   `json:"prompt_key,omitempty"`
-	LaunchPRs    []string `json:"launch_prs,omitempty"`
+	Restricted   bool     `json:"restricted"`
+	Event        bool     `json:"event"`
+	Promoted     bool     `json:"promoted"`
+	// OwnSession is set when the launch chose its own session name.
+	OwnSession bool     `json:"own_session"`
+	PromptKey  string   `json:"prompt_key,omitempty"`
+	LaunchPRs  []string `json:"launch_prs,omitempty"`
 	// Unknown names the fields a record made from a running session could not learn.
 	Unknown []string  `json:"unknown,omitempty"`
 	Ended   bool      `json:"ended"`

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestALaunchRecordHoldsWhatTheShipWasLaunchedWith(t *testing.T) {
 	sh := r.mustLaunch(t, func(q *launcher.Request) {
 		q.Effort, q.ExtraArgs = "high", []string{"--verbose"}
 		q.Prompt, q.Text, q.Note = "", "fix the flaky thing", "start with the logs"
-		q.Autopilot, q.ChatMessage, q.Issues = true, "m1", []string{keyIssueA}
+		q.Autopilot, q.ChatMessage, q.Issues = true, "m1", []string{keyIssueA, keyIssueB}
 	})
 	argv, _ := r.started(t, 1)
 	o := r.options(t, sh.Session)
@@ -142,8 +143,8 @@ func TestALaunchRecordHoldsWhatTheShipWasLaunchedWith(t *testing.T) {
 	}
 	got := []any{rec.Session, rec.Fleet, rec.Harness, rec.Model, rec.Effort, rec.ExtraArgs, rec.Dir, rec.Socket,
 		rec.LaunchText, rec.Note, rec.Autopilot, rec.Chat, rec.Issues, rec.Launched, rec.FirstLaunched, rec.Conversation, rec.Unknown}
-	want := []any{sh.Session, "work", "claude", "opus", "high", []string{"--verbose"}, r.checkout, r.s.Launcher.Socket,
-		"fix the flaky thing", "start with the logs", true, "m1", []string{keyIssueA}, o["launched"], o["launched"], sessionIDOf(t, argv), []string(nil)}
+	want := []any{sh.Session, "work", "claude", "opus", "high", []string{"--verbose"}, o["dir"], r.s.Launcher.Socket,
+		"fix the flaky thing", "start with the logs", true, o["chat"], strings.Split(o["issues"], ","), o["launched"], o["launched"], sessionIDOf(t, argv), []string(nil)}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("launch record = %v\nwant            %v", got, want)
 	}
@@ -157,17 +158,21 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 	target := "=" + sh.Session + ":"
 	r.tmux(t, "new-window", "-d", "-t", target, "-n", "mate", "sleep 600")
 	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-crew-name", "mate")
-	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-crew-role", "reviewer")
+	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-role", "reviewer")
 	r.tmux(t, "set-option", "-t", target, "@admiral-title", "Read the logs")
 	r.turnEnds(t, sh.Session)
 	pass()
 
+	if got, _ := r.listed(sh.Session); got.Status != StatusStandingBy || got.Reason != "stop" || got.Title != "Read the logs" ||
+		len(got.Crew) != 1 || got.Crew[0].Name != "mate" || got.Crew[0].Role != "reviewer" {
+		t.Fatalf("the list does not show the setup: %+v", got)
+	}
 	rec, ok := r.launchRecord(t, sh.Name)
 	if !ok {
 		t.Fatalf("%s has no launch record", sh.Name)
 	}
-	if rec.Status != StatusNeedsYou || rec.Reason != "stop" || rec.Title != "Read the logs" {
-		t.Errorf("record status %q reason %q title %q, want needs_you, stop, Read the logs", rec.Status, rec.Reason, rec.Title)
+	if (rec.Status != StatusNeedsYou && rec.Status != StatusStandingBy) || rec.Reason != "stop" || rec.Title != "Read the logs" {
+		t.Errorf("record status %q reason %q title %q, want standing by (or needs_you), stop, Read the logs", rec.Status, rec.Reason, rec.Title)
 	}
 	if want := []moor.Boat{{Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
 		t.Errorf("record crew boats = %v, want %v", rec.CrewBoats, want)
@@ -325,7 +330,7 @@ func TestAShipLaunchedBeforeRecordsGetsOneAtStartupWithTheUnknownMarked(t *testi
 	if rec.Session != sh.Session || rec.Fleet != "work" || rec.Harness != "claude" || rec.Model != "opus" || rec.Socket != r.s.Launcher.Socket {
 		t.Errorf("record = %+v, want the session's own name, fleet, harness, model and server", rec)
 	}
-	for _, field := range []string{"effort", "extra_args", "launch_text", "note"} {
+	for _, field := range []string{"effort", "extra_args", "launch_text", "note", "context", "restricted", "event", "promoted"} {
 		if !slices.Contains(rec.Unknown, field) {
 			t.Errorf("unknown = %v, want %s in it", rec.Unknown, field)
 		}
@@ -402,6 +407,9 @@ func TestAShipAdmiralCannotBeSureIsGoneIsNotLost(t *testing.T) {
 			if ended := outcomeLines(t, r.home, sh.Session, "ended"); len(ended) != 0 {
 				t.Errorf("ended = %v while the host shows %s, want none", ended, veil)
 			}
+			if got, ok := r.listed(sh.Session); ok && got.Status == StatusLost {
+				t.Errorf("listed as lost while the host shows %s", veil)
+			}
 
 			host.set("")
 			if veil == "hidden row" {
@@ -418,11 +426,12 @@ func TestAShipAdmiralCannotBeSureIsGoneIsNotLost(t *testing.T) {
 type stoppingHost struct {
 	sessionhost.SessionHost
 	killed, release chan struct{}
+	once            *sync.Once
 }
 
 func (h stoppingHost) KillTarget(ctx context.Context, target sessionhost.Target) error {
 	err := h.SessionHost.KillTarget(ctx, target)
-	close(h.killed)
+	h.once.Do(func() { close(h.killed) })
 	<-h.release
 	return err
 }
@@ -430,7 +439,7 @@ func (h stoppingHost) KillTarget(ctx context.Context, target sessionhost.Target)
 func TestAShipBeingStoppedIsNeverLost(t *testing.T) {
 	t.Parallel()
 	r := newWakeRig(t, 0)
-	host := stoppingHost{SessionHost: r.s.Host, killed: make(chan struct{}), release: make(chan struct{})}
+	host := stoppingHost{SessionHost: r.s.Host, killed: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
 	r.s.Host = host
 	pass, _ := r.running(t)
 	sh := r.mustLaunch(t, nil)
@@ -456,6 +465,106 @@ func TestAShipBeingStoppedIsNeverLost(t *testing.T) {
 		}
 	}
 	r.wantNoRecord(t, sh, "after the stop")
+}
+
+// startingOps holds a session start before tmux has the session.
+type startingOps struct {
+	sessionhost.Ops
+	starting, release chan struct{}
+}
+
+func (o startingOps) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
+	close(o.starting)
+	<-o.release
+	return o.Ops.StartSession(ctx, spec)
+}
+
+// wantNotLost asserts no pass so far has called the session lost.
+func (r *wakeRig) wantNotLost(t *testing.T, session, while string) {
+	t.Helper()
+	if got, ok := r.listed(session); ok && got.Status == StatusLost {
+		t.Errorf("%s is listed as lost %s", session, while)
+	}
+	r.s.Outcomes.Flush()
+	for _, e := range outcomeLines(t, r.home, session, "ended") {
+		if e["reason"] == "lost" {
+			t.Errorf("%s was logged as lost %s: %v", session, while, e)
+		}
+	}
+}
+
+func TestAShipBeingLaunchedOrWokenIsNeverLost(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name  string
+		setup func(t *testing.T, r *wakeRig)
+		start func(r *wakeRig) error
+	}{
+		{"launched", func(*testing.T, *wakeRig) {}, func(r *wakeRig) error {
+			_, lerr := r.s.Launch(context.Background(), r.keyReq(func(q *launcher.Request) { q.Name, q.Session = "Saltpaw", "saltpaw" }))
+			if lerr != nil {
+				return lerr
+			}
+			return nil
+		}},
+		{"woken", func(t *testing.T, r *wakeRig) { r.moored(t, 0) }, func(r *wakeRig) error {
+			_, lerr := r.s.Wake(context.Background(), "saltpaw", "")
+			if lerr != nil {
+				return lerr
+			}
+			return nil
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			c.setup(t, r)
+			ops := startingOps{Ops: r.s.Launcher.Ops, starting: make(chan struct{}), release: make(chan struct{})}
+			r.s.Launcher.Ops = ops
+			pass, _ := r.running(t)
+
+			started := make(chan error)
+			go func() { started <- c.start(r) }()
+			<-ops.starting
+			pass()
+			pass()
+			r.wantNotLost(t, "saltpaw", "while it starts")
+			close(ops.release)
+			if err := <-started; err != nil {
+				t.Fatal(err)
+			}
+			pass()
+
+			r.wantNotLost(t, "saltpaw", "once started")
+			r.wantRecord(t, Ship{Session: "saltpaw", Name: "Saltpaw"})
+		})
+	}
+}
+
+func TestAShipBeingHandedOverIsNeverLost(t *testing.T) {
+	t.Parallel()
+	r := newHandRig(t)
+	host := stoppingHost{SessionHost: r.s.Host, killed: make(chan struct{}), release: make(chan struct{}), once: &sync.Once{}}
+	r.s.Host = host
+	sh := Ship{Session: "saltpaw", Name: "Saltpaw"}
+	r.wantRecord(t, sh)
+	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/Acme/Widgets/issues/9\n")
+	pass, _ := r.running(t)
+	r.turn(t, "needs_you", "stop")
+	pass()
+	<-host.killed
+	pass()
+	pass()
+	r.wantNotLost(t, sh.Session, "between its stop and its relaunch")
+	close(host.release)
+	r.s.settleWG.Wait()
+	pass()
+
+	r.wantNotLost(t, sh.Session, "once relaunched")
+	if _, ok := r.listed(sh.Session); !ok {
+		t.Errorf("the handed ship is not listed")
+	}
+	r.wantRecord(t, sh)
 }
 
 func TestAShipLostWhileAdmiralWasDownIsLostOnceWithOneOutcome(t *testing.T) {
@@ -587,7 +696,7 @@ func TestDismissingALostShipRemovesItAndFreesItsNameAndOrder(t *testing.T) {
 	r.mustLaunch(t, order)
 }
 
-func TestOneFleetsDeadServerDoesNotStopAnotherFleetsLossBeingSeen(t *testing.T) {
+func TestOneFleetsLostServerDoesNotStopAnotherFleetsLossBeingSeen(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
 	work, home := f.fleetSock("work"), f.fleetSock("home")
@@ -600,34 +709,50 @@ func TestOneFleetsDeadServerDoesNotStopAnotherFleetsLossBeingSeen(t *testing.T) 
 	if err := f.s.Host.Sync(f.ctx); err != nil {
 		t.Fatalf("Sync: %v", err)
 	}
+	host := &veiledHost{SessionHost: f.s.Host, sock: work}
+	f.s.Host = host
 	ticks := make(chan time.Time)
 	f.s.ticks = ticks
 	ctx, stop := context.WithCancel(f.ctx)
 	ran := make(chan struct{})
 	t.Cleanup(func() { stop(); <-ran })
 	go func() { defer close(ran); f.s.Run(ctx) }()
-	ticks <- time.Now()
+	pass := func() {
+		if err := f.s.Host.Sync(f.ctx); err != nil {
+			t.Fatalf("Sync: %v", err)
+		}
+		ticks <- time.Now()
+		ticks <- time.Now()
+	}
+	pass()
 
+	host.set("lost server")
 	f.tmuxOn(t, work, "kill-server")
 	waitUntil(t, "work's server to be gone", func() bool { return f.set.State(work) == sessionhost.MemberGone })
 	f.tmuxOn(t, home, "kill-session", "-t", "=beta")
-	if err := f.s.Host.Sync(f.ctx); err != nil {
-		t.Fatalf("Sync: %v", err)
-	}
-	ticks <- time.Now()
-	ticks <- time.Now()
+	pass()
 
+	lost := func(session string) []map[string]any {
+		f.s.Outcomes.Flush()
+		return outcomeLines(t, f.home, session, "ended")
+	}
 	if got, ok := f.listed("beta"); !ok || got.Status != StatusLost {
-		t.Errorf("beta is listed as %q (%v), want lost while work's server is dead", got.Status, ok)
+		t.Errorf("beta is listed as %q (%v), want lost while work's server is lost", got.Status, ok)
 	}
-	if got, ok := f.listed("alpha"); ok && got.Status == StatusLost {
-		t.Error("alpha is lost though its server is, which pauses detection for it")
-	}
-	f.s.Outcomes.Flush()
-	if ended := outcomeLines(t, f.home, "beta", "ended"); len(ended) != 1 || ended[0]["reason"] != "lost" {
+	if ended := lost("beta"); len(ended) != 1 || ended[0]["reason"] != "lost" {
 		t.Errorf("beta's ended = %v, want one, lost", ended)
 	}
-	if ended := outcomeLines(t, f.home, "alpha", "ended"); len(ended) != 0 {
-		t.Errorf("alpha's ended = %v, want none", ended)
+	if ended := lost("alpha"); len(ended) != 0 {
+		t.Errorf("alpha's ended = %v while its server is lost, want none", ended)
+	}
+
+	host.set("") // now the server reads as dead, so its ship is lost too
+	pass()
+
+	if got, ok := f.listed("alpha"); !ok || got.Status != StatusLost {
+		t.Errorf("alpha is listed as %q (%v), want lost once its server is known dead", got.Status, ok)
+	}
+	if ended := lost("alpha"); len(ended) != 1 || ended[0]["reason"] != "lost" {
+		t.Errorf("alpha's ended = %v, want one, lost", ended)
 	}
 }

@@ -119,13 +119,13 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 
 	w.killServer(aSock)
 
-	until(t, "alpha's ship leaving GET /api/ships", func() bool {
-		gone := true
+	until(t, "alpha's ship listed as lost by GET /api/ships", func() bool {
+		lost := false
 		bravoListed := false
 		for _, s := range fetchShips(t, w.in) {
 			switch s.Session {
 			case alpha.Session:
-				gone = false
+				lost = s.Status == "lost"
 			case bravo.Session:
 				bravoListed = s.Status == "underway"
 			}
@@ -133,7 +133,7 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 		if !bravoListed {
 			t.Fatal("bravo's ship left the underway list when alpha's server died")
 		}
-		return gone
+		return lost
 	})
 	holdThat(t, "after alpha's server died, bravo's ship stopped being underway on its server, or alpha's server came back unasked", func() bool {
 		return w.underway(bravo.Session) && w.holdsSession(bSock, bravo.Session) && w.silent(aSock)
@@ -149,8 +149,8 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 	if rows[bravo.Session].status != "underway" {
 		t.Errorf("admiral ships should show bravo underway:\n%s", r.stdout)
 	}
-	if _, ok := rows[alpha.Session]; ok {
-		t.Errorf("admiral ships still lists alpha's ship, whose server is dead:\n%s", r.stdout)
+	if rows[alpha.Session].status != "lost" {
+		t.Errorf("admiral ships should show alpha, whose server is dead, as lost:\n%s", r.stdout)
 	}
 
 	dir, rec := w.installFakeTmux()

@@ -62,6 +62,9 @@ func TestALostScoutDoesNotHoldItsGroupsReport(t *testing.T) {
 	ends := join([]ShipRecord{gone}, sailedOff("scout-b", 4*time.Minute))
 	g.observe(5*time.Minute, []ships.Ship{a}, ends...)
 	g.observe(6*time.Minute, []ships.Ship{a}, ends...)
+	dismissed := join(ends, []ShipRecord{{At: at(7 * time.Minute), Ship: "scout-a", Event: "dismissed"}})
+	g.observe(7*time.Minute, nil, dismissed...)
+	g.observe(8*time.Minute, nil, dismissed...)
 	g.wantResults("work", "lost", "sailed_off")
 	g.wantTurns("scout-a+scout-b<-scout-b:sailed_off")
 }
