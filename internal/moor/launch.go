@@ -1,6 +1,7 @@
 package moor
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -13,7 +14,7 @@ type Boat struct {
 	Role string `json:"role"`
 }
 
-// LaunchRecord is a ship that has a tmux session or lost it, kept in $ADMIRAL_HOME/launched/<name>.json.
+// LaunchRecord is a ship that has a tmux session or lost it, kept in $ADMIRAL_HOME/launched/<session>.json.
 type LaunchRecord struct {
 	Record
 	Dir          string   `json:"dir"`
@@ -53,19 +54,38 @@ type LaunchRecord struct {
 func launchDir(home string) string { return filepath.Join(home, "launched") }
 
 // WriteLaunch replaces the ship's launch record.
-func WriteLaunch(home string, r LaunchRecord) error { return writeJSON(launchDir(home), r.Name, r) }
+func WriteLaunch(home string, r LaunchRecord) error { return writeJSON(launchDir(home), r.Session, r) }
 
 // ListLaunches reads every launch record.
 func ListLaunches(home string) ([]LaunchRecord, error) {
 	return readAll(launchDir(home), func(r LaunchRecord) string { return r.Name })
 }
 
-// RemoveLaunch removes the ship's launch record; one already gone is no error.
-func RemoveLaunch(home, name string) error {
-	if err := checkName(name); err != nil {
+// ReadLaunch reads the session's launch record; false when it has none.
+func ReadLaunch(home, session string) (LaunchRecord, bool, error) {
+	var r LaunchRecord
+	if err := checkName(session); err != nil {
+		return r, false, err
+	}
+	b, err := os.ReadFile(filepath.Join(launchDir(home), session+".json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return r, false, nil
+	}
+	if err != nil {
+		return r, false, err
+	}
+	if err := json.Unmarshal(b, &r); err != nil {
+		return LaunchRecord{}, false, err
+	}
+	return r, true, nil
+}
+
+// RemoveLaunch removes the session's launch record; one already gone is no error.
+func RemoveLaunch(home, session string) error {
+	if err := checkName(session); err != nil {
 		return err
 	}
-	err := os.Remove(filepath.Join(launchDir(home), name+".json"))
+	err := os.Remove(filepath.Join(launchDir(home), session+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}

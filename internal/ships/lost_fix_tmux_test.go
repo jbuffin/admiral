@@ -1,0 +1,176 @@
+// The launch record's failure and race paths: what is logged and removed stays true when a write fails or two act at once.
+package ships
+
+import (
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/moor"
+)
+
+func TestLostFixAMarkThatCannotBeWrittenLogsNothingUntilItCan(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	log := &lockedLog{}
+	r.s.Log = log
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.wantRecord(t, sh)
+	pass()
+	dir := filepath.Join(r.home, "launched")
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+	r.s.Outcomes.Flush()
+	if ended := outcomeLines(t, r.home, sh.Session, "ended"); len(ended) != 0 {
+		t.Errorf("ended = %v with the mark not on disk, want none", ended)
+	}
+	if n := strings.Count(log.String(), "launch record cannot be written"); n != 1 {
+		t.Errorf("the failed mark was logged %d times, want once", n)
+	}
+
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	pass()
+	r.wantLost(t, sh)
+}
+
+// breakOutcomes makes every outcome write fail until the returned func.
+func (r *wakeRig) breakOutcomes(t *testing.T) (mend func()) {
+	t.Helper()
+	r.s.Outcomes.Flush()
+	dir := filepath.Join(r.home, "outcomes")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(dir, dir+".aside"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		r.s.Outcomes.Flush()
+		if err := os.Remove(dir); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(dir+".aside", dir); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestLostFixAnEndedThatFailedToWriteIsWrittenOnALaterPass(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.wantRecord(t, sh)
+	mend := r.breakOutcomes(t)
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+	mend()
+
+	pass()
+	r.wantLost(t, sh)
+	pass()
+	r.wantLost(t, sh)
+}
+
+func TestLostFixDismissingAShipWhoseEndedFailedWritesItFirst(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, halt := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.wantRecord(t, sh)
+	mend := r.breakOutcomes(t)
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+	halt() // no later pass: Dismiss alone has to write it
+	mend()
+
+	if rec := r.post(t, "/api/ships/"+sh.Session+"/dismiss"); rec.Code != 200 {
+		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
+	}
+	r.s.Outcomes.Flush()
+	ended, dismissed := outcomeLines(t, r.home, sh.Session, "ended"), outcomeLines(t, r.home, sh.Session, "dismissed")
+	if len(ended) != 1 || len(dismissed) != 1 {
+		t.Errorf("ended = %v, dismissed = %v, want one of each", ended, dismissed)
+	}
+}
+
+// Both requests found the ship before either removed it, which is what two clicks at once do.
+func TestLostFixTwoDismissalsAtOnceWriteOneAndSpareTheNextShip(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+	found, ok := r.s.lostRecord(sh.Session)
+	if !ok {
+		t.Fatal("the ship is not lost")
+	}
+	dismiss := func() {
+		r.s.dismissLost(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/ships/"+sh.Session+"/dismiss", nil), found)
+	}
+	dismiss()
+	next := found
+	next.Launched, next.LostAt = "2030-01-01T00:00:00Z", time.Time{}
+	if err := moor.WriteLaunch(r.home, next); err != nil {
+		t.Fatal(err)
+	}
+	dismiss()
+
+	r.s.Outcomes.Flush()
+	if got := outcomeLines(t, r.home, sh.Session, "dismissed"); len(got) != 1 {
+		t.Errorf("dismissed outcomes = %v, want one", got)
+	}
+	r.wantRecord(t, sh)
+}
+
+func TestLostFixALostShipsAutoMergeIsTheLiveSwitch(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	pass()
+	if status, msg := r.s.setAutoMerge(sh.Session, true); status != 0 {
+		t.Fatalf("setAutoMerge = %d %s", status, msg)
+	}
+	r.kill(t, sh.Session)
+	pass()
+	pass()
+
+	if got, _ := r.listed(sh.Session); !got.AutoMerge {
+		t.Errorf("listed = %+v, want auto-merge on", got)
+	}
+	if rec, _ := r.s.lostRecord(sh.Session); !rec.AutoMerge {
+		t.Error("the record says auto-merge is off, want on")
+	}
+}
+
+func TestLostFixALaunchNeverListedStopsCountingAsMoving(t *testing.T) {
+	t.Parallel()
+	s := &Service{unseen: map[string]time.Time{"new": time.Now(), "old": time.Now().Add(-2 * listedWithin)}}
+	if !s.moving("new") {
+		t.Error("a launch tmux has not listed yet is not moving")
+	}
+	if s.moving("old") {
+		t.Error("a launch unlisted past listedWithin still counts as moving")
+	}
+}

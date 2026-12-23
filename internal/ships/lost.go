@@ -28,21 +28,40 @@ func (s *Service) launchRecords() []moor.LaunchRecord {
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: the launch records cannot be read: %v\n", err)
 	}
+	for i := range recs {
+		s.liveSwitch(&recs[i])
+	}
 	return recs
 }
 
 func (s *Service) launchRecord(session string) (moor.LaunchRecord, bool) {
-	recs := s.launchRecords()
-	if i := slices.IndexFunc(recs, func(r moor.LaunchRecord) bool { return r.Session == session }); i >= 0 {
-		return recs[i], true
+	r, ok, err := moor.ReadLaunch(s.Launcher.Home, session)
+	if err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be read: %v\n", session, err)
 	}
-	return moor.LaunchRecord{}, false
+	if ok {
+		s.liveSwitch(&r)
+	}
+	return r, ok
 }
 
-func (s *Service) saveLaunch(r moor.LaunchRecord) {
-	if err := moor.WriteLaunch(s.Launcher.Home, r); err != nil {
+// liveSwitch: the auto-merge switch changes after the launch, so State has its value, not the file.
+func (s *Service) liveSwitch(r *moor.LaunchRecord) { r.AutoMerge = s.State.AutoMerge(r.Session) }
+
+// saveLaunch logs a failing write once, until one succeeds. recordsMu is held.
+func (s *Service) saveLaunch(r moor.LaunchRecord) error {
+	err := moor.WriteLaunch(s.Launcher.Home, r)
+	switch {
+	case err == nil:
+		delete(s.saveFailed, r.Session)
+	case !s.saveFailed[r.Session]:
+		if s.saveFailed == nil {
+			s.saveFailed = map[string]bool{}
+		}
+		s.saveFailed[r.Session] = true
 		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be written: %v\n", r.Name, err)
 	}
+	return err
 }
 
 // amendLaunch changes the session's record, if it still has one, and writes it only when that changed it.
@@ -56,18 +75,22 @@ func (s *Service) amendLaunch(session string, change func(*moor.LaunchRecord)) {
 	next := r
 	change(&next)
 	if !reflect.DeepEqual(r, next) {
-		s.saveLaunch(next)
+		_ = s.saveLaunch(next)
 	}
 }
 
 func (s *Service) dropLaunch(session string) {
 	s.recordsMu.Lock()
 	defer s.recordsMu.Unlock()
-	if r, ok := s.launchRecord(session); ok {
-		if err := moor.RemoveLaunch(s.Launcher.Home, r.Name); err != nil {
-			fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be removed: %v\n", r.Name, err)
-		}
+	s.removeLaunch(session)
+}
+
+// removeLaunch: recordsMu is held.
+func (s *Service) removeLaunch(session string) {
+	if err := moor.RemoveLaunch(s.Launcher.Home, session); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: its launch record cannot be removed: %v\n", session, err)
 	}
+	delete(s.saveFailed, session)
 }
 
 // setLaunchEnded says whether the record was already flagged.
@@ -96,7 +119,7 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched) {
 	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
 	s.recordsMu.Lock()
 	defer s.recordsMu.Unlock()
-	s.saveLaunch(r)
+	_ = s.saveLaunch(r)
 }
 
 // backfillLaunches records the running ships that have none.
@@ -119,7 +142,7 @@ func (s *Service) backfillLaunches() {
 		}
 		s.recordsMu.Lock()
 		if _, ok := s.launchRecord(sess.Name); !ok {
-			s.saveLaunch(r)
+			_ = s.saveLaunch(r)
 		}
 		s.recordsMu.Unlock()
 	}
@@ -172,7 +195,8 @@ func (s *Service) moving(session string) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, unseen := s.unseen[session]
+	at, ok := s.unseen[session]
+	unseen := ok && time.Since(at) < listedWithin
 	tr := s.tracks[session]
 	return s.launching > 0 || unseen || s.waking[session] || s.relaunching[session] || s.settling[session] ||
 		s.killing[session] > 0 || (tr != nil && tr.end != nil)
@@ -238,7 +262,11 @@ func (s *Service) startedCh() chan struct{} {
 func (s *Service) detectLost(ctx context.Context) (changed bool) {
 	listed, lost := s.listedSessions()
 	for _, r := range s.launchRecords() {
-		if !r.LostAt.IsZero() || r.Socket == "" || listed[r.Session] || lost[r.Socket] || s.moving(r.Session) || !s.serverRead(r) {
+		if !r.LostAt.IsZero() {
+			s.logLossAgain(r)
+			continue
+		}
+		if r.Socket == "" || listed[r.Session] || lost[r.Socket] || s.moving(r.Session) || !s.serverRead(r) {
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -266,13 +294,15 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 	}
 	if r.Ended {
 		s.recordsMu.Unlock()
-		s.forgetLost(r)
-		return true
+		return s.forgetLost(r)
 	}
 	// Whole seconds, as the log writes them, so a restart can tell the line is there.
 	r.LostAt = time.Now().UTC().Truncate(time.Second)
-	s.saveLaunch(r)
+	err := s.saveLaunch(r)
 	s.recordsMu.Unlock()
+	if err != nil { // logged only once the mark is on disk, or the next pass would log it again
+		return false
+	}
 	s.recordLoss(r)
 	return true
 }
@@ -280,26 +310,51 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 // recordLoss is the loss's `ended`: nothing exited, so it has no exit code, signal or result.
 func (s *Service) recordLoss(r moor.LaunchRecord) {
 	s.record(outcomes.Record{Ship: r.Session, Event: "ended", At: r.LostAt,
-		Fields: map[string]any{"reason": lostReason, "launched": r.Launched}}, nil)
+		Fields: map[string]any{"reason": lostReason, "launched": r.Launched}}, func(err error) {
+		if err != nil { // no lock: a dropped record calls this on the caller's goroutine
+			s.unlogged.Store(r.Session, true)
+		}
+	})
+}
+
+// logLossAgain writes an `ended` that failed to write, unless the log turns out to have it.
+func (s *Service) logLossAgain(r moor.LaunchRecord) {
+	if _, failed := s.unlogged.LoadAndDelete(r.Session); failed && !r.LostAt.IsZero() && !s.lossLogged(r) {
+		s.recordLoss(r)
+	}
+}
+
+func (s *Service) lossLogged(r moor.LaunchRecord) bool {
+	at := r.LostAt.UTC().Format(time.RFC3339)
+	return s.Outcomes != nil && s.Outcomes.Logged(r.LostAt, func(l map[string]any) bool {
+		return l["ship"] == r.Session && l["event"] == "ended" && l["reason"] == lostReason && l["launched"] == r.Launched && l["ts"] == at
+	})
 }
 
 // repairLost logs the losses a stop of Admiral cut off between the mark and the log.
 func (s *Service) repairLost() {
-	if s.Outcomes == nil {
-		return
-	}
 	for _, r := range s.launchRecords() {
-		at := r.LostAt.UTC().Format(time.RFC3339)
-		if !r.LostAt.IsZero() && !s.Outcomes.Logged(r.LostAt, func(l map[string]any) bool {
-			return l["ship"] == r.Session && l["event"] == "ended" && l["reason"] == lostReason && l["launched"] == r.Launched && l["ts"] == at
-		}) {
+		if !r.LostAt.IsZero() && !s.lossLogged(r) {
 			s.recordLoss(r)
 		}
 	}
 }
 
-// forgetLost frees what a ship with no session still holds: its files, its name and its following.
-func (s *Service) forgetLost(r moor.LaunchRecord) {
+// forgetLost frees what a ship with no session still holds: its files, its name and its following. One caller does it
+// for a launch; false means another has, or the name is a newer launch's.
+func (s *Service) forgetLost(r moor.LaunchRecord) bool {
+	s.recordsMu.Lock()
+	cur, ok := s.launchRecord(r.Session)
+	if !ok || cur.Launched != r.Launched || s.forgetting[r.Session] {
+		s.recordsMu.Unlock()
+		return false
+	}
+	if s.forgetting == nil {
+		s.forgetting = map[string]bool{}
+	}
+	s.forgetting[r.Session] = true
+	s.recordsMu.Unlock()
+	s.logLossAgain(r) // before the record goes, and before a `dismissed`
 	s.undeliverMessages(r.Session)
 	// Before the record goes, which is what keeps the name from a new launch.
 	if home, err := filepath.Abs(s.Launcher.Home); err == nil {
@@ -307,8 +362,14 @@ func (s *Service) forgetLost(r moor.LaunchRecord) {
 			launcher.RemoveShipFiles(home, r.Session)
 		}
 	}
-	s.dropLaunch(r.Session)
 	s.removeWake(r.Name)
+	s.recordsMu.Lock()
+	defer s.recordsMu.Unlock()
+	delete(s.forgetting, r.Session)
+	if cur, ok := s.launchRecord(r.Session); ok && cur.Launched == r.Launched {
+		s.removeLaunch(r.Session)
+	}
+	return true
 }
 
 // lostRecord is the lost ship with this session.
@@ -330,7 +391,10 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 	// Not the request's context: a client that hangs up must not abandon the write.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	s.forgetLost(rec)
+	if !s.forgetLost(rec) {
+		writeError(w, http.StatusNotFound, "ship "+rec.Session+" not found")
+		return
+	}
 	s.record(outcomes.Record{Ship: rec.Session, Event: "dismissed", Fields: withVia(nil, viaOf(r))}, nil)
 	_ = s.Host.Sync(ctx)
 	s.keep()

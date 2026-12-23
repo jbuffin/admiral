@@ -402,6 +402,10 @@ type Service struct {
 	// killing counts, by session, the kills under way; recordsMu makes each change of a launch record whole.
 	killing   map[string]int
 	recordsMu sync.Mutex
+	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
+	saveFailed, forgetting map[string]bool
+	// unlogged holds the sessions whose lost `ended` failed to write.
+	unlogged sync.Map
 	// started is closed by markStarted; made on first use under mu.
 	started     chan struct{}
 	markStarted sync.Once
