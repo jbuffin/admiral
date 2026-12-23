@@ -149,10 +149,13 @@ test.each([
   [undefined, /can’t come back/],
 ] as const)('a lost question never promises an answer to a ship that offers %s', async (recover, line) => {
   const { session, question } = asking();
-  await open([lost(session, 'Quill', recover)]);
+  const failed = recover === 'fresh' ? { resume_failed: true, failed_exit: 3 } : {};
+  await open([{ ...lost(session, 'Quill', recover), ...failed }]);
   await act(async () => void (inboxItems.value = [question] as never));
   fireEvent.click(screen.getByRole('link', { name: /Which port/ }));
-  expect(within(screen.getByRole('region', { name: 'Peek' })).getByText(line)).toBeTruthy();
+  const peek = within(screen.getByRole('region', { name: 'Peek' }));
+  expect(peek.getByText(line)).toBeTruthy();
+  if (recover === 'fresh') expect(peek.getByText(/harness exited before the conversation started \(exit code 3\)/)).toBeTruthy();
 });
 
 test('a ship resumed from the list posts for that ship only', async () => {
