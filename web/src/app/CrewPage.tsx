@@ -347,7 +347,7 @@ function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone,
 }
 
 /** Describe, draft, review: nothing reaches disk until the editor's Save. */
-function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
+function AddCrewPanel({ fleet, harness, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; harness: string; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
   const [s, send] = useReducer(addCrewStep, ADD_CREW_START);
   const abort = useRef<AbortController | null>(null);
   const textId = useId();
@@ -366,7 +366,7 @@ function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
-    const result = await draftCrew(fleet, s.description, ctl.signal);
+    const result = await draftCrew(fleet, s.description, ctl.signal, harness);
     if (abort.current === ctl) send({ type: 'result', result });
   };
   const stop = () => {
@@ -1014,6 +1014,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               <AddCrewPanel
                 key={fleet.key}
                 fleet={at}
+                harness={harness}
                 docks={fleet.docks}
                 pageHarness={pageHarness}
                 members={data.members}

@@ -301,6 +301,20 @@ test('a new list for the open editor updates the options and keeps what was type
   expect((screen.getByLabelText(/pick me when/i) as HTMLInputElement).value).toBe('Pick for grammar work.');
 });
 
+test('Add crew drafts with the harness the page shows', async () => {
+  const calls = server({ members: [member('ada', 'Pick for parser work.')] });
+  history.pushState({}, '', '/app/crew');
+  loc.value = { ...loc.value, path: '/app/crew', search: '' };
+  page(null, false, twoDocks);
+  fireEvent.change(await screen.findByDisplayValue('claude'), { target: { value: 'codex' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add crew' }));
+  const panel = await screen.findByRole('region', { name: 'Add crew' });
+  fireEvent.input(within(panel).getByRole('textbox', { name: 'Describe the member' }), { target: { value: 'A quartermaster.' } });
+  await whenIdle(within(panel).getByRole('button', { name: 'Draft' }));
+  fireEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+  await waitFor(() => expect(calls.map((c) => c.path)).toContain('/api/v1/fleets/zulu/crew/draft?harness=codex'));
+});
+
 test('Add crew drafts from a description into a form and writes nothing until Save; Discard returns to the description, still filled', async () => {
   const draft = { name: 'quartermaster', role: 'scribe', skills: ['tdd'], 'pick-me-when': 'Pick for stocking the galley.', instructions: 'Keep the ship stocked.' };
   const calls = server({ members: [member('ada', 'Pick for parser work.')] }, (c) => (c.path.endsWith('/draft') ? new Response(JSON.stringify({ draft, problems: [] })) : undefined));

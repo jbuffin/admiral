@@ -263,7 +263,7 @@ export interface Draft {
   problems: DraftProblem[];
 }
 
-export const draftCrew = (fleet: FleetAddress, description: string, signal?: AbortSignal) => call<unknown>('POST', crewApi(fleet, '', '/draft'), { description }, undefined, relayBudget(fleet, { signal, timeoutMs: SLOW_TIMEOUT_MS }));
+export const draftCrew = (fleet: FleetAddress, description: string, signal?: AbortSignal, harness = '') => call<unknown>('POST', crewApi(fleet, harness, '/draft'), { description }, undefined, relayBudget(fleet, { signal, timeoutMs: SLOW_TIMEOUT_MS }));
 
 /** The editor's form from the draft route's answer; the draft is model output, so every field is read defensively. */
 export function readDraft(raw: unknown): Draft {
