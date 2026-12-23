@@ -2760,9 +2760,28 @@ test("a campaign child that resolves to Commodore keeps the pick, says why it ca
 
 test("a campaign stack launch of a Commodore child says why it can't run and doesn't launch", async () => {
   serve({ skills: () => json(cannotRun) });
-  render(<LaunchForm fleet={fleet} campaign={{ ...child, issues: [child.url, ISSUE], skill: { kind: 'commodore', name: 'commodore', args: '' } }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  const stack = (skill: string, kind: 'commodore' | 'skill') => render(<LaunchForm fleet={fleet} campaign={{ ...child, issues: [child.url, ISSUE], skill: { kind, name: skill, args: '' } }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  const first = stack('commodore', 'commodore');
   await waitFor(() => expect(checkout().value).not.toBe(''));
+  await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
+  expect(launch().disabled).toBe(true);
+  first.unmount();
 
+  vi.mocked(fetch).mockClear();
+  stack('tdd', 'skill');
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).includes('/skills'))).toBe(true));
+  await settled();
+  expect(launch().disabled).toBe(false);
+  expect(dialogText()).not.toContain(NO_WINDOWS);
+});
+
+test("typing Commodore's own skill name where it can't run says why and doesn't launch", async () => {
+  serve({ skills: () => json({ ...cannotRun, skills: [...cannotRun.skills, { name: 'jasonbuffin:commodore', description: '' }] }) });
+  open();
+  await ready();
+  await waitFor(() => expect(updateButton()).toBeTruthy());
+
+  type('jasonbuffin:commodore');
   await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
   expect(launch().disabled).toBe(true);
 });
