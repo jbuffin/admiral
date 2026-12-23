@@ -33,7 +33,7 @@ type Answer = (path: string) => Response | Promise<Response>;
 
 const mount = () => render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
 
-async function open(list: Ship[], answer: Answer = () => json({}, 201)) {
+async function open(list: Ship[], answer: Answer = () => json({}, 201), conversation: () => Response = () => json({}, 404)) {
   const posts: string[] = [];
   const self = { id: SELF, name: 'MacBook Pro' };
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
@@ -41,12 +41,12 @@ async function open(list: Ship[], answer: Answer = () => json({}, 201)) {
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = new URL(url, 'http://admiral.test').pathname;
     if (init.method === 'POST') {
-      if (/\/(resume|relaunch|dismiss)$/.test(path)) posts.push(path);
+      if (/\/(resume|relaunch|dismiss|answer)$/.test(path)) posts.push(path);
       return answer(path);
     }
     if (path === '/api/v1/version') return json({ station: self });
     if (path === '/api/v1/stations') return json({ self, stations: [{ id: STUDIO, name: 'Studio' }] });
-    return json({}, 404);
+    return path.endsWith('/conversation') ? conversation() : json({}, 404);
   });
   unwatch = watchShips();
   await loadStation();
@@ -96,6 +96,63 @@ test('the list says on a ship’s own row that bringing it back failed', async (
   const failed = /harness exited before the conversation started \(exit code 3\)/;
   expect(rowOf(peek, 'Baker').getByText(failed)).toBeTruthy();
   expect(rowOf(peek, 'Able').queryByText(failed)).toBeNull();
+});
+
+// A sent answer stays folded in the module, so each test asks under a session of its own.
+let asked = 0;
+const asking = () => {
+  const session = `s-q${++asked}`;
+  return {
+    session,
+    question: {
+      id: 'q-1', session, kind: 'question', name: 'Quill', title: 'Which port?', created: '2026-12-01T09:00:00Z',
+      question: { questions: [{ id: 'port', text: 'Which port should it use?', options: [{ label: '8080' }, { label: '9090' }] }] },
+    },
+  };
+};
+
+test.each([
+  ['can be read', () => json({ state: 'ok', items: [], more: false })],
+  ['cannot be read', () => json({}, 404)],
+])('a lost ship’s question, whose conversation %s, waits for the ship to come back', async (_, conversation) => {
+  FakeSocket.all = [];
+  const { session, question } = asking();
+  const quill = lost(session, 'Quill', 'resume');
+  const posts = await open([quill], () => json({}, 201), conversation);
+  const socket = FakeSocket.ships()[0];
+  socket.onopen?.();
+  const acknowledge = () => act(() => socket.receive({ type: 'conversation_opened', ship: session }));
+  await act(async () => void (inboxItems.value = [question] as never));
+  fireEvent.click(screen.getByRole('link', { name: /Which port/ }));
+  const peek = () => within(screen.getByRole('region', { name: 'Peek' }));
+  await waitFor(() => expect(socket.sent.some((m) => m.type === 'conversation_open')).toBe(true));
+  await acknowledge();
+
+  fireEvent.click(peek().getByRole('radio', { name: '8080' }));
+  expect(peek().getByText(/This ship is lost/).textContent).toContain('until it’s back');
+  expect(peek().getByRole('button', { name: 'Resume' })).toBeTruthy();
+  expect(peek().getByRole('button', { name: 'Dismiss' })).toBeTruthy();
+  expect(peek().getByText('Which port should it use?')).toBeTruthy();
+  const send = () => peek().getByRole('button', { name: 'Send answers' }) as HTMLButtonElement;
+  expect(send().disabled).toBe(true);
+
+  await act(async () => void (ships.value = [{ ...quill, status: 'needs_you', recover: undefined, lost_at: undefined }]));
+  expect(peek().queryByText(/This ship is lost/)).toBeNull();
+  expect(peek().queryByRole('button', { name: 'Resume' })).toBeNull();
+  expect(send().disabled).toBe(false);
+  fireEvent.click(send());
+  await waitFor(() => expect(posts).toEqual([expect.stringMatching(/q-1\/answer$/)]));
+});
+
+test.each([
+  ['fresh', /Relaunching it fresh drops this question/],
+  [undefined, /can’t come back/],
+] as const)('a lost question never promises an answer to a ship that offers %s', async (recover, line) => {
+  const { session, question } = asking();
+  await open([lost(session, 'Quill', recover)]);
+  await act(async () => void (inboxItems.value = [question] as never));
+  fireEvent.click(screen.getByRole('link', { name: /Which port/ }));
+  expect(within(screen.getByRole('region', { name: 'Peek' })).getByText(line)).toBeTruthy();
 });
 
 test('a ship resumed from the list posts for that ship only', async () => {
