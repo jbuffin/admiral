@@ -3,6 +3,7 @@ package config_test
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -18,7 +19,8 @@ func TestTheCodexChatWithoutDeveloperModeSaysHowToTurnItOn(t *testing.T) {
 	p.pass("x", "codex")
 	m, _ := openWithProbes(t, joinFleets(chatFleet("w", ""), chatFleet("x", `{"harness":"codex"}`)), p)
 	on := false
-	m.SetDeveloperMode(func() bool { return on })
+	var readErr error
+	m.SetDeveloperMode(func() (bool, error) { return on, readErr })
 
 	check := func(when string) {
 		t.Helper()
@@ -46,7 +48,13 @@ func TestTheCodexChatWithoutDeveloperModeSaysHowToTurnItOn(t *testing.T) {
 	m.Reload()
 	check("after a reload")
 
-	on = true
+	readErr = errors.New("access is denied")
+	check("Developer Mode unreadable")
+	if x := chatWireOf(t, m, "x"); !strings.Contains(x.OffReason, "couldn't read") {
+		t.Errorf("unreadable: reason = %q, want it to say the setting could not be read", x.OffReason)
+	}
+
+	on, readErr = true, nil
 	if x := chatWireOf(t, m, "x"); !x.On || !slices.Contains(x.Harnesses, "codex") {
 		t.Errorf("Developer Mode turned on: on=%v harnesses=%v reason=%q, want the codex chat on without a restart", x.On, x.Harnesses, x.OffReason)
 	}

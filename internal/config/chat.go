@@ -79,8 +79,16 @@ func (m *Manager) SetChatProbe(p ChatProbe) {
 	m.cur.ChatProbe = p
 }
 
-// SetDeveloperMode wires the station's Developer Mode check, which only a Windows station needs for the Codex chat.
-func (m *Manager) SetDeveloperMode(on func() bool) {}
+// DeveloperMode reads whether Windows Developer Mode is on; an error means it could not be read.
+type DeveloperMode func() (on bool, err error)
+
+// SetDeveloperMode wires the station's check, which only a Windows station needs for the Codex chat; it survives a reload.
+func (m *Manager) SetDeveloperMode(on DeveloperMode) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.devMode = on
+	m.cur.DeveloperMode = on
+}
 
 // ChatHarnessOption is a docked candidate harness: whether the fleet's AdmiralBot may run on it, and if not why.
 type ChatHarnessOption struct {
@@ -131,6 +139,18 @@ func (c *Config) chatHarnessOption(f Fleet, harness string) ChatHarnessOption {
 		}
 		o.Reason = fmt.Sprintf("This fleet has no %s dock, so the chat has nowhere to run: add one to the fleet.", name)
 		return o
+	}
+	// Codex's login is linked into the chat's home, and Windows refuses that link without Developer Mode.
+	if harness == "codex" && c.DeveloperMode != nil {
+		on, err := c.DeveloperMode()
+		if err != nil {
+			o.Reason = "Admiral couldn't read whether Windows Developer Mode is on, so it counts as off. The Codex chat needs it: check Settings → System → For developers."
+			return o
+		}
+		if !on {
+			o.Reason = "The Codex chat needs Windows Developer Mode: turn it on in Settings → System → For developers."
+			return o
+		}
 	}
 	needs := []string{capMCPFence}
 	if harness != "claude" {

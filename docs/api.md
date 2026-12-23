@@ -1430,6 +1430,8 @@ Fleets and harnesses follow the config's order; features follow the table (judge
 
 `restricted` is whether some harness of the fleet can run a restricted ship, computed on each read: both `restricted.*` capabilities passed and the autopilot guard passed against its last detected version, in a harness whose restricted probes are registered, and the fleet has a judge harness. Without one, an A3 ceiling computes as A1 for an event routine, and the Routines screen says so.
 
+`restricted_reason` is on a fleet only when the station's platform can never run a restricted ship (Windows, where `restricted` is then always `false`): a sentence the dashboard shows where it disables the A3 ceiling. A client treats a missing field as unknown, and a launch of a restricted ship there answers 400 with the same sentence.
+
 `autopilot.advisor` is never stored. Every harness of a fleet reads `not_checked` until some harness of the fleet has a stored judge result, then `passed` (naming the judge harness) when the fleet has a judge harness and `failed`, with the `judge.reason`, when it has none, so it follows the other harnesses' probes. The gate refuses in every state but `passed`. Autopilot on a harness is refused until it passes.
 
 ### `POST /api/harness-capabilities/check`
