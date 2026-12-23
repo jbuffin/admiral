@@ -64,7 +64,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
 | `macos-test` | build, lint and every unit test |
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
-| `windows` | `go build ./...`, the `internal/fsguard` tests, the terminal check, and the FIFO cases of four tests (which must skip) on `windows-2025`: a first step toward Windows PR CI, not all of it |
+| `windows` | `go build ./...`, the `internal/fsguard` tests, the terminal check, the FIFO cases of four tests (which must skip) and the reserved-name tests of `internal/crew` on `windows-2025`: a first step toward Windows PR CI, not all of it |
 
 Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 

@@ -25,6 +25,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/bridge"
+	"github.com/jbuffin/admiral/internal/cadence"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/chat"
@@ -260,6 +261,23 @@ func pairingBase(port string, cfg func() *config.Config) string {
 		return "http://" + net.JoinHostPort(ip, port)
 	}
 	return "http://127.0.0.1:" + port
+}
+
+// tailscaleLines is what startup says about other devices with Tailscale mode on.
+func tailscaleLines(rep tailscale.Report) string {
+	c, bad := rep.Failed()
+	// Funnel outranks an earlier failed check: it makes Admiral public.
+	if rep.Funnel {
+		c, _ = rep.Check(tailscale.CheckFunnel)
+	}
+	if rep.URL == "" {
+		return fmt.Sprintf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+	}
+	lines := fmt.Sprintf("On other devices: %s\n", rep.URL)
+	if bad {
+		lines += fmt.Sprintf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
+	}
+	return lines + "To pair a device, run: admiral pair\n"
 }
 
 // listenAddr: an explicit --listen always wins; otherwise Tailscale mode keeps Admiral off the LAN,
@@ -1071,15 +1089,8 @@ func serve(args []string) error {
 	bindHost, _, _ := net.SplitHostPort(listenOn)
 	ip, hasIP := server.LANIPv4()
 	switch {
-	case tsMode && ts.URL != "":
-		fmt.Printf("On other devices: %s\n", ts.URL)
-		if c, bad := ts.Failed(); bad {
-			fmt.Printf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
-		}
-		fmt.Println("To pair a device, run: admiral pair")
 	case tsMode:
-		c, _ := ts.Failed()
-		fmt.Printf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+		fmt.Print(tailscaleLines(ts))
 	case bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::":
 		fmt.Printf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n", bindHost, port)
 	case hasIP:
@@ -1087,6 +1098,27 @@ func serve(args []string) error {
 		fmt.Println("To pair a device, run: admiral pair")
 	default:
 		fmt.Println(cli.NoNetworkAddressLine(port))
+	}
+
+	if c, ok := ts.Check(tailscale.CheckRunning); ok && !c.OK {
+		looking, stopLooking := context.WithCancel(bg)
+		background.Add(1)
+		go func() {
+			defer background.Done()
+			defer stopLooking()
+			late := tailscale.LookAgain(looking, cadence.Real{}, ts, func(ctx context.Context) tailscale.Report {
+				// With the mode turned off since startup, Admiral runs no tailscale.
+				if !cfg.Current().Remote.Tailscale {
+					stopLooking()
+					return ts
+				}
+				return tailscale.Inspect(ctx, port)
+			})
+			// A look that shutdown interrupted reports nothing true.
+			if lines := tailscaleLines(late); looking.Err() == nil && lines != tailscaleLines(ts) {
+				fmt.Print(lines)
+			}
+		}()
 	}
 
 	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
