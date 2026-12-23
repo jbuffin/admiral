@@ -215,7 +215,7 @@ func fold(p string) string {
 func programName(w string) string {
 	name := path.Base(fold(w))
 	switch ext := path.Ext(name); ext {
-	case ".exe", ".cmd", ".bat", ".com":
+	case ".exe", ".cmd", ".bat", ".com", ".ps1":
 		return strings.TrimSuffix(name, ext)
 	}
 	return name
@@ -262,7 +262,7 @@ func refusePathWord(w string, at place) string {
 			return refusal(NeverSecret, w)
 		}
 	}
-	if adm := admiralPath(w, at); adm == admiralOther {
+	if adm := admiralPath(drivePath(w), at); adm == admiralOther {
 		return refusal(NeverWiring, w)
 	} else if adm != notAdmiral {
 		return ""
@@ -294,7 +294,14 @@ func admiralPath(p string, at place) admiralPlace {
 	if err != nil {
 		return admiralOther
 	}
-	inside, err := pathid.Inside(p, home)
+	head, tail := splitGlob(p)
+	if tail != "" {
+		// A glob above the home can match into it.
+		if over, err := pathid.Inside(home, head); err != nil || over {
+			return admiralOther
+		}
+	}
+	inside, err := pathid.Inside(head, home)
 	if err != nil {
 		return admiralOther
 	}
@@ -309,10 +316,11 @@ func admiralPath(p string, at place) admiralPlace {
 	if !inside || !under || strings.Contains(p, "..") {
 		return admiralOther
 	}
-	real, err := pathid.Resolve(p)
+	real, err := pathid.Resolve(head)
 	if err != nil {
 		return admiralOther
 	}
+	real = filepath.Join(real, tail)
 	// Inside can know the home by file identity under a spelling Rel doesn't, such as another letter case on a Mac.
 	if rel, ok := below(home, real); ok && ownFile(spelled, at.ship) && ownFile(rel, at.ship) {
 		return admiralOwn
@@ -369,10 +377,20 @@ func refusePath(rel, abs string, at place) string {
 	if why := refusePathWord(rel, at); why != "" {
 		return why
 	}
-	if rel == "**" || rel == "*" || rel == "./**" || rel == "." || rel == "./" {
+	if strings.Contains(rel, `\`) {
+		return "Claude Code never matches a backslash in a relative rule: write it with /"
+	}
+	if everyFile(slashed) {
 		return "it would allow every file"
 	}
 	return ""
+}
+
+// everyFile is whether a relative glob names no folder or file, so it matches them all.
+func everyFile(slashed string) bool {
+	return !slices.ContainsFunc(strings.Split(slashed, "/"), func(seg string) bool {
+		return seg != "" && seg != "." && seg != "*" && seg != "**"
+	})
 }
 
 // splitWords splits a command into its words the way a shell would, and refuses one that does more than run one
