@@ -22,6 +22,7 @@ A test earns its place when it would catch a bug a person could hit:
 - Test the inputs real callers send. The boundary validates; test it there, and trust the code behind it.
 - Mock only what Admiral doesn't control: `gh`, the network, the clock. Use the real binary, tmux and the fake harness for the rest.
 - Write an executable fake with `testexe.Write` (`internal/testexe`), never `os.WriteFile`, which can make its exec fail with "text file busy" on Linux.
+- Get a compiled helper program with `testexe.Build`, never `go build` into a temp directory. It builds once into `admiral-tests` in the user's cache folder (`~/Library/Caches` on a Mac), shared by every worktree, and keeps the program: macOS's `syspolicyd` can crash when a program disappears while it checks it, and enough crashes freeze the Mac.
 - Wait on a condition (a file, an API state, a locator), never on a fixed sleep. To show that something does not happen, poll it for its whole window after the test has seen what it starts from: `holdThat` for `hold`, `holdWindow` for a window of the test's own, or `holdClean` when the check returns the reason it failed (`e2e/harness_test.go`). Where the work that could do it has a completion signal, wait for that signal and look once. A negative check that passes after one look with no such signal proves nothing.
 - A red test describes the behavior it expects. Once the code exists, the test file carries no header spelling out the interface it assumed.
 - Text, class names, colors, layout and focus order are the designs' job. A Playwright test finds elements by role and accessible name, and asserts what the person sees happen.
@@ -89,6 +90,8 @@ Every Go e2e test owns its home, tmux socket and port, so the tests run in paral
 GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and races that this Mac's 16 cores hide show up there. A race fails only some runs. A red run is a bug to fix, never a rerun. Loading this Mac with CPU hogs, even with `GOMAXPROCS=3`, passed 10 runs out of 10 while the runner failed about half of main's pushes, so it is no stand-in for the runner.
 
 The Ubuntu runner image is pinned (`macos-latest` is the one image that is not), and bumping a pinned image is its own PR, proven green on the runners.
+
+The `playwright` shards run as root in the official Playwright image (`container:` in `ci.yml`), which holds WebKit and its system packages. Its tag matches `@playwright/test` in `web/package.json`: bump both in one PR, or `make check` fails (`scripts/checks/playwright-image-version.sh`). A tool the image lacks goes in the job's `apt-get install` step.
 
 The Go e2e suite has one clock, `go test -timeout` (`E2E_TIMEOUT`, 20m). A request or wait has no budget of its own: it blocks on `testCtx(t)`, which ends shortly before that deadline, so a slow machine is slow but not red. Wait with `eventually` or `until` in `e2e/deadline_test.go`. A test that hangs fails near the deadline after logging every live Admiral's stderr and goroutine stacks (they get SIGQUIT), and a watchdog does the same just before the binary's timeout panic. Keep a fixed time only where Admiral's own timeout is the behavior under test, set short through its variable below.
 

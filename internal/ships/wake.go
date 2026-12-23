@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -36,12 +37,14 @@ func (s *Service) Wake(ctx context.Context, session, text string) (Ship, *launch
 		return Ship{}, lerr
 	}
 	t := strings.TrimSpace(text)
+	start := 0 // where t begins in the prompt
 	prompt := func(rec moor.Record, doc string) string {
 		p := t
 		if moor.ValidResume(rec.Resume) {
 			p = rec.Resume
 			if t != "" {
 				p += " " + t
+				start = len(rec.Resume) + 1
 			}
 		}
 		if p == "" {
@@ -49,7 +52,16 @@ func (s *Service) Wake(ctx context.Context, session, text string) (Ship, *launch
 		}
 		return p + s.wakePRsSection(rec) + "\n\n" + doc
 	}
-	return s.wakeWith(wakeOpts{noResume: true, bare: true, handPrompt: prompt}, session, nil, "hand", "", viaOfCtx(ctx), s.handRoundStart)
+	opts := wakeOpts{noResume: true, bare: true, handPrompt: prompt}
+	via := viaOfCtx(ctx)
+	if via != "" && t != "" {
+		opts.botSent = func(given string) conversation.Sent {
+			sent := conversation.NewSent(given, start, start+len(t))
+			sent.Wake = true
+			return sent
+		}
+	}
+	return s.wakeWith(opts, session, nil, "hand", "", via, s.handRoundStart)
 }
 
 // FeedbackRound relaunches a moored ship, unattended, for the feedback on one of its PRs. The text reaches
@@ -190,6 +202,8 @@ type wakeOpts struct {
 	text     string // the launch text: the launcher builds the prompt from it and the resolved skill
 	// handPrompt carries the ship-context document in a prompt no skill parses; a parsed one gets it through the hook instead.
 	handPrompt func(rec moor.Record, doc string) string
+	// botSent says where AdmiralBot's words are in the prompt the harness is given.
+	botSent func(given string) conversation.Sent
 }
 
 func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Record) string, by, pr, wokenVia string, beforeLaunch func(rec moor.Record, dir string) (undoFunc, error)) (Ship, *launcher.Error) {
@@ -281,8 +295,16 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 	if lerr != nil {
 		return Ship{}, lerr
 	}
+	if opts.botSent != nil {
+		sent := opts.botSent(strings.TrimSpace(promptText))
+		req.BotSent = &sent
+		s.holdBotSend(rec.Session, sent)
+	}
 	got, lerr := s.LaunchOrder(req)
 	if lerr != nil {
+		if req.BotSent != nil {
+			s.dropBotSend(rec.Session, *req.BotSent)
+		}
 		release()
 		if undo != nil {
 			undo()
@@ -401,10 +423,16 @@ func (s *Service) dropMoored(session, launched string) []string {
 
 func (s *Service) serveWake(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		KnownClosed []string `json:"known_closed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
+		return
+	}
+	// only the request's text: Wake also serves Admiral's own prompts
+	unchecked, refused := s.staleText(w, r, body.Text, body.KnownClosed)
+	if refused {
 		return
 	}
 	got, lerr := s.Wake(r.Context(), r.PathValue("session"), body.Text)
@@ -412,7 +440,7 @@ func (s *Service) serveWake(w http.ResponseWriter, r *http.Request) {
 		writeRefusal(w, r, lerr)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{"ship": got})
+	writeJSON(w, http.StatusCreated, withUnchecked(map[string]any{"ship": got}, unchecked))
 }
 
 // answerPrompt is what Answer review sends for a PR of the record.

@@ -295,6 +295,19 @@ var checkCases = []check{
 		clean: map[string]string{"web/package.json": "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.64.1\"\n  }\n}\n"},
 	},
 	{
+		name: "playwright-image-version",
+		hint: "make the Playwright image tag match @playwright/test in web/package.json (1.64.1); the image holds only its own version's browsers",
+		bad: map[string]string{
+			"web/package.json":        "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.64.1\"\n  }\n}\n",
+			".github/workflows/a.yml": "container:\n  image: mcr.microsoft.com/playwright:v1.64.10-noble\n",
+		},
+		want: ".github/workflows/a.yml:2:",
+		clean: map[string]string{
+			"web/package.json":        "{\n  \"devDependencies\": {\n    \"@playwright/test\": \"1.64.1\"\n  }\n}\n",
+			".github/workflows/a.yml": "# not mcr.microsoft.com/playwright:v1.0.0-noble\ncontainer:\n  image: mcr.microsoft.com/playwright:v1.64.1-noble\n",
+		},
+	},
+	{
 		name:  "e2e-whole-second-sleep",
 		hint:  "poll for the change instead of sleeping whole seconds",
 		bad:   map[string]string{"e2e/a_test.go": "package e2e\n\nfunc f() { time.Sleep(2 * time.Second) }\n"},
