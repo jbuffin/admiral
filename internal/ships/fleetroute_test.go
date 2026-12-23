@@ -243,7 +243,7 @@ func TestAKilledFleetServersShipIsLostAndTheOtherFleetCarriesOn(t *testing.T) {
 // A ship whose `ended` is already recorded goes with its server, and nothing is written for it again.
 func TestAGoneServersShipWithARecordedOutcomeIsPrunedWithNoNewOutcome(t *testing.T) {
 	t.Parallel()
-	killFleetAServer(t, &endState{written: true, clean: true})
+	killFleetAServer(t, &endState{written: true})
 }
 
 func killFleetAServer(t *testing.T, endA *endState) {
@@ -253,6 +253,11 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	f.ship(t, a, "alpha")
 	f.ship(t, b, "beta")
 	f.isListed(t, "alpha", "beta")
+	if endA != nil {
+		// A pass reads Ended off the pane, so the seeded record holds only for a dead one; exit 3 keeps it from sailing off.
+		f.tmuxOn(t, a, "respawn-pane", "-k", "-t", "=alpha:", "exit 3")
+		waitUntil(t, "alpha to be anchored", func() bool { got, _ := f.listed("alpha"); return got.Status == StatusAnchored })
+	}
 	f.s.mu.Lock()
 	if f.s.tracks == nil {
 		f.s.tracks = map[string]*track{}
