@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // Hold is one Hold fire switch.
@@ -30,7 +31,7 @@ func (s *Store) holdPath(fleet string) string {
 // readHold fails closed: a switch file that doesn't parse is kept as .bad and replaced by one that holds fire.
 func (s *Store) readHold(fleet string) (Hold, error) {
 	path := s.holdPath(fleet)
-	b, err := os.ReadFile(path)
+	b, err := savefile.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return Hold{}, nil
 	}

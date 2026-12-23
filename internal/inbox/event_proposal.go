@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // KindEventProposal lives only in the AdmiralSession directory: an Ask first outside event, to launch, dismiss or mute before it expires.
@@ -86,19 +87,7 @@ func writeEventDetail(home, id string, d EventDetail) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".detail-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(b)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(dir, id+".json"))
+	return savefile.Write(filepath.Join(dir, id+".json"), b, savefile.Options{})
 }
 
 // EventProposal is the proposal of an event_proposal item.
@@ -175,7 +164,7 @@ func (s *Service) serveEventDetail(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no event proposal "+id)
 		return
 	}
-	b, err := os.ReadFile(filepath.Join(eventDetailDir(s.Home), id+".json"))
+	b, err := savefile.ReadFile(filepath.Join(eventDetailDir(s.Home), id+".json"))
 	if errors.Is(err, fs.ErrNotExist) {
 		writeError(w, http.StatusGone, "the event's detail is gone")
 		return
