@@ -342,6 +342,9 @@ func (h *Host) startSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 			return none, tooLong(k, n)
 		}
 	}
+	if err := checkEnvNames(spec.Env, foldNames); err != nil {
+		return none, err
+	}
 	if err := checkStartOptions(sessionhost.SessionTarget(spec.Name), spec.Options); err != nil {
 		return none, err
 	}
@@ -402,6 +405,9 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 		if n := len(k) + 1 + len(spec.Env[k]); !sameName(k, "PATH", foldNames) && n > sessionhost.MaxMessage {
 			return none, tooLong(k, n)
 		}
+	}
+	if err := checkEnvNames(spec.Env, foldNames); err != nil {
+		return none, err
 	}
 	env := map[string]string{}
 	overlay(env, s.env, foldNames)

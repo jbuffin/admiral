@@ -178,6 +178,45 @@ func TestAPaneGrownInBothDirectionsKeepsItsWrappedLines(t *testing.T) {
 	g.kept(t, 41)
 }
 
+func TestAPaneWidenedKeepsItsWrappedLines(t *testing.T) {
+	g := growing(t)
+	long := numbered(1, 40)
+	for i := range long {
+		long[i] += strings.Repeat("x", 95)
+	}
+	g.print(t, lines(append(slices.Clone(long), "<041>")))
+	g.resize(t, 120, 24, painted(24, append(slices.Clone(long[29:]), "<041>"), 13, 1))
+	g.kept(t, 41)
+}
+
+// conhost holds only the end of a line that had partly scrolled off, and repaints it over the whole line.
+func TestAWidenedPaneLosesAtMostTheLineTheTopOfItsScreenCut(t *testing.T) {
+	g := growing(t)
+	long := numbered(1, 40)
+	for i := range long {
+		long[i] += strings.Repeat("x", 95)
+	}
+	g.print(t, lines(long))
+	top := append([]string{long[28][80:]}, long[29:]...)
+	g.resize(t, 120, 24, painted(24, top, 13, 1))
+	g.keptBut(t, 40, 29, 29)
+}
+
+// The emulator's cursor can't be moved on the screen that is not up.
+func TestAPaneWidenedUnderTheAlternateScreenLosesNoMoreThanItsScreenHeld(t *testing.T) {
+	g := growing(t)
+	long := numbered(1, 40)
+	for i := range long {
+		long[i] += strings.Repeat("x", 95)
+	}
+	shown := append(slices.Clone(long[29:]), "<041>")
+	g.print(t, lines(append(slices.Clone(long), "<041>")))
+	g.print(t, "\x1b[?1049h\x1b[H\x1b[2Jfull screen program")
+	g.resize(t, 120, 24, painted(24, []string{"full screen program"}, 1, 20))
+	g.print(t, "\x1b[?1049l"+painted(24, shown, 13, 1))
+	g.keptBut(t, 41, 19, 29)
+}
+
 // A one-row pane and the alternate screen may lose the history that the growth pulled down, and no more.
 func TestAOneRowPaneThatGrowsLosesNoMoreThanItGrewBy(t *testing.T) {
 	g := growing(t)

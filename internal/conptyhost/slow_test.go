@@ -128,3 +128,55 @@ func TestASlowKillHoldsUpNoOtherSession(t *testing.T) {
 		t.Errorf("resizing the other session's pane: %s", got.Error.Message)
 	}
 }
+
+func TestAKillSentWhileAPaneIsStartingEndsItsProgramOnceItHasStarted(t *testing.T) {
+	for name, kill := range map[string]func(pane string) string{
+		"its pane":    func(pane string) string { return `"op":"kill_pane","pane":"` + pane + `"` },
+		"its session": func(string) string { return `"op":"kill_session","session":"a"` },
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newSticking()
+			panes := make(chan string, 1)
+			h := New("v")
+			h.spawn = func(c Command) (Process, error) {
+				if c.Argv[0] != "slow" {
+					return newStub(), nil
+				}
+				// The id as a client in the pane spells it.
+				panes <- c.Env["ADMIRAL_PANE"] + "@" + pipeproto.Socket
+				p.wait()
+				return p, nil
+			}
+			released := false
+			t.Cleanup(h.Close)
+			t.Cleanup(func() {
+				if !released {
+					close(p.release)
+				}
+			})
+			w := attach(t, h)
+			w.send(`{"id":1,"op":"start_session","spec":{"name":"a","argv":["slow"]}}`)
+			pane := <-panes
+			<-p.entered
+			w.send(`{"id":2,` + kill(pane) + `}`)
+			// The host reads in order, so once this is answered it has read the kill.
+			w.send(`{"id":3,"op":"start_session","spec":{"name":"b","argv":["quick"]}}`)
+			answers, _ := w.until(3)
+			if early, answered := answers[2]; answered {
+				t.Fatalf("the kill was answered before the pane had started: %+v", early.Error)
+			}
+			close(p.release)
+			released = true
+			for len(answers) < 2 {
+				a := w.next()
+				answers[a.ID] = a
+			}
+			for id, a := range answers {
+				if a.Error != nil {
+					t.Errorf("request %d: %s", id, a.Error.Message)
+				}
+			}
+			<-p.ended
+		})
+	}
+}

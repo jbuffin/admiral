@@ -59,7 +59,7 @@ The reply echoes the `id`:
 
 - `id` is a plain integer from 0 to 2^64-1, with no fraction or exponent, that the client chooses and never uses twice on one connection.
 - Several requests may be in flight, and replies may come in any order.
-- `start_session`, `start_pane`, `kill_session`, `kill_pane`, `resize`, `reset_size`, `grow` and `restore_size` wait on the system without holding up other sessions. On one session they, and whatever is asked of that session after them, take effect in the order the host read them: a kill sent while a pane is starting ends it once it has started. Until a session has started, reads of it by name answer `no_session`.
+- `start_session`, `start_pane`, `kill_session`, `kill_pane`, `resize`, `grow` and `restore_size` wait on the system without holding up other sessions. On one session they, and every later operation on that session that is not input, reads and `reset_size` included, take effect in the order the host read them: a kill sent while a pane is starting ends it once it has started, and a read by name sent after a `start_session` is answered once the session is there. Input waits for no turn, so what is typed at a pane that is still starting gets `pane_gone`.
 - An operation's own fields sit flat beside `id` and `op`, in requests and replies. `id`, `op`, `error` and `event` are reserved: no operation may use one of them for a field.
 - A successful reply has no `error` field, not even `null`.
 - A reply for an id the client no longer waits for is dropped, and so is a message with neither an `id` nor an `event`.
