@@ -740,6 +740,9 @@ func boolFlag(has bool, val string) (on, ok bool) {
 
 func (g guardCheck) inputBody(name string) (string, bool) {
 	if name == "-" {
+		if !g.st.stdinOK {
+			g.st.unmapped = g.st.stdinUnmapped
+		}
 		return g.st.stdin, g.st.stdinOK
 	}
 	return g.readFile(name)

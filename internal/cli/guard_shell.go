@@ -120,6 +120,8 @@ func (g guardCheck) command(text string, depth int) string {
 			case *syntax.CallExpr:
 				g.st.unmapped = "" // an earlier statement's file is not why this one is refused
 				g.st.stdin, g.st.stdinOK = g.stdinOf(s)
+				// a file on stdin is blamed only if something reads stdin
+				g.st.stdinUnmapped, g.st.unmapped = g.st.unmapped, ""
 				g.st.fed = outerFed || execFed || g.st.fedStmts[s]
 				rule = g.call(cmd, s.Redirs, line, depth)
 			case *syntax.DeclClause:

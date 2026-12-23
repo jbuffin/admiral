@@ -205,11 +205,17 @@ func TestWindowsGuardKeepsTheUsualReasonForOtherRefusals(t *testing.T) {
 
 func TestWindowsGuardDoesNotBlameAnEarlierFile(t *testing.T) {
 	guardOn(t, "windows")
-	cmd := "cat < " + rootedFile(t, "x") + "; gh api repos/o/r/pulls/12/reviews -f event=APPROVE"
-	err, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput(cmd)}.payload(t), "1")
-	checkRule(t, err, wantRuleGhApiEvent)
-	if stderr != guardReason+"\n" {
-		t.Errorf("stderr = %q, want the review reason", stderr)
+	const approve = "gh api repos/o/r/pulls/12/reviews -f event=APPROVE"
+	for _, c := range []struct{ cmd, rule, reason string }{
+		{"cat < " + rootedFile(t, "x") + "; " + approve, wantRuleGhApiEvent, guardReason},
+		{approve + " < /dev/null", wantRuleGhApiEvent, guardReason},
+		{"$C < /dev/null", wantRuleShellScript, opaqueReason},
+	} {
+		err, _, stderr := runGuardTest(t, guardTestCase{tool: "Bash", input: bashInput(c.cmd)}.payload(t), "1")
+		checkRule(t, err, c.rule)
+		if stderr != c.reason+"\n" {
+			t.Errorf("stderr for %q = %q, want %q", c.cmd, stderr, c.reason)
+		}
 	}
 }
 
