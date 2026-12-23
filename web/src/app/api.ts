@@ -320,6 +320,7 @@ export interface Item {
   durationMs?: number;
   round?: number;
   state?: 'none' | 'gone' | 'unreadable';
+  from?: 'admiralbot';
 }
 export type ConversationState = 'ok' | 'none' | 'unreadable' | 'gone';
 export interface ConversationPage {
