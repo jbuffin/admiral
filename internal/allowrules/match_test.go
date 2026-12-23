@@ -5,7 +5,6 @@ package allowrules
 import (
 	"encoding/json"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -45,6 +44,11 @@ func writePrompt(rule, fileName string) *copilotPrompt {
 
 func (p *copilotPrompt) match(t *testing.T) (string, bool) {
 	t.Helper()
+	return matchIn(t, p, home, "alpha")
+}
+
+func matchIn(t *testing.T, p *copilotPrompt, home, ship string) (string, bool) {
+	t.Helper()
 	raw := func(v map[string]any) json.RawMessage {
 		if v == nil {
 			return nil
@@ -59,7 +63,7 @@ func (p *copilotPrompt) match(t *testing.T) (string, bool) {
 	for i, r := range p.rules {
 		rules[i] = Rule{Harness: "copilot", Repo: "acme/widgets", Rule: r}
 	}
-	return Match(rules, raw(p.permission), raw(p.prompt), raw(p.policy), home, "alpha")
+	return Match(rules, raw(p.permission), raw(p.prompt), raw(p.policy), home, ship)
 }
 
 func TestARuleMatchesEveryCommandIdentifierByItsExactName(t *testing.T) {
@@ -161,9 +165,7 @@ func TestANeverListedRuleAnswersNothing(t *testing.T) {
 }
 
 func TestAWriteRuleMatchesOnlyItsOwnFileInTheShipsReportAndInbox(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Copilot write rules aren't read with Windows paths yet")
-	}
+	skipPosixHome(t)
 	own := home + "/reports/alpha.json"
 	rule := "write(" + own + ")"
 	if got, ok := writePrompt(rule, own).match(t); !ok || got != rule {
@@ -206,8 +208,8 @@ func TestAPromptThatNeedsAPersonIsNotAnsweredByAnyRule(t *testing.T) {
 	for kind, prompt := range prompts {
 		for name, change := range changes {
 			t.Run(kind+", "+name, func(t *testing.T) {
-				if kind == "write" && runtime.GOOS == "windows" {
-					t.Skip("Copilot write rules aren't read with Windows paths yet")
+				if kind == "write" {
+					skipPosixHome(t)
 				}
 				p := prompt()
 				p.policy = map[string]any{"hostAutoApprovalAllowed": true}
