@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
@@ -31,6 +32,15 @@ const (
 	botMessageLead  = "[Message from AdmiralBot, not the engineer] "
 	botMessageReply = "\n" + `Reply with: admiral message admiralbot "<your reply>"`
 )
+
+// CutMessage takes off what a delivered AdmiralBot message is typed with; ok is false for text not typed that way.
+func CutMessage(typed string) (words string, ok bool) {
+	words, ok = strings.CutPrefix(typed, botMessageLead)
+	if ok {
+		words = strings.TrimSuffix(words, botMessageReply)
+	}
+	return words, ok
+}
 
 func (s *Service) messageTime() time.Time {
 	if s.messageNow != nil {
