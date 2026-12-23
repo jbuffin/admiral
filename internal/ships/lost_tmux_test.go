@@ -787,6 +787,33 @@ func TestDismissingALostShipRemovesItAndFreesItsNameAndOrder(t *testing.T) {
 	r.mustLaunch(t, order)
 }
 
+func TestALostShipIsStillKnownByNameTitleAndFleetUntilDismissed(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.Launcher.Config().Fleets[0].Color = "#123456"
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, func(q *launcher.Request) { q.Name, q.Session = "Saltpaw", "saltpaw" })
+	r.tmux(t, "set-option", "-t", "="+sh.Session+":", "@admiral-title", "Read the logs")
+	pass()
+	if got, ok := r.s.Known(sh.Session); !ok || got.Name != "Saltpaw" || got.Status == StatusLost {
+		t.Errorf("Known of a live ship = %q %q, %v, want Saltpaw, not lost", got.Name, got.Status, ok)
+	}
+	r.loses(t, pass, sh)
+
+	got, ok := r.s.Known(sh.Session)
+	want := []string{"Saltpaw", "Read the logs", "claude", "work", "Work", "#123456"}
+	if have := []string{got.Name, got.Title, got.Harness, got.Fleet, got.FleetName, got.FleetColor}; !ok || !reflect.DeepEqual(have, want) {
+		t.Errorf("Known of a lost ship = %q, %v, want %q", have, ok, want)
+	}
+
+	if rec := r.post(t, "/api/ships/"+sh.Session+"/dismiss"); rec.Code != http.StatusOK {
+		t.Fatalf("dismiss = %d %s, want 200", rec.Code, rec.Body)
+	}
+	if got, ok := r.s.Known(sh.Session); ok {
+		t.Errorf("Known of a dismissed ship = %+v, want none", got)
+	}
+}
+
 func TestOneFleetsLostServerDoesNotStopAnotherFleetsLossBeingSeen(t *testing.T) {
 	t.Parallel()
 	f := newFleetFixture(t)
@@ -910,6 +937,9 @@ func TestALostShipStaysListedWhileItIsBroughtBack(t *testing.T) {
 				checked = true
 				if _, ok := r.listed(sh.Session); !ok {
 					t.Errorf("%s is not listed while its %s is under way", sh.Session, way)
+				}
+				if got, ok := r.s.Known(sh.Session); !ok || got.Name != sh.Name {
+					t.Errorf("Known while the %s is under way = %q, %v, want %q", way, got.Name, ok, sh.Name)
 				}
 			}}
 			if rec := r.post(t, "/api/ships/"+sh.Session+"/"+way); rec.Code != http.StatusCreated {
