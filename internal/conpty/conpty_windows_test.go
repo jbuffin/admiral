@@ -457,6 +457,21 @@ func TestKillEndsAProgramThatIgnoresTheCloseAndAllItStarted(t *testing.T) {
 	left.gone()
 }
 
+// No Stop first: Windows ends a program some seconds after a close it ignores, which would hide a Kill that does nothing.
+func TestKillAloneEndsThePaneAndAllItStarted(t *testing.T) {
+	s := listen(t)
+	p := s.run("ignores")
+	out := p.drain()
+	stubborn, left := s.program("ignores"), s.program("lingers")
+	if err := p.Kill(); err != nil {
+		t.Fatalf("Kill: %v", err)
+	}
+	p.wait()
+	stubborn.gone()
+	left.gone()
+	within(t, "the end of the output", out)
+}
+
 func TestAProgramThatEndsLeavesNothingOfItsOwnRunning(t *testing.T) {
 	s := listen(t)
 	p := s.run("leaves")
@@ -471,13 +486,21 @@ func TestAProgramThatEndsLeavesNothingOfItsOwnRunning(t *testing.T) {
 func TestAPaneWhoseOutputNobodyReadsStillEnds(t *testing.T) {
 	s := listen(t)
 	p := s.run("floods")
-	// One read shows the flood has begun; nothing reads after it.
+	// Read up to the flood itself, past what the console writes on its own, and no further.
 	first := make(chan error, 1)
 	go func() {
-		_, err := p.Read(make([]byte, 64))
-		first <- err
+		var out []byte
+		for chunk := make([]byte, 4096); !bytes.Contains(out, []byte("xxxxxxxx")); {
+			n, err := p.Read(chunk)
+			if err != nil {
+				first <- err
+				return
+			}
+			out = append(out, chunk[:n]...)
+		}
+		first <- nil
 	}()
-	if err := within(t, "the first output", first); err != nil {
+	if err := within(t, "the flood", first); err != nil {
 		t.Fatalf("Read: %v", err)
 	}
 	stopped := make(chan error, 1)
