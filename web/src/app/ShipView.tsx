@@ -26,7 +26,7 @@ import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
-import { LostNotes } from './lostActions';
+import { lostGoneTitle, LostNotes } from './lostActions';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
 import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
@@ -378,6 +378,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
                 anchored={anchored}
                 working={boat ? boat.status === 'underway' : ship.status === 'underway'}
                 noneTitle={boat ? 'No conversation for this boat' : undefined}
+                goneTitle={lostGoneTitle(ship)}
                 footer={moored ? mooredCard : undefined}
                 openTerminal={() => setTab('Terminal')}
                 loadOlder={loadOlder}

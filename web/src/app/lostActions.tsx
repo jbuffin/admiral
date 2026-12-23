@@ -146,3 +146,6 @@ export function LostNotes({ ship }: { ship: Ship }) {
     </>
   );
 }
+
+// The server reads no conversation for a lost ship, though a Resume brings it back.
+export const lostGoneTitle = (ship: Ship): string | undefined => (ship.status === 'lost' && ship.recover === 'resume' ? 'Resume to read this conversation' : undefined);

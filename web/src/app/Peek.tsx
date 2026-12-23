@@ -1,3 +1,4 @@
+import { lostGoneTitle } from './lostActions';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
 import { cardFor } from './answerCard';
@@ -65,6 +66,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored' || ship.status === 'lost'}
           working={(boat ?? ship).status === 'underway'}
           noneTitle={boat ? 'No conversation for this boat' : undefined}
+          goneTitle={lostGoneTitle(ship)}
           openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
           loadOlder={loadOlder}
         />

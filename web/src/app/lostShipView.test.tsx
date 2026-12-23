@@ -5,7 +5,7 @@ import type { Ship } from './api';
 import { loc } from './router';
 import { Shell } from './Shell';
 import { thisStation } from './shipAddress';
-import { offline, ships, shipsLoaded } from './shipsLink';
+import { offline, ships, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, ship, STUDIO } from './testStations';
 
 afterEach(() => {
@@ -84,6 +84,22 @@ describe.each([
 test('a lost ship has no auto-merge switch, which the server would refuse', () => {
   open(lost());
   expect(screen.queryByRole('switch')).toBeNull();
+});
+
+test('a ship that can resume does not say its conversation is gone', async () => {
+  FakeSocket.all = [];
+  vi.stubGlobal('WebSocket', FakeSocket);
+  const stop = watchShips();
+  const socket = FakeSocket.ships()[0];
+  socket.onopen?.();
+  const s = lost();
+  open(s);
+  await waitFor(() => expect(socket.sent).toContainEqual({ type: 'conversation_open', ship: s.session }));
+  // The server reads no conversation for a lost ship: the page read is a 404.
+  act(() => socket.receive({ type: 'conversation_opened', ship: s.session }));
+  expect(await screen.findByText('Resume to read this conversation')).toBeTruthy();
+  expect(screen.queryByText('Conversation no longer available')).toBeNull();
+  stop();
 });
 
 test('a lost ship is marked Lost on its page', () => {
