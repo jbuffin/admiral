@@ -648,3 +648,28 @@ func TestAResumedShipKeepsItsPRsAndWhichOfThemItReviews(t *testing.T) {
 		t.Errorf("resumed ship's PRs (url: reviewing) = %v, want %v", reviews, want)
 	}
 }
+
+func TestAResumedShipDoesNotTakeBackAPRItNoLongerCarries(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	r.writeTranscript(t, sh)
+	for _, prs := range []string{"https://github.com/acme/widgets/pull/7", ""} {
+		if err := r.s.setSessionOptions(context.Background(), sh.Session, map[string]string{"prs": prs}); err != nil {
+			t.Fatal(err)
+		}
+		pass()
+	}
+	r.loses(t, pass, sh)
+	r.mustResume(t, sh.Session)
+	pass()
+
+	got, ok := r.listed(sh.Session)
+	if !ok {
+		t.Fatal("the resumed ship is not listed")
+	}
+	if len(got.PRs) != 0 {
+		t.Errorf("resumed ship's PRs = %v, want none", got.PRs)
+	}
+}

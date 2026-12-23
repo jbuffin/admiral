@@ -239,22 +239,27 @@ func (s *Service) resumePending(session string) bool {
 	return ok && !r.Resuming.IsZero()
 }
 
-// failedResumes is each Resume, by session, whose harness has exited without starting its conversation.
-func (s *Service) failedResumes(ctx context.Context, sessions []sessionhost.Session) map[string]sessionhost.Session {
+// failedResumes is each Resume, by session, whose harness has exited without starting its conversation,
+// and skip the sessions this pass must not take for ended.
+func (s *Service) failedResumes(ctx context.Context, sessions []sessionhost.Session) (failed map[string]sessionhost.Session, skip map[string]bool) {
+	failed, skip = map[string]sessionhost.Session{}, map[string]bool{}
+	for _, sess := range sessions {
+		if _, busy := s.relaunchingLost.Load(sess.Name); busy {
+			skip[sess.Name] = true
+		}
+	}
 	resuming := map[string]moor.LaunchRecord{}
-	for _, r := range s.launchRecords() {
+	for _, r := range s.launchRecords() { // read after the busy check: a Resume done by then has stamped its record
 		if !r.Resuming.IsZero() {
 			resuming[r.Session] = r
 		}
 	}
-	failed := map[string]sessionhost.Session{}
 	for _, sess := range sessions {
-		_, busy := s.relaunchingLost.Load(sess.Name)
-		if r, ok := resuming[sess.Name]; ok && !busy && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
-			failed[sess.Name] = sess
+		if r, ok := resuming[sess.Name]; ok && !skip[sess.Name] && sess.PaneDead && !s.resumeStarted(ctx, sess, r) {
+			failed[sess.Name], skip[sess.Name] = sess, true
 		}
 	}
-	return failed
+	return failed, skip
 }
 
 // failResume ends a Resume whose harness exited before its conversation started: the ship is lost as it was.
