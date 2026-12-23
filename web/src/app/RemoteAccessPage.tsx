@@ -23,6 +23,8 @@ function Qr({ url }: { url: string }) {
   );
 }
 
+const loopbackLink = (url: string) => /^(localhost|\[::1\]|127(\.\d+){3})$/.test(new URL(url).hostname);
+
 function Pairing({ onResult }: { onResult: (r: Result<unknown>) => void }) {
   const [code, setCode] = useState<PairingCode | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +63,9 @@ function Pairing({ onResult }: { onResult: (r: Result<unknown>) => void }) {
               <code class="pair-url">{code.url}</code>{' '}
               <code class="pair-code">{formatCode(code.code)}</code>{' '}
               <span class="note">Expires in {state.remaining}. The code works one time.</span>
+              {isWindows() && loopbackLink(code.url) && (
+                <p class="note">No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on.</p>
+              )}
             </div>
           </>
         ) : code ? (

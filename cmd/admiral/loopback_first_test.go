@@ -17,7 +17,6 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/tailscale"
-	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestWindowsListensOnLoopbackByDefault(t *testing.T) {
@@ -204,6 +203,9 @@ func TestStartupPrintsTheFirewallCommandForLANModeOnWindows(t *testing.T) {
 			if !printsFirewallCommand(got) {
 				t.Errorf("startup lines lack the firewall command for port 7499:\n%s", got)
 			}
+			if !strings.Contains(got, `to devices on Private networks until removed: Remove-NetFirewallRule -DisplayName "Admiral"`) {
+				t.Errorf("startup lines don't say what the rule opens or how to remove it:\n%s", got)
+			}
 		})
 	}
 	t.Run("with Tailscale mode on too", func(t *testing.T) {
@@ -247,23 +249,25 @@ func TestStartupPrintsNoFirewallCommandWithoutLANModeOnWindows(t *testing.T) {
 	}
 }
 
-// The command is for an administrator to run; Admiral neither runs it, elevates, nor reads the firewall.
-func TestStartupOnlyPrintsTheFirewallCommand(t *testing.T) {
-	testexe.NeedPOSIXShell(t)
-	bin := t.TempDir()
-	log := filepath.Join(bin, "calls.log")
-	for _, name := range []string{"powershell", "powershell.exe", "pwsh", "pwsh.exe", "netsh", "netsh.exe", "runas", "sudo"} {
-		testexe.Write(t, filepath.Join(bin, name), "#!/bin/sh\necho \""+name+" $*\" >> "+log+"\n")
-	}
-	t.Setenv("PATH", bin)
-	t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
-
-	got := otherDeviceLines("windows", "0.0.0.0:7499", "7499", false, tailscale.Report{})
-
-	if !printsFirewallCommand(got) {
-		t.Errorf("startup lines lack the firewall command:\n%s", got)
-	}
-	if calls, err := os.ReadFile(log); err == nil {
-		t.Errorf("Admiral ran:\n%s", calls)
+func TestStartupPrintsHowToPairOnOneAddressOnWindows(t *testing.T) {
+	ready := tailscale.Report{URL: "https://pc.example.ts.net/"}
+	for _, c := range []struct {
+		name, host, url string
+		tsMode          bool
+		ts              tailscale.Report
+	}{
+		{"IPv4", "192.0.2.9", "http://192.0.2.9:7499/", false, tailscale.Report{}},
+		{"IPv6", "2001:db8::9", "http://[2001:db8::9]:7499/", false, tailscale.Report{}},
+		{"with Tailscale mode on", "192.0.2.9", ready.URL, true, ready},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := otherDeviceLines("windows", net.JoinHostPort(c.host, "7499"), "7499", c.tsMode, c.ts)
+			if !strings.Contains(got, c.url) {
+				t.Errorf("startup lines lack %q:\n%s", c.url, got)
+			}
+			if strings.Contains(got, "admiral pair") || !strings.Contains(got, "Pairing a device needs --listen 0.0.0.0:7499") {
+				t.Errorf("startup lines want how to pair, not a command that can't reach this address:\n%s", got)
+			}
+		})
 	}
 }

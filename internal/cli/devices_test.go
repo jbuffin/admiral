@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/home"
 )
 
@@ -24,9 +25,10 @@ type seen struct{ Method, Path, Auth, Body string }
 
 // fakeAdmiral answers the device API as the server does and records what it was asked.
 type fakeAdmiral struct {
-	Port string
-	mu   sync.Mutex
-	reqs []seen
+	Port    string
+	pairURL string
+	mu      sync.Mutex
+	reqs    []seen
 }
 
 func (f *fakeAdmiral) mutations() []seen {
@@ -45,7 +47,7 @@ func startFake(t *testing.T, devices []fakeDevice) *fakeAdmiral {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("ADMIRAL_HOME", dir)
-	f := &fakeAdmiral{}
+	f := &fakeAdmiral{pairURL: "http://192.0.2.7:7420/pair?code=ABCD-EFGH"}
 	paired := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
@@ -58,7 +60,7 @@ func startFake(t *testing.T, devices []fakeDevice) *fakeAdmiral {
 		case path == "/api/ships":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ships": []any{}, "home": home.ID(dir)})
 		case path == "/api/pairing-codes" && r.Method == http.MethodPost:
-			_, _ = w.Write([]byte(`{"code":"ABCD-EFGH","url":"http://192.0.2.7:7420/pair?code=ABCD-EFGH","expires":"2026-03-04T05:11:07Z"}`))
+			_, _ = w.Write([]byte(`{"code":"ABCD-EFGH","url":"` + f.pairURL + `","expires":"2026-03-04T05:11:07Z"}`))
 		case path == "/api/devices" && r.Method == http.MethodGet:
 			out := []map[string]any{}
 			for _, d := range devices {
@@ -126,6 +128,44 @@ func TestPairPrintsTheUrlCodeExpiryAndTheSingleUseRule(t *testing.T) {
 	}
 	if !strings.Contains(low, "single-use") || !strings.Contains(low, "another") || !strings.Contains(low, "void") {
 		t.Errorf("output must say the code is single-use and that minting another voids it:\n%s", out)
+	}
+}
+
+func TestPairSaysWhenNoOtherDeviceCanOpenTheLinkOnWindows(t *testing.T) {
+	const want = "No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on."
+	for _, c := range []struct {
+		name, goos, url string
+		says            bool
+	}{
+		{"windows loopback", "windows", "http://127.0.0.1:7420/pair?code=ABCD-EFGH", true},
+		{"windows network", "windows", "http://192.0.2.7:7420/pair?code=ABCD-EFGH", false},
+		{"windows tailnet", "windows", "https://pc.example.ts.net/pair?code=ABCD-EFGH", false},
+		{"mac loopback", "darwin", "http://127.0.0.1:7420/pair?code=ABCD-EFGH", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Cleanup(computer.SetGOOS(c.goos))
+			f := startFake(t, nil)
+			f.pairURL = c.url
+
+			out, err := run(Pair, "--port", f.Port)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := strings.Contains(out, want); got != c.says {
+				t.Errorf("says %v, want %v:\n%s", got, c.says, out)
+			}
+			if !strings.Contains(out, "Open this on the device:\n"+c.url+"\nOr enter the code:\nABCD-EFGH\n") {
+				t.Errorf("the link and code stay as they were:\n%s", out)
+			}
+			raw, err := run(Pair, "--json", "--port", f.Port)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if strings.Contains(raw, want) || !json.Valid([]byte(raw)) {
+				t.Errorf("--json is the server's body unchanged:\n%s", raw)
+			}
+		})
 	}
 }
 

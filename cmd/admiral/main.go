@@ -1146,13 +1146,18 @@ func otherDeviceLines(goos, listenOn, port string, tsMode bool, ts tailscale.Rep
 	if goos == "windows" && !loopbackHost(bindHost) {
 		// Only printed: Admiral never elevates and never reads the firewall.
 		lines += fmt.Sprintf("To let other devices through Windows Firewall, run this in an administrator PowerShell:\n"+
-			"  New-NetFirewallRule -DisplayName \"Admiral\" -Direction Inbound -Protocol TCP -LocalPort %s -Profile Private -Action Allow\n", port)
+			"  New-NetFirewallRule -DisplayName \"Admiral\" -Direction Inbound -Protocol TCP -LocalPort %s -Profile Private -Action Allow\n"+
+			"It opens this port to devices on Private networks until removed: Remove-NetFirewallRule -DisplayName \"Admiral\"\n", port)
 	}
 	return lines
 }
 
 func deviceURLLines(goos, bindHost, port string, tsMode bool, ts tailscale.Report) string {
-	const pairHint = "To pair a device, run: admiral pair\n"
+	pairHint := "To pair a device, run: admiral pair\n"
+	// The CLI dials only 127.0.0.1, where a listener on one other address isn't.
+	if goos == "windows" && specificHost(bindHost) && !loopbackHost(bindHost) {
+		pairHint = fmt.Sprintf("Pairing a device needs --listen 0.0.0.0:%s\n", port)
+	}
 	switch {
 	case tsMode && ts.URL != "":
 		lines := fmt.Sprintf("On other devices: %s\n", ts.URL)

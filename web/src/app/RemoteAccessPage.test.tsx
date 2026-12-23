@@ -8,6 +8,13 @@ vi.mock('./api', async (orig) => ({
   ...(await orig<typeof import('./api')>()),
   fetchDevices: vi.fn(),
   fetchRemote: vi.fn(),
+  mintPairingCode: vi.fn(),
+}));
+
+// The pending registry outlives a test, and would swallow the next page's first mint.
+vi.mock('./busy', async (orig) => ({
+  ...(await orig<typeof import('./busy')>()),
+  runPending: (_key: readonly string[], fn: () => unknown) => fn(),
 }));
 
 const device = (over: Partial<api.Device>): api.Device => ({
@@ -27,6 +34,7 @@ const rowOf = async (d: api.Device) => {
 };
 
 beforeEach(() => {
+  vi.mocked(api.mintPairingCode).mockResolvedValue({ ok: false, error: 'no server', status: 0 });
   vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
 });
 afterEach(() => {
@@ -116,4 +124,20 @@ test('on windows an address set by --listen is not called reachable or not', asy
   vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: true, checks: [] } });
   render(<RemoteAccess />);
   expect((await screen.findByText(/Tailscale mode is off\./)).textContent).toBe('Tailscale mode is off.');
+});
+
+test.each([
+  ['windows', 'http://127.0.0.1:7420/pair?code=ABCD-EFGH', true],
+  ['windows', 'https://pc.example.ts.net/pair?code=ABCD-EFGH', false],
+  ['darwin', 'http://127.0.0.1:7420/pair?code=ABCD-EFGH', false],
+])('on %s the pairing box for %s says whether another device can open it', async (goos, url, unreachable) => {
+  setPlatform(goos);
+  vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+  vi.mocked(api.mintPairingCode).mockResolvedValue({ ok: true, data: { code: 'ABCD-EFGH', url, expires: new Date(Date.now() + 300_000).toISOString() } });
+  render(<RemoteAccess />);
+  const box = await screen.findByRole('group', { name: 'Pairing code' });
+  await within(box).findByText(url);
+  expect(within(box).getByRole('img', { name: 'Pairing QR code' })).toBeTruthy();
+  expect(box.textContent).toContain('The code works one time.');
+  expect(box.textContent!.includes('No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on.')).toBe(unreachable);
 });
