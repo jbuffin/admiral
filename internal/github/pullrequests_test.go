@@ -458,20 +458,62 @@ func TestPullRequestsReadsTheHeadBranchOfEachPR(t *testing.T) {
 	}
 }
 
-func TestOpenPRsAsksForEachPRsHeadBranch(t *testing.T) {
+func TestOpenPRsAsksForALongListInOneSmallQuery(t *testing.T) {
 	cl, f := prClient(t)
-	key := strings.NewReplacer("/", "_", ":", "_").Replace(prA)
-	f.write(t, "pr_state/"+key, "OPEN")
-	f.write(t, "pr_head/"+key, "fix/open-the-ships-folder")
+	var urls []string
+	wantOpen, wantHeads := map[string]bool{}, map[string]string{}
+	for n := 1; n <= 40; n++ {
+		u := "https://github.com/acme/widgets/pull/" + strconv.Itoa(n)
+		state := []string{"OPEN", "CLOSED", "MERGED"}[n%3]
+		f.pr(t, u, state, "", "", "")
+		f.write(t, "pr_head/"+keyOf.Replace(u), "fix/"+strconv.Itoa(n)+"\n")
+		urls = append(urls, u)
+		wantOpen[u], wantHeads[u] = state == "OPEN", "fix/"+strconv.Itoa(n)
+	}
 
-	_, heads, err := cl.OpenPRs(context.Background(), []string{prA})
+	open, heads, err := cl.OpenPRs(context.Background(), urls)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if heads[prA] != "fix/open-the-ships-folder" {
-		t.Errorf("head branch = %q, want fix/open-the-ships-folder", heads[prA])
+	if !reflect.DeepEqual(open, wantOpen) || !reflect.DeepEqual(heads, wantHeads) {
+		t.Errorf("OpenPRs = %v, %v; want %v, %v", open, heads, wantOpen, wantHeads)
 	}
-	if argv := strings.Join(f.only(t, "pr").argv, " "); !strings.Contains(argv, "headRefName") {
-		t.Errorf("the lookup asks for no headRefName: gh %s", argv)
+	if n := len(f.calls(t, "pr")); n != 0 {
+		t.Errorf("gh pr calls = %d, want none: a long list is not asked one PR at a time", n)
+	}
+	// The fake answers whatever it holds, but GitHub answers only what the query asks for.
+	q := strings.Join(f.only(t, "api").argv, " ")
+	if n := strings.Count(q, "{ state headRefName }"); n != len(urls) {
+		t.Errorf("the query asks for only the state and head branch of %d PRs, want %d: %s", n, len(urls), q)
+	}
+}
+
+func TestOpenPRsLeavesOutAPRGitHubDoesNotKnow(t *testing.T) {
+	cl, f := prClient(t)
+	f.pr(t, prA, "OPEN", "", "", "")
+	f.write(t, "pr_notfound/"+keyOf.Replace(prB), "x")
+
+	open, heads, err := cl.OpenPRs(context.Background(), []string{prA, prB})
+	if err != nil {
+		t.Fatalf("an unknown PR beside a known one is an answer, not a failure: %v", err)
+	}
+	if _, ok := heads[prB]; ok || !reflect.DeepEqual(open, map[string]bool{prA: true}) {
+		t.Errorf("OpenPRs = %v, %v; want only %s, open", open, heads, prA)
+	}
+}
+
+func TestOpenPRsFailsUnlessEveryPRIsAnswered(t *testing.T) {
+	known := `"p0":{"pullRequest":{"state":"OPEN","headRefName":"fix/a"}}`
+	for name, c := range map[string]struct{ out, stderr string }{
+		"a repository GitHub cannot find": {`{"data":{` + known + `,"p1":null},"errors":[{"type":"NOT_FOUND","path":["p1"],"message":"no repository"}]}`, "gh: Could not resolve to a Repository"},
+		"a PR missing from the answer":    {`{"data":{` + known + `}}`, ""},
+		"no answer at all":                {"", "gh: HTTP 502"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			open, _, err := cannedGH(t, c.out, 1, c.stderr).OpenPRs(context.Background(), []string{prA, prC})
+			if err == nil {
+				t.Errorf("OpenPRs = %v, nil; want an error: an unanswered PR is not a PR that is not open", open)
+			}
+		})
 	}
 }

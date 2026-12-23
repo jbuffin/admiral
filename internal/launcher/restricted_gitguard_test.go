@@ -192,7 +192,7 @@ func TestTheSessionSweepsLeaveTheGitGuardAlone(t *testing.T) {
 
 func (p *pinRig) pathOfRestrictedLaunch(t *testing.T, goos string) []string {
 	t.Helper()
-	p.l.goos = goos
+	p.l.GOOS = goos
 	commitRepo(t, p.work)
 	_, _, _, env := p.mustRestricted(t, standing.DraftFix)
 	return filepath.SplitList(env["PATH"])
@@ -237,7 +237,7 @@ func TestARestrictedLaunchOnLinuxNeverSetsTheGitGuardLogVariable(t *testing.T) {
 	needShell(t)
 	t.Parallel()
 	p := newPinRig(t, map[string]string{"ADMIRAL_GIT_GUARD_LOG": "/tmp/fleet-set-this"})
-	p.l.goos = "linux"
+	p.l.GOOS = "linux"
 	commitRepo(t, p.work)
 	_, _, _, env := p.mustRestricted(t, standing.DraftFix)
 	if v, ok := env["ADMIRAL_GIT_GUARD_LOG"]; ok {
@@ -265,7 +265,7 @@ func TestARestrictedLaunchOffLinuxHasNoGitGuardOnPath(t *testing.T) {
 func TestAnUnrestrictedLaunchOnLinuxHasNoGitGuardOnPath(t *testing.T) {
 	t.Parallel()
 	p := newPinRig(t, nil)
-	p.l.goos = "linux"
+	p.l.GOOS = "linux"
 	if _, err := p.l.Launch(Request{Fleet: "work", Harness: "claude", Dir: p.work, Skill: Skill{Kind: "none"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestAnUnrestrictedLaunchOnLinuxHasNoGitGuardOnPath(t *testing.T) {
 func TestARestrictedLaunchOnLinuxFailsNamingTheGitGuardWhenItCannotBeInstalled(t *testing.T) {
 	t.Parallel()
 	p := newPinRig(t, nil)
-	p.l.goos = "linux"
+	p.l.GOOS = "linux"
 	commitRepo(t, p.work)
 	if err := os.MkdirAll(filepath.Join(p.home, "restricted"), 0o700); err != nil {
 		t.Fatal(err)

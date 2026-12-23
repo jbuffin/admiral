@@ -320,6 +320,9 @@ export interface Item {
   durationMs?: number;
   round?: number;
   state?: 'none' | 'gone' | 'unreadable';
+  from?: 'admiralbot';
+  // A wake's first prompt that holds AdmiralBot's words, in the stretches `text` is made of.
+  parts?: { text: string; from?: 'admiralbot' }[];
 }
 export type ConversationState = 'ok' | 'none' | 'unreadable' | 'gone';
 export interface ConversationPage {
