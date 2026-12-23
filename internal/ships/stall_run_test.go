@@ -141,6 +141,7 @@ func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newStallRig(t)
+			hub := seedItems(r.s)
 			c.add(r, t)
 			r.stop(t)
 			r.advance(stallWaitDefault)
@@ -161,6 +162,9 @@ func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 			}
 			if got := r.records(t, "stall_nudged"); len(got) != 1 || got[0]["sign"] != c.sign {
 				t.Errorf("stall_nudged records = %v, want one with sign %q", got, c.sign)
+			}
+			if n := hub.count(); n != 0 {
+				t.Errorf("GitHub calls = %d, want none for a nudge", n)
 			}
 		})
 	}
