@@ -151,6 +151,28 @@ func TestBotPromptIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	wantShown(t, "the page once the record is written", partGet(t, s.f, "s/conversation"), plain("Start."), card(botWords), plain(botWords))
 }
 
+func TestBotPromptOnALiveCodexShipIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
+	t.Parallel()
+	s := newSendingShip(t)
+	t.Cleanup(s.release)
+	fake := newLiveFake(t)
+	s.f.liveShip(fake, false)
+	s.f.startLive()
+	s.f.serving(fake)
+	sub := dial(t, serve(t, s.f))
+	sub.send("conversation_open", "s")
+	sub.opened("s")
+
+	if code := s.post(botWords, true); code >= 300 {
+		t.Fatalf("POST next = %d", code)
+	}
+	fake.push(codexCompleted(liveThread, codexUser("um-next", botWords, time.Now().UTC())))
+	wantShown(t, "the push before the record", pushedParts(t, sub.next("AdmiralBot's next prompt")), card(botWords))
+	if files, _ := filepath.Glob(filepath.Join(s.f.svc.Ships.Launcher.Home, "outcomes", "*.jsonl")); len(files) != 0 {
+		t.Fatalf("the record was written while the log was held: %v", files)
+	}
+}
+
 func TestBotPromptThatWasNeverTypedMarksNothing(t *testing.T) {
 	t.Parallel()
 	s := newSendingShip(t)
