@@ -17,6 +17,7 @@ const supersededRuns = `{"workflow_runs":[
 {"id":3,"path":".github/workflows/ci.yml","check_suite_id":10,"head_sha":"old","status":"queued","pull_requests":[{"number":7}]},
 {"id":4,"path":".github/workflows/linux.yml","check_suite_id":11,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
 {"id":5,"path":".github/workflows/linux.yml","check_suite_id":9,"head_sha":"old","status":"completed","pull_requests":[{"number":7}]},
+{"id":6,"path":".github/workflows/macos.yml","check_suite_id":12,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
 {"id":7,"path":".github/workflows/macos.yml","check_suite_id":30,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
 {"id":8,"path":".github/workflows/ci.yml","check_suite_id":5,"head_sha":"old","status":"in_progress","pull_requests":[{"number":8}]},
 {"id":9,"path":".github/workflows/supersede.yml","check_suite_id":4,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]}

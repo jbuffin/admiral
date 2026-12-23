@@ -97,7 +97,7 @@ Then wait until `macos-test` and `macos-e2e` both show on the head commit and pa
 - Any label added to the PR starts a run, which makes the two checks pending until it finishes.
 - If the label starts no run, the PR has a merge conflict or its merge commit predates the label trigger: update the branch from main, push, and run both commands again.
 - In a GitHub stack every layer needs its own run: start them when the whole stack is finished, and merge it whole. In a chain of PRs that isn't a GitHub stack, only the PR that targets main needs one.
-- A PR whose base branch doesn't have the label trigger yet still runs macOS on each push and ignores the label.
+- A PR whose base and own branch both lack the label trigger still runs macOS on each push and ignores the label.
 
 ### Running the tests on a Mac
 
