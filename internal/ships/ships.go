@@ -189,6 +189,8 @@ type Service struct {
 	HeldWanted func(req launcher.Request) bool
 	// riskNow is the clock a held launch is stamped by; nil is time.Now.
 	riskNow func() time.Time
+	// launchNow is the clock a ship's first launch is stamped by; nil is time.Now.
+	launchNow func() time.Time
 	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
 	ItemGitHubFor func(fleet, host string) ItemGitHub
 	// itemsNow is the clock an answer about a pull request or issue is aged by; nil is time.Now.
@@ -913,6 +915,7 @@ func (s *Service) keep() {
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
+	all := s.Host.ReadAll() // before the sessions are read, so they are complete
 	rows, lost := s.Host.Snapshot()
 	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
@@ -926,39 +929,29 @@ func (s *Service) keep() {
 	}
 	s.State.Keep(live)
 	if !busy {
-		s.keepShips(live, launches)
+		s.keepShips(live, launches, all)
 	}
 }
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
-func (s *Service) keepShips(live map[string]bool, launches int) {
+func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return
 	}
 	ships := maps.Clone(live)
-	for _, r := range records {
-		ships[r.Session] = true
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.launching > 0 || s.launches != launches {
 		return
 	}
-	for session := range s.waking {
-		ships[session] = true
-	}
-	for session := range s.relaunching {
-		ships[session] = true
-	}
-	for session, at := range s.unseen {
-		if live[session] || time.Since(at) >= listedWithin {
-			delete(s.unseen, session)
-			continue
-		}
-		ships[session] = true
-	}
+	s.addUnlisted(ships, live, records)
 	s.State.KeepShips(ships)
+	if all {
+		// An anchored ship is still listed and polled, so its record stays until its session goes.
+		over := func(b state.BuildRecord) bool { return !s.stillAround(ships, b) }
+		s.State.PruneBuildRecords(over, time.Now())
+	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
 
@@ -1121,6 +1114,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	got, lerr := s.launchOrder(req)
 	if lerr == nil {
 		s.settleHeld(req)
+		// Only now is the launch no longer in flight, so this poll can give the ship its build's PRs.
+		if _, resumes := resumedRun(req); resumes && req.Session == "" {
+			s.RefreshMoored()
+		}
 	}
 	return got, lerr
 }
@@ -1275,7 +1272,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.launches++
 	s.mu.Unlock()
 	defer s.launchDone()
-	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
+	clock := time.Now
+	if s.launchNow != nil {
+		clock = s.launchNow
+	}
+	at := clock().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
 	mark := s.State.LaunchedOnMark()
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
@@ -1299,6 +1300,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
+		s.recordBuild(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
 	if own && !stack {
