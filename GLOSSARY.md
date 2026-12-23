@@ -520,6 +520,10 @@ _Avoid_: brief (AdmiralBot's), morning brief, report, notification
 **Admiral report**:
 What a ship's skill leaves for Admiral at the end of every round, its first build and each feedback round: the result, its PRs and the issues each closes, the crew members it used, and the text that resumes it. Never the transcript.
 
+**Build**:
+One line of work that one ship after another carries on: the ship that started it and each ship launched later to resume the same Commodore run. A resumed ship takes on the open PRs its build's earlier ships left ([ADR 0079](docs/adr/0079-a-resumed-ship-takes-on-its-builds-open-prs.md)).
+_Avoid_: resume (an Admiral report's text, or a lost ship's Resume), run (one ship's), chain
+
 **Bridge**:
 The view that opens when the engineer boards a ship: its conversation, terminal and PR in tabs, with the flotilla above them.
 _Avoid_: modal, detail view
