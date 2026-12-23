@@ -2,8 +2,6 @@
 
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 BIN ?= bin/admiral
-# On a Mac, one Go test run at a time across every worktree; the others wait.
-ONE_GO_TEST_RUN := sh scripts/one-go-test-run.sh
 
 # The dev build carries the test seam to a fake push service (cmd/admiral/push_e2e.go); make release builds without it.
 build:
@@ -12,13 +10,13 @@ build:
 
 # -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
 test:
-	$(ONE_GO_TEST_RUN) go test -race -count=1 $$(go list ./... | grep -v /e2e)
+	go test -race -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
 
 # The unit tests minus the ones that need tmux or macOS (they skip under
 # -short). CI's ubuntu job runs this.
 test-short:
-	$(ONE_GO_TEST_RUN) go test -race -short -count=1 $$(go list ./... | grep -v /e2e)
+	go test -race -short -count=1 $$(go list ./... | grep -v /e2e)
 	npm --prefix web test
 	sh scripts/clean-test-permissions_test.sh
 
@@ -64,13 +62,13 @@ endif
 E2E_TIMEOUT ?= 20m
 
 e2e: build
-	$(ONE_GO_TEST_RUN) go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) ./e2e/...
+	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) ./e2e/...
 	npm --prefix web run e2e
 
 # The Go e2e tests with the packaging checks, which `make e2e` leaves out: what the
 # linux-e2e job runs, and the first half of e2e-critical.
 e2e-go: build
-	$(ONE_GO_TEST_RUN) go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) -tags packaging ./e2e/...
+	go test -count=1 -timeout $(E2E_TIMEOUT) -parallel $(E2E_PARALLEL) -tags packaging ./e2e/...
 
 # What macos-e2e runs, on pull requests and in the release: the Go e2e tests, the
 # packaging checks (build tag packaging, which make e2e leaves out) and the
