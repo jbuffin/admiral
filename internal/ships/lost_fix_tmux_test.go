@@ -61,16 +61,21 @@ func (r *wakeRig) breakOutcomes(t *testing.T) (mend func()) {
 	if err := os.Rename(dir, dir+".aside"); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(dir, nil, 0o600); err != nil {
+	broken := filepath.Join(r.home, "not-a-directory")
+	if err := os.WriteFile(broken, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(broken, dir); err != nil {
 		t.Fatal(err)
 	}
 	return func() {
 		t.Helper()
 		r.s.Outcomes.Flush()
-		if err := os.Remove(dir); err != nil {
+		// Renamed over in one step: with the path ever absent, the writer recreates the directory.
+		if err := os.Symlink(dir+".aside", dir+".new"); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Rename(dir+".aside", dir); err != nil {
+		if err := os.Rename(dir+".new", dir); err != nil {
 			t.Fatal(err)
 		}
 	}
