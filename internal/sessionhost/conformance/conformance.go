@@ -3,13 +3,12 @@ package conformance
 
 import (
 	"os/exec"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // Subject is one fresh host on its own home, not yet running: the suite connects it with Run.
@@ -96,24 +95,10 @@ func runTiers(t *testing.T, factory Factory, bot string, tiers []tier) {
 	}
 }
 
-// buildPaneBot builds the pane program once for the run.
+// buildPaneBot gives the pane program, built once and kept.
 func buildPaneBot(t *testing.T) string {
 	t.Helper()
-	_, file, _, _ := runtime.Caller(0)
-	out := filepath.Join(t.TempDir(), "panebot")
-	if runtime.GOOS == "windows" {
-		out += ".exe"
-	}
-	goBin, err := exec.LookPath("go")
-	if err != nil {
-		goBin = filepath.Join(runtime.GOROOT(), "bin", "go")
-	}
-	cmd := exec.Command(goBin, "build", "-o", out, "./internal/panebot")
-	cmd.Dir = filepath.Dir(file)
-	if b, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("building the pane program: %v\n%s", err, b)
-	}
-	return out
+	return testexe.Build(t, "github.com/jbuffin/admiral/internal/sessionhost/conformance/internal/panebot")
 }
 
 // sub runs one case in parallel with its own rig.

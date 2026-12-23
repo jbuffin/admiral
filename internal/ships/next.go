@@ -22,7 +22,8 @@ import (
 // serveNext gives a ship whose turn has ended its next prompt. It never types mid-turn: TypeResume refuses unless the ship needs you for `stop`.
 func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		KnownClosed []string `json:"known_closed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
@@ -37,6 +38,11 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(body.Text) > sessionhost.MaxPaste:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(body.Text), sessionhost.MaxPaste))
+		return
+	}
+	// before the ship is read, so no turn can start and end between the status check and the typing
+	unchecked, refused := s.staleText(w, r, body.Text, body.KnownClosed)
+	if refused {
 		return
 	}
 	session := r.PathValue("session")
@@ -77,7 +83,7 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "the text is in the ship's prompt but could not be sent: "+err.Error())
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"typed": true})
+		writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"typed": true}, unchecked))
 	}
 }
 
