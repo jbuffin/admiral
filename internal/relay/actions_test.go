@@ -222,6 +222,10 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 		"marking the Inbox seen":                 {http.MethodPost, "inbox/viewed"},
 		"a read sent as a write":                 {http.MethodPost, "ships/saltpaw/findings"},
 		"a write sent as a read":                 {http.MethodGet, "ships/saltpaw/stop"},
+		"posting the update check":               {http.MethodPost, "update"},
+		"reading the restart":                    {http.MethodGet, "update/restart"},
+		"a path below the upgrade":               {http.MethodPost, "update/upgrade/extra"},
+		"another update path":                    {http.MethodGet, "update/check"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

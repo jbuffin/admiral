@@ -221,7 +221,7 @@ func TestStartRunsBrewUpdateThenUpgradeAdmiralAndReportsEachState(t *testing.T) 
 	r := newUpRig(t)
 	r.gate = make(chan struct{})
 	// The request carries input; none of it reaches the command.
-	got := r.do(http.MethodPost, "/api/update/upgrade", `{"args":["--force"],"formula":"evil","path":"/bin/sh"}`)
+	got := r.do(http.MethodPost, "/api/update/upgrade", `{"args":["--force"],"formula":"evil","path":"/bin/sh","version":"9.9.9","url":"https://example.invalid/a.tgz","command":"sh"}`)
 	if got.code != http.StatusAccepted || got.str("state") != StateRunning {
 		t.Fatalf("start = %d %v, want 202 with state running", got.code, got.body)
 	}
@@ -566,10 +566,20 @@ func TestBothPostRoutesRefuseWithoutTheShellTokenAndStatusStaysOpen(t *testing.T
 	refuse := func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
 	}
-	for name, guard := range map[string]func(http.Handler) http.Handler{"nil guard": nil, "refusing guard": refuse} {
+	station := func(*http.Request) string { return "station-a" }
+	notAStation := func(*http.Request) string { return "" }
+	for name, c := range map[string]struct {
+		guard     func(http.Handler) http.Handler
+		stationOf func(*http.Request) string
+	}{
+		"nil guard":                     {nil, nil},
+		"refusing guard":                {refuse, nil},
+		"nil guard, a paired station":   {nil, station},
+		"refusing guard, not a station": {refuse, notAStation},
+	} {
 		t.Run(name, func(t *testing.T) {
 			r := newUpRig(t)
-			r.u.MergeGuard = guard
+			r.u.MergeGuard, r.u.StationOf = c.guard, c.stationOf
 			r.mux = http.NewServeMux()
 			r.u.Routes(r.mux)
 			if got := r.start(); got.code != http.StatusForbidden {
@@ -611,6 +621,41 @@ func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 		t.Fatalf("restart with the token = %d, want 202", got.code)
 	}
 	r.wg.Wait()
+}
+
+// pairedStationOnly makes a paired station the one caller that gets past the rig's routes without a page token.
+func (r *upRig) pairedStationOnly() {
+	r.u.MergeGuard = func(http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+	}
+	r.u.StationOf = func(*http.Request) string { return "station-a" }
+	r.mux = http.NewServeMux()
+	r.u.Routes(r.mux)
+}
+
+func TestAPairedStationStartsTheUpgradeWithoutThePageToken(t *testing.T) {
+	r := newUpRig(t)
+	r.pairedStationOnly()
+	if got := r.start(); got.code != http.StatusAccepted {
+		t.Fatalf("start = %d %v, want 202", got.code, got.body)
+	}
+	r.wg.Wait()
+	if ran := strings.Join(r.ran(), ","); ran != "update,upgrade admiral" {
+		t.Fatalf("ran %q, want the update then the upgrade", ran)
+	}
+}
+
+func TestAPairedStationStartsTheRestartWithoutThePageToken(t *testing.T) {
+	r := newUpRig(t)
+	r.succeed(t)
+	r.pairedStationOnly()
+	if got := r.restart(); got.code != http.StatusAccepted {
+		t.Fatalf("restart = %d %v, want 202", got.code, got.body)
+	}
+	r.wg.Wait()
+	if n := r.restartCount(); n != 1 {
+		t.Fatalf("restarted %d times, want once", n)
+	}
 }
 
 func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing.T) {

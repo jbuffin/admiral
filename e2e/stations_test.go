@@ -499,6 +499,12 @@ func TestActingThroughOneStationTakesEffectOnTheShipsStation(t *testing.T) {
 		t.Errorf("a merge through station A with its merge token: %d %s, want station B's 409 that the ship is not moored", code, body)
 	}
 
+	// B takes A's restart with no page token of its own, and refuses it only because nothing was upgraded.
+	code, body = through(t, http.MethodPost, onB+"/update/restart", "", "", map[string]string{"X-Admiral-Merge-Token": wa.pageMergeToken(t)})
+	if code != http.StatusConflict || !strings.Contains(string(body), "no_upgrade") {
+		t.Errorf("restarting station B through station A: %d %s, want station B's 409 no_upgrade", code, body)
+	}
+
 	if code, body := send(t, http.MethodPost, onB+"/ships/"+sh.Session+"/stop", nil); code != http.StatusOK {
 		t.Fatalf("stopping station B's ship through station A: %d %s", code, body)
 	}

@@ -60,6 +60,7 @@ type Upgrader struct {
 	Go         func(func())                                           // runs a job off the request; nil is a goroutine
 	Restart    func(path string)
 	MergeGuard func(http.Handler) http.Handler
+	StationOf  func(*http.Request) string
 
 	mu         sync.Mutex
 	status     Status
