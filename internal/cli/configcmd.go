@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -47,6 +48,10 @@ func configEdit(dir string, std IO) error {
 	if err != nil {
 		return err
 	}
+	editor, err := editorCommand()
+	if err != nil {
+		return err
+	}
 	tmp, err := os.MkdirTemp("", "admiral-config-")
 	if err != nil {
 		return err
@@ -55,11 +60,7 @@ func configEdit(dir string, std IO) error {
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		return err
 	}
-	editor := os.Getenv("EDITOR")
-	if editor == "" {
-		editor = "vi"
-	}
-	cmd := exec.Command("sh", "-c", editor+` "$1"`, "sh", path)
+	cmd := editor(path)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = std.In, std.Out, std.Err
 	if f, ok := std.In.(*os.File); ok {
 		cmd.Stdin = f
@@ -83,4 +84,24 @@ func configEdit(dir string, std IO) error {
 	_ = os.RemoveAll(tmp)
 	fmt.Fprintln(std.Out, "Saved config.json.")
 	return nil
+}
+
+// editorCommand is how to open a file in $EDITOR, or in the platform's editor without one.
+func editorCommand() (func(path string) *exec.Cmd, error) {
+	editor := os.Getenv("EDITOR")
+	if editor == "" {
+		if hostGOOS == "windows" {
+			return func(path string) *exec.Cmd { return exec.Command("notepad.exe", path) }, nil
+		}
+		editor = "vi"
+	}
+	shell, ok := stringShell()
+	if !ok {
+		return nil, errors.New("Git for Windows is needed to run $EDITOR")
+	}
+	return func(path string) *exec.Cmd {
+		cmd := exec.Command(shell, "-c", editor+` "$1"`, "sh", path)
+		keepArgsForGitBash(cmd)
+		return cmd
+	}, nil
 }

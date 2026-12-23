@@ -28,6 +28,23 @@ func TestStatuslineRunsThroughTheRealGitBash(t *testing.T) {
 	}
 }
 
+// A native quoting of these reaches bash with a backslash, a quote or a glob changed.
+func TestTheRealGitBashGetsTheStatusLineWhole(t *testing.T) {
+	for line, want := range map[string]string{
+		`printf '%s' 'a\\b"c'`:        `a\\b"c`,
+		`printf${IFS}%s${IFS}'a\\b*'`: `a\\b*`,
+	} {
+		t.Run(want, func(t *testing.T) {
+			r := newSLRig(t)
+			onlyGitBash(t)
+			r.userStatusLine(line)
+			if out, errOut := runStatuslineSplit(r, sample(t)); out != want {
+				t.Errorf("%s printed %q (stderr %q), want %q", line, out, errOut, want)
+			}
+		})
+	}
+}
+
 func TestConfigEditRunsTheEditorThroughTheRealGitBash(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("ADMIRAL_HOME", dir)
