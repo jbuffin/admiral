@@ -24,13 +24,16 @@ type Host struct {
 	sessions map[string]*session
 	lastPane int // never reused, so a killed pane's id stays missing
 	peers    map[*peer]struct{}
+	turns    turns
+	starting map[string]string // the session of each pane whose program is still starting
 	// wg counts the connections being served and the programs not yet reaped.
 	wg sync.WaitGroup
 }
 
 // New is a host that answers hello with the Admiral version it runs; it has no way to start a pane.
 func New(version string) *Host {
-	return &Host{after: time.After, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{}}
+	return &Host{after: time.After, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{},
+		turns: turns{}, starting: map[string]string{}}
 }
 
 // NewPlain is a host whose panes run their programs on plain pipes.
@@ -47,12 +50,12 @@ func (h *Host) Close() {
 	for p := range h.peers {
 		p.hangUp()
 	}
+	var panes []*pane
 	for _, s := range h.sessions {
-		for _, p := range s.panes {
-			p.kill()
-		}
+		panes = append(panes, s.panes...)
 	}
 	h.mu.Unlock()
+	kill(panes)
 	h.wg.Wait()
 }
 

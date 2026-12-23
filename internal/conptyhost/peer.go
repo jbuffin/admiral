@@ -295,18 +295,40 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		p.typeInto(id, req.Pane, handler.types(&req))
 		return
 	}
-	if !handler.waits {
-		p.host.mu.Lock()
-		result, err := handler.do(p.host, &req)
-		p.host.mu.Unlock()
-		p.answer(id, result, err)
-		return
+	h := p.host
+	h.mu.Lock()
+	names := h.sessionsOf(&req)
+	locked := func() (pipeproto.Reply, error) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return handler.do(h, &req)
 	}
-	// Not limited: ending a harness is how a pane that takes no input is freed.
-	p.apart(func() {
-		result, err := handler.do(p.host, &req)
+	switch {
+	case handler.waits:
+		// Not limited: ending a harness is how a pane that takes no input is freed. It takes no
+		// turn either, so a kill does not wait out its grace.
+		wait := h.ahead(names)
+		h.mu.Unlock()
+		p.apart(func() {
+			wait()
+			result, err := handler.do(h, &req)
+			p.answer(id, result, err)
+		})
+	case handler.slow || h.busy(names):
+		wait, done := h.line(names)
+		h.mu.Unlock()
+		p.apart(func() {
+			wait()
+			result, err := locked()
+			// Before the answer, which waits on a peer that does not read.
+			done()
+			p.answer(id, result, err)
+		})
+	default:
+		result, err := handler.do(h, &req)
+		h.mu.Unlock()
 		p.answer(id, result, err)
-	})
+	}
 }
 
 // apart runs one call beside the read loop, and hangs up on a peer that has too many of them unanswered.
