@@ -286,8 +286,28 @@ test('a failed restart shows why and is not retried by itself', async () => {
   expect(calls(`POST ${RESTART}`)).toHaveLength(1);
 });
 
+test('a restart that fails after its POST went unanswered shows why without the long wait', async () => {
+  job({ state: 'succeeded' });
+  routes[`POST ${RESTART}`] = () => {
+    job({ state: 'succeeded', kind: 'restart_failed', error: 'The new Admiral did not start.', output: 'Error: broken keg' });
+    return [504, { error: 'Dock did not answer' }];
+  };
+  await open();
+  await press(button('Restart Admiral'));
+  await tick(2_000);
+  await settle();
+  wantFailure('The new Admiral did not start.');
+  expect(said()).toContain('Error: broken keg');
+  expect(posts()).toEqual([`POST ${RESTART}`]);
+});
+
 test('Try again after a failed restart restarts, without upgrading again', async () => {
   job({ state: 'succeeded', kind: 'restart_failed', error: 'The new Admiral did not start.' });
+  // The owning station clears the old failure as a restart starts.
+  routes[`POST ${RESTART}`] = () => {
+    job({ state: 'succeeded' });
+    return [202, {}];
+  };
   await open();
   await press(button('Try again'));
   expect(posts()).toEqual([`POST ${RESTART}`]);

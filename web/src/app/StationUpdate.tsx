@@ -41,6 +41,8 @@ function useStationUpdate(station: StationStatus, listed: number, onResult: OnRe
     setJob(next);
     if (next.state === 'running') setRefused('');
     if (next.state === 'running' || next.state === 'succeeded') from.current ||= version.current;
+    // Only a restart whose POST went unanswered still waits here.
+    if (next.kind === 'restart_failed') setRestart((r) => (r === 'waiting' ? null : r));
     if (next.state === 'failed') mine.current = false;
     if (next.state === 'succeeded' && !next.kind && mine.current) void sendRestart();
   };
