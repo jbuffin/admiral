@@ -333,7 +333,7 @@ A ship's kept findings, as the ship wrote them to `$ADMIRAL_FINDINGS`. Answers `
 
 AdmiralBot (the actor token) may read this route, fenced to its fleet: only a voyage whose fleet is the token's answers, and a voyage of another fleet, an unknown ship, a ship with no kept findings and a voyage with no fleet all give the same `404` "no findings are kept for this ship". Without `first_launched` it reads its own fleet's newest voyage of that name, so a name reused across fleets never shows the other fleet's findings. The web reads every fleet's. `read_findings` returns this route cut at 8,000 characters.
 
-The `ended` outcome carries `findings` on every ship: it is per round, true only when this round's findings were kept. "Has findings" means the store: a caller asks the route or the store, not the latest `ended`. A scout whose voyage holds no kept findings, from this round or an earlier one, also carries `"result": "failed"`; `report` is as the ship left it, and a scout with findings has no `result` field. A store error leaves `result` off and is logged. `GET /api/outcomes` and `read_outcomes` show both.
+The `ended` outcome carries `findings` on every ship but a lost one: it is per round, true only when this round's findings were kept. "Has findings" means the store: a caller asks the route or the store, not the latest `ended`. A scout whose voyage holds no kept findings, from this round or an earlier one, also carries `"result": "failed"`; `report` is as the ship left it, and a scout with findings has no `result` field. A store error leaves `result` off and is logged. `GET /api/outcomes` and `read_outcomes` show both.
 
 ### `POST /api/ships/<session>/next` (alias `POST /api/v1/ships/<session>/next`)
 

@@ -402,6 +402,9 @@ type Service struct {
 	// killing counts, by session, the kills under way; recordsMu makes each change of a launch record whole.
 	killing   map[string]int
 	recordsMu sync.Mutex
+	// started is closed by markStarted; made on first use under mu.
+	started     chan struct{}
+	markStarted sync.Once
 	// roundLogged is each session's last round whose end is written, by launch and round, so a retried end writes none.
 	roundLogged map[string]string
 
@@ -734,6 +737,7 @@ func (s *Service) Run(ctx context.Context) {
 		s.detectLost(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
+		s.markStarted.Do(func() { close(s.startedCh()) })
 	case <-ctx.Done():
 		return
 	}

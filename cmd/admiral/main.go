@@ -814,7 +814,7 @@ func serve(args []string) error {
 		}
 		return "", false
 	}
-	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, sessionHost.Ready())
+	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, shipService.Started())
 	shipCards.flush = outcomeLog.Flush
 	shipCards.cards.QueueReports(shipReportHook(chatService.EnqueueShipReport, shipService.ReportResult))
 	shipCards.cards.QueueScoutReports(chatService.EnqueueScoutReport)

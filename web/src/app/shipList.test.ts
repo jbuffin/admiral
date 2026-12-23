@@ -44,6 +44,12 @@ describe('groupShips', () => {
     expect(names(groupShips(list, 'alpha'))).toEqual([['theirs']]);
   });
 
+  it('lists lost ships in a group of their own, last', () => {
+    const groups = groupShips([ship('gone', 'lost'), ship('a', 'anchored')], 'zulu');
+    expect(groups.map((g) => g.status)).toEqual(['anchored', 'lost']);
+    expect(names(groups)).toEqual([['a'], ['gone']]);
+  });
+
   it('hides a ship sailing off', () => {
     expect(groupShips([ship('gone', 'sailing_off')], 'zulu')).toEqual([]);
     expect(names(groupShips([ship('gone', 'sailing_off'), ship('here', 'underway')], 'zulu'))).toEqual([['here']]);

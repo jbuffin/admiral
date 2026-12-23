@@ -753,7 +753,7 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 	}
 	until(t, "state.json holding the position of "+a.Session, func() bool { return hasPosition(t, w.home, a.Session) })
 	w.mustTmux("kill-server")
-	w.in.waitShipsList(t, "no ships once tmux is gone", func(l []shipJSON) bool { return len(l) == 0 })
+	w.in.waitShipsList(t, "the ship lost once tmux is gone", func(l []shipJSON) bool { return statusOf(l, a.Session) == "lost" })
 	// Admiral reconnects, which starts a new server with its hidden session.
 	eventually(t, "Admiral starting a new tmux server", func() (bool, string) {
 		_, err := w.tmux("has-session", "-t", "=_admiral")
@@ -762,6 +762,9 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 		}
 		return true, ""
 	})
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/ships/"+a.Session+"/dismiss", nil); code != http.StatusOK {
+		t.Fatalf("dismiss the lost ship = %d, want 200: %s", code, body)
+	}
 	until(t, "state.json dropping the position of "+a.Session, func() bool { return !hasPosition(t, w.home, a.Session) })
 	w.mustTmux("new-session", "-d", "-s", a.Session, "sleep", "3600")
 	w.mustTmux("set-option", "-t", a.Session+":", "@admiral-name", a.Name)

@@ -222,6 +222,18 @@ func (s *Service) serverRead(r moor.LaunchRecord) bool {
 	return s.Host.ReadAll()
 }
 
+// Started is closed once Run has listed the ships, the ones lost while Admiral was down included.
+func (s *Service) Started() <-chan struct{} { return s.startedCh() }
+
+func (s *Service) startedCh() chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.started == nil {
+		s.started = make(chan struct{})
+	}
+	return s.started
+}
+
 // detectLost marks each recorded ship whose session is gone though its server can be read, and says it changed one.
 func (s *Service) detectLost(ctx context.Context) (changed bool) {
 	listed, lost := s.listedSessions()

@@ -176,8 +176,8 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 	if !ok {
 		t.Fatalf("%s has no launch record", sh.Name)
 	}
-	if (rec.Status != StatusNeedsYou && rec.Status != StatusStandingBy) || rec.Reason != "stop" || rec.Title != "Read the logs" {
-		t.Errorf("record status %q reason %q title %q, want standing by (or needs_you), stop, Read the logs", rec.Status, rec.Reason, rec.Title)
+	if rec.Status != StatusNeedsYou || rec.Reason != "stop" || rec.Title != "Read the logs" {
+		t.Errorf("record status %q reason %q title %q, want needs_you, stop, Read the logs", rec.Status, rec.Reason, rec.Title)
 	}
 	if want := []moor.Boat{{Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
 		t.Errorf("record crew boats = %v, want %v", rec.CrewBoats, want)
@@ -597,6 +597,12 @@ func TestAShipLostWhileAdmiralWasDownIsLostOnceWithOneOutcome(t *testing.T) {
 	for range 2 { // a second restart adds no second outcome
 		r.s = r.restarted()
 		pass, stop := r.running(t)
+		select {
+		case <-r.s.Started():
+		case <-time.After(10 * time.Second):
+			t.Fatal("the startup never finished")
+		}
+		r.wantLost(t, sh) // a reader that waited for the startup sees no gap
 		pass()
 		pass()
 		r.wantLost(t, sh)
