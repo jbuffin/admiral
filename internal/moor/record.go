@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // Skill is what the ship ran: a feedback round relaunches the same one.
@@ -83,23 +85,7 @@ func Write(home string, r Record) error {
 		return err
 	}
 	path := filepath.Join(dir(home), r.Name+".json")
-	tmp, err := os.CreateTemp(dir(home), ".record-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(append(b, '\n'))
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(path, append(b, '\n'), savefile.Options{})
 }
 
 // List reads every record, skipping one that is not valid JSON.
@@ -116,7 +102,7 @@ func List(home string) ([]Record, error) {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(dir(home), e.Name()))
+		b, err := savefile.ReadFile(filepath.Join(dir(home), e.Name()))
 		if err != nil {
 			continue
 		}
