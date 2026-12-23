@@ -124,7 +124,7 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layer
 		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, OnInstruction: req.OnInstruction,
 		Stack:    req.Stack || isStackOrder(got.Options["order"]), // a wake asks for no stack, though its order is one
 		WakeText: req.Words, Layers: layers, Worktree: launcher.HasWorktree(s.Launcher.Home, got.Session),
-		Handed: req.Handed, Wake: req.Wake}
+		Handed: req.Handed, Wake: req.Wake, FromEvent: req.FromEvent}
 	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
 	// A relaunch that ends before its first hook is lost again, as a Resume is.
 	r.Resuming = req.RelaunchOf

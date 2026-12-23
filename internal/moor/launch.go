@@ -67,6 +67,8 @@ type LaunchRecord struct {
 	FailedExit *int `json:"failed_exit,omitempty"`
 	// FailedAt dates that failure's outcome, so a restart finds its line in the right month.
 	FailedAt time.Time `json:"failed_at"`
+	// FromEvent marks a ship an accepted event proposal started, which no other field says.
+	FromEvent bool `json:"from_event,omitempty"`
 	// Handed says a hand to Commodore launched this round, from the ref in LaunchText.
 	Handed bool `json:"handed,omitempty"`
 	// Wake is what a wake's prompt was made of, for sending it again.

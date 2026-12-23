@@ -81,7 +81,7 @@ func (s *Service) resumeRequest(r moor.LaunchRecord) launcher.Request {
 		Resources: r.Resources, Name: r.Name, Session: r.Session, Round: r.Round, Via: r.Via, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched),
 		ChatKey: r.Chat, PromptKey: r.PromptKey, RoutineKey: r.Routine, CommitmentKey: r.Commitment,
 		Autopilot: r.Autopilot, AutoMerge: r.AutoMerge, Scout: r.Scout, Drafting: r.Drafting, OnInstruction: r.OnInstruction,
-		Context: r.Context, Words: r.WakeText, By: lostReason,
+		Context: r.Context, Words: r.WakeText, By: lostReason, FromEvent: r.FromEvent,
 		ResumeConversation: r.Conversation, KeepShipFiles: true, InWorktree: r.Worktree, Prompt: resumeNote(r), Bare: true}
 }
 
