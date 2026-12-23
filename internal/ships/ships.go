@@ -189,6 +189,8 @@ type Service struct {
 	HeldWanted func(req launcher.Request) bool
 	// riskNow is the clock a held launch is stamped by; nil is time.Now.
 	riskNow func() time.Time
+	// launchNow is the clock a ship's first launch is stamped by; nil is time.Now.
+	launchNow func() time.Time
 	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
 	ItemGitHubFor func(fleet, host string) ItemGitHub
 	// itemsNow is the clock an answer about a pull request or issue is aged by; nil is time.Now.
@@ -1275,7 +1277,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.launches++
 	s.mu.Unlock()
 	defer s.launchDone()
-	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
+	clock := time.Now
+	if s.launchNow != nil {
+		clock = s.launchNow
+	}
+	at := clock().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
 	mark := s.State.LaunchedOnMark()
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
