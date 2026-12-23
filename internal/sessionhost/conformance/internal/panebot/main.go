@@ -13,6 +13,11 @@ import (
 
 // The gate file holds an exit status, or "kill" to die by SIGKILL; panebot polls for it, so the test, not a delay, ends the pane.
 func main() {
+	// cat, for Windows: the console echoes what is typed and gives a line once Enter ends it.
+	if len(os.Args) == 2 && os.Args[1] == "-cat" {
+		_, _ = io.Copy(os.Stdout, os.Stdin)
+		return
+	}
 	if len(os.Args) == 4 && os.Args[1] == "-tty" {
 		terminal(os.Args[2], os.Args[3])
 		return
