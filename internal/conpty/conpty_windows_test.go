@@ -311,6 +311,34 @@ func (p *pane) drain() <-chan string {
 	return all
 }
 
+// drainUntil drains the pane, and closes the channel once it has printed the marks, in their order.
+func (p *pane) drainUntil(marks ...string) <-chan struct{} {
+	printed := make(chan struct{})
+	p.drained = make(chan struct{})
+	go func() {
+		defer close(p.drained)
+		var out []byte
+		for chunk := make([]byte, 4096); ; {
+			n, err := p.Read(chunk)
+			out = append(out, chunk[:n]...)
+			for len(marks) > 0 {
+				_, after, found := bytes.Cut(out, []byte(marks[0]))
+				if !found {
+					break
+				}
+				out, marks = after, marks[1:]
+				if len(marks) == 0 {
+					close(printed)
+				}
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	return printed
+}
+
 // enter types a line at the pane's program.
 func (p *pane) enter(line string) {
 	p.t.Helper()
@@ -377,7 +405,8 @@ func TestAProgramGetsTheArgumentsFolderEnvironmentAndSizeItWasStartedWith(t *tes
 func TestWhatIsWrittenReachesTheProgramAndAResizeChangesItsConsole(t *testing.T) {
 	s := listen(t)
 	p := s.run("report")
-	p.drain()
+	// The console prints its new size, then its screen, with the cursor hidden until the end.
+	repainted := p.drainUntil("\x1b[8;40;120t", "\x1b[?25h")
 	bot := s.program("report")
 	p.enter("hello")
 	if got := bot.next(); got.Line != "hello" {
@@ -386,12 +415,11 @@ func TestWhatIsWrittenReachesTheProgramAndAResizeChangesItsConsole(t *testing.T)
 	if err := p.Resize(120, 40); err != nil {
 		t.Fatalf("Resize: %v", err)
 	}
-	// The new size and the typed line travel apart, so each answer asks again until the size has arrived.
-	for {
-		p.enter("size")
-		if got := bot.next(); got.Cols == 120 && got.Rows == 40 {
-			return
-		}
+	// Windows can leave a line typed during a resize unread until the next key.
+	within(t, s.until, "the repaint at the new size", repainted)
+	p.enter("size")
+	if got := bot.next(); got.Cols != 120 || got.Rows != 40 {
+		t.Errorf("the console is %dx%d, want 120x40", got.Cols, got.Rows)
 	}
 }
 
