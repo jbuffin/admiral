@@ -377,6 +377,25 @@ func TestARelaunchOfALostShipInItsWorktreeKeepsTheOtherRepositoriesSection(t *te
 	wantPRGuidance(t, later)
 }
 
+func TestARelaunchOfAHandedShipIsSentNoOtherRepositoriesSection(t *testing.T) {
+	t.Parallel()
+	p := githubRig(t, "https://github.com/acme/api.git")
+	first, err := p.l.Launch(p.noSkill())
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	p.killSession(t, first.Session)
+	again := p.noSkill()
+	again.Text, again.Session, again.Name = "ship the fix", first.Session, first.Options["name"]
+	again.Handed, again.RelaunchOf = true, time.Now()
+	if _, err := p.l.Launch(again); err != nil {
+		t.Fatalf("relaunch: %v", err)
+	}
+	if later := p.lastArg(t); strings.Contains(later, section) {
+		t.Errorf("the relaunch's text = %q, want no %q section: the hand sent none", later, section)
+	}
+}
+
 func TestARefusedOverLongOrderLeavesNoBranchAndNoWorktree(t *testing.T) {
 	t.Parallel()
 	p, _, _ := worktreeRig(t)
