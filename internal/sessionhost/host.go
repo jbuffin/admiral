@@ -22,6 +22,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // Internal is the hidden session control mode is attached to. No ship name
@@ -588,23 +590,7 @@ func (h *Host) bellHook() (string, error) {
 		return "", err
 	}
 	// Written aside and renamed, so a server running the script never reads half of it while another host rewrites it.
-	tmp, err := os.CreateTemp(filepath.Dir(script), "bell.sh.*")
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.WriteString(body); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Chmod(0o700); err != nil {
-		_ = tmp.Close()
-		return "", err
-	}
-	if err := tmp.Close(); err != nil {
-		return "", err
-	}
-	if err := os.Rename(tmp.Name(), script); err != nil {
+	if err := savefile.Write(script, []byte(body), savefile.Options{Mode: 0o700}); err != nil {
 		return "", err
 	}
 	run := "run-shell -b " + tmuxQuote(shQuote(script)+" #{q:socket_path} #{q:hook_session_name} #{hook_window}")

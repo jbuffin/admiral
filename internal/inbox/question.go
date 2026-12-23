@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -120,20 +121,7 @@ func WriteQuestionAs(root *os.Root, fleet, id string, body []byte) (string, erro
 			return "", badQuestion("the engineer already has %d unanswered questions waiting in the Inbox; ask again once some are answered", n)
 		}
 	}
-	tmp := "." + id + ".json.tmp"
-	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return "", err
-	}
-	_, err = f.Write(append(item, '\n'))
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = dir.Rename(tmp, id+".json")
-	}
-	if err != nil {
-		_ = dir.Remove(tmp)
+	if err := savefile.WriteIn(dir, id+".json", append(item, '\n'), savefile.Options{}); err != nil {
 		return "", err
 	}
 	return id, nil

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const maxFile = 65536
@@ -95,22 +96,5 @@ func writeAtomic(dir, name string, data []byte) error {
 	if fi, err := os.Lstat(dst); err == nil && !fi.Mode().IsRegular() {
 		return errLink
 	}
-	tmp, err := os.CreateTemp(dir, ".crew-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), dst)
-	}
-	if err != nil {
-		_ = os.Remove(tmp.Name())
-	}
-	return err
+	return savefile.Write(dst, data, savefile.Options{Sync: true})
 }
