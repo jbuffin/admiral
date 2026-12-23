@@ -108,3 +108,72 @@ func TestAWindowsStationRefusesACommodoreShipBelowItsMinimum(t *testing.T) {
 		}
 	}
 }
+
+func TestAWindowsStationRefusesACommodoreTypedAsTheLaunchText(t *testing.T) {
+	const want = "This Commodore doesn't run on Windows yet"
+	type row struct {
+		name    string
+		req     launcher.Request
+		refused bool
+	}
+	none := func(name, note, text string, refused bool) row {
+		req := launcher.Request{Skill: launcher.Skill{Kind: "none"}, Note: note, Text: text}
+		// Only a launch from an order has a note.
+		if note != "" {
+			req.Source, req.OrderID = "github", "7"
+		}
+		return row{name, req, refused}
+	}
+	var rows []row
+	for _, form := range []string{"/commodore", "$commodore", "/jasonbuffin:commodore", "$jasonbuffin:commodore"} {
+		rows = append(rows, none(form+" alone", "", form, true), none(form+" then a space", "", form+" build the stack", true),
+			none(form+" then a newline", "", form+"\nbuild the stack", true))
+	}
+	rows = append(rows,
+		none("leading blank lines", "", "\n  /commodore run", true),
+		none("in the note", "/commodore run", "and then this", true),
+		none("mentioned later", "", "tell me what /commodore does", false),
+		none("a path", "", "/commodore/x is broken", false),
+		none("a longer name", "", "/commodores", false),
+		none("after a note", "read this first", "/commodore", false),
+		none("no prefix", "", "commodore is a rank", false),
+		row{"after another skill", launcher.Request{Skill: launcher.Skill{Kind: "skill", Name: "tdd"}, Text: "/commodore"}, false},
+		row{"a wake's prompt", launcher.Request{Skill: launcher.Skill{Kind: "none"}, Prompt: "/commodore resume run-7"}, true},
+		row{"an event routine's text", launcher.Request{Skill: launcher.Skill{Kind: "none"}, WorkerLaunched: true, Template: "/commodore"}, true},
+		row{"an event routine's text after the event's link", launcher.Request{Skill: launcher.Skill{Kind: "none"}, WorkerLaunched: true,
+			Template: "/commodore", EventURL: "https://github.com/acme/widgets/pull/7"}, false},
+	)
+	for _, harness := range []string{"claude", "codex", "copilot"} {
+		root, _ := filepath.EvalSymlinks(t.TempDir())
+		work, id := filepath.Join(root, "work"), filepath.Join(root, "id")
+		repo := filepath.Join(work, "a")
+		if err := os.MkdirAll(filepath.Join(repo, ".git"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		installCommodore(t, harness, id, "3.9.9")
+		cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
+			Harnesses: []config.Harness{{Name: harness, Executable: testexe.Program(), Found: true,
+				Env: map[string]string{commodoreIdentity[harness]: id, "HOME": filepath.Join(root, "home")}}}}}}
+		home := t.TempDir()
+		for _, goos := range []string{"windows", "darwin"} {
+			for _, c := range rows {
+				t.Run(harness+" "+goos+" "+c.name, func(t *testing.T) {
+					t.Cleanup(computer.SetGOOS(goos))
+					req := c.req
+					req.Fleet, req.Harness, req.Dir = "work", harness, repo
+
+					_, lerr := launcher.CheckSpec(cfg, home, req)
+
+					switch {
+					case c.refused && goos == "windows":
+						if lerr == nil || lerr.Msg != want || lerr.Status != http.StatusBadRequest {
+							t.Errorf("CheckSpec = %+v, want the refusal %q", lerr, want)
+						}
+					case lerr != nil:
+						t.Errorf("CheckSpec = %+v, want accepted", lerr)
+					}
+				})
+			}
+		}
+	}
+}

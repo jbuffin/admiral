@@ -499,7 +499,7 @@ func CheckSpec(cfg *config.Config, home string, req Request) (Checked, *Error) {
 		}
 	}
 	// Outside the block above, so a clone launch is refused before anything is cloned.
-	if req.Skill.Kind == "commodore" || commodore.IsSkill(skill) {
+	if commodore.Leads(req.Skill.Kind, skill, openingText(req, skill, memberPrompt)) {
 		if reason := commodore.RefusalFor(dock, req.Dir); reason != "" {
 			return Checked{}, refuse(http.StatusBadRequest, "%s", reason)
 		}
@@ -600,13 +600,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		// Only a session Admiral named is observed, so the server rides with the session id.
 		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
 	}
-	prompt := promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
-	if memberPrompt != nil {
-		prompt = *memberPrompt
-	}
-	if req.Prompt != "" || req.Bare {
-		prompt = req.Prompt
-	}
+	prompt := askedPrompt(req, skill, memberPrompt)
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
 	prompt = withMessageLines(req, prompt)
@@ -1168,6 +1162,28 @@ func skillName(s Skill) (string, error) {
 		return name, nil
 	}
 	return "", refuse(http.StatusBadRequest, "skill kind %q is not commodore, skill or none", s.Kind)
+}
+
+// askedPrompt is the prompt the request asks for, before Launch adds Admiral's own sections.
+func askedPrompt(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Prompt != "" || req.Bare:
+		return req.Prompt
+	case memberPrompt != nil:
+		return *memberPrompt
+	}
+	return promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
+}
+
+// openingText is what the harness reads first: an event's ship gets the event's ask in place of the asked prompt.
+func openingText(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Restricted != "":
+		return EventAsk(req.EventURL, req.Template)
+	case req.eventShip():
+		return promptFor(req.Harness, skill, req.Skill.Kind, "", EventAsk(req.EventURL, req.Template))
+	}
+	return askedPrompt(req, skill, memberPrompt)
 }
 
 // promptFor builds the prompt argument: /skill text (Claude Code, Copilot) or

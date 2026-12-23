@@ -4,6 +4,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -113,5 +114,45 @@ func TestAWindowsStationSaysWhenACommodoreShipsCommodoreIsTooOld(t *testing.T) {
 	}
 	if _, lerr := r.s.Wake(context.Background(), "drake", ""); lerr == nil || lerr.Msg != windowsCommodoreReason {
 		t.Errorf("waking it = %+v, want the refusal %q", lerr, windowsCommodoreReason)
+	}
+}
+
+func TestAWindowsStationRefusesACommodoreTypedAsAWakesText(t *testing.T) {
+	r := newHandRig(t)
+	r.pluginCommodore(t, "3.9.9")
+	moored := func(session string) {
+		t.Helper()
+		if err := moor.Write(r.home, moor.Record{Name: session, Session: session, Fleet: "work", Harness: "claude", Model: "opus",
+			Skill: moor.Skill{Kind: "none"}, Checkout: r.checkout, PRs: []string{wakePR}, Round: 1, MooredAt: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+		r.s.mooredMu.Lock()
+		r.s.mooredLoaded = false
+		r.s.mooredMu.Unlock()
+	}
+	refused := []string{"/commodore", "$commodore run", "/jasonbuffin:commodore\nbuild the stack", "  $jasonbuffin:commodore"}
+	allowed := []string{"tell me what /commodore does", "/commodore/x is broken"}
+	for i, text := range allowed {
+		session := fmt.Sprintf("allowed%d", i)
+		moored(session)
+		t.Cleanup(computer.SetGOOS("windows"))
+		if _, lerr := r.s.Wake(context.Background(), session, text); lerr != nil {
+			t.Errorf("Wake(%q) on Windows = %+v, want accepted", text, lerr)
+		}
+	}
+	moored("kept")
+	for _, text := range refused {
+		_, lerr := r.s.Wake(context.Background(), "kept", text)
+		if lerr == nil || lerr.Msg != windowsCommodoreReason || lerr.Status != http.StatusConflict {
+			t.Errorf("Wake(%q) on Windows = %+v, want a 409 saying %q", text, lerr, windowsCommodoreReason)
+		}
+	}
+	computer.SetGOOS("darwin")
+	for i, text := range refused {
+		session := fmt.Sprintf("mac%d", i)
+		moored(session)
+		if _, lerr := r.s.Wake(context.Background(), session, text); lerr != nil {
+			t.Errorf("Wake(%q) on a Mac = %+v, want accepted", text, lerr)
+		}
 	}
 }

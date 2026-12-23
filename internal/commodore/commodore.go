@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -93,17 +94,33 @@ type State struct {
 // latest is the newest version known, or "" when none is.
 func StateOf(c skillindex.Commodore, detected bool, latest, goos string) State {
 	s := State{State: StateOK, Latest: latest}
+	version, readable := comparable(c.Version, goos)
 	switch {
 	case !detected:
 		s.State = StateMissing
-	case c.Plugin == "" || c.Version == "":
+	case c.Plugin == "" || !readable:
 		s.State = StateUnknownVersion
-	case skillindex.VersionLess(c.Version, minimum(goos)):
+	case skillindex.VersionLess(version, minimum(goos)):
 		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, minimum(goos)
 	case behind(c.Version, latest):
 		s.State, s.Installed = StateUpdateAvailable, c.Version
 	}
 	return s
+}
+
+var releaseVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(?:[-+].*)?$`)
+
+// comparable is the version to hold against the minimum, and whether goos can read it.
+func comparable(version, goos string) (string, bool) {
+	if goos != "windows" {
+		return version, version != ""
+	}
+	// A pre-release counts as its own version: VersionLess would compare its suffix as text.
+	m := releaseVersion.FindStringSubmatch(version)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
 }
 
 // Refusal is why goos can't run the looked-up Commodore, or "" when it can.
@@ -133,6 +150,21 @@ func RefusalFor(dock config.Harness, dir string) string {
 // IsSkill reports whether a skill name, bare or plugin-qualified, is Commodore.
 func IsSkill(name string) bool {
 	return name[strings.LastIndex(name, ":")+1:] == "commodore"
+}
+
+// Leads reports whether a ship of this kind and skill, or one sent this text, leads Commodore.
+func Leads(kind, skill, text string) bool {
+	return kind == "commodore" || IsSkill(skill) || typed(text)
+}
+
+// typed reports whether a harness would read the first word of text as the Commodore command.
+func typed(text string) bool {
+	words := strings.Fields(text)
+	if len(words) == 0 || (words[0][0] != '/' && words[0][0] != '$') {
+		return false
+	}
+	name := words[0][1:]
+	return !strings.Contains(name, "/") && IsSkill(name)
 }
 
 // Detect reads the dock's identity with no checkout, so a project copy never counts.

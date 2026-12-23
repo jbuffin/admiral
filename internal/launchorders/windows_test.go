@@ -9,6 +9,25 @@ import (
 	"github.com/jbuffin/admiral/internal/computer"
 )
 
+func TestAWindowsStationUpdatesACommodoreWhoseVersionItCantRead(t *testing.T) {
+	r := newCmdRig(t, nil, nil)
+	r.installPlugin("claude", "latest")
+	inst := r.installerWriting("3.10.0")
+	r = newCmdRigWith(t, r, inst)
+	t.Cleanup(computer.SetGOOS("windows"))
+
+	if c := r.commodoreField("work", "claude"); c["state"] != "unknown-version" {
+		t.Errorf("commodore = %v, want unknown-version", c)
+	}
+	code, got := r.post(map[string]string{"fleet": "work", "harness": "claude", "action": "update"})
+	if code != http.StatusOK || got["state"] != "ok" {
+		t.Errorf("update = %d %v, want 200 and state ok", code, got)
+	}
+	if calls := inst.called(); !reflect.DeepEqual(calls, []string{"claude update"}) {
+		t.Errorf("installer calls = %q", calls)
+	}
+}
+
 func TestAWindowsStationInstallsAndUpdatesACommodoreItCantRunYet(t *testing.T) {
 	const reason = "This Commodore doesn't run on Windows yet"
 	r := newCmdRig(t, nil, nil)
