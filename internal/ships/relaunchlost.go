@@ -228,7 +228,7 @@ func (s *Service) Relaunch(ctx context.Context, session string) (Ship, *launcher
 		}
 		// The launch knows no stack layers: they stay what the launch before recorded.
 		out.started = func(got Ship) Ship {
-			s.amendLaunch(session, func(r *moor.LaunchRecord) { r.Layers = rec.Layers })
+			s.amendLaunch(session, func(r *moor.LaunchRecord) { r.Layers, r.Reviewing = rec.Layers, rec.Reviewing })
 			return got
 		}
 		return out, nil
