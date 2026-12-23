@@ -27,13 +27,15 @@ const lost = (extra: Partial<Ship> = {}, station = SELF) =>
 type Answer = (path: string, signal?: AbortSignal) => Response | Promise<Response>;
 const ok: Answer = () => new Response('{}', { status: 201 });
 
-function open(s: Ship, { phone = false, answer = ok } = {}) {
+const missing = () => new Response('{}', { status: 404 });
+
+function open(s: Ship, { phone = false, answer = ok, read = missing } = {}) {
   const posts: string[] = [];
   vi.stubGlobal('matchMedia', (q: string) => ({ matches: phone && q === '(max-width: 640px)', addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal('WebSocket', FakeSocket);
   vi.stubGlobal('fetch', async (url: string, init: RequestInit = {}) => {
     const path = new URL(url, 'http://admiral.test').pathname;
-    if (init.method !== 'POST') return new Response('{}', { status: 404 });
+    if (init.method !== 'POST') return path.endsWith('/conversation') ? read() : missing();
     // Reading a page marks things seen; only the lost ship's own actions matter here.
     if (/\/(resume|relaunch|dismiss|moor|stop)$/.test(path)) posts.push(path);
     return answer(path, init.signal ?? undefined);
@@ -86,25 +88,38 @@ test('a lost ship has no auto-merge switch, which the server would refuse', () =
   expect(screen.queryByRole('switch')).toBeNull();
 });
 
-test('a ship that can resume does not say its conversation is gone', async () => {
+test.each([
+  ['resume' as const, 'Resume to read this conversation'],
+  ['fresh' as const, 'Conversation no longer available'],
+])('a lost ship that offers %s reads its conversation again once it is back', async (recover, card) => {
   FakeSocket.all = [];
   vi.stubGlobal('WebSocket', FakeSocket);
   const stop = watchShips();
   const socket = FakeSocket.ships()[0];
   socket.onopen?.();
-  const s = lost();
-  open(s);
-  await waitFor(() => expect(socket.sent).toContainEqual({ type: 'conversation_open', ship: s.session }));
+  const s = lost({ recover });
+  let page = missing;
+  open(s, { read: () => page() });
+  const asked = () => socket.sent.filter((m) => m.type === 'conversation_open').length;
+  const acknowledge = () => act(() => socket.receive({ type: 'conversation_opened', ship: s.session }));
+  await waitFor(() => expect(asked()).toBe(1));
   // The server reads no conversation for a lost ship: the page read is a 404.
-  act(() => socket.receive({ type: 'conversation_opened', ship: s.session }));
-  expect(await screen.findByText('Resume to read this conversation')).toBeTruthy();
+  acknowledge();
+  expect(await screen.findByText(card)).toBeTruthy();
+
+  page = () => Response.json({ state: 'ok', items: [], more: false });
+  act(() => void (ships.value = [{ ...s, status: 'underway', recover: undefined, lost_at: undefined }]));
+  await waitFor(() => expect(asked()).toBe(2));
+  acknowledge();
+  await waitFor(() => expect(screen.queryByText(card)).toBeNull());
   expect(screen.queryByText('Conversation no longer available')).toBeNull();
   stop();
 });
 
-test('a lost ship is marked Lost on its page', () => {
+test.each(['Conversation', 'Terminal', 'PR', 'Agents'])('a lost ship is marked Lost in the head of its %s tab', (tab) => {
   open(lost());
-  expect(screen.getAllByText(/\bLost\b/).length).toBeGreaterThan(0);
+  fireEvent.click(screen.getByRole('tab', { name: tab }));
+  expect(document.querySelector('.ship-view-head')?.textContent).toContain(' Lost');
 });
 
 test('a ship with no offer says in a line why it cannot come back', () => {

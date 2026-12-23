@@ -65,3 +65,12 @@ export function ReadyToMerge({ ship }: { ship: Pick<Ship, 'status' | 'stack_read
     </span>
   );
 }
+
+export function LostBadge({ ship }: { ship: Pick<Ship, 'status'> }) {
+  if (ship.status !== 'lost') return null;
+  return (
+    <span class="lost-badge">
+      <StatusGlyph status="lost" /> Lost
+    </span>
+  );
+}
