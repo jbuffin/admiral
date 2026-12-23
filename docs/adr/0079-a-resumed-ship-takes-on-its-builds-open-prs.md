@@ -31,5 +31,6 @@ The created-after-launch rule stays for transcript candidates. A tool result nam
 - Two Commodore runs on the same issues, neither naming its run, cannot be told apart.
 - Only a Commodore launch without an order source is recognized (a source order replaces the launch text). Commodore added as a custom skill is not.
 - An inherited PR is never auto-merged: auto-merge keeps its stricter rule that the ship opened the PR.
+- A lost ship resumed under its own session has no first launch any more, so it inherits and records no further PRs.
 - A PR that only a ship's report listed, and no poll confirmed, is not inherited.
 - A record goes 30 days after its ship is gone, or sooner when it holds no PRs.

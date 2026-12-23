@@ -189,7 +189,6 @@ func (s *Service) freshCandidates(run runAsk, fleet string, host string, route f
 }
 
 // storeRun keeps an answer for a live ship and reports whether a candidate joined its carried PRs; a candidate whose ask fails is rejected after maxCandidateTries.
-// confirmed is the joined candidates a later ship may inherit.
 func (s *Service) storeRun(run runAsk, answer, candAnswer map[string]moor.Status, candFailed map[string]bool) (added bool, confirmed []string) {
 	build, recorded := s.buildOf(run.sess.Name)
 	s.mooredMu.Lock()

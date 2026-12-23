@@ -54,7 +54,6 @@ func (s *Service) recordBuild(session string, at time.Time, req launcher.Request
 	}
 }
 
-// buildOf is the launch record of the session's current ship.
 func (s *Service) buildOf(session string) (state.Build, bool) {
 	if s.State == nil {
 		return state.Build{}, false
@@ -92,7 +91,6 @@ func sameBuild(next, earlier state.Build) bool {
 	return false
 }
 
-// shareRepo is whether two sets of ClaimKeys name a repository in common.
 func shareRepo(a, b []string) bool {
 	repo := func(key string) string { r, _, _ := strings.Cut(key, "/issues/"); return r }
 	return slices.ContainsFunc(a, func(x string) bool {
@@ -126,7 +124,6 @@ func (s *Service) stillAround(ships map[string]bool, b state.Build) bool {
 	return ships[b.Session] && (!ok || at.Equal(b.Launched))
 }
 
-// afloatShips is every ship that is not over, as read once for a poll.
 type afloatShips struct {
 	ships   map[string]bool // by session
 	records []moor.Record   // the moored ones
@@ -228,8 +225,7 @@ func (s *Service) heldElsewhere(session string, now afloatShips) map[string]bool
 	return held
 }
 
-// askInherited asks GitHub about the PRs a fleet's ships may inherit, apart from the other asks so neither's failure holds back the other.
-// An unanswered PR is left out, and the next poll asks again.
+// Asked apart from the other PRs, so neither failure holds back the other.
 func askInherited(ctx context.Context, gh moor.GitHub, runs []runAsk, fleet string, route func(host, repo string) string) map[string]moor.Status {
 	var urls []string
 	for i := range runs {
@@ -259,8 +255,7 @@ func askInherited(ctx context.Context, gh moor.GitHub, runs []runAsk, fleet stri
 	return answer
 }
 
-// join carries the inherited PRs GitHub answers as open and the viewer's, and returns their answers. The created-after-launch
-// rule was applied at the ship that opened them, and a rejection of the URL as a candidate does not count here.
+// No created-after or rejected check: the ship that opened the PR already passed the first.
 func (s *Service) join(run runAsk, answer map[string]moor.Status, now afloatShips) map[string]moor.Status {
 	if len(run.inherit) == 0 {
 		return nil

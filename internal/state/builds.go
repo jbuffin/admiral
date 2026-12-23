@@ -31,7 +31,6 @@ func (b Build) clone() Build {
 	return b
 }
 
-// SetBuild writes the record of b's session and first launch.
 func (s *Store) SetBuild(b Build) error {
 	s.mu.Lock()
 	if s.data.Builds == nil {
@@ -42,7 +41,6 @@ func (s *Store) SetBuild(b Build) error {
 	return s.Flush()
 }
 
-// Build is the record of the ship first launched at launched.
 func (s *Store) Build(session string, launched time.Time) (Build, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -50,7 +48,6 @@ func (s *Store) Build(session string, launched time.Time) (Build, bool) {
 	return b.clone(), ok
 }
 
-// Builds is every record kept.
 func (s *Store) Builds() []Build {
 	s.mu.Lock()
 	defer s.mu.Unlock()
