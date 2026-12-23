@@ -177,6 +177,7 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 	now := time.Now()
 	sessions, _ := s.Host.Snapshot()
 	records := s.launchRecords()
+	s.forgetStartedIDs(sessions)
 	recorded := map[string]int{}
 	for i, r := range records {
 		recorded[r.Session] = i

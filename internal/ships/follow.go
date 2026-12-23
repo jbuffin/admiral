@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -96,4 +97,10 @@ func (s *Service) startedElsewhere(session, id string, sessions []sessionhost.Se
 		}
 	}
 	return false
+}
+
+func (s *Service) forgetStartedIDs(sessions []sessionhost.Session) {
+	maps.DeleteFunc(s.startedIDs, func(name string, _ startedID) bool {
+		return !slices.ContainsFunc(sessions, func(o sessionhost.Session) bool { return o.Name == name })
+	})
 }
