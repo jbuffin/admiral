@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -141,7 +142,7 @@ type LooseDir struct{ Label, Dir string }
 // LooseDirs lists a harness's loose skill folders in the order it reads them.
 func LooseDirs(harness string, environ []string) []LooseDir {
 	env := envMap(environ)
-	home := env["HOME"]
+	home, _ := childenv.Get(env, "HOME")
 	if home == "" {
 		home, _ = os.UserHomeDir()
 	}
@@ -360,7 +361,7 @@ func findSkills(dir string) []skill {
 // blocking lists a plugin the user's settings turn off too.
 func claudePlugins(env map[string]string, identity, dir string, projectSettings, blocking bool) []skill {
 	root := filepath.Join(identity, "plugins")
-	if v := env["CLAUDE_CODE_PLUGIN_CACHE_DIR"]; v != "" {
+	if v, _ := childenv.Get(env, "CLAUDE_CODE_PLUGIN_CACHE_DIR"); v != "" {
 		root = v
 	}
 	var installed struct {

@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/delay"
 )
@@ -129,7 +130,7 @@ func startProc(key string, m Manifest, dir string, env []string, onNote func(str
 }
 
 // resolveCommand finds the executable: a command with a slash is relative to
-// the plugin's folder, one without is looked up on Admiral's PATH.
+// the plugin's folder, one without is looked up by childenv.LookPath.
 func resolveCommand(dir, command string) (string, error) {
 	if strings.Contains(command, "/") {
 		if !filepath.IsAbs(command) {
@@ -137,7 +138,7 @@ func resolveCommand(dir, command string) (string, error) {
 		}
 		return command, nil
 	}
-	exe, err := exec.LookPath(command)
+	exe, err := childenv.LookPath(command)
 	if err != nil {
 		return "", fmt.Errorf("command %q not found on PATH", command)
 	}

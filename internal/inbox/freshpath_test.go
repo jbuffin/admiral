@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"errors"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -18,7 +19,12 @@ func TestAReviewsGhIsTheDocksElseTheBaseEnvironments(t *testing.T) {
 			fresh, own := childenvtest.SplitPath(t)
 			childenvtest.Program(t, own, "gh")
 			dock := t.TempDir()
-			want := map[string]string{"fresh": childenvtest.Program(t, fresh, "gh"), "dock": childenvtest.Program(t, dock, "gh")}[c.want]
+			paths := map[string]string{"fresh": childenvtest.Program(t, fresh, "gh"), "dock": childenvtest.Program(t, dock, "gh")}
+			want := paths[c.want]
+			// Elsewhere than Windows a review runs the gh on Admiral's PATH, dock or not.
+			if runtime.GOOS != "windows" {
+				want = paths["fresh"]
+			}
 			s := &Service{}
 			if c.dock {
 				s.Dock = func(string) ([]string, string) { return []string{"PATH=" + dock}, "" }

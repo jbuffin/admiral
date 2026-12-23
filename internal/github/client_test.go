@@ -970,6 +970,7 @@ func TestMergeStackFailureWithNothingPrintedKeepsTheFallback(t *testing.T) {
 func TestAMissingGhOnLinuxPointsAtTheDocsNotBrew(t *testing.T) {
 	defer computer.SetGOOS("linux")()
 	t.Setenv("PATH", t.TempDir())
+	t.Setenv("ProgramFiles", t.TempDir()) // where Windows would find an installed gh anyway
 	_, err := NewClient("github.com", "", nil, os.Environ()).Token(context.Background())
 	if err == nil || strings.Contains(err.Error(), "brew") || !strings.Contains(err.Error(), "cli.github.com") {
 		t.Fatalf("err = %v, want install docs and no brew command", err)

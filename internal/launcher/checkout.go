@@ -1,10 +1,10 @@
 package launcher
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -49,8 +49,7 @@ func (g GitCheckouts) Make(home, session, dir string) (path string, err error) {
 	}
 	// LF, recorded in the clone: the neutral git that reads it skips the user's and system config, so CRLF files would read as changed.
 	git := func(args ...string) ([]byte, error) {
-		cmd := exec.Command("git", args...)
-		cmd.Env = childenv.Base()
+		cmd := childenv.Command(context.Background(), "git", args...)
 		return cmd.CombinedOutput()
 	}
 	if out, err := git("clone", "--shared", "--quiet", "-c", "core.autocrlf=false", "-c", "core.eol=lf", "--", dir, path); err != nil {

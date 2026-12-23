@@ -4,7 +4,6 @@ package repokey
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -62,7 +61,7 @@ func mainCheckout(dir string) string {
 func git(dir string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := childenv.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	var env []string
 	for _, kv := range childenv.Base() {
 		if k, _, _ := strings.Cut(kv, "="); !childenv.Listed([]string{"GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE"}, k) {

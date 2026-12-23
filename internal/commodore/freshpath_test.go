@@ -12,6 +12,13 @@ import (
 
 func TestMarketplaceFollowsTheCacheVariableWhateverItsSpellingOnWindows(t *testing.T) {
 	t.Cleanup(childenv.SetGOOS("windows"))
+	// The machine's own would stand beside the dock's lowercase names and win where names are exact.
+	for _, v := range []string{"CLAUDE_CONFIG_DIR", "CLAUDE_CODE_PLUGIN_CACHE_DIR"} {
+		t.Setenv(v, "")
+		if err := os.Unsetenv(v); err != nil {
+			t.Fatal(err)
+		}
+	}
 	cache := t.TempDir()
 	known := `{"elsewhere":{"source":{"repo":"jbuffin/skills"}}}`
 	if err := os.WriteFile(filepath.Join(cache, "known_marketplaces.json"), []byte(known), 0o600); err != nil {
