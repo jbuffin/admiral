@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // SplitPath gives the base environment and the process each a PATH of one empty folder, so a test
@@ -40,7 +41,13 @@ func Program(t testing.TB, dir, name string) string {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(p, nil, 0o755); err != nil {
+	var err error
+	if runtime.GOOS == "windows" {
+		err = os.WriteFile(p, nil, 0o600)
+	} else {
+		err = testexe.WriteFile(p, "")
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return p

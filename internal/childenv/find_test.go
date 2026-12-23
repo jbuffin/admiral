@@ -30,8 +30,7 @@ func TestAToolIsFoundOnThePathOfItsEnvironmentThenUnderProgramFiles(t *testing.T
 		{"Tailscale's folder before GitHub CLI's", "windows", "tool", []string{programs},
 			[]string{`C:\Program Files\GitHub CLI\tool.exe`, `C:\Program Files\Tailscale\tool.exe`}, `C:\Program Files\Tailscale\tool.exe`},
 		{"a relative PATH entry", "windows", "gh", []string{`Path=bin;.`}, []string{`bin\gh.exe`, `.\gh.exe`}, ""},
-		{"never a batch file", "windows", "gh", []string{`Path=C:\shim;C:\bin`, "PATHEXT=.CMD;.EXE"}, []string{`C:\shim\gh.cmd`, `C:\bin\gh.exe`}, `C:\bin\gh.exe`},
-		{"only a batch file", "windows", "gh", []string{`Path=C:\shim`}, []string{`C:\shim\gh.cmd`, `C:\shim\gh.bat`}, ""},
+		{"a batch shim, as a plugin's npx is", "windows", "npx", []string{`Path=C:\node`, "PATHEXT=.EXE;.CMD"}, []string{`C:\node\npx.cmd`}, `C:\node\npx.cmd`},
 		{"a Mac", "darwin", "gh", []string{"PATH=/none:/bin"}, []string{"/bin/gh"}, "/bin/gh"},
 		{"Linux", "linux", "git", []string{"PATH=/bin"}, []string{"/bin/git"}, "/bin/git"},
 		{"a relative entry on Linux", "linux", "gh", []string{"PATH=bin:."}, []string{"bin/gh", "gh", "./gh"}, ""},
@@ -57,6 +56,7 @@ func TestAToolIsFoundOnThePathOfItsEnvironmentThenUnderProgramFiles(t *testing.T
 
 // With no ProgramFiles, "\Tailscale" would be a folder at the root of whatever drive the server is on.
 func TestNoProgramFilesMeansNoFolderAtTheDrivesRoot(t *testing.T) {
+	t.Cleanup(childenv.SetGOOS("windows"))
 	for _, env := range [][]string{{`Path=C:\bin`}, {`Path=C:\bin`, "ProgramFiles="}} {
 		var probed []string
 		_, err := childenv.Find("windows", "gh", env, func(p string) bool {
@@ -65,6 +65,9 @@ func TestNoProgramFilesMeansNoFolderAtTheDrivesRoot(t *testing.T) {
 		})
 		if !errors.Is(err, exec.ErrNotFound) {
 			t.Errorf("%q: err = %v, want exec.ErrNotFound", env, err)
+		}
+		if len(probed) == 0 {
+			t.Errorf("%q: looked nowhere, not even on PATH", env)
 		}
 		for _, p := range probed {
 			if !strings.HasPrefix(p, "c:/bin/") {

@@ -245,3 +245,39 @@ func TestServerToolsAreNotLookedUpOnTheProcessPath(t *testing.T) {
 		}
 	})
 }
+
+// A person's terminal: setup finds harnesses on the PATH it was typed into.
+var ownPathReads = []string{"internal/cli/setup.go", "internal/config/lookup.go:FindIn"}
+
+// The server's own PATH and PATHEXT are the ones it started with, so they miss what was installed since.
+func TestServerCodeReadsPathFromChildenv(t *testing.T) {
+	t.Parallel()
+	eachSource(t, func(path string, fset *token.FileSet, file *ast.File) {
+		for _, decl := range file.Decls {
+			function := ""
+			if f, ok := decl.(*ast.FuncDecl); ok {
+				function = f.Name.Name
+			}
+			if exempt(path, function) || slices.Contains(ownPathReads, path) || slices.Contains(ownPathReads, path+":"+function) {
+				continue
+			}
+			ast.Inspect(decl, func(n ast.Node) bool {
+				call, ok := n.(*ast.CallExpr)
+				if !ok || len(call.Args) != 1 {
+					return true
+				}
+				if s := types.ExprString(call.Fun); s != "os.Getenv" && s != "os.LookupEnv" {
+					return true
+				}
+				lit, ok := call.Args[0].(*ast.BasicLit)
+				if !ok || lit.Kind != token.STRING {
+					return true
+				}
+				if name := strings.Trim(lit.Value, "\"`"); strings.EqualFold(name, "PATH") || strings.EqualFold(name, "PATHEXT") {
+					t.Errorf("%s:%d: %s(%q): read it from childenv.Base() with childenv.Lookup", path, fset.Position(n.Pos()).Line, types.ExprString(call.Fun), name)
+				}
+				return true
+			})
+		}
+	})
+}

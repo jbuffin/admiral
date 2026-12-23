@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/childenv/childenvtest"
@@ -12,7 +13,6 @@ import (
 )
 
 func TestAPluginsBareCommandIsLookedUpOnTheBaseEnvironmentsPath(t *testing.T) {
-	testexe.NeedPOSIXShell(t)
 	home := t.TempDir()
 	dir := filepath.Join(home, "plugins", "probe")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -28,7 +28,14 @@ func TestAPluginsBareCommandIsLookedUpOnTheBaseEnvironmentsPath(t *testing.T) {
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work"}}}
 	r := &runner{key: "probe", home: home, cfg: func() *config.Config { return cfg }}
 	fresh, _ := childenvtest.SplitPath(t)
-	testexe.Write(t, filepath.Join(fresh, "fake-plugin"), "#!/bin/sh\nexit 0\n")
+	// On Windows a shim, as npx is: a plugin's command may be one.
+	if runtime.GOOS == "windows" {
+		if err := os.WriteFile(filepath.Join(fresh, "fake-plugin.cmd"), []byte("@exit 0\r\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		testexe.Write(t, filepath.Join(fresh, "fake-plugin"), "#!/bin/sh\nexit 0\n")
+	}
 
 	c, err := r.open(1, config.Source{Key: "probe", Plugin: "probe", Fleet: "work"}, nil)
 	if err != nil {

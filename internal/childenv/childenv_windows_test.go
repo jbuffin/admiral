@@ -74,8 +74,11 @@ func TestAVariableAddedToTheRegistryReachesTheNextChild(t *testing.T) {
 	}
 }
 
-// The one test that writes the user's Path: it appends a folder of its own and puts the value back as it was.
+// A test killed midway would leave the user's Path changed, so only a throwaway account opts in.
 func TestAToolInstalledIntoTheUsersPathAfterTheStartIsFound(t *testing.T) {
+	if os.Getenv("ADMIRAL_TEST_WRITES_USER_PATH") != "1" {
+		t.Skip("writes the user's Path: set ADMIRAL_TEST_WRITES_USER_PATH=1 on a throwaway account")
+	}
 	name := "admiral-late-tool-" + strconv.Itoa(os.Getpid())
 	serve(t)
 	harness := config.Harness{Name: "claude", Executable: name}
