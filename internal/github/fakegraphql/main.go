@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bufio"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -401,7 +400,8 @@ func (s *server) wait() {
 		if err != nil {
 			die("gate %s: %v", key, err)
 		}
-		bufio.NewReader(open).ReadString('\n')
+		// One byte, so each waiter takes its own release line.
+		open.Read(make([]byte, 1))
 		open.Close()
 		reached.Close()
 	}
@@ -466,6 +466,10 @@ func (s *server) root(f *field) any {
 	case "repository":
 		owner, _ := f.args["owner"].(string)
 		name, _ := f.args["name"].(string)
+		if s.exists(owner + "_" + name + ".notfound") {
+			s.fail("NOT_FOUND", fmt.Sprintf("Could not resolve to a Repository with the name '%s/%s'.", owner, name), path...)
+			return nil
+		}
 		out := obj{}
 		for _, c := range f.sel {
 			switch c.name {

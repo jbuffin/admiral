@@ -149,7 +149,9 @@ func TestTreeAsksNothingMoreForHitsItRejectsOrAlreadyHas(t *testing.T) {
 }
 
 func TestTreeKeepsTheRepoSearchsHitsBeforeTheOwnerSearchs(t *testing.T) {
-	hit := func(repo string, n int) string { return issueJSON(repo, n, "OPEN", "Part of acme/campaign#1", noBlockers) }
+	hit := func(repo string, n int) string {
+		return issueJSON(repo, n, "OPEN", "Part of acme/campaign#1", noBlockers)
+	}
 	g := newTreeGH(t, map[string]string{
 		"acme_campaign_1.json": issueAnswer(issueJSON("acme/campaign", 1, "OPEN", "", noBlockers)),
 		"search_repo.json":     `{"data":{"search":{"nodes":[` + hit("acme/campaign", 60) + `],"pageInfo":{"hasNextPage":true,"endCursor":"S1"}}}}`,

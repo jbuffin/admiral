@@ -169,6 +169,7 @@ func TestAChangeRereadsThatCampaignAndNoOtherAtTheNextSweep(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		before, after func(r *rig)
+		unsteady      bool // past what a check must see, so it may be read in full with nothing changed
 	}{
 		{name: "a child was updated", after: tree(func(t *iss) { t.kids[0].updatedAt = later })},
 		{name: "a nested child was updated", after: tree(func(t *iss) { t.kids[5].kids[0].updatedAt = later })},
@@ -197,7 +198,7 @@ func TestAChangeRereadsThatCampaignAndNoOtherAtTheNextSweep(t *testing.T) {
 				r.gh.found("MEMBER", iss{num: 60, body: "Part of #20\nBlocked by #98"})
 			},
 			after: func(r *rig) { outsider(r, 98, true) }},
-		{name: "a sub-issue past the hundredth was updated",
+		{name: "a sub-issue past the hundredth was updated", unsteady: true,
 			before: tree(func(t *iss) { t.kids = many(120) }),
 			after:  tree(func(t *iss) { t.kids = many(120); t.kids[115].updatedAt = later })},
 	} {
@@ -209,7 +210,11 @@ func TestAChangeRereadsThatCampaignAndNoOtherAtTheNextSweep(t *testing.T) {
 			}
 			id := r.follow(rootURL).ID
 			control := r.other(50)
-			r.quiet(id, control)
+			if tc.unsteady {
+				r.quiet(control)
+			} else {
+				r.quiet(id, control)
+			}
 			prev, still := r.stored(id), r.stored(control)
 			tc.after(r)
 			r.sweep(5 * time.Minute)
@@ -300,8 +305,8 @@ func TestACheckedCampaignShowsTheCheckTimeAndStillRereadsForThePageAndALaunch(t 
 			if err != nil || !shown.Equal(r.clock.Now()) {
 				t.Errorf("last_read = %v (%v), want the time of the check, %v", shown, err, r.clock.Now())
 			}
-			// The check was 2 min ago and the full read 7 min ago.
-			r.clock.Advance(2 * time.Minute)
+			// Under the launch window and the page floor, so only a check mistaken for a read holds these back.
+			r.clock.Advance(10 * time.Second)
 			prev := r.stored(id)
 			open(r, id)
 			r.idle()
@@ -374,18 +379,29 @@ func TestEachHostIsAskedOnlyAboutItsOwnCampaigns(t *testing.T) {
 
 func TestALargeCheckIsSplitIntoSmallRequests(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, iss{num: 20, kids: many(250)})
+	// Under a hundred children each, so no parent is past what a check can see.
+	root := iss{num: 20}
+	for p := range 4 {
+		parent := iss{num: 1000 + p}
+		for n := range 60 {
+			parent.kids = append(parent.kids, iss{num: 100 + 60*p + n})
+		}
+		root.kids = append(root.kids, parent)
+	}
+	r := newRig(t, root)
 	id := r.follow(rootURL).ID
 	before := len(r.gh.requests())
 	r.quiet(id)
+	most := 0
 	for _, q := range r.gh.requests()[before:] {
 		aliased := 0
 		for _, root := range q.Roots {
 			aliased += len(root.Issues)
 		}
-		if aliased > 150 {
-			t.Errorf("one request asks for %d issues by number, want batches of about 100", aliased)
-		}
+		most = max(most, aliased)
+	}
+	if most == 0 || most > 150 {
+		t.Errorf("the largest request asks for %d issues by number, want batches of about 100", most)
 	}
 }
 
@@ -411,17 +427,47 @@ func TestAFailedCheckKeepsTheTreesAndRecordsTheErrorWithoutRereadingEverything(t
 
 func TestAParentThatIsGoneAffectsOnlyItsOwnCampaign(t *testing.T) {
 	t.Parallel()
-	r := newRig(t, fixtureTree())
-	id, gone := r.follow(rootURL).ID, r.other(50)
-	r.quiet(id, gone)
-	prev := r.stored(id)
-	r.gh.marker("resp/acme_widgets_50.notfound", "", true)
-	r.sweep(5 * time.Minute)
-	if r.stored(gone).ReadError == "" {
-		t.Error("the campaign whose parent is gone shows no error")
+	for name, marker := range map[string]string{
+		"the issue is gone":      "resp/acme_gone_80.notfound",
+		"the repository is gone": "resp/acme_gone.notfound",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRig(t, fixtureTree())
+			id := r.follow(rootURL).ID
+			r.gh.set(iss{num: 80, repo: "acme/gone", kids: []iss{{num: 81, repo: "acme/gone"}}})
+			gone := r.follow("https://github.com/acme/gone/issues/80").ID
+			r.quiet(id, gone)
+			prev := r.stored(id)
+			r.gh.marker(marker, "", true)
+			r.sweep(5 * time.Minute)
+			if r.stored(gone).ReadError == "" {
+				t.Error("the campaign whose parent is gone shows no error")
+			}
+			if got := r.stored(id); got.ReadError != "" || r.reread(prev) {
+				t.Errorf("the other campaign: error %q, read again %t", got.ReadError, r.reread(prev))
+			}
+		})
 	}
-	if got := r.stored(id); got.ReadError != "" || r.reread(prev) {
-		t.Errorf("the other campaign: error %q, read again %t", got.ReadError, r.reread(prev))
+}
+
+func TestAFailedFullReadIsTriedAgainAtTheNextSweep(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, fixtureTree())
+	id := r.follow(rootURL).ID
+	r.quiet(id)
+	r.gh.failFile("acme_widgets_20", "gh: HTTP 502")
+	r.clock.Advance(time.Minute)
+	r.get(id)
+	r.idle()
+	if r.stored(id).ReadError == "" {
+		t.Fatal("the failed read recorded no error")
+	}
+	r.gh.marker("resp/acme_widgets_20.fail", "", false)
+	prev := r.stored(id)
+	r.sweep(5 * time.Minute)
+	if !r.reread(prev) || r.stored(id).ReadError != "" {
+		t.Errorf("after a failed full read: read again %t, error %q", r.reread(prev), r.stored(id).ReadError)
 	}
 }
 
