@@ -745,7 +745,7 @@ func TestLastTriedSurvivesARestart(t *testing.T) {
 	s := openStore(t, home)
 	f := followed(t, s)
 	at := time.Unix(5000, 0).UTC()
-	if err := s.SetRead(f.ID, nil, at, "gh: HTTP 502"); err != nil {
+	if err := s.SetRead(f.ID, nil, nil, at, "gh: HTTP 502"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := openStore(t, home).Get(f.ID)

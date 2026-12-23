@@ -27,7 +27,7 @@ const SourceKey = "campaign"
 const (
 	readTimeout  = 60 * time.Second // one tree read, so a refresh can't run forever
 	launchFresh  = time.Minute      // a launch rereads first when the read is older than this
-	tickInterval = 5 * time.Minute  // each active campaign is reread this often
+	tickInterval = 5 * time.Minute  // each active campaign is checked for changes this often
 )
 
 // PageFloor is how often, at most, opening a campaign's page rereads its tree from GitHub.
@@ -247,15 +247,15 @@ func (s *Service) read(ctx context.Context, id string) error {
 	}
 	s.tried[id] = s.now()
 	s.mu.Unlock()
-	tree, err := s.readTree(ctx, f.Fleet, f.URL)
+	tree, base, err := s.readTree(ctx, f.Fleet, f.URL)
 	if err != nil {
 		if ctx.Err() != nil {
 			return err // shutting down or the caller left: not a failed read
 		}
-		_ = s.Store.SetRead(id, nil, s.now(), err.Error())
+		_ = s.Store.SetRead(id, nil, nil, s.now(), err.Error())
 		return err
 	}
-	if err := s.Store.SetRead(id, tree, s.now(), ""); err != nil {
+	if err := s.Store.SetRead(id, tree, base, s.now(), ""); err != nil {
 		return err
 	}
 	if allClosed(tree) {
@@ -271,27 +271,36 @@ func (s *Service) changed() {
 	}
 }
 
-// readTree reads the tree under the issue at url with the fleet's GitHub client for the issue's host.
-func (s *Service) readTree(ctx context.Context, fleet, url string) (*github.TreeNode, error) {
-	ref, err := campaigns.ParseIssueRef(url)
+// readTree reads the tree under the issue at url.
+func (s *Service) readTree(ctx context.Context, fleet, url string) (*github.TreeNode, *github.Baseline, error) {
+	client, ref, err := s.clientFor(fleet, url)
 	if err != nil {
-		return nil, err
-	}
-	host := hostOf(ref)
-	client, ok := s.Clients(fleet, host)
-	if !ok {
-		return nil, fmt.Errorf("fleet %s has no GitHub source for %s", fleet, host)
-	}
-	if !strings.EqualFold(client.Host(), host) {
-		return nil, fmt.Errorf("the GitHub source of fleet %s reads %s, not %s", fleet, client.Host(), host)
+		return nil, nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	token, err := client.Token(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return client.Tree(ctx, token, ref.Owner, ref.Repo, ref.Number)
+	return client.TreeBaseline(ctx, token, ref.Owner, ref.Repo, ref.Number)
+}
+
+// clientFor gives the fleet's GitHub client for the host of the issue at url.
+func (s *Service) clientFor(fleet, url string) (*github.Client, campaigns.IssueRef, error) {
+	ref, err := campaigns.ParseIssueRef(url)
+	if err != nil {
+		return nil, ref, err
+	}
+	host := hostOf(ref)
+	client, ok := s.Clients(fleet, host)
+	if !ok {
+		return nil, ref, fmt.Errorf("fleet %s has no GitHub source for %s", fleet, host)
+	}
+	if !strings.EqualFold(client.Host(), host) {
+		return nil, ref, fmt.Errorf("the GitHub source of fleet %s reads %s, not %s", fleet, client.Host(), host)
+	}
+	return client, ref, nil
 }
 
 // hostOf is the issue's host; owner/repo#n names none and means github.com.
@@ -313,15 +322,6 @@ func allClosed(n *github.TreeNode) bool {
 		}
 	}
 	return true
-}
-
-// Tick is the periodic pass: it rereads each active campaign last read five minutes ago or more.
-func (s *Service) Tick() {
-	for _, f := range s.Store.List() {
-		if !f.Ended() && s.now().Sub(s.lastTried(f)) >= tickInterval {
-			s.startReread(f.ID, false)
-		}
-	}
 }
 
 // Run ticks until ctx is done.
