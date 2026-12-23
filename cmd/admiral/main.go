@@ -251,7 +251,7 @@ type loadRoutes struct{ *stationload.Reader }
 func (loadRoutes) Connected(*server.Client) {}
 
 // pairingBase is read per call: in Tailscale mode it is the ts.net URL when serve has one.
-func pairingBase(port string, cfg func() *config.Config) string {
+func pairingBase(goos, port string, bound func() string, cfg func() *config.Config) string {
 	if cfg().Remote.Tailscale {
 		if base := tailscale.Base(context.Background(), port); base != "" {
 			return base
@@ -265,7 +265,7 @@ func pairingBase(port string, cfg func() *config.Config) string {
 
 // listenAddr: an explicit --listen always wins; otherwise Tailscale mode keeps Admiral off the LAN,
 // and so does a config that couldn't be read, since it may have turned the mode on.
-func listenAddr(explicit string, cfg *config.Config, unreadable bool) string {
+func listenAddr(goos, explicit string, cfg *config.Config, unreadable bool) string {
 	port := "7420"
 	if p := os.Getenv("ADMIRAL_PORT"); p != "" { // a test and advanced setting; --listen sets the whole address
 		if n, err := strconv.Atoi(p); err == nil && n >= 1 && n <= 65535 {
@@ -284,7 +284,7 @@ func listenAddr(explicit string, cfg *config.Config, unreadable bool) string {
 }
 
 // resolveListen offers setup when there are no fleets, then picks the address from the config as setup left it.
-func resolveListen(cfg *config.Manager, explicit string, offer func() (bool, error)) (string, error) {
+func resolveListen(goos string, cfg *config.Manager, explicit string, offer func() (bool, error)) (string, error) {
 	// No configuration means no fleets (a valid file without any, or none yet).
 	if cfg.View().Error == nil && len(cfg.Current().Fleets) == 0 {
 		ran, err := offer()
@@ -300,12 +300,16 @@ func resolveListen(cfg *config.Manager, explicit string, offer func() (bool, err
 	if unreadable && explicit == "" {
 		fmt.Fprintln(os.Stderr, "admiral: config.json couldn't be read, so Admiral listens on loopback only (127.0.0.1)")
 	}
-	return listenAddr(explicit, cfg.Current(), unreadable), nil
+	return listenAddr(goos, explicit, cfg.Current(), unreadable), nil
+}
+
+func listenHelp(goos string) string {
+	return "address to listen on, host:port (default 0.0.0.0:7420, or 127.0.0.1:7420 with Tailscale mode on)"
 }
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("admiral", flag.ContinueOnError)
-	listen := fs.String("listen", "", "address to listen on, host:port (default 0.0.0.0:7420, or 127.0.0.1:7420 with Tailscale mode on)")
+	listen := fs.String("listen", "", listenHelp(runtime.GOOS))
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -351,7 +355,7 @@ func serve(args []string) error {
 	modelLists := harnessmodels.New(dir, 30*time.Second, cfg.NotifyModelsChanged)
 	cfg.SetHarnessModels(modelLists.Models)
 	cfg.SetRepoLookup(fleetRepos(cfg, ""))
-	listenOn, err := resolveListen(cfg, *listen, func() (bool, error) { return cli.OfferSetup(cli.Std()) })
+	listenOn, err := resolveListen(runtime.GOOS, cfg, *listen, func() (bool, error) { return cli.OfferSetup(cli.Std()) })
 	if err != nil {
 		return err
 	}
@@ -575,7 +579,7 @@ func serve(args []string) error {
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
-	guard, err := auth.New(dir, port, auth.WithStart(time.Now()), auth.WithFollowing(func(device string) bool { return followers != nil && followers.Connected(device) }), auth.WithBaseURL(func() string { return pairingBase(port, cfg.Current) }),
+	guard, err := auth.New(dir, port, auth.WithStart(time.Now()), auth.WithFollowing(func(device string) bool { return followers != nil && followers.Connected(device) }), auth.WithBaseURL(func() string { return pairingBase(runtime.GOOS, port, lis.Addr, cfg.Current) }),
 		auth.WithRemote(func() (bool, []string) {
 			r := cfg.Current().Remote
 			return r.Tailscale, r.AllowedLogins
@@ -1024,7 +1028,7 @@ func serve(args []string) error {
 			case <-configChanges:
 				// A raised ship cap launches the children that were held.
 				commitmentRunner.Changed()
-				moveListener(lis, cfg, hub, guard, port)
+				moveListener(runtime.GOOS, lis, cfg, hub, guard, port)
 				sourceService.Notify()
 				resourceSet.Refresh()
 				resourceSet.Wake()
@@ -1079,26 +1083,7 @@ func serve(args []string) error {
 	lis.serveWith(srv)
 
 	fmt.Printf("Admiral is running at http://127.0.0.1:%s/\n", port)
-	bindHost, _, _ := net.SplitHostPort(listenOn)
-	ip, hasIP := server.LANIPv4()
-	switch {
-	case tsMode && ts.URL != "":
-		fmt.Printf("On other devices: %s\n", ts.URL)
-		if c, bad := ts.Failed(); bad {
-			fmt.Printf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
-		}
-		fmt.Println("To pair a device, run: admiral pair")
-	case tsMode:
-		c, _ := ts.Failed()
-		fmt.Printf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
-	case bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::":
-		fmt.Printf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n", bindHost, port)
-	case hasIP:
-		fmt.Printf("On other devices: http://%s:%s/\n", ip, port)
-		fmt.Println("To pair a device, run: admiral pair")
-	default:
-		fmt.Println(cli.NoNetworkAddressLine(port))
-	}
+	fmt.Print(otherDeviceLines(runtime.GOOS, listenOn, port, tsMode, ts))
 
 	ctx, stop := signal.NotifyContext(restartCtx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -1129,11 +1114,33 @@ func serve(args []string) error {
 	}
 }
 
+// otherDeviceLines is what startup says about reaching Admiral from other devices; port is the bound one.
+func otherDeviceLines(goos, listenOn, port string, tsMode bool, ts tailscale.Report) string {
+	bindHost, _, _ := net.SplitHostPort(listenOn)
+	ip, hasIP := server.LANIPv4()
+	switch {
+	case tsMode && ts.URL != "":
+		lines := fmt.Sprintf("On other devices: %s\n", ts.URL)
+		if c, bad := ts.Failed(); bad {
+			lines += fmt.Sprintf("Warning: Tailscale mode has a failed check: %s\n", c.Detail)
+		}
+		return lines + "To pair a device, run: admiral pair\n"
+	case tsMode:
+		c, _ := ts.Failed()
+		return fmt.Sprintf("On other devices: Tailscale mode is on, but %s\n", c.Detail)
+	case bindHost != "" && bindHost != "0.0.0.0" && bindHost != "::":
+		return fmt.Sprintf("On other devices: not reachable, Admiral listens only on %s (http://127.0.0.1:%s/)\n", bindHost, port)
+	case hasIP:
+		return fmt.Sprintf("On other devices: http://%s:%s/\nTo pair a device, run: admiral pair\n", ip, port)
+	}
+	return cli.NoNetworkAddressLine(port) + "\n"
+}
+
 // moveListener applies a config change: it moves the listener when the mode changed where Admiral should
 // listen, telling the browsers that move leaves behind first, then cuts the tailnet sockets the change no longer allows.
-func moveListener(lis *listener, cfg *config.Manager, hub *server.Hub, guard *auth.Auth, port string) {
+func moveListener(goos string, lis *listener, cfg *config.Manager, hub *server.Hub, guard *auth.Auth, port string) {
 	c := cfg.Current()
-	want := listenAddr("", c, false)
+	want := listenAddr(goos, "", c, false)
 	switch {
 	case lis.explicit || cfg.View().Error != nil || lis.Retarget(want) || want == lis.Attempted():
 		guard.EnforceRemote()

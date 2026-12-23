@@ -88,3 +88,24 @@ test.each([
   render(<RemoteAccess />);
   expect((await screen.findByText(/Until tailscale serve is set up/)).textContent).toContain(tail);
 });
+
+test.each([
+  ['windows', false],
+  ['darwin', true],
+  ['linux', true],
+])('on %s the off mode and Turn off speak of the network only when Admiral listens there', async (goos, onNetwork) => {
+  setPlatform(goos);
+  vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
+  const off = render(<RemoteAccess />);
+  const line = await screen.findByText(/Tailscale mode is off\./);
+  expect.soft(line.textContent!.includes('this network')).toBe(onNetwork);
+  off.unmount();
+
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://pc.example.ts.net/', serveOff: '', listenExplicit: false, checks: [] } });
+  render(<RemoteAccess />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
+  const confirm = screen.getByRole('group', { name: 'Turn off Tailscale mode' });
+  expect(confirm.textContent).toContain('Turn off stops Admiral from answering tailnet devices');
+  expect.soft(confirm.textContent!.includes('onto this network')).toBe(onNetwork);
+});

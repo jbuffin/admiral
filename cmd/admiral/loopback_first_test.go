@@ -1,0 +1,198 @@
+// Windows listens on loopback unless --listen opens the LAN, and then prints the firewall command.
+package main
+
+import (
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/tailscale"
+	"github.com/jbuffin/admiral/internal/testexe"
+)
+
+func TestWindowsListensOnLoopbackByDefault(t *testing.T) {
+	cfg, err := config.Parse([]byte(`{"version":1,"fleets":{"w":{"name":"W","claude":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, env, explicit, want string }{
+		{"no flag", "", "", "127.0.0.1:7420"},
+		{"ADMIRAL_PORT", "7499", "", "127.0.0.1:7499"},
+		{"LAN mode by --listen", "", "0.0.0.0:7420", "0.0.0.0:7420"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Setenv("ADMIRAL_PORT", c.env)
+			if got := listenAddr("windows", c.explicit, cfg, false); got != c.want {
+				t.Errorf("listen = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestListenHelpNamesThePlatformDefault(t *testing.T) {
+	t.Run("windows", func(t *testing.T) {
+		got := listenHelp("windows")
+		if !strings.Contains(got, "default 127.0.0.1:7420") || strings.Contains(got, "default 0.0.0.0") {
+			t.Errorf("help = %q, want the loopback default", got)
+		}
+	})
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			want := "default 0.0.0.0:7420, or 127.0.0.1:7420 with Tailscale mode on"
+			if got := listenHelp(goos); !strings.Contains(got, want) {
+				t.Errorf("help = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestPairingBaseFollowsWhereAdmiralListens(t *testing.T) {
+	t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
+	cfg, err := config.Parse([]byte(`{"version":1,"fleets":{"w":{"name":"W","claude":{}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ name, goos, bound, want string }{
+		{"windows default", "windows", "127.0.0.1:7420", "http://127.0.0.1:7420"},
+		{"windows every address", "windows", "0.0.0.0:7420", "http://192.0.2.7:7420"},
+		{"windows LAN address", "windows", "192.0.2.7:7420", "http://192.0.2.7:7420"},
+		{"mac default", "darwin", "0.0.0.0:7420", "http://192.0.2.7:7420"},
+		{"linux default", "linux", "0.0.0.0:7420", "http://192.0.2.7:7420"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := pairingBase(c.goos, "7420", func() string { return c.bound }, func() *config.Config { return cfg })
+			if got != c.want {
+				t.Errorf("pairing base = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestTurningTailscaleModeOffMovesOnlyWhereTheDefaultIsTheLAN(t *testing.T) {
+	for _, c := range []struct {
+		goos, wantHost string
+		wantBinds      int32
+	}{
+		{"windows", "127.0.0.1", 0},
+		{"darwin", "0.0.0.0", 1},
+		{"linux", "0.0.0.0", 1},
+	} {
+		t.Run(c.goos, func(t *testing.T) {
+			ln, err := net.Listen("tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { ln.Close() })
+			_, port, _ := net.SplitHostPort(ln.Addr().String())
+			t.Setenv("ADMIRAL_PORT", port)
+			t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
+
+			dir := t.TempDir()
+			body := `{"version":1,"fleets":{"w":{"name":"W","claude":{}}},"remote":{"tailscale":false}}`
+			if err := os.WriteFile(filepath.Join(dir, config.FileName), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := config.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { cfg.Close() })
+			guard, err := auth.New(t.TempDir(), port)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			lis := serveRig(t, ln, "127.0.0.1:"+port)
+			var binds atomic.Int32
+			// Stands on loopback: a test never opens a port to the network.
+			lis.bind = func(string) (net.Listener, error) {
+				binds.Add(1)
+				return net.Listen("tcp", "127.0.0.1:0")
+			}
+
+			moveListener(c.goos, lis, cfg, server.NewHub(), guard, port)
+
+			if got := binds.Load(); got != c.wantBinds {
+				t.Errorf("binds = %d, want %d", got, c.wantBinds)
+			}
+			if want := net.JoinHostPort(c.wantHost, port); lis.Addr() != want {
+				t.Errorf("Addr() = %q, want %q", lis.Addr(), want)
+			}
+		})
+	}
+}
+
+// The rule's name is left open: New-NetFirewallRule may need -DisplayName ahead of these parameters.
+const firewallRule = "-Direction Inbound -Protocol TCP -LocalPort 7499 -Profile Private -Action Allow"
+
+func printsFirewallCommand(lines string) bool {
+	for _, line := range strings.Split(lines, "\n") {
+		if strings.Contains(line, "New-NetFirewallRule") && strings.Contains(line, firewallRule) {
+			return true
+		}
+	}
+	return false
+}
+
+func TestStartupPrintsTheFirewallCommandForLANModeOnWindows(t *testing.T) {
+	t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
+	for _, host := range []string{"0.0.0.0", "", "::", "192.0.2.7"} {
+		t.Run("listening on "+host, func(t *testing.T) {
+			got := otherDeviceLines("windows", net.JoinHostPort(host, "0"), "7499", false, tailscale.Report{})
+			if !printsFirewallCommand(got) {
+				t.Errorf("startup lines lack the firewall command for port 7499:\n%s", got)
+			}
+		})
+	}
+	t.Run("with Tailscale mode on too", func(t *testing.T) {
+		got := otherDeviceLines("windows", "0.0.0.0:7499", "7499", true, tailscale.Report{URL: "https://pc.example.ts.net/"})
+		if !printsFirewallCommand(got) || !strings.Contains(got, "https://pc.example.ts.net/") {
+			t.Errorf("startup lines want the ts.net URL and the firewall command:\n%s", got)
+		}
+	})
+}
+
+func TestStartupPrintsNoFirewallCommandWithoutLANModeOnWindows(t *testing.T) {
+	t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
+	for _, c := range []struct{ goos, host string }{
+		{"windows", "127.0.0.1"},
+		{"windows", "::1"},
+		{"windows", "localhost"},
+		{"darwin", "0.0.0.0"},
+		{"linux", "0.0.0.0"},
+	} {
+		t.Run(c.goos+" on "+c.host, func(t *testing.T) {
+			got := otherDeviceLines(c.goos, net.JoinHostPort(c.host, "7499"), "7499", false, tailscale.Report{})
+			if strings.Contains(got, "NetFirewallRule") {
+				t.Errorf("startup lines name the firewall:\n%s", got)
+			}
+		})
+	}
+}
+
+// The command is for an administrator to run; Admiral neither runs it, elevates, nor reads the firewall.
+func TestStartupOnlyPrintsTheFirewallCommand(t *testing.T) {
+	testexe.NeedPOSIXShell(t)
+	bin := t.TempDir()
+	log := filepath.Join(bin, "calls.log")
+	for _, name := range []string{"powershell", "powershell.exe", "pwsh", "pwsh.exe", "netsh", "netsh.exe", "runas", "sudo"} {
+		testexe.Write(t, filepath.Join(bin, name), "#!/bin/sh\necho \""+name+" $*\" >> "+log+"\n")
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("ADMIRAL_LAN_IP", "192.0.2.7")
+
+	got := otherDeviceLines("windows", "0.0.0.0:7499", "7499", false, tailscale.Report{})
+
+	if !printsFirewallCommand(got) {
+		t.Errorf("startup lines lack the firewall command:\n%s", got)
+	}
+	if calls, err := os.ReadFile(log); err == nil {
+		t.Errorf("Admiral ran:\n%s", calls)
+	}
+}
