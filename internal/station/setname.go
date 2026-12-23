@@ -2,17 +2,17 @@ package station
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // SetName saves name as this station's name, keeping its ID.
 func SetName(home, name string) error {
 	path := filepath.Join(home, fileName)
 	// A missing or damaged file is never written over: it would take a new ID with it.
-	body, err := os.ReadFile(path)
+	body, err := savefile.ReadFile(path)
 	if err != nil {
 		return err
 	}
@@ -27,17 +27,5 @@ func SetName(home, name string) error {
 	if body, err = json.Marshal(file); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(home, "."+fileName+".*") // created 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	_, werr := tmp.Write(append(body, '\n'))
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if err := errors.Join(werr, tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return savefile.Write(path, append(body, '\n'), savefile.Options{Sync: true})
 }

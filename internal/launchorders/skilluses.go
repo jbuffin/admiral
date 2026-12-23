@@ -6,12 +6,13 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const (
@@ -33,7 +34,7 @@ type skillUses struct {
 // readSkillUses treats a file it can't read as no uses: the list is a convenience.
 func (s *Service) readSkillUses() skillUses {
 	out := skillUses{Uses: []skillUse{}}
-	data, err := os.ReadFile(filepath.Join(s.Home, skillUsesFile))
+	data, err := savefile.ReadFile(filepath.Join(s.Home, skillUsesFile))
 	if errors.Is(err, fs.ErrNotExist) {
 		return out
 	}
@@ -57,16 +58,7 @@ func (s *Service) writeSkillUses(u skillUses) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(s.Home, "."+skillUsesFile+".*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	_, err = tmp.Write(data)
-	if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), filepath.Join(s.Home, skillUsesFile))
+	return savefile.Write(filepath.Join(s.Home, skillUsesFile), data, savefile.Options{Sync: true})
 }
 
 func (s *Service) recordSkillUse(name string) error {

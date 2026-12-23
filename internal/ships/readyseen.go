@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 const readySeenFile = "ready-seen.json"
@@ -21,7 +22,7 @@ func mooringID(r moor.Record) string { return r.MooredAt.UTC().Format(time.RFC33
 // loadReadySeen reads which mooring of each ship was seen ready; the caller holds mooredMu.
 func (s *Service) loadReadySeen() {
 	s.readySeen = map[string]string{}
-	b, err := os.ReadFile(filepath.Join(s.Launcher.Home, readySeenFile))
+	b, err := savefile.ReadFile(filepath.Join(s.Launcher.Home, readySeenFile))
 	if os.IsNotExist(err) {
 		return
 	}
@@ -40,19 +41,7 @@ func (s *Service) saveReadySeen() error {
 	if err != nil {
 		return err
 	}
-	// A fresh temp file (mode 0600): a fixed name could be a planted link.
-	f, err := os.CreateTemp(s.Launcher.Home, "ready-seen-*.tmp")
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(b)
-	if err = errors.Join(err, f.Close()); err == nil {
-		err = os.Rename(f.Name(), filepath.Join(s.Launcher.Home, readySeenFile))
-	}
-	if err != nil {
-		_ = os.Remove(f.Name())
-	}
-	return err
+	return savefile.Write(filepath.Join(s.Launcher.Home, readySeenFile), b, savefile.Options{})
 }
 
 // forgetReadySeen makes the ship's next Ready to merge a new entry; the caller holds mooredMu.

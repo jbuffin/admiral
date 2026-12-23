@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/campaigns"
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -69,7 +70,7 @@ var errBadOrder = errors.New("bad campaign order")
 // OpenStore reads the file under home; a missing file is an empty store.
 func OpenStore(home string) (*Store, error) {
 	s := &Store{path: filepath.Join(home, storeFile)}
-	b, err := os.ReadFile(s.path)
+	b, err := savefile.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return s, nil
 	}
@@ -97,26 +98,7 @@ func (s *Store) save() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), storeFile+".*.tmp")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(b)
-	if werr == nil {
-		werr = tmp.Sync()
-	}
-	if cerr := tmp.Close(); werr == nil {
-		werr = cerr
-	}
-	if werr != nil {
-		_ = os.Remove(tmp.Name())
-		return werr
-	}
-	if err := os.Rename(tmp.Name(), s.path); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return nil
+	return savefile.Write(s.path, b, savefile.Options{Sync: true})
 }
 
 func clone(f Followed) Followed {
