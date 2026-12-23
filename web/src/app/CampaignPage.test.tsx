@@ -693,6 +693,7 @@ test.each([
   ships.value = [crewShip({ status })];
   const sheet = await childSheet();
   expect(sheet.textContent).toContain(`${word} · Saltpaw`);
+  expect(screen.getByRole("button", { name: new RegExp(`${word} · Saltpaw`) })).toBeTruthy();
   if (status === "lost") expect(sheet.textContent).not.toContain("Underway");
 });
 

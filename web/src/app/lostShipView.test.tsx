@@ -119,7 +119,8 @@ test.each([
 test.each(['Conversation', 'Terminal', 'PR', 'Agents'])('a lost ship is marked Lost in the head of its %s tab', (tab) => {
   open(lost());
   fireEvent.click(screen.getByRole('tab', { name: tab }));
-  expect(document.querySelector('.ship-view-head')?.textContent).toContain(' Lost');
+  const head = screen.getByRole('heading', { name: 'Dory' }).parentElement!;
+  expect(within(head).getByText('Lost')).toBeTruthy();
 });
 
 const FAILED = /harness exited before the conversation started/;
