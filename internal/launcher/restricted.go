@@ -91,7 +91,7 @@ func InstallGitGuard(home string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", err
 	}
-	// A child forked while the guard is open for writing holds it until its exec, and running the guard then fails as "text file busy".
+	// A process forked while this file is open for writing inherits it, and running the guard then fails as busy.
 	syscall.ForkLock.RLock()
 	tmp, err := os.CreateTemp(dir, ".git.*")
 	if err != nil {
