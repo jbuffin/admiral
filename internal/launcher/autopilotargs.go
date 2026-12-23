@@ -229,6 +229,9 @@ func AutopilotArgs(ctx ArgsContext, harness string, dockArgs, args []string) err
 	}
 	for i := 0; i < len(args); {
 		a := args[i]
+		if err := refuseSandbox(harness, a); err != nil {
+			return err
+		}
 		rule, value, joined := matchRule(rules, a)
 		if rule == nil {
 			return refuseArg(a, "it is not on the autopilot args allowlist")
