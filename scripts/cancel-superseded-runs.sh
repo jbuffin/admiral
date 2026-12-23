@@ -1,8 +1,10 @@
 #!/bin/sh
-# Cancels a pull request's superseded CI runs: for each workflow, every unfinished
-# run of an older commit than the newest run's. One stack push can start two runs of
-# a workflow for the same commit, and both must finish: a canceled one stays in the
-# commit's check rollup and turns it red, although the other run passed.
+# Cancels a pull request's superseded CI runs: every unfinished run of a commit other
+# than the one the newest CI or Linux run is for. A push doesn't start a macOS run, so
+# macOS can't say which commit that is: a label added as a push lands can start the old
+# commit's macOS run last. One stack push can start two runs of a workflow for the same
+# commit, and both must finish: a canceled one stays in the commit's check rollup and
+# turns it red, although the other run passed.
 #
 # Usage: scripts/cancel-superseded-runs.sh <PR number> <head branch>
 # Reads GITHUB_REPOSITORY from Actions and GH_TOKEN for gh.
@@ -16,10 +18,9 @@ superseded=$(printf '%s\n' "$runs" | jq -r --argjson pr "$pr" '
 	[.workflow_runs[]
 		| select(.path | test("/(ci|linux|macos)\\.yml"))
 		| select(any(.pull_requests[]; .number == $pr))]
-	| group_by(.path)[]
-	| max_by(.check_suite_id).head_sha as $head
+	| (map(select(.path | test("/(ci|linux)\\.yml"))) | max_by(.check_suite_id).head_sha) as $head
 	| .[]
-	| select(.head_sha != $head and .status != "completed")
+	| select($head != null and .head_sha != $head and .status != "completed")
 	| .id')
 
 status=0
