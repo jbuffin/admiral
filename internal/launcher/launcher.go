@@ -24,6 +24,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/permlog"
@@ -146,6 +147,8 @@ type Request struct {
 	PR string `json:"-"`
 	// WokenVia stamps the `woken` event with the actor that woke the ship, apart from the ship's own via.
 	WokenVia string `json:"-"`
+	// BotSent is where AdmiralBot's words are in a wake's prompt, for the `woken` record.
+	BotSent *conversation.Sent `json:"-"`
 	// Via is "admiralbot" when AdmiralBot made the launch, and the ship carries it.
 	Via string `json:"-"`
 	// FirstLaunched is the ship's first launch stamp, carried through a wake or a hand; empty on a fresh launch.
@@ -244,6 +247,8 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
+	case CauseClosedURLs:
+		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
 	}
@@ -267,6 +272,8 @@ const (
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
+	// CauseClosedURLs: the launch names a pull request or issue that is merged or closed.
+	CauseClosedURLs = "closed_urls"
 )
 
 func (e *Error) Error() string { return e.Msg }

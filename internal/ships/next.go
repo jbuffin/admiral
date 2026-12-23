@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -22,7 +23,8 @@ import (
 // serveNext gives a ship whose turn has ended its next prompt. It never types mid-turn: TypeResume refuses unless the ship needs you for `stop`.
 func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text string `json:"text"`
+		Text        string   `json:"text"`
+		KnownClosed []string `json:"known_closed"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
@@ -37,6 +39,11 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	case len(body.Text) > sessionhost.MaxPaste:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("the text is %d bytes; at most %d", len(body.Text), sessionhost.MaxPaste))
+		return
+	}
+	// before the ship is read, so no turn can start and end between the status check and the typing
+	unchecked, refused := s.staleText(w, r, body.Text, body.KnownClosed)
+	if refused {
 		return
 	}
 	session := r.PathValue("session")
@@ -62,12 +69,26 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	undo := s.markStopAnswered(r.Context(), target{pane: sessionhost.PaneID(sess.PaneID), needsYou: true}, "", viaOf(r))
+	fields := map[string]any{"live": true}
+	var sent *conversation.Sent
+	if words := strings.TrimSpace(body.Text); viaOf(r) != "" {
+		held := conversation.NewSent(words, 0, len(words))
+		sent = &held
+		s.holdBotSend(session, held)
+	}
 	_, typed, err := s.TypeResume(session, body.Text)
-	if !typed {
-		undo()
+	var written func(error)
+	if sent != nil {
+		fields["sent"] = sent
+		written = func(error) { s.dropBotSend(session, *sent) }
 	}
 	if typed {
-		s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, viaOf(r))}, nil)
+		s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(fields, viaOf(r))}, written)
+	} else {
+		undo()
+		if sent != nil {
+			s.dropBotSend(session, *sent)
+		}
 	}
 	switch {
 	case err != nil && !typed:
@@ -77,7 +98,7 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		writeError(w, http.StatusInternalServerError, "the text is in the ship's prompt but could not be sent: "+err.Error())
 	default:
-		writeJSON(w, http.StatusOK, map[string]any{"typed": true})
+		writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"typed": true}, unchecked))
 	}
 }
 
