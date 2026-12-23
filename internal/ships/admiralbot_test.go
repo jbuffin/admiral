@@ -516,7 +516,7 @@ func TestAGoneShipsSettledMessageIsKeptUntilItIsADayOld(t *testing.T) {
 		r.s.mu.Lock()
 		launches := r.s.launches // keepShips does nothing for a stale count
 		r.s.mu.Unlock()
-		r.s.keepShips(map[string]bool{}, launches) // no ship is left
+		r.s.keepShips(map[string]bool{}, launches, true) // no ship is left
 		if got := r.statuses(); got != want {
 			t.Errorf("messages = %q, want %q", got, want)
 		}

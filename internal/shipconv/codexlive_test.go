@@ -40,6 +40,7 @@ type liveFake struct {
 	loaded   []string          // the threads the server has loaded
 	resumeOf []string          // the thread of each thread/resume, in order
 	facts    map[string]string // more members of each thread's resume answer
+	more     string            // more items of the resumed turn, each with a leading comma
 }
 
 func newLiveFake(t *testing.T) *liveFake {
@@ -147,9 +148,9 @@ func (f *liveFake) serve(w http.ResponseWriter, r *http.Request) {
 				text = "hello from " + id
 			}
 			f.mu.Lock()
-			facts := f.facts[id]
+			facts, more := f.facts[id], f.more
 			f.mu.Unlock()
-			result = `{"thread":{"id":"` + id + `"` + facts + `,"turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}]}]}}`
+			result = `{"thread":{"id":"` + id + `"` + facts + `,"turns":[{"id":"t1","items":[{"type":"userMessage","id":"um-1","content":[{"type":"text","text":"` + text + `"}]}` + more + `]}]}}`
 		}
 		c.Write(ctx, websocket.MessageText, []byte(`{"id":`+string(*m.ID)+`,"result":`+result+`}`))
 	}

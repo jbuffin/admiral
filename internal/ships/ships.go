@@ -36,15 +36,22 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 )
 
+// Sandbox is the warning a ship carries while its harness's command sandbox is on.
+type Sandbox struct {
+	Platform string `json:"platform"`        // the GOOS of the station that runs the ship
+	Cause    string `json:"cause,omitempty"` // "saved" for the engineer's own setting, "policy" for an organization's, "" when unknown
+}
+
 // Ship's ExitCode and ExitSignal are set only on an anchored ship.
 type Ship struct {
-	Session    string `json:"session"`
-	Name       string `json:"name"`
-	Fleet      string `json:"fleet"`
-	FleetName  string `json:"fleet_name"`
-	FleetColor string `json:"fleet_color"`
-	Harness    string `json:"harness"`
-	Dir        string `json:"dir"`
+	Sandbox    *Sandbox `json:"sandbox,omitempty"`
+	Session    string   `json:"session"`
+	Name       string   `json:"name"`
+	Fleet      string   `json:"fleet"`
+	FleetName  string   `json:"fleet_name"`
+	FleetColor string   `json:"fleet_color"`
+	Harness    string   `json:"harness"`
+	Dir        string   `json:"dir"`
 	// Worktree is where the ship works when it has a worktree of its own; omitted when it works in Dir.
 	Worktree string `json:"worktree,omitempty"`
 	// OpenDir is the folder "Open in VS Code" opens.
@@ -189,6 +196,12 @@ type Service struct {
 	HeldWanted func(req launcher.Request) bool
 	// riskNow is the clock a held launch is stamped by; nil is time.Now.
 	riskNow func() time.Time
+	// launchNow is the clock a ship's first launch is stamped by; nil is time.Now.
+	launchNow func() time.Time
+	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
+	ItemGitHubFor func(fleet, host string) ItemGitHub
+	// itemsNow is the clock an answer about a pull request or issue is aged by; nil is time.Now.
+	itemsNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
 	StationOf func(*http.Request) string
 	// PostFollowingCard puts the Following card in the fleet's chat; nil posts nothing.
@@ -266,7 +279,12 @@ type Service struct {
 	// ("T0" to "T3"); nil means it never was.
 	EventShip func(fleet, session string) (restricted, fromEvent bool, tier string, err error)
 	// Tail gives a ship's conversation tail from a cache; it must not block.
-	Tail func(session string) string
+	Tail    func(session string) string
+	Sandbox func(session string) *Sandbox // nil: no ship carries the warning
+	// SandboxedAt is when a ship's latest sandboxed tool call was written, zero when there is none.
+	SandboxedAt func(session string) time.Time
+	// CopilotPromptOpen is whether a Copilot ship's server or transcript shows a prompt that Enter could answer.
+	CopilotPromptOpen func(session string) bool
 	// Candidates gives the PR URLs a ship and its crew boats printed in tool results, in order of first appearance.
 	// It must not be called under mooredMu: it re-enters Get.
 	Candidates func(session string) []string
@@ -293,6 +311,7 @@ type Service struct {
 	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
 	ServerAnswerWait time.Duration
 	Outcomes         *outcomes.Writer
+	botSends         botSends
 	// originSlug reads a checkout's origin as owner/repo; nil reads it with git.
 	originSlug func(dir string) string
 	originMu   sync.Mutex
@@ -385,6 +404,7 @@ type Service struct {
 	mooredLoaded bool
 	readySeen    map[string]string   // by session: the mooring seen ready to merge; under mooredMu
 	mooredPolls  map[string]polled   // by session
+	itemsSeen    map[itemOf]seenItem // what a launch's lookup was answered; under mooredMu
 	running      map[string]*running // live ships' PRs by session; under mooredMu
 	committed    map[string]bool     // by session: a wake is making the session, so no ending takes the record; under mooredMu
 	moorKick     chan struct{}
@@ -486,6 +506,9 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	}
 	if s.Tail != nil {
 		sh.Tail = s.Tail(sess.Name)
+	}
+	if s.Sandbox != nil && !sess.PaneDead {
+		sh.Sandbox = s.Sandbox(sess.Name)
 	}
 	if s.Titling != nil && !sh.Titled {
 		sh.Titling = s.Titling(sess.Name)
@@ -639,6 +662,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/messages", s.serveSendInput)
 	mux.HandleFunc("POST /api/ships/{session}/interrupt", s.serveInterrupt)
 	mux.HandleFunc("POST /api/ships/{session}/paste-image", s.servePasteImage)
+	mux.HandleFunc("POST /api/ships/{session}/sandbox-off", s.serveSandboxOff)
 	mux.HandleFunc("POST /api/ships/{session}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/crew/{name}/answer", s.serveAnswer)
 	mux.HandleFunc("POST /api/ships/{session}/stop", s.serveStop)
@@ -772,6 +796,9 @@ func (s *Service) signature() string {
 	var b strings.Builder
 	for _, sh := range s.List() {
 		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
+		if sh.Sandbox != nil {
+			b.WriteString(sh.Sandbox.Platform + ":" + sh.Sandbox.Cause + ";")
+		}
 	}
 	return b.String()
 }
@@ -907,6 +934,7 @@ func (s *Service) keep() {
 	launches, busy := s.launches, s.launching > 0 // before the sessions are read, so a launch meanwhile is noticed
 	s.mu.Unlock()
 	live := map[string]bool{}
+	all := s.Host.ReadAll() // before the sessions are read, so they are complete
 	rows, lost := s.Host.Snapshot()
 	// By design one lost member pauses keep for every fleet.
 	if len(lost) > 0 {
@@ -920,39 +948,29 @@ func (s *Service) keep() {
 	}
 	s.State.Keep(live)
 	if !busy {
-		s.keepShips(live, launches)
+		s.keepShips(live, launches, all)
 	}
 }
 
 // keepShips prunes what state holds of a ship past its session: a moored, launching or relaunching ship is not over.
-func (s *Service) keepShips(live map[string]bool, launches int) {
+func (s *Service) keepShips(live map[string]bool, launches int, all bool) {
 	records, err := moor.List(s.Launcher.Home)
 	if err != nil {
 		return
 	}
 	ships := maps.Clone(live)
-	for _, r := range records {
-		ships[r.Session] = true
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.launching > 0 || s.launches != launches {
 		return
 	}
-	for session := range s.waking {
-		ships[session] = true
-	}
-	for session := range s.relaunching {
-		ships[session] = true
-	}
-	for session, at := range s.unseen {
-		if live[session] || time.Since(at) >= listedWithin {
-			delete(s.unseen, session)
-			continue
-		}
-		ships[session] = true
-	}
+	s.addUnlisted(ships, live, records)
 	s.State.KeepShips(ships)
+	if all {
+		// An anchored ship is still listed and polled, so its record stays until its session goes.
+		over := func(b state.BuildRecord) bool { return !s.stillAround(ships, b) }
+		s.State.PruneBuildRecords(over, time.Now())
+	}
 	s.State.DropSettledMessages(ships, s.messageTime().Add(-messageSettledFor))
 }
 
@@ -1115,6 +1133,10 @@ func (s *Service) LaunchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	got, lerr := s.launchOrder(req)
 	if lerr == nil {
 		s.settleHeld(req)
+		// Only now is the launch no longer in flight, so this poll can give the ship its build's PRs.
+		if _, resumes := resumedRun(req); resumes && req.Session == "" {
+			s.RefreshMoored()
+		}
 	}
 	return got, lerr
 }
@@ -1269,7 +1291,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.launches++
 	s.mu.Unlock()
 	defer s.launchDone()
-	at := time.Now().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
+	clock := time.Now
+	if s.launchNow != nil {
+		clock = s.launchNow
+	}
+	at := clock().UTC().Truncate(time.Second) // GitHub's PR times are whole seconds
 	mark := s.State.LaunchedOnMark()
 	got, err := s.Launcher.Launch(req)
 	if err != nil {
@@ -1293,6 +1319,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		if err := s.State.SetCommitmentKey(got.Session, req.CommitmentKey); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its commitment cannot be written, so a restart loses its campaign's auto-merge: %v\n", got.Session, err)
 		}
+		s.recordBuild(got.Session, at, req)
 	}
 	s.launched(req, got, req.Panel)
 	if own && !stack {
@@ -1685,7 +1712,12 @@ func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel s
 		if req.PR != "" {
 			fields["pr"] = req.PR
 		}
-		s.record(outcomes.Record{Ship: got.Session, Event: "woken", Fields: withVia(fields, req.WokenVia)}, nil)
+		var written func(error)
+		if sent := req.BotSent; sent != nil {
+			fields["sent"] = sent
+			written = func(error) { s.dropBotSend(got.Session, *sent) }
+		}
+		s.record(outcomes.Record{Ship: got.Session, Event: "woken", Fields: withVia(fields, req.WokenVia)}, written)
 		s.track(got.Session)
 		return
 	}

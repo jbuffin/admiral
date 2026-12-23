@@ -30,6 +30,9 @@ func (l *Live) Apply(frame []byte) []Item {
 
 func (l *Live) Items() []Item { return append([]Item(nil), l.h.items...) }
 
+// Whole is whether Items begins at the start of the conversation.
+func (l *Live) Whole() bool { return l.h.whole() }
+
 // Approving is whether the server is waiting on an approval, whatever it is for.
 func (l *Live) Approving() bool { return len(l.dec.approvals) > 0 }
 

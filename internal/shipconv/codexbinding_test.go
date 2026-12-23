@@ -113,7 +113,7 @@ func TestAnEarlierDraftingItemsCodexRolloutShowsOnlyWhenItsFirstLineAgrees(t *te
 	t.Parallel()
 	f := newFixture(t)
 	read := func(path string) (int, string) {
-		code, body := f.svc.RecordedConversation("codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", "", "", "")
+		code, body := f.svc.RecordedConversation("s", "codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", "", "", "")
 		return code, string(body)
 	}
 	mine := f.threadRollout(liveThread)
@@ -136,7 +136,7 @@ func TestADraftingItemsCodexConversationIsItsRecordedThreadsAfterTheShipIsGone(t
 	f.writeRollout(mine, codexLine(1, "mine"))
 	f.writeRollout(other, codexLine(1, "another ship's"))
 	read := func(path, dir string) string {
-		_, body := f.svc.RecordedConversation("codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", liveThread, dir, "")
+		_, body := f.svc.RecordedConversation("s", "codex", "work", "1700000000000000000 startup "+path, "'/bin/codex' '--' 'go'", liveThread, dir, "")
 		return string(body)
 	}
 

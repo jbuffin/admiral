@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"sync/atomic"
@@ -297,10 +298,12 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 	s.recordThread(o, conn)
 	live := conversation.NewLive(conversation.Options{}, conn.Thread)
 	live.Apply(conn.Resume)
+	all := live.Items()
+	history := s.markBotMessages(o.session, o.crew, all, judged{items: all, whole: live.Whole()}) // reads records, so before the lock
 	s.mu.Lock()
 	o.live, o.conn = live, conn
 	// A view that was on the rollout, or on another thread, starts over from the server's history.
-	s.sendLocked(o, map[string]any{"items": live.Items(), "reset": true})
+	s.sendLocked(o, map[string]any{"items": history, "reset": true})
 	if w := s.watches[o.key()]; w != nil {
 		w.wasLive = true
 	}
@@ -337,10 +340,19 @@ func (s *Service) serveObserved(ctx context.Context, o *observer, conn *codexliv
 			return true
 		}
 		s.mu.Lock()
-		if items := live.Apply(frame); len(items) > 0 {
-			s.sendLocked(o, map[string]any{"items": items})
+		items := live.Apply(frame)
+		var held []conversation.Item
+		var whole bool
+		if slices.ContainsFunc(items, func(it conversation.Item) bool { return it.Kind == conversation.KindUser }) {
+			held, whole = live.Items(), live.Whole()
 		}
 		s.mu.Unlock()
+		if len(items) > 0 {
+			items = s.markBotMessages(o.session, o.crew, items, judged{items: held, whole: whole}) // reads records, so outside the lock
+			s.mu.Lock()
+			s.sendLocked(o, map[string]any{"items": items})
+			s.mu.Unlock()
+		}
 		s.signal(o, live)
 	}
 }
@@ -396,13 +408,13 @@ func (s *Service) liveUp(k string) bool {
 	return s.liveObserver(k) != nil
 }
 
-func (s *Service) liveItems(k string) ([]conversation.Item, bool) {
+func (s *Service) liveItems(k string) (items []conversation.Item, whole, up bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if o := s.liveObserver(k); o != nil {
-		return o.live.Items(), true
+		return o.live.Items(), o.live.Whole(), true
 	}
-	return nil, false
+	return nil, false, false
 }
 
 func (s *Service) livePending(k string) ([]conversation.Item, bool) {
@@ -420,6 +432,28 @@ func (s *Service) ApprovalPending(session, crew string) bool {
 	defer s.mu.Unlock()
 	o := s.liveObserver(key(session, crew))
 	return o != nil && o.live.Approving()
+}
+
+// CopilotPromptOpen is whether Enter in a Copilot ship's pane could answer a prompt, as its server or its transcript
+// says. A transcript that cannot be read counts as open.
+func (s *Service) CopilotPromptOpen(session string) bool {
+	if r := s.serverOf(session); r != nil && r.PromptOpen() {
+		return true
+	}
+	loc, ok, none := s.locate(session)
+	if !ok || none {
+		return true
+	}
+	f, info, _, err := loc.open(true)
+	if err != nil || f == nil {
+		return true
+	}
+	defer f.Close()
+	r := conversation.NewReader(conversation.Options{Harness: loc.harness})
+	if _, err := r.Refresh(f, info); err != nil {
+		return true
+	}
+	return r.ApprovalPending()
 }
 
 // MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.

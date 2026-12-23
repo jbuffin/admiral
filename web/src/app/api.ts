@@ -155,6 +155,8 @@ export interface FixOffer {
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
 export interface Ship {
+  /** Set while the harness's command sandbox is on. */
+  sandbox?: { platform: string; cause?: 'saved' | 'policy' };
   /** The 32-hex ID of the station the ship runs on. */
   station?: string;
   /** The station whose order the ship works, when that is not the one it runs on. */
@@ -320,6 +322,9 @@ export interface Item {
   durationMs?: number;
   round?: number;
   state?: 'none' | 'gone' | 'unreadable';
+  from?: 'admiralbot';
+  // A wake's first prompt that holds AdmiralBot's words, in the stretches `text` is made of.
+  parts?: { text: string; from?: 'admiralbot' }[];
 }
 export type ConversationState = 'ok' | 'none' | 'unreadable' | 'gone';
 export interface ConversationPage {
@@ -896,7 +901,7 @@ export interface UpdateStatus {
   update_available: boolean;
   checked_at: string | null;
   enabled: boolean;
-  install_method: 'homebrew' | 'script' | 'source';
+  install_method: 'homebrew' | 'script' | 'source' | 'winget';
   upgrade_commands: { label: string; command: string }[];
   restart_note: string;
   executable_path: string;

@@ -49,6 +49,8 @@ type codexThreads interface {
 }
 
 type Service struct {
+	goos string // the station's OS; empty is this process's
+
 	Ships  *ships.Service
 	Config func() *config.Config
 
@@ -101,6 +103,8 @@ type Service struct {
 
 	cands candidates
 
+	botLogs botLogs
+
 	mu      sync.Mutex
 	seen    map[string]string // session -> option value a file was seen for: tells gone from none
 	clients map[*server.Client][]string
@@ -141,6 +145,7 @@ type where struct {
 	configDir    string
 	harness      string // of the ship, or of the boat
 	port         int    // of the pane's --ui-server, zero when it has none
+	sandboxArg   bool   // the launch passed --sandbox
 	pane         string // the ship's own pane, or the boat's
 }
 
@@ -275,6 +280,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 	bound, none := bindRecorded(sh.Harness, raw, startCmd, configDir, codex)
 	row, _ := s.rowOf(sh.Session)
 	w.pane = row.PaneID
+	_, w.sandboxArg = transcriptfs.StartFlag(startCmd, "--sandbox")
 	w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 	return w, true, none
 }
@@ -446,12 +452,12 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 		if moored && len(stitched.Items) == 0 { // nothing to show: the no-conversation state
 			stitched.State = StateNone
 		}
-		stitched.Items = s.shown(session, crew, stitched.Items)
+		stitched.Items = s.shown(session, crew, stitched.Items, judged{older: olderStitched(segs)})
 		writeJSON(w, http.StatusOK, stitched)
 		return
 	}
-	if all, up := s.liveItems(k); up {
-		s.serveLive(w, all, before)
+	if all, whole, up := s.liveItems(k); up {
+		s.serveLive(w, s.markBotMessages(session, crew, all, judged{items: all, whole: whole}), before)
 		return
 	}
 	if none {
@@ -460,15 +466,16 @@ func (s *Service) serveConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	status, v := s.pageOf(k, loc, before, page)
 	if p, ok := v.(Page); ok {
-		p.Items = s.shown(session, crew, p.Items)
+		p.Items = s.shown(session, crew, p.Items, judged{older: olderInFile(loc)})
 		v = p
 	}
 	writeJSON(w, status, v)
 }
 
-// shown is a page's items with what the ship's open handles say about them.
-func (s *Service) shown(session, crew string, items []conversation.Item) []conversation.Item {
-	return s.annotated(session, crew, s.noAnswerChannel(session, crew, items))
+// shown is a page's items with what the ship's open handles say about them. The page is what j judges, unless j holds more.
+func (s *Service) shown(session, crew string, items []conversation.Item, j judged) []conversation.Item {
+	j.items = items
+	return s.markBotMessages(session, crew, s.annotated(session, crew, s.noAnswerChannel(session, crew, items)), j)
 }
 
 // noAnswerChannel flags each pending Copilot form that keys can't answer when the ship holds no handle for its call,
@@ -561,7 +568,7 @@ func beforeOf(q url.Values) (before string, ok bool) {
 // RecordedConversation reads the conversation a ship ended with, through the binding recorded then and the checks a
 // live ship's gets (ADR 0019): an option that fails them gives the no-conversation page. The config dir comes from the
 // fleet's current config, never from the record.
-func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
+func (s *Service) RecordedConversation(ship, harness, fleet, raw, startCmd, thread, dir, query string) (int, []byte) {
 	q, _ := url.ParseQuery(query)
 	before, ok := beforeOf(q)
 	if !ok {
@@ -585,6 +592,10 @@ func (s *Service) RecordedConversation(harness, fleet, raw, startCmd, thread, di
 	}
 	loc.harness = harness
 	status, v := s.pageOf("", loc, before, page)
+	if p, ok := v.(Page); ok {
+		p.Items = s.markBotMessages(ship, "", p.Items, judged{items: p.Items, older: olderInFile(loc)})
+		v = p
+	}
 	return encodePage(status, v)
 }
 
@@ -895,6 +906,8 @@ func (s *Service) poll(w *watch) {
 		wire = server.Annotate(wire, true)
 		wire = append(wire, server.Restated(prefixed(w.round, append(w.reader.Items(), items...)))...)
 	}
+	held := w.reader.Items()
+	wire = s.markBotMessages(w.session, w.crew, wire, judged{items: prefixed(w.round, held), whole: w.reader.Whole()})
 	if len(wire) == 0 && !reset {
 		return
 	}
