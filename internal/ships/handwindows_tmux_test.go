@@ -7,9 +7,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 )
 
 const windowsCommodoreReason = "This Commodore doesn't run on Windows yet"
@@ -69,6 +71,14 @@ func TestAWindowsStationSaysWhenACommodoreShipsCommodoreIsTooOld(t *testing.T) {
 		t.Fatalf("LaunchOrder = %v", lerr)
 	}
 	r.started(t, 2)
+	if err := moor.Write(r.home, moor.Record{Name: "Nelson", Session: "nelson", Fleet: "work", Harness: "claude", Model: "opus",
+		Skill: moor.Skill{Kind: "commodore"}, Checkout: r.checkout, PRs: []string{wakePR}, Resume: "/commodore resume run-7",
+		Round: 1, MooredAt: time.Now().UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	r.s.mooredMu.Lock()
+	r.s.mooredLoaded = false
+	r.s.mooredMu.Unlock()
 	listed := func() map[string]map[string]any {
 		out := map[string]map[string]any{}
 		for _, sh := range r.s.List() {
@@ -84,6 +94,9 @@ func TestAWindowsStationSaysWhenACommodoreShipsCommodoreIsTooOld(t *testing.T) {
 	ships := listed()
 	if got := ships["ledger"]["commodore_reason"]; got != windowsCommodoreReason {
 		t.Errorf("the Commodore ship's commodore_reason = %v, want %q", got, windowsCommodoreReason)
+	}
+	if got := ships["nelson"]["commodore_reason"]; got != windowsCommodoreReason {
+		t.Errorf("the moored Commodore ship's commodore_reason = %v, want %q", got, windowsCommodoreReason)
 	}
 	if v, ok := ships["saltpaw"]["commodore_reason"]; ok {
 		t.Errorf("a ship with no skill carries commodore_reason = %v", v)
