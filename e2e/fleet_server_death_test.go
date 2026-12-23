@@ -2,7 +2,6 @@ package e2e
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -244,7 +243,9 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 		if err != nil {
 			return false, err.Error()
 		}
-		return true, fmt.Sprint(f.Close())
+		// Kept open: macOS can leave Admiral asleep in open if the writer has already closed.
+		t.Cleanup(func() { _ = f.Close() })
+		return true, ""
 	})
 	eventually(t, "Admiral starting a new station server", func() (bool, string) {
 		pid, ok := station()
