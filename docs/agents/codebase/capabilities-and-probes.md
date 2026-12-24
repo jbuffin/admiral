@@ -9,6 +9,7 @@ What each harness claims, the probes that prove it, the autopilot gate, model li
   - A corrupt or unreadable file reads as all `not_checked` with the error returned, and the next write moves it to `capabilities.json.bad`.
   - A capability is `passed` only with a passing result for the last detected version (`Store.Proven`), whatever the table claims.
   - `DetectVersion` runs the harness's `--version` under the fleet's env.
+  - On Windows, `HarnessFailure` words a harness that can't be found or started, for `DetectVersion` and the Codex probes: "not found" only for a missing file, else Windows's refusal (an untrusted mount point by name).
 - `internal/probes` runs the probes that fill that store.
   - A `Probe` is registered for one (harness, capability) pair, so a new probe is a registration in `defaultProbes`.
   - A probe that could not run every command and showed no leak or confinement failure returns `Outcome.Inconclusive`: `Runner.run` stores nothing (a stored pass stays, a version never proven stays not checked) and the report line says `inconclusive: …`; the restricted sandbox run is retried up to twice first, and a run that showed a leak or a confinement failure is never rerun, and it and a time limit still fail; a model that made no tool call is inconclusive too.
