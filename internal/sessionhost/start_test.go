@@ -161,6 +161,78 @@ exec ` + tmux + ` "$@"
 	}
 }
 
+// failedCreate launches "ship" beside a session "other", through a tmux that makes the session, runs then on it and
+// fails the call as tmux did: the error first, the pane id after it.
+func failedCreate(t *testing.T, then func(tmux, sock string) string) (Server, error) {
+	t.Helper()
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" new-session "*) id=$(` + tmux + ` "$@") || exit
+` + then(tmux, `"$(dirname "$0")/tmux.sock"`) + `
+echo "no such pane: =ship:" >&2; echo "$id"; exit 1;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	// Another session keeps the server up and holds pane %0.
+	other := NewServer(needTmux(t), sock)
+	if _, err := other.run(call{args: []string{"new-session", "-d", "-s", "other", "--", "/bin/cat"}}); err != nil {
+		t.Fatal(err)
+	}
+	err := s.StartSession(SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{"/bin/cat"}})
+	if err == nil {
+		t.Fatal("StartSession succeeded, want the create's failure")
+	}
+	if rows, _ := s.SessionRows(); len(rows) != 1 || rows[0][0] != "other" {
+		t.Errorf("sessions = %v, want only the other one", rows)
+	}
+	return s, err
+}
+
+func TestAFailedCreateNamesWhatTmuxSawAndEndsOnlyItsOwnSession(t *testing.T) {
+	_, err := failedCreate(t, func(string, string) string { return "" })
+	for _, want := range []string{"tmux could not create the ship's session:", "no such pane: =ship:", "sessions: other ship", "pane_dead=0", "panes: ship $1 @1 %1 active=1 dead=0 pid="} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+}
+
+func TestAFailedCreateEndsItsSessionWhenTheNameFindsNothing(t *testing.T) {
+	_, err := failedCreate(t, func(tmux, sock string) string {
+		return tmux + ` -S ` + sock + ` rename-session -t "$id" moved`
+	})
+	for _, want := range []string{"sessions: moved other", "not found by name", "panes: moved $1 @1 %1 "} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q lacks %q", err, want)
+		}
+	}
+}
+
+func TestAFailedCreateLeavesTheSessionThatHoldsTheName(t *testing.T) {
+	s, _ := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+exec ` + tmux + ` "$@"
+`
+	})
+	spec := SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}
+	if err := s.StartSession(spec); err != nil {
+		t.Fatal(err)
+	}
+	pid := []string{"display-message", "-p", "-t", "=ship:", "#{pane_id} #{pane_pid}"}
+	before, err := s.run(call{args: pid})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartSession(spec); err == nil || !strings.Contains(err.Error(), "duplicate session") {
+		t.Fatalf("StartSession over a taken name = %v, want tmux's duplicate session", err)
+	}
+	if after, err := s.run(call{args: pid}); err != nil || after != before {
+		t.Errorf("the first session's pane = %q, %v, want %q untouched", after, err, before)
+	}
+}
+
 func TestAFailedStartNamesWhatTmuxSawOfTheSession(t *testing.T) {
 	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
