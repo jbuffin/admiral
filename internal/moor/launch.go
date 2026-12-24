@@ -34,6 +34,7 @@ type LaunchRecord struct {
 	Context      string   `json:"context,omitempty"`
 	Crew         []string `json:"crew,omitempty"`
 	Member       string   `json:"member,omitempty"`
+	MemberArgs   []string `json:"member_args,omitempty"`
 	Drafting     bool     `json:"drafting"`
 	Restricted   bool     `json:"restricted"`
 	Event        bool     `json:"event"`
@@ -55,6 +56,17 @@ type LaunchRecord struct {
 	Unknown []string  `json:"unknown,omitempty"`
 	Ended   bool      `json:"ended"`
 	LostAt  time.Time `json:"lost_at"`
+	// Worktree says the session ran in a worktree of its own.
+	Worktree bool `json:"worktree,omitempty"`
+	// Resuming holds the loss a Resume is undoing until the harness writes its first sign.
+	Resuming time.Time `json:"resuming"`
+	// ResumeStopped says Admiral wrote the needs_you state of a Resume that gave no prompt, so it is not that sign.
+	ResumeStopped bool `json:"resume_stopped,omitempty"`
+	ResumeFailed  bool `json:"resume_failed,omitempty"`
+	// FailedExit is how a Resume's harness exited when it ended before that sign.
+	FailedExit *int `json:"failed_exit,omitempty"`
+	// FailedAt dates that failure's outcome, so a restart finds its line in the right month.
+	FailedAt time.Time `json:"failed_at"`
 }
 
 func launchDir(home string) string { return filepath.Join(home, "launched") }

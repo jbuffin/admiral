@@ -199,7 +199,7 @@ const (
 //	unmoored merged, closed, prs_done, taken_over fires               drops: the ship sailed off
 //	ended with an error (or KILL unexplained)  waits: it can be woken   fires
 //	moored, woken (running)                waits               waits
-//	ended lost                             waits               waits
+//	ended lost, or a failed Resume         waits               waits
 //	stopped                                drops               drops (a stop is not anchoring)
 //	a scout's own stop                     fires               drops: the ship sailed off
 //	dismissed (also unmoored as dismissed) drops               drops
@@ -247,7 +247,7 @@ func apply(cur stance, e rec) stance {
 	switch e.event {
 	case "ended":
 		switch {
-		case e.reason == "lost":
+		case e.reason == "lost", e.reason == "resume_failed":
 			return lost
 		case e.clean:
 			return endedClean

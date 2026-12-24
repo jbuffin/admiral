@@ -85,8 +85,12 @@ type Ship struct {
 	// Routine is the routine:<id> key a routine's ship holds.
 	Routine string `json:"-"`
 	// Commitment is the commitment:<id> key a commitment's ship holds.
-	Commitment string  `json:"-"`
-	Status     string  `json:"status"`
+	Commitment string `json:"-"`
+	Status     string `json:"status"`
+	// Recover is what a lost ship offers: resume, fresh, or nothing but Dismiss.
+	Recover string `json:"recover,omitempty"`
+	// Resuming is set from a Resume until the harness starts its conversation.
+	Resuming   bool    `json:"-"`
 	LostAt     string  `json:"lost_at,omitempty"`
 	ExitCode   *int    `json:"exit_code"`
 	ExitSignal *string `json:"exit_signal"`
@@ -406,6 +410,10 @@ type Service struct {
 	recordsMu sync.Mutex
 	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
 	saveFailed, forgetting map[string]bool
+	// relaunchingLost holds each ship whose Resume is past the point a Dismiss can stop.
+	relaunchingLost sync.Map
+	// missedRollouts holds each lost Codex ship whose rollout the list already looked for and did not find.
+	missedRollouts sync.Map
 	// drops counts, under recordsMu, each removal of a session's record, so a backfill read before one writes nothing.
 	drops map[string]int
 	// keepDue: a launch record has gone, or keep could not finish, so state is still to be pruned.
@@ -599,13 +607,30 @@ func FromSession(sess sessionhost.Session, now time.Time) Ship {
 func (s *Service) List() []Ship {
 	out := []Ship{}
 	live := map[string]bool{}
-	for _, sess := range s.sessions() {
-		live[sess.Name] = true
-		if sess.IsShip() {
-			out = append(out, s.ship(sess))
-		}
+	records := s.launchRecords()
+	byName := map[string]moor.LaunchRecord{}
+	for _, r := range records {
+		byName[r.Session] = r
 	}
-	return append(out, append(s.mooredShips(live), s.lostShips(live)...)...)
+	for _, sess := range s.sessions() {
+		r := byName[sess.Name]
+		if leftover(r, sess) { // listed with the lost ships
+			continue
+		}
+		live[sess.Name] = true
+		if !sess.IsShip() {
+			continue
+		}
+		sh := s.ship(sess)
+		if !r.Resuming.IsZero() {
+			sh.Resuming = true
+			if sess.PaneDead && !s.resumeStarted(context.Background(), sess, r) { // not anchored: the next pass calls it lost
+				sh.Status = StatusUnderway
+			}
+		}
+		out = append(out, sh)
+	}
+	return append(out, append(s.mooredShips(live), s.lostShips(live, records)...)...)
 }
 
 func (s *Service) message() any {
@@ -666,6 +691,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/ships/{session}/dismiss", s.serveDismiss)
 	mux.HandleFunc("POST /api/ships/{session}/unfollow", s.serveUnfollow)
 	mux.HandleFunc("POST /api/ships/{session}/wake", s.serveWake)
+	mux.HandleFunc("POST /api/ships/{session}/resume", s.serveResume)
 	mux.HandleFunc("POST /api/ships/{session}/answer-review", s.serveAnswerReview)
 	mux.HandleFunc("POST /api/ships/{session}/fix", s.serveFix)
 	mux.HandleFunc("POST /api/ships/{session}/next", s.serveNext)
@@ -733,16 +759,17 @@ func (s *Service) Run(ctx context.Context) {
 	select {
 	case <-s.Host.Ready():
 		// A ship that died while Admiral was stopped gets its `ended` first.
+		// Before any pass: a failed Resume it marks logs itself, and would be read here before its line is written.
+		s.repairLost()
 		s.baselineAll()
 		s.observe(ctx)
 		// An exit-0 ship from before a restart is checked at once, not after another sail-off delay.
 		for _, sess := range s.sessions() {
-			if sess.IsShip() && exitedCleanly(sess) {
+			if sess.IsShip() && exitedCleanly(sess) && !s.unresumed(sess) {
 				s.settle(ctx, sess)
 			}
 		}
 		_ = s.Host.Sync(ctx)
-		s.repairLost()
 		s.checkLaunches(ctx)
 		s.keep()
 		seen = s.broadcastSeen()
@@ -824,7 +851,7 @@ func (s *Service) broadcastSeen() string {
 func (s *Service) signature() string {
 	var b strings.Builder
 	for _, sh := range s.List() {
-		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
+		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + ":" + sh.Recover + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
 		if sh.Sandbox != nil {
 			b.WriteString(sh.Sandbox.Platform + ":" + sh.Sandbox.Cause + ";")
 		}
@@ -931,7 +958,7 @@ func (s *Service) sailOff(ctx context.Context, since map[string]time.Time) {
 	now := time.Now()
 	live := map[string]bool{}
 	for _, sess := range s.sessions() {
-		if !sess.IsShip() || !exitedCleanly(sess) {
+		if !sess.IsShip() || !exitedCleanly(sess) || s.unresumed(sess) {
 			continue
 		}
 		live[sess.Name] = true
@@ -1133,8 +1160,8 @@ func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Er
 			return release, &launcher.Error{Status: http.StatusBadRequest, Msg: "no resource named " + strconv.Quote(name)}
 		}
 	}
-	// A proposal launch and an instruction launch are the engineer's own act: like a hand wake they count toward the cap and are never blocked by it. A scout counts, and is never blocked.
-	if req.Autopilot && req.By != "proposal" && !req.OnInstruction && !req.Scout {
+	// A Resume is a ship that already counted. A proposal launch and an instruction launch are the engineer's own act: like a hand wake they count toward the cap and are never blocked by it. A scout counts, and is never blocked.
+	if req.Autopilot && req.By != "proposal" && !req.OnInstruction && !req.Scout && !req.Resume() {
 		// Ships the host lists, ships launched but not listed yet, and launches
 		// still running (a hand launch is not counted twice by much: it errs
 		// towards refusing).
@@ -1165,7 +1192,7 @@ func (s *Service) admit(req launcher.Request) (release func(), lerr *launcher.Er
 
 // needsHost says a launch's refusal rules read the ship list, so an empty one before the host's first read would let a held order start twice.
 func needsHost(req launcher.Request) bool {
-	return req.Round == 0 && (req.Source != "" || len(req.Issues) > 0 || req.ChatOption() != "" || req.RoutineKey != "" || req.CommitmentKey != "")
+	return !req.KeepsOwnClaims() && (req.Source != "" || len(req.Issues) > 0 || req.ChatOption() != "" || req.RoutineKey != "" || req.CommitmentKey != "")
 }
 
 // LaunchOrder serves hand launches and autopilot alike, so the refusal rules
@@ -1192,7 +1219,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	if theirs && req.Order != nil { // only the order's own station reads its stack, so the layers arrive with it
 		layerPRs = slices.Clone(req.Order.Layers[:min(len(req.Order.Layers), maxFreshPerPoll)])
 	}
-	own := req.Source != "" && req.Round == 0 && !theirs
+	own := req.Source != "" && !req.KeepsRecordedOrder() && !theirs
 	stack := req.Stack && own
 	layer, stackTitle := req.OrderID, ""
 	if stack { // the order becomes the GitHub stack's URL before the held-order check, so any layer's launch meets the same hold
@@ -1204,15 +1231,15 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		layerPRs = s.Orders.StackPRs(req.Source, layer)
 	}
 	key := OrderKey{req.Source, req.OrderID}
-	if req.Source == "" && req.Round == 0 { // only a source's order sets a title and URL, so a client's never stand
+	if req.Source == "" && !req.KeepsRecordedOrder() { // only a source's order sets a title and URL, so a client's never stand
 		req.Title, req.URL = "", req.EventURL // EventURL is json:"-", so only the scheduler can set it
 	}
-	if req.Source == "" && req.Round == 0 && !req.Scout {
+	if req.Source == "" && !req.KeepsRecordedOrder() && !req.Scout {
 		req.LaunchPRs = conversation.PRURLsInText(req.Note + "\n" + req.Text)
 		req.LaunchPRs = req.LaunchPRs[:min(len(req.LaunchPRs), maxFreshPerPoll)] // a pasted list must not become a flood of GitHub asks
 	}
 	if len(req.Issues) > 0 {
-		if req.Source == "" && req.Round == 0 {
+		if req.Source == "" && !req.KeepsRecordedOrder() {
 			hosts := []string{github.DefaultHost}
 			if fleet, ok := s.Launcher.Config().Fleet(req.Fleet); ok {
 				hosts = launcher.GitHubHosts(s.Launcher.Config(), fleet)
@@ -1233,7 +1260,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	chat := req.ChatOption()
 	self := "" // a wake's own moored record holds its key and claims
-	if req.Round > 0 {
+	if req.KeepsOwnClaims() {
 		self = cmpName(req.Name, req.Session)
 	}
 	if needsHost(req) && !s.Host.ReadFor(s.fleetKey(req.Fleet)) {
@@ -1275,7 +1302,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	}
 	// Only a launch by hand gets past another station's claim, and a ship's own round is not a new claim.
 	// A stack's layers and the pull requests a freeform launch names are held like an order's own.
-	if byHand := another && !req.Automated(); req.Round == 0 && !byHand {
+	if byHand := another && !req.Automated(); !req.KeepsOwnClaims() && !byHand {
 		var peers map[string]Holder
 		for _, u := range slices.Concat(claimed(req), layerPRs, req.LaunchPRs) {
 			k := groupKeyOf(u)
@@ -1294,7 +1321,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			}
 		}
 	}
-	if chat != "" && req.Round == 0 {
+	if chat != "" && !req.KeepsOwnClaims() {
 		if holder, ok := s.lockChat(chat, "a launch in flight"); !ok {
 			return Ship{}, chatHeld(holder)
 		}
@@ -1305,7 +1332,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			}
 		}
 	}
-	if req.RoutineKey != "" && req.Round == 0 {
+	if req.RoutineKey != "" && !req.KeepsOwnClaims() {
 		if holder, ok := s.lockChat(req.RoutineKey, "a launch in flight"); !ok {
 			return Ship{}, routineHeld(holder)
 		}
@@ -1316,7 +1343,7 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 			}
 		}
 	}
-	if req.CommitmentKey != "" && req.Round == 0 {
+	if req.CommitmentKey != "" && !req.KeepsOwnClaims() {
 		if holder, ok := s.lockChat(req.CommitmentKey, "a launch in flight"); !ok {
 			return Ship{}, commitmentHeld(holder)
 		}
@@ -1348,7 +1375,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 	s.State.SetLastDir(req.Fleet, req.Harness, got.Options["dir"]) // the cleaned path the launch used
 	// Before the writes below: each saves the whole store, so none reaches disk without this record.
 	s.recordLaunch(got.Session, req, mark)
-	s.keepLaunch(req, got, layerPRs)
+	if req.Resume() {
+		s.keepResumed(req, got)
+	} else {
+		s.keepLaunch(req, got, layerPRs)
+	}
 	// Set on every launch, so a reused name inherits nothing.
 	if err := s.State.SetAutoMerge(got.Session, req.AutoMerge); err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: its auto-merge switch cannot be written: %v\n", got.Session, err)
@@ -1715,6 +1746,7 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 		s.endByRequest(w, r, session, "dismissed", "dismissed")
 		return
 	}
+	s.lostResume(session) // before the check below: a failed Resume reads anchored or sailing off until judged
 	if rec, ok := s.lostRecord(session); ok {
 		s.dismissLost(w, r, rec)
 		return
@@ -1732,7 +1764,11 @@ func (s *Service) serveDismiss(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	drafted := s.captureDraftEnd(sess)
-	s.observe(ctx) // the ship's `ended` goes into the log before `dismissed`
+	s.observe(ctx)                            // the ship's `ended` goes into the log before `dismissed`
+	if rec, ok := s.lostRecord(session); ok { // that pass found it was a Resume that had just failed
+		s.dismissLost(w, r, rec)
+		return
+	}
 	s.retryEnded(sess)
 	s.record(outcomes.Record{Ship: session, Event: "dismissed", Fields: withVia(nil, viaOf(r))}, nil)
 	if err := s.killShip(ctx, session, false); err != nil {
@@ -1759,7 +1795,7 @@ func (s *Service) tellEnded(session, crew string) {
 // No other record of a ship comes before `launched`.
 func (s *Service) launched(req launcher.Request, got *launcher.Launched, panel string) {
 	o := got.Options
-	if req.Round > 0 {
+	if req.Round > 0 || req.Resume() {
 		fields := map[string]any{"round": req.Round, "by": req.By, "launched": o["launched"]}
 		if req.PR != "" {
 			fields["pr"] = req.PR

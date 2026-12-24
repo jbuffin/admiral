@@ -458,7 +458,7 @@ A ship whose harness has exited with an error. It stays anchored, still in open 
 _Avoid_: docked, finished, done
 
 **Lost**:
-A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux session or tmux server (only the ships on that Fleet tmux server or the Station tmux server are lost). It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
+A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux session or tmux server (only the ships on that Fleet tmux server or the Station tmux server are lost). A ship whose Resume ended before the harness started its conversation is lost again. It keeps its name and waits in open water until the engineer resumes it under the same name or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
 _Avoid_: crashed, dead, orphaned
 
 **Moored**:

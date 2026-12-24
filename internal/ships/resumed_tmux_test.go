@@ -342,6 +342,50 @@ func TestALostShipKeepsItsFirstLaunchWhileTheLaunchRecordsCannotBeRead(t *testin
 	}
 }
 
+func TestAResumedShipLeavesThePROfAShipWhoseOwnResumeFailed(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	var stuck atomic.Bool
+	stuck.Store(true)
+	t.Cleanup(func() { stuck.Store(false) })
+	r.s.Host = unkillableHost{r.s.Host, &stuck}
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	r.writeTranscript(t, first)
+	r.loseShip(t, first)
+	r.mustResume(t, first.Session)
+	r.started(t, 2)
+	r.anchor(t, first)
+
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+	r.poll()
+	r.wantPRs(t, second, "before a pass has judged the failed Resume")
+
+	r.s.observe(context.Background())
+	if got, ok := r.listed(first.Session); !ok || got.Status != StatusLost {
+		t.Fatalf("%s is listed %v as %q, want lost", first.Session, ok, got.Status)
+	}
+	r.poll()
+	r.wantPRs(t, second, "while the failed Resume's session is still open")
+}
+
+func TestALostShipResumedUnderItsOwnSessionStillInheritsItsBuildsPR(t *testing.T) {
+	t.Parallel()
+	r := newResumeRig(t)
+	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
+	r.opens(t, first, prSeven)
+	second := r.launchAnywayAt(t, r.base.Add(10*time.Minute), resumeRun7, keyIssueA)
+	r.started(t, 2)
+	r.writeTranscript(t, second)
+	r.loseShip(t, second)
+	r.gone(t, first)
+
+	r.mustResume(t, second.Session)
+	r.poll()
+
+	r.wantPRs(t, second, "the lost ship once resumed", prSeven)
+}
+
 func TestAShipOfAnotherBuildInheritsNothing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

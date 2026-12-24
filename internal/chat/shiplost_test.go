@@ -68,3 +68,32 @@ func TestALostScoutDoesNotHoldItsGroupsReport(t *testing.T) {
 	g.wantResults("work", "lost", "sailed_off")
 	g.wantTurns("scout-a+scout-b<-scout-b:sailed_off")
 }
+
+func TestOnlyAResumeThatStartedItsConversationMakesALaterLossNews(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		started bool
+		want    []string
+	}{
+		{"it ended before its conversation started", false, []string{"lost"}},
+		{"it started and was lost again", true, []string{"lost", "lost"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			x := seeded(t)
+			up := ship("calm-otter", "work", ships.StatusUnderway)
+			resuming, lost := up, ship("calm-otter", "work", ships.StatusLost)
+			resuming.Resuming = true
+			woken := ShipRecord{At: t0.Add(3 * time.Minute), Ship: "calm-otter", Event: "woken"}
+			x.observe(time.Minute, []ships.Ship{up})
+			x.observe(2*time.Minute, []ships.Ship{lost}, lostEnd)
+			x.observe(3*time.Minute, []ships.Ship{resuming}, lostEnd, woken)
+			if tc.started {
+				x.observe(4*time.Minute, []ships.Ship{up}, lostEnd, woken)
+			}
+			x.observe(5*time.Minute, []ships.Ship{lost}, lostEnd, woken, ShipRecord{At: t0.Add(5 * time.Minute), Ship: "calm-otter", Event: "ended"})
+			x.wantResults("work", tc.want...)
+		})
+	}
+}

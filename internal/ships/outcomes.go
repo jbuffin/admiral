@@ -192,6 +192,7 @@ func (s *Service) observe(ctx context.Context) {
 	var endings []ending
 	live := map[string]bool{}
 	sessions, lost := s.Host.Snapshot()
+	failed, skip := s.failedResumes(ctx, sessions) // before the lock: a Codex ship's answer is a tmux read
 	s.mu.Lock()
 	for _, sess := range sessions {
 		live[sess.Name] = true
@@ -201,6 +202,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 		tr.seen = true
 		tr.sock = sess.Socket
+		if _, busy := s.relaunchingLost.Load(sess.Name); busy || skip[sess.Name] {
+			continue
+		}
 		at := now
 		if sess.PaneDead && !endedAt(sess).IsZero() {
 			at = endedAt(sess)
@@ -230,6 +234,9 @@ func (s *Service) observe(ctx context.Context) {
 		}
 	}
 	s.mu.Unlock()
+	for _, sess := range failed {
+		s.failResume(ctx, sess)
+	}
 	if s.SeeShips != nil {
 		s.SeeShips(sessions)
 	}

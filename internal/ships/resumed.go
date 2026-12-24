@@ -108,7 +108,8 @@ func (s *Service) addUnlisted(ships, listed map[string]bool, records []moor.Reco
 		ships[r.Session] = true
 	}
 	for _, r := range launched {
-		if !listed[r.Session] { // an anchored ship has a record too, and its session says it is over
+		// An anchored ship has a record too, and its listed session says it is over. A failed Resume's session does not.
+		if !listed[r.Session] || !r.LostAt.IsZero() || !r.Resuming.IsZero() {
 			ships[r.Session] = true
 		}
 	}

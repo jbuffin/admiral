@@ -96,7 +96,7 @@ func unattendedRisk(req launcher.Request) bool {
 	if req.By == "feedback" || req.By == "return" {
 		return true
 	}
-	if req.Round > 0 {
+	if isWake(req) {
 		return req.WokenVia != ""
 	}
 	return req.Via != "" || req.RoutineKey != "" || req.CommitmentKey != "" || req.EventURL != ""
@@ -104,7 +104,7 @@ func unattendedRisk(req launcher.Request) bool {
 
 // heldWhat names the held launch in the item's title.
 func heldWhat(req launcher.Request) string {
-	if req.Round > 0 && req.Name != "" {
+	if isWake(req) && req.Name != "" {
 		return req.Name
 	}
 	if t := launcher.CleanTitle(req.Title); t != "" {
