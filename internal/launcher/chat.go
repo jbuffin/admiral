@@ -210,6 +210,9 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 	for _, k := range chatOwned {
 		unset[k] = true
 	}
+	for _, k := range sessionhost.ClaudeSessionVars {
+		unset[k] = true
+	}
 	for _, k := range chatDropped {
 		unset[k] = true
 		childenv.Delete(env, k)

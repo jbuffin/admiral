@@ -394,13 +394,7 @@ type Host struct {
 }
 
 func New(tmux, sock string) *Host {
-	env := []string{}
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "TMUX=") && !strings.HasPrefix(kv, "TMUX_PANE=") {
-			env = append(env, kv)
-		}
-	}
-	return &Host{reap: reapServer, sock: sock, tmux: tmux, env: env, pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
+	return &Host{reap: reapServer, sock: sock, tmux: tmux, env: clientEnv("TMUX", "TMUX_PANE"), pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
 		subs: map[chan Event]*subscriber{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
