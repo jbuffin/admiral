@@ -176,15 +176,18 @@ func (s *Service) backfillLaunch(ctx context.Context, sess sessionhost.Session, 
 func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 	now := time.Now()
 	sessions, _ := s.Host.Snapshot()
-	recorded := map[string]bool{}
-	for _, r := range s.launchRecords() {
-		recorded[r.Session] = true
+	records := s.launchRecords()
+	s.forgetStartedIDs(sessions)
+	recorded := map[string]int{}
+	for i, r := range records {
+		recorded[r.Session] = i
 	}
 	for _, sess := range sessions {
 		if !sess.IsShip() {
 			continue
 		}
-		if !recorded[sess.Name] {
+		i, ok := recorded[sess.Name]
+		if !ok {
 			s.backfillLaunch(ctx, sess, skip)
 			continue
 		}
@@ -198,6 +201,8 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 		conversation := ""
 		if o["harness"] == "codex" {
 			_, _, conversation, _ = s.conversationBinding(sess, "codex")
+		} else if conversation = s.followedConversation(sess, records[i], records, sessions); conversation != "" {
+			records[i].Conversation = conversation // a later ship in this pass must see it held
 		}
 		s.amendLaunch(sess.Name, func(r *moor.LaunchRecord) {
 			if r.Launched != o["launched"] { // a newer launch's record is on its way

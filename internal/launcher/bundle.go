@@ -151,7 +151,7 @@ func claudeSettings(goos, home string) map[string]any {
 		"SubagentStart":      []any{group("", "SubagentStart")},
 		"SubagentStop":       []any{group("", "SubagentStop")},
 		// Not admiral hook SessionStart: that would rebind the ship's transcript to a source other than launch.
-		// ShipSessionStart only clears the subagent list on a new session.
+		// ShipSessionStart clears the subagent list on a new session and notes the conversation the session is in.
 		"SessionStart": []any{
 			map[string]any{"hooks": []any{claudeHook(goos, home, "ship-note")}},
 			map[string]any{"hooks": []any{claudeHook(goos, home, "hook", "ShipSessionStart")}},

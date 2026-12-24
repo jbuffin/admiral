@@ -271,6 +271,7 @@ type Service struct {
 	unposted   sync.Map               // ids of AdmiralBot's messages the chat doesn't have yet
 	msgSent    map[string][]time.Time // by fleet and session: AdmiralBot's messages of the last hour; under msgMu
 	stalls     map[string]*stall      // by session; only Run touches it
+	startedIDs map[string]startedID   // by session; only Run touches it
 	// delivering holds the ships a message is being typed into; deliverErrs each one's last logged failure.
 	delivering  sync.Map
 	deliverErrs sync.Map

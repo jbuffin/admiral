@@ -4,6 +4,7 @@
 package sessionhost
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -236,7 +237,7 @@ const rawFormat = "#{session_name}" + sep + "#{pane_dead}" + sep + "#{pane_dead_
 	"#{@admiral-launched}" + sep + "#{@admiral-first-launched}" + sep + "#{@admiral-title}" + sep + "#{@admiral-url}" + sep + "#{@admiral-link}" + sep + "#{@admiral-titled}" + sep + "#{@admiral-issues}" + sep + "#{@admiral-panel}" + sep + "#{@admiral-resources}" + sep + "#{@admiral-prs}" + sep + "#{@admiral-reviewing}" + sep + "#{@admiral-launch-prs}" + sep +
 	"#{@admiral-origin-source}" + sep + "#{@admiral-origin-panel}" + sep + "#{@admiral-model}" + sep + "#{@admiral-skill-kind}" + sep + "#{@admiral-round}" + sep + "#{@admiral-via}" + sep + "#{@admiral-chat}" + sep + "#{@admiral-routine}" + sep + "#{@admiral-commitment}" + sep + "#{@admiral-scout}" + sep + "#{@admiral-drafting}" + sep + "#{@admiral-local-only}" + sep + "#{@admiral-branch}" + sep + "#{@admiral-prompt-key}" + sep +
 	"#{@admiral-" + OptEnded + "}" + sep + "#{@admiral-" + OptNeedsCount + "}" + sep +
-	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep + "#{@admiral-" + OptSeenAlive + "}" + sep +
+	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep + "#{@admiral-" + OptSeenAlive + "}" + sep + "#{" + ConversationOption + "}" + sep +
 	CrewNameFormat + sep + "#{pane_id}" + sep + "#{window_id}" + sep + "#{" + ActivityOption + "}" + sep +
 	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}" + sep + "#{" + accessOption + "}" + sep + "#{" + launchArgsOption + "}" + sep + "#{pid}"
 
@@ -269,6 +270,8 @@ const (
 	OptCopilotVersion = "copilot-cli-version"
 	// OptSeenAlive is the last time Admiral saw the ship's pane running (RFC 3339), written at most once a second.
 	OptSeenAlive = "seen-alive"
+	// OptConversation is ConversationOption as a session's Options name it.
+	OptConversation = "conversation"
 )
 
 const fixedFields = 8
@@ -278,7 +281,7 @@ const tailFields = 11
 
 // optionNames are in the order format lists them.
 var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
-	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion, OptSeenAlive}
+	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion, OptSeenAlive, OptConversation}
 
 type Session struct {
 	Name       string
@@ -753,6 +756,9 @@ func parseRows(rows []string, known map[string]bool) (sessions map[string]Sessio
 			s.Options[n] = f[fixedFields+i]
 		}
 		if first, dup := sessions[name]; dup {
+			// The hook sets the conversation on one pane, so a split ship's other panes have none.
+			conversation := cmp.Or(first.Options[OptConversation], s.Options[OptConversation])
+			first.Options[OptConversation], s.Options[OptConversation] = conversation, conversation
 			if !maps.Equal(first.Options, s.Options) {
 				bad[name] = true
 			}
