@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // SandboxRun runs a program and returns its combined output; a non-nil error is a non-zero exit or a failure to start.
@@ -25,6 +27,7 @@ var sandboxCheckTimeout = 10 * time.Second
 // RunHostCommand is the SandboxRun that runs the program on this machine.
 func RunHostCommand(ctx context.Context, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = childenv.Base()
 	// A killed bwrap's child can keep the pipe open; without this Wait blocks past the deadline.
 	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()

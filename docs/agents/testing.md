@@ -90,6 +90,7 @@ A test skips on Windows only through a reason that says what is missing. `intern
 - `NeedPOSIXShell(t)` for a test that runs an `sh` script or a fake written in `sh`. `Write` calls it itself.
 - `NeedFileModes(t)` for a test that takes permission away with mode bits, and `ModeBits()` to leave out just an assertion on them.
 - `SetHome(t, dir)` in place of `t.Setenv("HOME", dir)`: Windows reads `USERPROFILE`, and a test that sets only `HOME` reads the real profile there.
+- `childenvtest.Fresh(t)` and `Check` (`internal/childenv/childenvtest`) to prove a child starts from `childenv.Base()`, and `Scrubs` to prove a scrub ignores case on Windows alone.
 - `Program()` for a program that exists everywhere, and `Abs(path)` for a made-up absolute path, which Windows takes only with a drive.
 
 Git on the runner converts line endings, so `.gitattributes` turns that off for the checkout. A ConPTY opened in a runner has no console window, so what the job proves about terminals does not stand in for a person's Windows Terminal.

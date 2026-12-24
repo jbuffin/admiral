@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -14,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -136,7 +136,7 @@ func (h Harness) Environ() []string { return overlayEnv(h.Env) }
 
 func (f Fleet) Environ() []string { return overlayEnv(f.Env) }
 
-func overlayEnv(own map[string]string) []string { return mergeEnv(runtime.GOOS, os.Environ(), own) }
+func overlayEnv(own map[string]string) []string { return mergeEnv(runtime.GOOS, childenv.Base(), own) }
 
 // dockOrder is the prototype's order, whatever the file's.
 var dockOrder = []string{"claude", "copilot", "codex"}

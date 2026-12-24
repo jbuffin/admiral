@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // The default fleet colors, in order: designs/tokens.json fleet.sequence.
@@ -134,18 +136,18 @@ var identityVars = map[string]struct{ env, dir string }{
 	"copilot": {"COPILOT_HOME", "~/.copilot"},
 }
 
-// IdentityDir takes the harness's variable from env, else from Admiral's own
-// environment, else the default; ~ expands from env's HOME when it has one.
+// IdentityDir takes the harness's variable from env, else from what a child would
+// start with, else the default; ~ expands from env's HOME when it has one.
 func IdentityDir(harness string, env map[string]string) string {
 	v := identityVars[harness]
-	dir, ok := env[v.env]
+	dir, ok := childenv.Get(env, v.env)
 	if !ok || dir == "" {
-		dir = os.Getenv(v.env)
+		dir, _ = childenv.Lookup(childenv.Base(), v.env)
 	}
 	if dir == "" {
 		dir = v.dir
 	}
-	if h := env["HOME"]; h != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
+	if h, _ := childenv.Get(env, "HOME"); h != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
 		// A fleet that sets HOME keeps its default directories there.
 		return filepath.Clean(filepath.Join(h, dir[1:]))
 	}

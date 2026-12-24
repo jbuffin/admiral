@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
@@ -232,6 +233,7 @@ func HasNoDaemon(exe string) bool {
 	defer cancel()
 	var out bytes.Buffer
 	cmd := exec.CommandContext(ctx, exe, "--help")
+	cmd.Env = childenv.Base()
 	cmd.Stdout = &out
 	cmd.WaitDelay = 500 * time.Millisecond
 	if err := cmd.Run(); err != nil {

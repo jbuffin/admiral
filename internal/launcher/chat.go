@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -192,7 +193,47 @@ var chatOwned = []string{"ADMIRAL_SHIP", "ADMIRAL_REPORT", "ADMIRAL_FINDINGS", "
 // fleet's env or Admiral's can set them for ships, and the chat never gets them.
 var chatDropped = []string{"CLAUDE_CODE_AUTO_COMPACT_WINDOW", "DISABLE_AUTO_COMPACT", "DISABLE_COMPACT"}
 
+// keepSet takes back from unset every name env sets, in any spelling.
+func keepSet(unset map[string]bool, env map[string]string) {
+	for k := range unset {
+		if childenv.Has(env, k) {
+			delete(unset, k)
+		}
+	}
+}
+
 var chatVar = regexp.MustCompile(`^ADMIRAL_[A-Za-z0-9_]+$`)
+
+// chatEnv turns a ship's environment into the chat's, and returns the names to unset on its session.
+func chatEnv(env map[string]string, home, fleet, harness, port string) map[string]bool {
+	unset := map[string]bool{}
+	for _, k := range chatOwned {
+		unset[k] = true
+	}
+	for _, k := range chatDropped {
+		unset[k] = true
+		childenv.Delete(env, k)
+	}
+	for k := range env {
+		if childenv.HasPrefix(k, "ADMIRAL_") {
+			unset[k] = true
+			delete(env, k)
+		}
+	}
+	env["ADMIRAL_HOME"] = home
+	// The hooks and the status line know the chat's fleet from here; the model can't pick another.
+	env["ADMIRAL_CHAT_FLEET"] = fleet
+	// The hooks print the brief only on Claude Code, whose context format they speak.
+	env["ADMIRAL_CHAT_HARNESS"] = harness
+	if port != "" {
+		env["ADMIRAL_PORT"] = port
+	}
+	if harness == "codex" {
+		childenv.Set(env, "CODEX_HOME", ChatCodexHome(home, fleet))
+	}
+	keepSet(unset, env)
+	return unset
+}
 
 // The caller has checked that the fleet has no chat session. Unlike a ship's, the session has no
 // remain-on-exit, so it ends with Claude, and none of a ship's variables.
@@ -248,32 +289,7 @@ func (l *Launcher) StartChat(key string) error {
 	// outlived an earlier Admiral, or started from a ship's shell): the chat gets only ADMIRAL_HOME,
 	// its port and its fleet.
 	env := l.shipEnv(dock)
-	unset := map[string]bool{}
-	for _, k := range chatOwned {
-		unset[k] = true
-	}
-	for _, k := range chatDropped {
-		unset[k] = true
-		delete(env, k)
-	}
-	for k := range env {
-		if strings.HasPrefix(k, "ADMIRAL_") {
-			unset[k] = true
-			delete(env, k)
-		}
-	}
-	env["ADMIRAL_HOME"] = home
-	delete(unset, "ADMIRAL_HOME")
-	// The hooks and the status line know the chat's fleet from here; the model can't pick another.
-	env["ADMIRAL_CHAT_FLEET"] = fleet.Key
-	// The hooks print the brief only on Claude Code, whose context format they speak.
-	env["ADMIRAL_CHAT_HARNESS"] = dock.Name
-	if l.Port != "" {
-		env["ADMIRAL_PORT"] = l.Port
-	}
-	for k := range env {
-		delete(unset, k)
-	}
+	unset := chatEnv(env, home, fleet.Key, dock.Name, l.Port)
 
 	session := sessionhost.ChatSession(fleet.Key)
 	// A chat on any server, the station's from before included, is this fleet's chat.
@@ -318,7 +334,6 @@ func (l *Launcher) StartChat(key string) error {
 		if err := prepareCodexChat(home, fleet.Key, nonce, codexAuth); err != nil {
 			return err
 		}
-		env["CODEX_HOME"] = ChatCodexHome(home, fleet.Key)
 		argv = codexChatArgv(exe, codexpane.HasNoDaemon(exe), chat, self, home, fleet.Key, env["ADMIRAL_PORT"])
 	} else if dock.Name == "copilot" {
 		self, serr := os.Executable()
@@ -349,8 +364,7 @@ func (l *Launcher) StartChat(key string) error {
 		}
 		env["COPILOT_HOME"] = ChatCopilotHome(home, fleet.Key)
 		env["COPILOT_PLUGIN_DIR_ONLY"] = "true"
-		delete(unset, "COPILOT_HOME")
-		delete(unset, "COPILOT_PLUGIN_DIR_ONLY")
+		keepSet(unset, env)
 		argv = copilotChatArgv(exe, chat.Model, chat.Effort, sid, home, copilotMCPConfig(self, serverEnv))
 		if paned {
 			argv = append([]string{AdmiralBinary(runtime.GOOS, home), "copilot-pane", "--home", engineerHome, "--"}, argv...)
@@ -377,7 +391,7 @@ func (l *Launcher) StartChat(key string) error {
 		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
 	}
 	for _, name := range globals {
-		_, own := env[name]
+		own := childenv.Has(env, name)
 		switch {
 		case chatVar.MatchString(name) && name != "ADMIRAL_HOME" && name != "ADMIRAL_CHAT_FLEET":
 			unset[name] = true

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 )
@@ -100,7 +101,7 @@ func List(ctx context.Context, h config.Harness, timeout time.Duration) ([]strin
 func scrubbed(env []string) []string {
 	return slices.DeleteFunc(env, func(kv string) bool {
 		k, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(capabilities.ScrubbedEnv, k)
+		return childenv.Listed(capabilities.ScrubbedEnv, k)
 	})
 }
 

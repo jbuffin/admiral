@@ -29,6 +29,7 @@ import (
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/chat"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/cli"
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/commodore"
@@ -330,6 +331,12 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	// Before anything starts a program, so that none of them inherits the session Admiral was started in.
+	restoreEnv, err := childenv.Serve()
+	if err != nil {
+		return err
+	}
+	defer restoreEnv()
 	launcher.SweepRestrictedLinks(dir)
 	ident, err := station.Load(dir, stationLookup())
 	if err != nil {

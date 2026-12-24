@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/neutralgit"
@@ -46,7 +47,7 @@ func SetRestrictedGitConfig(env map[string]string, clone string) {
 func ScrubRestrictedEnv(env map[string]string) []string {
 	var removed []string
 	drop := func(k string) {
-		delete(env, k)
+		childenv.Delete(env, k)
 		removed = append(removed, k)
 	}
 	for _, k := range githubTokenVars {
@@ -56,12 +57,12 @@ func ScrubRestrictedEnv(env map[string]string) []string {
 		drop(k)
 	}
 	for k := range env {
-		if strings.HasPrefix(k, "GIT_CONFIG_KEY_") || strings.HasPrefix(k, "GIT_CONFIG_VALUE_") {
+		if childenv.HasPrefix(k, "GIT_CONFIG_KEY_") || childenv.HasPrefix(k, "GIT_CONFIG_VALUE_") {
 			drop(k)
 		}
 	}
 	for k, v := range RestrictedGitEnv {
-		env[k] = v
+		childenv.Set(env, k, v)
 	}
 	return removed
 }
@@ -467,7 +468,9 @@ func writeEventFile(checkout, text string) error {
 
 // objectDirsOf lists the object directories a shared clone of dir reads through, taken from dir and never from the clone.
 func objectDirsOf(dir string) []string {
-	out, err := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir").Output()
+	cmd := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
+	cmd.Env = childenv.Base()
+	out, err := cmd.Output()
 	if err != nil {
 		return nil
 	}
@@ -541,7 +544,9 @@ func resetClonedGit(checkout string, objectDirs []string, goos string) error {
 
 // ignoreSubmodules stops git from entering a nested repo's git directory, which a ship can plant and which carries its own config.
 func ignoreSubmodules(config string) error {
-	if out, err := exec.Command("git", "config", "--file", config, "diff.ignoreSubmodules", "all").CombinedOutput(); err != nil {
+	cmd := exec.Command("git", "config", "--file", config, "diff.ignoreSubmodules", "all")
+	cmd.Env = childenv.Base()
+	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("git config in the clone: %v: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -552,8 +557,8 @@ func safeGit(dir string, args ...string) (string, error) {
 	pre := []string{"-C", dir, "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all", "-c", "core.hooksPath=/dev/null"}
 	cmd := exec.Command("git", append(pre, args...)...)
 	var env []string
-	for _, kv := range os.Environ() {
-		if !strings.HasPrefix(kv, "GIT_") {
+	for _, kv := range childenv.Base() {
+		if !childenv.HasPrefix(kv, "GIT_") {
 			env = append(env, kv)
 		}
 	}

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -61,7 +62,7 @@ func ArgsContextFor(admiralHome string, all []config.Fleet, fleet config.Fleet, 
 			if ctx.DockEnv == nil {
 				ctx.DockEnv = map[string]string{}
 			}
-			ctx.DockEnv[v.env] = config.IdentityDir(harness, dock.Env)
+			childenv.Set(ctx.DockEnv, v.env, config.IdentityDir(harness, dock.Env))
 		}
 	}
 	return ctx
