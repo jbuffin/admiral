@@ -1,6 +1,6 @@
 # 31. Remote access goes through `tailscale serve`, and a proxied request is remote
 
-Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node), and on 2026-12-03 for Windows (loopback by default, and a second look at Tailscale after startup)
+Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node), and on 2026-12-03 for Windows (loopback by default, and a second look at Tailscale after startup), and on 2026-12-23 (a failed move to loopback keeps the LAN and warns)
 
 ## Context
 
@@ -37,3 +37,7 @@ Amended 2026-12-03 ([Windows port spec](https://github.com/jbuffin/admiral/issue
 - **Programs the server runs itself** (`tailscale`, `gh` and the like, not its children's) are looked up on Windows on the fresh registry `PATH`, then in known install folders, so a Tailscale installed while Admiral runs works without a restart.
 - **A second look at Tailscale, on both platforms.** If the startup check doesn't see Tailscale running, Admiral checks again on a backoff for the first couple of minutes and updates the startup warning and Settings. A Funnel found on a later check shows as a failing check and doesn't stop Admiral; only the first check can refuse to start.
 - **The running check on Windows** says: "Tailscale isn't running: open the Tailscale app, or turn on Run Unattended in Tailscale so remote access survives quitting it." There is no Run Unattended check.
+
+Amended 2026-12-23:
+
+- **A failed move to loopback keeps LAN access and warns.** When turning the mode on can't bind loopback, for example because another app holds the port, Admiral keeps the LAN listener and its open connections, so nobody is locked out; sign-in still applies. Settings then says that Tailscale mode didn't fully turn on, that devices on the local network can still reach Admiral, why, and how to fix it: free the port, then turn the mode off and on again. The warning goes once a later move succeeds or the mode is turned off. Closing the LAN listener anyway was rejected, since it could leave Admiral with no address at all.

@@ -1283,6 +1283,8 @@ export interface RemoteView {
   serveOff: string;
   /** True when --listen fixed Admiral's address, so the mode doesn't move it. */
   listenExplicit: boolean;
+  /** True while the mode is on but Admiral still listens on the local network: the move is under way, or failed when `checks` has a failed `listen`. */
+  lanOpen: boolean;
   checks: RemoteCheck[];
 }
 export const fetchRemote = () => call<RemoteView>('GET', '/remote');
