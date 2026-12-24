@@ -77,6 +77,29 @@ A unit test that needs tmux or macOS skips under `go test -short`, the way `need
 
 Keep the `@critical` set to the flows Admiral cannot ship broken: they are what runs on macOS, whose runner's virtual GPU resets under WebKit, so the full browser matrix flakes there (#94).
 
+#### The macOS checks
+
+A push starts every check except `macos-test` and `macos-e2e`. Those two start when a label is added to the pull request, and they must pass on its head commit before it merges. Whoever finishes the PR starts them: a ship does it before it reports done, since Admiral doesn't wake a ship for them and its prompts name only `gh pr checks --watch`.
+
+Start them once the work is finished and reviewed, every other check is green on the head commit and the PR has no merge conflict:
+
+```sh
+gh pr edit <number> --remove-label run-macos
+gh pr edit <number> --add-label run-macos
+```
+
+Run both, in that order, as two commands: adding a label the PR already has starts nothing, and one `gh pr edit` with both flags sends the two changes at once.
+
+Then wait until `macos-test` and `macos-e2e` both show on the head commit and pass, and apply the ready rule above. `gh pr checks --watch` alone isn't enough, because it doesn't list a check that never started. Until the two run, GitHub holds the PR as `BLOCKED` though every listed check is green (Admiral shows it held), so on a `BLOCKED` PR look for them on the head commit first.
+
+- A new head commit has no macOS checks: after a push, an update from main or GitHub rebasing a stack, start them again.
+- A macOS check that fails is a red check: fix its cause, push, and start the run again. Labeling a new head is its first run; labeling the same head again after a failure is a rerun.
+- A pass counts for seven days. After that, start the run again.
+- Any label added to the PR starts a run, which makes the two checks pending until it finishes.
+- If the label starts no run, the PR has a merge conflict or its merge commit predates the label trigger: update the branch from main, push, and run both commands again.
+- In a GitHub stack every layer needs its own run: start them when the whole stack is finished, and merge it whole. In a chain of PRs that isn't a GitHub stack, only the PR that targets main needs one.
+- A PR whose base and own branch both lack the label trigger still runs macOS on each push and ignores the label.
+
 ### Running the tests on a Mac
 
 - Run one Playwright suite at a time on a machine. Several runs at once (each with its own WebKit workers and trace screenshots) can exhaust WindowServer's IOSurfaces and crash it, which logs you out. Local runs use 3 workers and no trace screenshots (`web/playwright.config.ts`); CI keeps the defaults.
