@@ -187,6 +187,9 @@ func (s *Service) MovedOn(session, id string) (moved, launching bool) {
 		return false, false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return false, false
+	}
 	var a struct {
 		Expired bool `json:"expired"`
 	}

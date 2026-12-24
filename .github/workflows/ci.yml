@@ -2,7 +2,7 @@ name: CI
 
 # The Ubuntu and Windows halves of a pull request's gate: make check (build,
 # lint, and the unit tests that need neither tmux nor macOS), every Playwright
-# journey, and the Windows build with the fsguard tests. linux.yml runs every
+# journey, and the Windows build with a few Windows tests. linux.yml runs every
 # unit test and the Go e2e on Linux with tmux, and macos.yml everything that
 # needs macOS. See AGENTS.md.
 on:
@@ -44,6 +44,9 @@ jobs:
       - run: go test -count=1 -v ./internal/elevation/
       - run: go test -count=1 -v -run Elevated ./cmd/admiral/
       - run: go test -count=1 -v ./internal/fsguard/
+      - run: go test -count=1 -v -run '^TestOnlyAConsoleIsATerminal$' ./internal/cli/
+      # The FIFO tests must report SKIP here.
+      - run: go test -count=1 -v -run '^(TestDetectVersionTimeoutKillsDescendants|TestAFileThatIsASymlinkOrAPipeIsNotKeptAndKeepReturns|TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff|TestAnUnsafeRefIsNotReadAndTheNextValidOneIs)$/FIFO' ./internal/capabilities/ ./internal/findings/ ./internal/ships/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
       - run: go test -count=1 -v ./packaging/
 

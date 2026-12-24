@@ -3,6 +3,7 @@ package capabilities
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -85,7 +86,9 @@ func TestDetectVersionTimeoutIsAnError(t *testing.T) {
 
 func TestDetectVersionTimeoutKillsDescendants(t *testing.T) {
 	fifo := filepath.Join(t.TempDir(), "child.pid")
-	if err := mkfifo(fifo, 0o600); err != nil {
+	if err := mkfifo(fifo, 0o600); errors.Is(err, errors.ErrUnsupported) {
+		t.Skip("no fifo here:", err)
+	} else if err != nil {
 		t.Fatal(err)
 	}
 	// The script and its child both hold fd 3, so the FIFO reaches EOF only once both are dead.

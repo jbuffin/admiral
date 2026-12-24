@@ -18,5 +18,14 @@ func Dir(t testing.TB, prefix string) string {
 	return dir
 }
 
+// Leash and Reap do nothing here: they exist so tests that run tmux elsewhere still compile.
+type Leash struct{}
+
+func NewLeash(string) (*Leash, error) { return &Leash{}, nil }
+
+func (*Leash) Release() {}
+
+func Reap(string) []string { return nil }
+
 // Hold does nothing on this platform.
 func Hold(dir string, pid int, argv0 string) error { return nil }

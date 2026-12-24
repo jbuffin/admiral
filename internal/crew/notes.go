@@ -81,6 +81,11 @@ func readNoteFile(path, rel string) ([]string, *memoryProblem) {
 	var raw []byte
 	if err == nil {
 		defer f.Close()
+		if info, err = f.Stat(); err == nil && !info.Mode().IsRegular() {
+			return nil, &memoryProblem{"memory-unreadable", rel + " is not a regular file, skipped"}
+		}
+	}
+	if err == nil {
 		raw, err = io.ReadAll(io.LimitReader(f, maxBytes+1))
 	}
 	if err != nil {

@@ -73,6 +73,13 @@ func readRegular(path string) (raw []byte, found bool, err error) {
 		return nil, false, err
 	}
 	defer f.Close()
+	// The path can be swapped after the Lstat, so the opened file is checked too.
+	if fi, err = f.Stat(); err != nil {
+		return nil, false, err
+	}
+	if !fi.Mode().IsRegular() {
+		return nil, false, errUnreadable
+	}
 	raw, err = io.ReadAll(io.LimitReader(f, maxFile+1))
 	if err != nil {
 		return nil, false, err

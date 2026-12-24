@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 	"unicode"
 
@@ -252,7 +253,7 @@ func shipContext() string {
 	if path == "" || report == "" || path != strings.TrimSuffix(report, ".json")+".context.md" {
 		return ""
 	}
-	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY, 0)
+	f, err := fsguard.OpenNoFollow(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return ""
 	}

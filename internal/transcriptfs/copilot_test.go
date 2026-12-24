@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/transcriptfs"
@@ -139,7 +138,9 @@ func TestCopilotRefusals(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Mkfifo(p, 0o600); err != nil {
+		if err := mkfifo(p, 0o600); errors.Is(err, errors.ErrUnsupported) {
+			t.Skip("no fifo here:", err)
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := transcriptfs.OpenFor("copilot", home, p); !errors.Is(err, transcriptfs.ErrRefused) {
