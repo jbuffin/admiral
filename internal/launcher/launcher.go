@@ -523,7 +523,7 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)
+		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", req.Harness, dock.Executable, fleet.Name, dock.Refusal())
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {
@@ -547,11 +547,7 @@ func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
 	if err != nil && !errors.Is(err, codexpane.ErrNoLocalAppData) {
 		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
 	}
-	name := "admiral"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	wrapper := []string{filepath.Join(l.Home, "bin", name), "codex-pane", "--socket", sock, "--"}
+	wrapper := []string{AdmiralBinary(runtime.GOOS, l.Home), "codex-pane", "--socket", sock, "--"}
 	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
 }
 

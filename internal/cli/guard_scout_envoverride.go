@@ -151,7 +151,7 @@ func envOverrideInWords(words []string, depth int) string {
 			if r := scoutEnvOverrideRule(strings.Join(rest, " "), depth+1); r != "" {
 				return r
 			}
-		case name == "admiral":
+		case isAdmiral(name):
 			if crewWithShip(rest) {
 				return ruleScoutCrewShip
 			}

@@ -23,7 +23,7 @@ func DetectVersion(ctx context.Context, fleet config.Fleet, harness string, time
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return "", fmt.Errorf("%s not found", harness)
+		return "", fmt.Errorf("%s not found%s", harness, h.Refusal())
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()

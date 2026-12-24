@@ -52,3 +52,7 @@ Fleet-owned sources and the startup migration, fleet fields over HTTP, a fleet's
   - A preset change is judged on the `preset` in the file being edited and drops stored Limits but `quiet_hours`.
   - `Manager.SetRepoLookup` (wired in `main.go` from `repofinder`) checks only the `repo_allowlist` entries sent in a save that the fleet does not already store, after the unknown-fleet 404.
   - `internal/standing` is pure (effective action, rates, quiet hours, allowlists, skips, write-deny, `Loosens`, `Sentences`) and nothing calls its enforcement yet.
+- Harness lookup (`internal/config/lookup.go`), shared by a fleet's `executable` and by setup's detection (`config.FindIn`).
+  - `lookHarness` takes `goos`, so a Mac test checks the Windows rules.
+  - Windows tries `childproc.WindowsNames` (the path itself when it ends in `.com`, `.exe`, `.bat` or `.cmd`, else the extensions `PATHEXT` allows) and never picks a `.cmd` or `.bat`, which `cmd.exe` would read Admiral's arguments from again. `github.FindGh` refuses them too; `childproc.Executable` still accepts them for the other programs Admiral runs.
+  - `Harness.Resolve` says whether it was found; `ResolveError` and `Refusal` say why not.

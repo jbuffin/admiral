@@ -245,12 +245,15 @@ func engineerStatusline(env statuslineEnv) string {
 	return ""
 }
 
+// isAdmiral takes both names, since a Git Bash line carries the extension.
+func isAdmiral(name string) bool { return name == "admiral" || name == "admiral.exe" }
+
 func runsAdmiralStatusline(command string) bool {
 	f := strings.Fields(command)
 	for len(f) > 0 && (f[0] == "exec" || strings.Contains(f[0], "=")) {
 		f = f[1:]
 	}
-	return len(f) >= 2 && filepath.Base(f[0]) == "admiral" && f[1] == "statusline"
+	return len(f) >= 2 && isAdmiral(filepath.Base(f[0])) && f[1] == "statusline"
 }
 
 // The line runs in its own process group so a timeout, or Claude canceling the wrapper,

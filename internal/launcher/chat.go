@@ -210,7 +210,7 @@ func (l *Launcher) StartChat(key string) error {
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s", dock.Name, dock.Executable, fleet.Name)
+		return refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", dock.Name, dock.Executable, fleet.Name, dock.Refusal())
 	}
 	codexAuth := ""
 	if dock.Name == "codex" {
@@ -350,7 +350,7 @@ func (l *Launcher) StartChat(key string) error {
 		delete(unset, "COPILOT_PLUGIN_DIR_ONLY")
 		argv = copilotChatArgv(exe, chat.Model, chat.Effort, sid, home, copilotMCPConfig(self, serverEnv))
 		if paned {
-			argv = append([]string{filepath.Join(home, "bin", "admiral"), "copilot-pane", "--home", engineerHome, "--"}, argv...)
+			argv = append([]string{AdmiralBinary(runtime.GOOS, home), "copilot-pane", "--home", engineerHome, "--"}, argv...)
 		}
 	} else if err := l.writeChatMCP(home, fleet.Key, nonce, env); err != nil {
 		return err

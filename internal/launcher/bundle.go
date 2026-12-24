@@ -8,8 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // The hook bundle is rewritten at every start and shared by all fleets.
@@ -215,21 +213,6 @@ const codexUpdateKey = "check_for_update_on_startup"
 // Trust for this run only. The path sits in the value because Codex splits a -c key on every dot.
 func codexTrustFlags(dir string) []string {
 	return []string{"-c", "projects={" + strconv.Quote(dir) + `={trust_level="trusted"}}`}
-}
-
-// The link is replaced at every start, so it follows a rebuilt or moved binary.
-func LinkBinary(dir, exe string) error {
-	bin := filepath.Join(dir, "bin")
-	if err := os.MkdirAll(bin, 0o700); err != nil {
-		return err
-	}
-	link := filepath.Join(bin, "admiral")
-	tmp := link + ".new"
-	_ = os.Remove(tmp)
-	if err := os.Symlink(exe, tmp); err != nil {
-		return err
-	}
-	return savefile.Rename(tmp, link, nil)
 }
 
 func WriteBundle(dir string) error {
