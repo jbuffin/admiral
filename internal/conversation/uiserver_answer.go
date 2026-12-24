@@ -207,7 +207,15 @@ func (r *ServerReader) Handle(toolCallID string) (AnswerHandle, bool) {
 
 // handleOf is Handle with r.mu held.
 func (r *ServerReader) handleOf(toolCallID string) (AnswerHandle, bool) {
-	h, ok := r.handles[r.handleCalls[toolCallID]]
+	return r.handle(r.handleCalls[toolCallID])
+}
+
+// handle hides the prompts of a server nobody can judge; they are still tracked, as open ones hold keys back. r.mu is held.
+func (r *ServerReader) handle(requestID string) (AnswerHandle, bool) {
+	if r.unjudged {
+		return AnswerHandle{}, false
+	}
+	h, ok := r.handles[requestID]
 	return h, ok
 }
 
@@ -215,6 +223,9 @@ func (r *ServerReader) handleOf(toolCallID string) (AnswerHandle, bool) {
 func (r *ServerReader) FormCalls() string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.unjudged {
+		return ""
+	}
 	var calls []string
 	for _, h := range r.handles {
 		if h.Kind == HandleElicitation {
@@ -228,8 +239,7 @@ func (r *ServerReader) FormCalls() string {
 func (r *ServerReader) HandleByRequest(requestID string) (AnswerHandle, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	h, ok := r.handles[requestID]
-	return h, ok
+	return r.handle(requestID)
 }
 
 // Ended is how a tool call's prompt closed.
@@ -320,7 +330,7 @@ func (r *ServerReader) promptEvent(typ string, raw json.RawMessage) {
 		}
 	}
 	r.openHandle(kind, d)
-	if kind == HandlePermission {
+	if kind == HandlePermission && !r.unjudged {
 		if len(r.asked) >= maxPending {
 			r.asked = nil
 		}
@@ -358,7 +368,7 @@ func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
 	}
 	if h, ok := r.handles[d.RequestID]; ok {
 		// Only a prompt that was open can have been answered in the terminal: a completion for one never seen settles nothing here.
-		if kind == HandlePermission {
+		if kind == HandlePermission && !r.unjudged {
 			if len(r.closed) >= maxPending {
 				r.closed = nil
 			}
