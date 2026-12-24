@@ -2731,3 +2731,57 @@ test('Claude launches never open the sheet or read the risk lists', async () => 
   expect(riskReads).toBe(0);
   expect(screen.queryByRole('dialog', { name: /Accept/ })).toBeNull();
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+const cannotRun = withState('claude', { found: true, name: 'commodore', state: 'outdated', installed: '3.9.0', minimum: '3.10.0', reason: NO_WINDOWS });
+
+test("a Commodore this station can't run is disabled with the reason: the dialog starts on no skill, and Update is still offered", async () => {
+  serve({ skills: () => json(cannotRun), uses: [used('tdd', 5)] });
+  open();
+  await ready();
+
+  await waitFor(() => expect(box().value).toBe('Just launch'));
+  expect(updateButton()).toBeTruthy();
+  expect(updateButton()!.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(box());
+  expect(option(/^Commodore/).getAttribute('aria-disabled')).toBe('true');
+  expect(option(/^Commodore/).textContent).toContain(NO_WINDOWS);
+});
+
+test("a campaign child that resolves to Commodore keeps the pick, says why it can't run and doesn't launch", async () => {
+  serve({ skills: () => json(cannotRun) });
+  render(<LaunchForm fleet={fleet} campaign={{ ...child, skill: { kind: 'commodore', name: 'commodore', args: '' } }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await ready();
+
+  await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
+  expect(box().value).toBe('Commodore');
+  expect(launch().disabled).toBe(true);
+});
+
+test("a campaign stack launch of a Commodore child says why it can't run and doesn't launch", async () => {
+  serve({ skills: () => json(cannotRun) });
+  const stack = (skill: string, kind: 'commodore' | 'skill') => render(<LaunchForm fleet={fleet} campaign={{ ...child, issues: [child.url, ISSUE], skill: { kind, name: skill, args: '' } }} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  const first = stack('commodore', 'commodore');
+  await waitFor(() => expect(checkout().value).not.toBe(''));
+  await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
+  expect(launch().disabled).toBe(true);
+  first.unmount();
+
+  vi.mocked(fetch).mockClear();
+  stack('tdd', 'skill');
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([p]) => String(p).includes('/skills'))).toBe(true));
+  await settled();
+  expect(launch().disabled).toBe(false);
+  expect(dialogText()).not.toContain(NO_WINDOWS);
+});
+
+test("typing Commodore's own skill name where it can't run says why and doesn't launch", async () => {
+  serve({ skills: () => json({ ...cannotRun, skills: [...cannotRun.skills, { name: 'jasonbuffin:commodore', description: '' }] }) });
+  open();
+  await ready();
+  await waitFor(() => expect(updateButton()).toBeTruthy());
+
+  type('jasonbuffin:commodore');
+  await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
+  expect(launch().disabled).toBe(true);
+});

@@ -51,7 +51,7 @@ func (r *resumeRig) mine(url, stateName string, after time.Duration) {
 	r.gh.set(url, moor.Status{State: stateName, Author: viewer, Viewer: viewer, CreatedAt: r.base.Add(after)})
 }
 
-func commodore(text string, issues ...string) func(*launcher.Request) {
+func viaCommodore(text string, issues ...string) func(*launcher.Request) {
 	return func(q *launcher.Request) {
 		q.Skill, q.Prompt, q.Text, q.Issues = launcher.Skill{Kind: "commodore"}, "", text, issues
 	}
@@ -59,7 +59,7 @@ func commodore(text string, issues ...string) func(*launcher.Request) {
 
 func (r *resumeRig) launch(t *testing.T, text string, issues ...string) Ship {
 	t.Helper()
-	return r.mustLaunch(t, commodore(text, issues...))
+	return r.mustLaunch(t, viaCommodore(text, issues...))
 }
 
 // launchAt launches a ship as if at the given time, by the server's clock and the ship's own option.
@@ -165,7 +165,7 @@ func TestAResumedShipShowsThePRAnEarlierShipLeftOpen(t *testing.T) {
 			c.end(r, t, first)
 
 			second := r.mustLaunch(t, func(q *launcher.Request) {
-				commodore(resumeRun7, keyIssueA)(q)
+				viaCommodore(resumeRun7, keyIssueA)(q)
 				q.Anyway = c.anyway
 			})
 			r.poll()
@@ -249,11 +249,11 @@ func TestAShipOfAnotherBuildInheritsNothing(t *testing.T) {
 		other                 func(*launcher.Request)
 		resumesTheFirstShipAs string
 	}{
-		{"the same issues without a resume", "build the issues", commodore("build the issues", keyIssueA), resumeRun7},
-		{"a resume of another run", resumeRun7, commodore("resume run-8", keyIssueA), resumeRun7},
-		{"a resume with other issues and no run in common", "build the issues", commodore(resumeRun7, keyIssueB), resumeRun7},
+		{"the same issues without a resume", "build the issues", viaCommodore("build the issues", keyIssueA), resumeRun7},
+		{"a resume of another run", resumeRun7, viaCommodore("resume run-8", keyIssueA), resumeRun7},
+		{"a resume with other issues and no run in common", "build the issues", viaCommodore(resumeRun7, keyIssueB), resumeRun7},
 		{"another fleet", resumeRun7, func(q *launcher.Request) {
-			commodore(resumeRun7, keyIssueA)(q)
+			viaCommodore(resumeRun7, keyIssueA)(q)
 			q.Fleet = "home"
 		}, resumeRun7},
 	} {
@@ -424,7 +424,7 @@ func TestAResumedShipTakesAPRItPrintedBeforeTheEarlierShipEnded(t *testing.T) {
 	r.opens(t, first, prSeven)
 
 	second := r.mustLaunch(t, func(q *launcher.Request) {
-		commodore(resumeRun7, keyIssueA)(q)
+		viaCommodore(resumeRun7, keyIssueA)(q)
 		q.Anyway = true
 	})
 	r.candidates[second.Session] = []string{prSeven}
@@ -459,7 +459,7 @@ func (r *resumeRig) launchAnywayAt(t *testing.T, at time.Time, text string, issu
 	t.Helper()
 	r.s.launchNow = func() time.Time { return at }
 	sh := r.mustLaunch(t, func(q *launcher.Request) {
-		commodore(text, issues...)(q)
+		viaCommodore(text, issues...)(q)
 		q.Anyway = true
 	})
 	r.s.launchNow = nil

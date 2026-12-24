@@ -166,7 +166,7 @@ func TestStateOfAFoundCommodore(t *testing.T) {
 		{"a loose skill", skillindex.Commodore{Name: "commodore", Dir: "/x/commodore"}, true, "unknown-version", ""},
 		{"a plugin with no manifest version", plugin(""), true, "unknown-version", ""},
 	} {
-		got := commodore.StateOf(c.found, c.detected, "")
+		got := commodore.StateOf(c.found, c.detected, "", "darwin")
 		if got.State != c.want || got.Installed != c.installed {
 			t.Errorf("%s: state %q installed %q, want %q %q", c.name, got.State, got.Installed, c.want, c.installed)
 		}
@@ -201,7 +201,7 @@ func TestStateOfAPluginAgainstTheLatestVersion(t *testing.T) {
 		{"a plugin with no version", plugin(""), "3.8.1", "unknown-version"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			got := commodore.StateOf(c.found, true, c.latest)
+			got := commodore.StateOf(c.found, true, c.latest, "darwin")
 			if got.State != c.want {
 				t.Fatalf("state = %q, want %q", got.State, c.want)
 			}
@@ -210,7 +210,7 @@ func TestStateOfAPluginAgainstTheLatestVersion(t *testing.T) {
 			}
 		})
 	}
-	if got := commodore.StateOf(skillindex.Commodore{}, false, "3.8.1"); got.State != "missing" {
+	if got := commodore.StateOf(skillindex.Commodore{}, false, "3.8.1", "darwin"); got.State != "missing" {
 		t.Errorf("nothing detected = %q, want missing", got.State)
 	}
 }
@@ -222,13 +222,13 @@ func TestStateJSONNamesVersionsOnlyWhenOutdated(t *testing.T) {
 		_ = json.Unmarshal(b, &m)
 		return m
 	}
-	if got, want := fields(commodore.StateOf(skillindex.Commodore{Name: "j:commodore", Plugin: "j@m", Version: "3.1.0"}, true, "")),
+	if got, want := fields(commodore.StateOf(skillindex.Commodore{Name: "j:commodore", Plugin: "j@m", Version: "3.1.0"}, true, "", "darwin")),
 		(map[string]any{"state": "outdated", "installed": "3.1.0", "minimum": "3.5.0"}); !reflect.DeepEqual(got, want) {
 		t.Errorf("outdated = %v, want %v", got, want)
 	}
 	for name, s := range map[string]commodore.State{
-		"missing":         commodore.StateOf(skillindex.Commodore{}, false, ""),
-		"unknown-version": commodore.StateOf(skillindex.Commodore{Name: "commodore"}, true, ""),
+		"missing":         commodore.StateOf(skillindex.Commodore{}, false, "", "darwin"),
+		"unknown-version": commodore.StateOf(skillindex.Commodore{Name: "commodore"}, true, "", "darwin"),
 	} {
 		if got, want := fields(s), (map[string]any{"state": name}); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s = %v, want %v", name, got, want)
@@ -364,8 +364,8 @@ func TestUpdateUsesTheNameTheDockGaveTheMarketplace(t *testing.T) {
 			r.installPluginFrom("skills", "3.8.0")
 			r.env["FAKE_MARKETPLACE_VERSION"] = "3.8.1"
 			r.mustDetect("3.8.0")
-			if c, ok := r.detected(); commodore.StateOf(c, ok, "3.8.1").State != "update-available" || commodore.Version(r.dock()) != "3.8.0" {
-				t.Errorf("state %+v, version %q, want 3.8.0 with an update available", commodore.StateOf(c, ok, "3.8.1"), commodore.Version(r.dock()))
+			if c, ok := r.detected(); commodore.StateOf(c, ok, "3.8.1", "darwin").State != "update-available" || commodore.Version(r.dock()) != "3.8.0" {
+				t.Errorf("state %+v, version %q, want 3.8.0 with an update available", commodore.StateOf(c, ok, "3.8.1", "darwin"), commodore.Version(r.dock()))
 			}
 			byHand := commodore.ByHand(r.dock(), commodore.Update)
 			in := identityVar[harness] + "='" + r.identity + "' " + harness + " "

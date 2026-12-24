@@ -68,7 +68,7 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 		}
 	}
 	plugin := func(root string) {
-		put(filepath.Join(root, ".claude-plugin", "plugin.json"), `{"name":"jasonbuffin","version":"3.5.0","skills":["./skills/engineering/"]}`)
+		put(filepath.Join(root, ".claude-plugin", "plugin.json"), `{"name":"jasonbuffin","version":"3.10.0","skills":["./skills/engineering/"]}`)
 		put(filepath.Join(root, "skills", "engineering", "commodore", "SKILL.md"), "---\nname: commodore\n---\n")
 	}
 	for _, c := range []struct {
@@ -76,7 +76,7 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 		install              func(id string)
 	}{
 		{"codex", "CODEX_HOME", "$", func(id string) {
-			plugin(filepath.Join(id, "plugins", "cache", "jbuffinskills", "jasonbuffin", "3.5.0"))
+			plugin(filepath.Join(id, "plugins", "cache", "jbuffinskills", "jasonbuffin", "3.10.0"))
 			put(filepath.Join(id, "config.toml"), "[plugins.\"jasonbuffin@jbuffinskills\"]\nenabled = true\n")
 		}},
 		{"copilot", "COPILOT_HOME", "/", func(id string) {
@@ -87,7 +87,7 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 				t.Fatal(err)
 			}
 			put(filepath.Join(id, "config.json"), "// User settings belong in settings.json.\n// This file is managed automatically.\n"+
-				`{"installedPlugins":[{"name":"jasonbuffin","marketplace":"jbuffinskills","version":"3.5.0","cache_path":`+string(quoted)+`,"enabled":true}]}`)
+				`{"installedPlugins":[{"name":"jasonbuffin","marketplace":"jbuffinskills","version":"3.10.0","cache_path":`+string(quoted)+`,"enabled":true}]}`)
 		}},
 	} {
 		t.Run(c.harness, func(t *testing.T) {

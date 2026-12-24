@@ -54,6 +54,7 @@ export interface CrewData {
   unclaimed: Unclaimed[];
   warnings: Diagnostic[];
   errors: Diagnostic[];
+  commodore_reason?: string;
 }
 
 export interface MemberForm {
@@ -85,6 +86,7 @@ export function normalizeCrew(raw: Record<string, unknown>): CrewData {
   const diag = (d: Partial<Record<keyof Diagnostic, string | null>>): Diagnostic => ({ layer: d.layer ?? '', file: d.file ?? '', code: d.code ?? '', field: d.field ?? '', message: d.message ?? '' });
   return {
     harness: (raw.harness as string) ?? '',
+    commodore_reason: (raw.commodore_reason as string) || undefined,
     members: list<Record<string, unknown>>(raw.members).map((m) => ({
       name: m.name as string,
       role: m.role as string,
@@ -261,7 +263,7 @@ export interface Draft {
   problems: DraftProblem[];
 }
 
-export const draftCrew = (fleet: FleetAddress, description: string, signal?: AbortSignal) => call<unknown>('POST', crewApi(fleet, '', '/draft'), { description }, undefined, relayBudget(fleet, { signal, timeoutMs: SLOW_TIMEOUT_MS }));
+export const draftCrew = (fleet: FleetAddress, description: string, signal?: AbortSignal, harness = '') => call<unknown>('POST', crewApi(fleet, harness, '/draft'), { description }, undefined, relayBudget(fleet, { signal, timeoutMs: SLOW_TIMEOUT_MS }));
 
 /** The editor's form from the draft route's answer; the draft is model output, so every field is read defensively. */
 export function readDraft(raw: unknown): Draft {
