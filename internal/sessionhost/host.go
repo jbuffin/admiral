@@ -253,6 +253,10 @@ const (
 	OptReturning = "returning"
 	// OptStoppedBy is why Admiral ended the harness while keeping the pane: wall_clock:<minutes>.
 	OptStoppedBy = "stopped-by"
+	// OptStoppedHow is the pane's: which step of EndHarness ended its program.
+	OptStoppedHow        = "stopped-how"
+	StoppedHowClosed     = "closed"
+	StoppedHowTerminated = "terminated"
 	// OptHanding is "queued" until the hand-to-Commodore prompt is typed, then "sent" until the ship is relaunched or the hand fails.
 	OptHanding = "handing"
 	// OptHandFailed is why the last hand to Commodore failed on a ship that stayed live; the next hand clears it.

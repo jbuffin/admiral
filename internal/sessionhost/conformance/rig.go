@@ -16,10 +16,11 @@ type rig struct {
 	h     sessionhost.SessionHost
 	crash func()
 	bot   string
-	// end, goneFrom and noProgram are Subject.End, Missing and NoProgram.
+	// end, goneFrom, noProgram and typed are Subject.End, Missing, NoProgram and Typed.
 	end       func(sessionhost.PaneID, string)
 	goneFrom  func(sessionhost.PaneID) sessionhost.PaneID
 	noProgram string
+	typed     func(sessionhost.PaneID) string
 	// run connects the host of an idle rig; nil once newRig has run it.
 	run func()
 
@@ -36,6 +37,14 @@ type rig struct {
 	selectWindow     func(*testing.T, sessionhost.PaneID)
 	dropViewers      func(*testing.T, sessionhost.PaneID)
 	noFocusReports   string
+	noTerminal       string
+}
+
+func (r *rig) needTerminal() {
+	r.t.Helper()
+	if r.noTerminal != "" {
+		r.t.Skip(r.noTerminal)
+	}
 }
 
 func (r *rig) needFocus() {
@@ -59,10 +68,11 @@ func idleRig(t *testing.T, factory Factory, bot string) (*rig, context.CancelFun
 	ctx, cancel := context.WithTimeout(context.Background(), deadline)
 	t.Cleanup(cancel)
 	return &rig{t: t, ctx: ctx, h: s.Host, crash: s.Crash, bot: bot,
-		end: s.End, goneFrom: s.Missing, noProgram: s.NoProgram,
+		end: s.End, goneFrom: s.Missing, noProgram: s.NoProgram, typed: s.Typed,
 		fleets: s.Fleets, ops: s.Ops, plant: s.Plant, crashFleet: s.CrashFleet, stranger: s.Stranger, hold: s.Hold,
 		ownWindowSize: s.OwnWindowSize, setOwnWindowSize: s.SetOwnWindowSize, cutRows: s.CutRows,
-		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports}, cancel
+		selectWindow: s.SelectWindow, dropViewers: s.DropViewers, noFocusReports: s.NoFocusReports,
+		noTerminal: s.NoTerminal}, cancel
 }
 
 // newRig runs the host and waits until it has read once.
