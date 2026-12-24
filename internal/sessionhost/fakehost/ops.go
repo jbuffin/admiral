@@ -266,14 +266,14 @@ func (h *Host) ReadLivePanes(ctx context.Context) ([]sessionhost.LivePane, error
 				continue
 			}
 			out = append(out, sessionhost.LivePane{Session: name, Harness: clean(value(s, p, "harness")), Transcript: clean(transcript),
-				StartCmd: clean(strings.Join(p.command, " ")), Statusline: clean(status[:min(len(status), sessionhost.MaxStatuslineRead+1)])})
+				StartCmd: clean(sessionhost.CommandLine(p.command)), Statusline: clean(status[:min(len(status), sessionhost.MaxStatuslineRead+1)])})
 		}
 	}
 	return out, nil
 }
 
 func (h *Host) ReadPaneStartCommand(ctx context.Context, id sessionhost.PaneID) (command string, err error) {
-	err = h.onPaneTarget(ctx, id, func(_ *session, p *pane) { command = strings.Join(p.command, " ") })
+	err = h.onPaneTarget(ctx, id, func(_ *session, p *pane) { command = sessionhost.CommandLine(p.command) })
 	return command, err
 }
 
@@ -494,17 +494,23 @@ func (h *Host) RestoreSize(ctx context.Context, id sessionhost.PaneID, memo sess
 	return took, err
 }
 
-// input takes what is typed at a pane: no program reads it.
-func (h *Host) input(ctx context.Context, id sessionhost.PaneID) error {
-	return h.onPaneTarget(ctx, id, func(*session, *pane) {})
+// input takes what is typed at a pane: no program reads it, and Typed gives it back.
+func (h *Host) input(ctx context.Context, id sessionhost.PaneID, data string) error {
+	return h.onPaneTarget(ctx, id, func(_ *session, p *pane) { p.typed.WriteString(data) })
 }
 
-func (h *Host) Paste(ctx context.Context, id sessionhost.PaneID, _ string, _ bool) error {
-	return h.input(ctx, id)
+// Typed is everything typed at the pane, "" for one that does not exist.
+func (h *Host) Typed(id sessionhost.PaneID) (typed string) {
+	_ = h.onPaneTarget(context.Background(), id, func(_ *session, p *pane) { typed = p.typed.String() })
+	return typed
 }
 
-func (h *Host) PasteMessage(ctx context.Context, id sessionhost.PaneID, _ string) error {
-	return h.input(ctx, id)
+func (h *Host) Paste(ctx context.Context, id sessionhost.PaneID, text string, keepLF bool) error {
+	return h.input(ctx, id, sessionhost.PastedText(text, keepLF))
+}
+
+func (h *Host) PasteMessage(ctx context.Context, id sessionhost.PaneID, text string) error {
+	return h.input(ctx, id, sessionhost.PastedText(text, true)+"\r")
 }
 
 // SendBytes sends no call for no bytes, so a missing pane goes unnoticed.
@@ -512,18 +518,18 @@ func (h *Host) SendBytes(ctx context.Context, id sessionhost.PaneID, raw []byte)
 	if id != "" && len(raw) == 0 {
 		return nil
 	}
-	return h.input(ctx, id)
+	return h.input(ctx, id, string(raw))
 }
 
-func (h *Host) SendText(ctx context.Context, id sessionhost.PaneID, _ string) error {
-	return h.input(ctx, id)
+func (h *Host) SendText(ctx context.Context, id sessionhost.PaneID, text string) error {
+	return h.input(ctx, id, text)
 }
 
 func (h *Host) SendKey(ctx context.Context, id sessionhost.PaneID, _ sessionhost.Key) error {
-	return h.input(ctx, id)
+	return h.input(ctx, id, "")
 }
 
 // Capture is always an empty screen.
 func (h *Host) Capture(ctx context.Context, id sessionhost.PaneID) (string, error) {
-	return "", h.input(ctx, id)
+	return "", h.input(ctx, id, "")
 }
