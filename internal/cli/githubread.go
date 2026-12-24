@@ -10,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/cadence"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -281,7 +281,7 @@ type githubError struct {
 func githubQuery(query string) (map[string]json.RawMessage, []githubError, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), githubCallTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "gh", "api", "graphql", "--hostname", "github.com", "-f", "query="+query)
+	cmd := childenv.Command(ctx, "gh", "api", "graphql", "--hostname", "github.com", "-f", "query="+query)
 	// gh's own children can hold the pipes open after the kill.
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
