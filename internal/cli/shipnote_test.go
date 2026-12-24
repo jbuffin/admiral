@@ -302,3 +302,17 @@ func TestShipNoteTellsAShipToAskWithItsQuestionPromptOrEndOnAPartialReport(t *te
 		})
 	}
 }
+
+func TestShipNotePointsAShipAtOneReadForItsPRsAndAtTheLimitWait(t *testing.T) {
+	note := shipNoteContext(t, newShipNoteRig(t, "saltpaw-ii").run(t, sessionStartPayload))
+	wantIn(t, "the note", note, "admiral github prs", "--watch", "admiral github limit --wait", "gh pr view", "rate limit")
+	var lines []string
+	for _, l := range strings.Split(note, "\n") {
+		if strings.Contains(l, "admiral github") {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 2 {
+		t.Errorf("%d lines name admiral github, want two at most: %q", len(lines), lines)
+	}
+}

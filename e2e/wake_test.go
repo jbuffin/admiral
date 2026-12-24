@@ -71,8 +71,8 @@ func seedRound(t *testing.T, cfgDir string, r record, text string) {
 // wakePRsSection is the section a hand wake appends for one own open PR.
 func wakePRsSection(url string) string {
 	return "\n\n## Your pull requests\n\nYou opened these pull requests and they are still open. Check them before anything else:\n\n- " + url +
-		"\n\nFor each one, run `gh pr view <url> --json headRefName,baseRefName,mergeable,mergeStateStatus,statusCheckRollup`. " +
-		"If it is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
+		"\n\nRun `admiral github prs " + url + "` to read them all in one call. " +
+		"If one is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
 		"Resolve any conflicts, fix any failing checks, re-run the tests and push the PR branch."
 }
 

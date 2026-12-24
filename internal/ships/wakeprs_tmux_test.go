@@ -19,10 +19,14 @@ const (
 
 // wakePRsSection is the section a hand wake appends for the given PR lines.
 func wakePRsSection(lines ...string) string {
+	urls := make([]string, len(lines))
+	for i, l := range lines {
+		urls[i] = strings.TrimSuffix(strings.Fields(l)[1], ":")
+	}
 	return "\n\n## Your pull requests\n\nYou opened these pull requests and they are still open. Check them before anything else:\n\n" +
 		strings.Join(lines, "\n") +
-		"\n\nFor each one, run `gh pr view <url> --json headRefName,baseRefName,mergeable,mergeStateStatus,statusCheckRollup`. " +
-		"If it is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
+		"\n\nRun `admiral github prs " + strings.Join(urls, " ") + "` to read them all in one call. " +
+		"If one is behind or conflicts with its base, run `git fetch origin`, check out its head branch and rebase that branch onto `origin/<baseRefName>`, never local main. " +
 		"Resolve any conflicts, fix any failing checks, re-run the tests and push the PR branch."
 }
 
