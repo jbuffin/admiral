@@ -513,8 +513,12 @@ func TestACheckThatIsOffAtStartNeverMakesTheFirstRequest(t *testing.T) {
 
 func TestTurningTheCheckOffHidesTheUpdateAndStopsRequests(t *testing.T) {
 	r := start(t, "0.9.1", exe)
-	r.tick()
-	r.waitFor(func() bool { return r.status().UpdateAvailable }, "the update")
+	r.nextWait()
+	r.clock.fire()
+	r.nextWait() // the check is over: tick could release this wait too and start a second one
+	if !r.status().UpdateAvailable {
+		t.Fatal("no update after the first check")
+	}
 	r.enabled.Store(false)
 	r.notify()
 	r.waitFor(func() bool { return !r.status().Enabled }, "the route to say the check is off")

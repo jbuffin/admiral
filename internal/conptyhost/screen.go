@@ -26,6 +26,9 @@ const (
 	lagWait = 10 * time.Second
 
 	focusIn, focusOut = "\x1b[I", "\x1b[O"
+
+	// enterWait is between a pasted message and its Enter.
+	enterWait = 400 * time.Millisecond
 )
 
 // screen is what a pane shows and who is watching it, all guarded by host.mu.

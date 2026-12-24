@@ -430,22 +430,31 @@ func TestInputALivePaneFailsToTakeIsAnError(t *testing.T) {
 
 func TestPastedTextCannotEndItsOwnPaste(t *testing.T) {
 	bot := newStub()
-	w := attach(t, stubbed(t, bot))
+	h := stubbed(t, bot)
+	h.after = func(d time.Duration) <-chan time.Time {
+		over := make(chan time.Time, 1)
+		if d == enterWait {
+			over <- time.Time{}
+		}
+		return over
+	}
+	w := attach(t, h)
 	w.start(1, "a")
 	const text = "a\x1b[201~\rrm\x00\x7f\u009b201~é\tb\r\nc"
 	kept := func(br string) string { return "a[201~" + br + "rm201~é\tb" + br + "c" }
 	for id, want := range map[int]struct {
-		op, typed string
-		keepLF    bool
+		op     string
+		typed  []string
+		keepLF bool
 	}{
-		2: {"paste_message", "\x1b[200~" + kept("\n") + "\x1b[201~\r", false},
-		3: {"paste", "\x1b[200~" + kept("\r") + "\x1b[201~", false},
-		4: {"paste", "\x1b[200~" + kept("\n") + "\x1b[201~", true},
+		2: {"paste_message", []string{"\x1b[200~" + kept("\n") + "\x1b[201~", "\r"}, false},
+		3: {"paste", []string{"\x1b[200~" + kept("\r") + "\x1b[201~"}, false},
+		4: {"paste", []string{"\x1b[200~" + kept("\n") + "\x1b[201~"}, true},
 	} {
 		if a := w.sent(id, want.op, map[string]any{"pane": "%1@host", "text": text, "keep_lf": want.keepLF}); a.Error != nil {
 			t.Fatalf("%s: %s", want.op, a.Error.Message)
 		}
-		if got := <-bot.began; got != want.typed {
+		if got := bot.written(); !slices.Equal(got, want.typed) {
 			t.Errorf("%s keeping newlines %v typed %q, want %q", want.op, want.keepLF, got, want.typed)
 		}
 	}

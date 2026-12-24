@@ -33,13 +33,25 @@ type pane struct {
 	size    sessionhost.Size
 	ownSize string // the window's window-size option
 	keep    bool   // set once its harness is ended on purpose
-	done    chan struct{}
-	input   *inputQueue
+	// stoppedHow is the step of endHarness that the program's end is put down to, guarded by host.mu.
+	stoppedHow string
+	// exited is closed when the program has ended; done waits for the rest of its output too.
+	exited, done chan struct{}
+	input        *inputQueue
 }
 
 var defaultSize = sessionhost.Size{Cols: 80, Rows: 24}
 
 func (p *pane) kill() { _ = p.proc.Kill() }
+
+func (p *pane) hasExited() bool {
+	select {
+	case <-p.exited:
+		return true
+	default:
+		return false
+	}
+}
 
 func kill(panes []*pane) {
 	for _, p := range panes {
@@ -181,7 +193,8 @@ func (h *Host) newPane(session, dir string, argv []string, env map[string]string
 	p := &pane{
 		Pane:    pipeproto.Pane{ID: id, Num: num, Dir: dir, Options: map[string]string{}},
 		started: startedOf(proc),
-		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}), input: newInputQueue(),
+		command: slices.Clone(argv), proc: proc, size: defaultSize,
+		exited: make(chan struct{}), done: make(chan struct{}), input: newInputQueue(),
 	}
 	p.newScreen()
 	return p, nil
@@ -219,7 +232,8 @@ func told(env map[string]string, num int) map[string]string {
 // reap waits for the pane's program and feeds it; it starts once the pane is in its session.
 func (h *Host) reap(p *pane) {
 	h.wg.Add(2)
-	go func() { defer h.wg.Done(); p.write() }()
+	after := h.after
+	go func() { defer h.wg.Done(); p.write(after) }()
 	// Not waited for: something the program left behind can hold its output open for good.
 	printed := make(chan struct{})
 	go h.read(p, printed)
@@ -227,6 +241,9 @@ func (h *Host) reap(p *pane) {
 		defer h.wg.Done()
 		defer close(p.done)
 		status, signal := p.proc.Wait()
+		h.mu.Lock()
+		close(p.exited)
+		h.mu.Unlock()
 		// The pane reads dead only once the rest of its output is on the screen.
 		select {
 		case <-printed:
@@ -239,6 +256,10 @@ func (h *Host) reap(p *pane) {
 			return
 		}
 		p.Dead, p.Status, p.Signal, p.DeadAt = true, status, signal, time.Now().Unix()
+		// Written with the death, so that no reader sees one without the other.
+		if p.stoppedHow != "" {
+			p.Options[sessionhost.OptStoppedHow] = p.stoppedHow
+		}
 		if !s.anchored && !p.keep && p.Window["crew-name"] == "" {
 			h.remove(s, p)
 		}

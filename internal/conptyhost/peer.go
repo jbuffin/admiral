@@ -292,7 +292,7 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		return
 	}
 	if handler.types != nil {
-		p.typeInto(id, req.Pane, handler.types(&req))
+		p.typeInto(id, req.Pane, handler.types(&req), handler.enter)
 		return
 	}
 	h := p.host
@@ -345,7 +345,7 @@ func (p *peer) apart(call func()) {
 }
 
 // typeInto puts an input call in its pane's queue on the read loop, so one connection's calls are typed in the order it made them.
-func (p *peer) typeInto(id uint64, pane string, data []byte) {
+func (p *peer) typeInto(id uint64, pane string, data []byte, enter bool) {
 	p.host.mu.Lock()
 	_, target, err := p.host.find(pane)
 	p.host.mu.Unlock()
@@ -359,7 +359,7 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 		return
 	default:
 	}
-	e := target.input.push(data)
+	e := target.input.push(data, enter)
 	if e == nil {
 		p.reply(refusal(&id, pipeproto.CodeFailed, "too much input is already waiting on this pane"))
 		return

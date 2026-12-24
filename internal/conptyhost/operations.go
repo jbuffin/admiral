@@ -24,6 +24,8 @@ type operation struct {
 	slow bool
 	// types gives the bytes an input operation puts in its pane's queue.
 	types func(*pipeproto.Request) []byte
+	// enter marks input whose last byte is an Enter to press after a pause.
+	enter bool
 }
 
 var none pipeproto.Reply
@@ -87,9 +89,9 @@ var operations = map[string]operation{
 		return sized(p), grown
 	}),
 	pipeproto.OpPaste: input(func(r *pipeproto.Request) []byte { return pasted(r.Text, r.KeepLF) }),
-	pipeproto.OpPasteMessage: input(func(r *pipeproto.Request) []byte {
+	pipeproto.OpPasteMessage: {enter: true, types: func(r *pipeproto.Request) []byte {
 		return append(pasted(r.Text, true), '\r')
-	}),
+	}},
 	pipeproto.OpSendBytes: input(func(r *pipeproto.Request) []byte { return r.Bytes }),
 	pipeproto.OpSendText:  input(func(r *pipeproto.Request) []byte { return []byte(r.Text) }),
 	pipeproto.OpSendKey:   input(func(r *pipeproto.Request) []byte { return keys[sessionhost.Key(r.Key)] }),
@@ -475,12 +477,13 @@ func (h *Host) endHarness(r *pipeproto.Request) (pipeproto.Reply, error) {
 	if err != nil {
 		return none, err
 	}
-	if p.proc.Stop() == nil {
-		grace := time.NewTimer(time.Duration(r.GraceMS) * time.Millisecond)
-		defer grace.Stop()
+	if p.proc.Stop() != nil {
+		h.terminating(p)
+	} else {
 		select {
 		case <-p.done:
-		case <-grace.C:
+		case <-h.after(time.Duration(r.GraceMS) * time.Millisecond):
+			h.terminating(p)
 		}
 	}
 	p.kill()
@@ -504,9 +507,22 @@ func (h *Host) stopping(r *pipeproto.Request) (*pane, error) {
 			return nil, sessionhost.ErrPaneDead
 		}
 		p.keep = true
+		// Noted before the close is asked for, which the program may answer by ending at once.
+		if p.stoppedHow == "" && !p.hasExited() {
+			p.stoppedHow = sessionhost.StoppedHowClosed
+		}
 		s.opts[sessionhost.OptStoppedBy] = r.Reason
 		h.publish(s.name)
 		return p, nil
 	}
 	return nil, fmt.Errorf("%w: %s", sessionhost.ErrNoSession, r.Session)
+}
+
+// terminating notes that the program is about to be ended, unless it has ended already.
+func (h *Host) terminating(p *pane) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !p.hasExited() {
+		p.stoppedHow = sessionhost.StoppedHowTerminated
+	}
 }
