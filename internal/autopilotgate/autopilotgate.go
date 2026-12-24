@@ -11,11 +11,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/probes"
 	"github.com/jbuffin/admiral/internal/riskaccept"
+	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // Refusal is the error Check returns for a harness whose guard is not proven.
@@ -97,8 +99,11 @@ func Proven(home, fleetKey, harness string) bool {
 
 // RestrictedCapable reports whether some harness of the fleet can run a restricted ship: both
 // restricted capabilities proven, plus the guard and the fleet's advisor that every restricted ship
-// runs with. It reads the store fresh, and an unreadable store is not capable.
+// runs with, on a platform that has the sandbox. It reads the store fresh, and an unreadable store is not capable.
 func RestrictedCapable(home string, fleet config.Fleet) bool {
+	if standing.RestrictedGap(computer.GOOS()) != "" {
+		return false
+	}
 	store := capabilities.Open(home)
 	for _, h := range probes.RestrictedHarnesses() {
 		if _, ok := fleet.Harness(h); !ok {

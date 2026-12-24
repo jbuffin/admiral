@@ -67,7 +67,7 @@ export function ReReviewSheet({ ship, prUrl, sendUrl, onClose }: { ship: Ship; p
       ) : null}
       <Actions class="launch-foot">
         <Button local label="Cancel" onClick={onClose} />
-        <Button label={label} variant="primary" busy={rr.busy} onClick={() => void rr.send()} />
+        <Button label={label} variant="primary" busy={rr.busy} reason={ship.commodore_reason} onClick={() => void rr.send()} />
       </Actions>
     </Sheet>
     {rr.sheet}
@@ -84,7 +84,7 @@ export function ReReviewBody({ ship, fold }: { ship: Ship; fold: (text: string) 
       <p class="line">{line}</p>
       <Command name={ship.name} url={url} />
       <div class="peek-merge">
-        <Button label={label} variant="primary" busy={rr.busy} onClick={() => void rr.send()} />
+        <Button label={label} variant="primary" busy={rr.busy} reason={ship.commodore_reason} onClick={() => void rr.send()} />
       </div>
       <Failure message={rr.error} />
       {rr.sheet}
