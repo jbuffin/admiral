@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -27,10 +28,13 @@ const statuslineTimeout = 10 * time.Second
 // kept values stay far below tmux's command size limit.
 const maxKeptStatusline = 4096
 
-// managedSettingsFor is where Claude Code reads managed settings: its settings docs name /etc/claude-code on Linux.
+// managedSettingsFor is where Claude Code's docs say it reads managed settings.
 func managedSettingsFor(goos string) string {
-	if goos == "linux" {
+	switch goos {
+	case "linux":
 		return "/etc/claude-code/managed-settings.json"
+	case "windows":
+		return `C:\Program Files\ClaudeCode\managed-settings.json`
 	}
 	return "/Library/Application Support/ClaudeCode/managed-settings.json"
 }
@@ -94,7 +98,12 @@ func runStatusline(args []string, std IO, env statuslineEnv) error {
 	if command == "" || runsAdmiralStatusline(command) {
 		return nil
 	}
-	if out, ok := runEngineerStatusline(command, raw, env.Timeout, std.Err); ok {
+	shell, ok := stringShell()
+	if !ok {
+		fmt.Fprintln(std.Err, "Git for Windows is needed to run your status line")
+		return nil
+	}
+	if out, ok := runEngineerStatusline(shell, command, raw, env.Timeout, std.Err); ok {
 		_, _ = std.Out.Write(out)
 	}
 	return nil
@@ -245,30 +254,35 @@ func engineerStatusline(env statuslineEnv) string {
 	return ""
 }
 
+// isAdmiral takes both names, since a Git Bash line carries the extension.
+func isAdmiral(name string) bool { return name == "admiral" || name == "admiral.exe" }
+
 func runsAdmiralStatusline(command string) bool {
 	f := strings.Fields(command)
 	for len(f) > 0 && (f[0] == "exec" || strings.Contains(f[0], "=")) {
 		f = f[1:]
 	}
-	return len(f) >= 2 && filepath.Base(f[0]) == "admiral" && f[1] == "statusline"
+	return len(f) >= 2 && isAdmiral(filepath.Base(f[0])) && f[1] == "statusline"
 }
 
 // The line runs in its own process group so a timeout, or Claude canceling the wrapper,
 // kills the children that would otherwise keep stdout open or outlive it. After a normal exit
 // the group is left alone: a line may deliberately leave a background refresher running.
-func runEngineerStatusline(command string, stdin []byte, limit time.Duration, stderr io.Writer) ([]byte, bool) {
+func runEngineerStatusline(shell, command string, stdin []byte, limit time.Duration, stderr io.Writer) ([]byte, bool) {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	defer stop()
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "sh", "-c", command)
+	cmd := exec.CommandContext(ctx, shell, "-c", command)
 	cmd.Stdin = bytes.NewReader(stdin)
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = stderr
 	cmd.Env = append(os.Environ(), statuslineMarker+"=1")
 	cmd.WaitDelay = 200 * time.Millisecond
-	err := childproc.New(cmd, childproc.KeepOnClose()).Run()
+	child := childproc.New(cmd, childproc.KeepOnClose())
+	keepArgsForGitBash(cmd) // after New, which sets SysProcAttr
+	err := child.Run()
 	// A background child still holding stdout is not a failure of a line that exited 0.
 	if err != nil && !(errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success()) {
 		return nil, false

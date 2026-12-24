@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -82,7 +83,9 @@ func uiServerSupported(bin string) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	ok = exec.CommandContext(ctx, resolved, "--ui-server", "--port", strconv.Itoa(port), "--version").Run() == nil
+	cmd := exec.CommandContext(ctx, resolved, "--ui-server", "--port", strconv.Itoa(port), "--version")
+	cmd.Env = childenv.Base()
+	ok = cmd.Run() == nil
 	gateCache[k] = gateAnswer{ok, time.Now()}
 	return ok
 }

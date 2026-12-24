@@ -22,7 +22,7 @@ export function MooredActions({ ship, onError, tab = false, locked = false, onBu
   const key = (verb: string) => ['ship', shipKey(ship), verb] as const;
   return (
     <Actions class="ship-actions">
-      {tab ? null : <Button label="Wake" busyLabel="Waking" busy={sent === 'wake'} pending={key('wake')} disabled={off.wake} reason={reason} onClick={() => act('wake')} />}
+      {tab ? null : <Button label="Wake" busyLabel="Waking" busy={sent === 'wake'} pending={key('wake')} disabled={off.wake} reason={reason ?? ship.commodore_reason} onClick={() => act('wake')} />}
       {tab ? null : <Button label="Dismiss" pending={key('dismiss')} disabled={off.others} reason={reason} onClick={() => act('dismiss')} />}
       {reviews(ship) ? null : <Button label="Don't follow reviews" pending={key('unfollow')} disabled={off.others} reason={reason} onClick={() => act('unfollow')} />}
     </Actions>

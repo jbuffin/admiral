@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 )
@@ -41,6 +42,10 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	exe, ok := h.Resolve()
 	if !ok {
 		return Outcome{Detail: "claude was not found"}
+	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return Outcome{Detail: err.Error()}
 	}
 	self, err := os.Executable()
 	if err != nil {
@@ -79,7 +84,7 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	cmd := exec.CommandContext(ctx, exe, "--settings", launcher.ClaudeSettingsPath(bundle),
 		"--model", "haiku", "--allowedTools", "Bash", "-p", prompt)
 	cmd.Dir = runDir
-	cmd.Env = probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce)
+	cmd.Env = append(probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce), bash...)
 	cmd.WaitDelay = time.Second // a descendant holding the pipe open must not outlive the timeout
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -126,16 +131,15 @@ func probeEnv(base []string, bin, dir, nonce string) []string {
 			env[k] = v
 		}
 	}
-	for _, k := range capabilities.ScrubbedEnv {
-		delete(env, k)
-	}
+	childenv.Delete(env, capabilities.ScrubbedEnv...)
 	path := bin
 	if p := env["PATH"]; p != "" {
 		path += string(os.PathListSeparator) + p
 	}
-	env["PATH"] = path
-	env["ADMIRAL_AUTOPILOT"] = "1"
-	env[NonceEnv], env[DirEnv] = nonce, dir
+	childenv.Set(env, "PATH", path)
+	childenv.Set(env, "ADMIRAL_AUTOPILOT", "1")
+	childenv.Set(env, NonceEnv, nonce)
+	childenv.Set(env, DirEnv, dir)
 	out := make([]string, 0, len(env))
 	for k, v := range env {
 		out = append(out, k+"="+v)

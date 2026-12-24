@@ -1,0 +1,91 @@
+{
+  "autoCompactWindow": 300000,
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Notification",
+            "type": "command"
+          }
+        ],
+        "matcher": "permission_prompt"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Notification",
+            "type": "command"
+          }
+        ],
+        "matcher": "elicitation_dialog"
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PostToolUse",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PreCompact",
+            "type": "command"
+          }
+        ],
+        "matcher": "auto"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook SessionStart",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Stop",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook UserPromptSubmit",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "mcp__admiral__*"
+    ],
+    "blockReadsOutsideWorkingDirectories": true,
+    "deny": [
+      "Edit",
+      "Write",
+      "NotebookEdit"
+    ]
+  },
+  "statusLine": {
+    "command": "admiral statusline --chat",
+    "type": "command"
+  }
+}

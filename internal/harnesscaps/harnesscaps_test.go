@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/harnesscaps"
 	"github.com/jbuffin/admiral/internal/judge"
@@ -449,6 +450,7 @@ func TestCheckAnswersWithTheAdvisorTheJudgeHarnessItJustProvedGives(t *testing.T
 }
 
 func TestListSaysWhichFleetsHaveAHarnessThatCanRunARestrictedShip(t *testing.T) {
+	t.Cleanup(computer.SetGOOS("darwin")) // a Windows station runs none
 	home := t.TempDir()
 	store := capabilities.Open(home)
 	judgeIDs := []capabilities.ID{capabilities.JudgeNoTools, capabilities.JudgeNoNetwork}

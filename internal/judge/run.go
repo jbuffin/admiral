@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/textsafe"
@@ -287,15 +288,10 @@ type claudeResult struct {
 
 func scrub(env []string) []string {
 	out := make([]string, 0, len(env))
-next:
 	for _, kv := range env {
-		k, _, _ := strings.Cut(kv, "=")
-		for _, s := range capabilities.ScrubbedEnv {
-			if k == s {
-				continue next
-			}
+		if k, _, _ := strings.Cut(kv, "="); !childenv.Listed(capabilities.ScrubbedEnv, k) {
+			out = append(out, kv)
 		}
-		out = append(out, kv)
 	}
 	return out
 }

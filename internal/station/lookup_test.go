@@ -55,3 +55,15 @@ func TestAMacStationAsksScutil(t *testing.T) {
 		t.Errorf("computer name = %q, %v", got, err)
 	}
 }
+
+func TestTheSystemLookupOfAWindowsPCAsksNoScutilAndCallsAGeneratedNamePC(t *testing.T) {
+	l := lookupFor("windows", fakeRun(map[string]string{"scutil --get ComputerName": "From scutil"}), fakeFiles(nil))
+	if got, _ := l.ComputerName(); got == "From scutil" {
+		t.Error("a Windows PC asked scutil for its name")
+	}
+	l.ComputerName = func() (string, error) { return "DESKTOP-4F2K9", nil }
+	got, err := Load(t.TempDir(), l)
+	if err != nil || got.Name != "PC" {
+		t.Errorf("Name = %q, %v, want PC", got.Name, err)
+	}
+}

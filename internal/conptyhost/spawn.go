@@ -62,7 +62,8 @@ func spawnPlain(c Command) (Process, error) {
 	for k, v := range c.Env {
 		env = append(env, k+"="+v)
 	}
-	cmd := &exec.Cmd{Path: program, Args: c.Argv, Dir: c.Dir, Env: env}
+	cmd := exec.Command(program)
+	cmd.Args, cmd.Dir, cmd.Env = c.Argv, c.Dir, env
 	tree := childproc.New(cmd, childproc.NewProcessGroup())
 	stdin, err := cmd.StdinPipe()
 	if err != nil {

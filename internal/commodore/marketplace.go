@@ -8,6 +8,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/skillindex"
@@ -57,7 +58,7 @@ func registeredMarketplaces(harness string, env map[string]string) []string {
 		}
 	case "claude":
 		root := filepath.Join(identity, "plugins")
-		if v := env["CLAUDE_CODE_PLUGIN_CACHE_DIR"]; v != "" {
+		if v, _ := childenv.Get(env, "CLAUDE_CODE_PLUGIN_CACHE_DIR"); v != "" {
 			root = v
 		}
 		var known map[string]struct {

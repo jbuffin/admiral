@@ -7,15 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/computer"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
@@ -148,6 +148,8 @@ type Client struct {
 	hotLabels []string
 	env       []string
 
+	// Fresh, when set, is read for every call in place of NewClient's env.
+	Fresh func() []string
 	// Gh overrides the binary; empty means "gh" found on PATH.
 	Gh string
 	// Timeout is the per-call limit; zero means 8 seconds.
@@ -665,7 +667,8 @@ func (c *Client) ghWithin(ctx context.Context, timeout time.Duration, dir string
 
 // ghStdin is ghWithin with stdin, nil for none, and a limit on stdout's bytes, 0 for none; a longer answer is errTooBig.
 func (c *Client) ghStdin(ctx context.Context, timeout time.Duration, dir string, extra, args []string, stdin []byte, limit int, tokenVar, token string) (stdout, stderr string, err error) {
-	bin, err := c.binary()
+	base := c.base()
+	bin, err := c.binary(base)
 	if err != nil {
 		return "", "", err
 	}
@@ -673,7 +676,7 @@ func (c *Client) ghStdin(ctx context.Context, timeout time.Duration, dir string,
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, args...)
 	cmd.Dir = dir
-	cmd.Env = append(c.environ(tokenVar, token), extra...)
+	cmd.Env = append(environ(base, tokenVar, token), extra...)
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}
@@ -714,42 +717,36 @@ func (c *capWriter) Write(p []byte) (int, error) {
 	return c.w.Write(p)
 }
 
-// binary finds gh on the client's own PATH first, since a fleet's env may set one.
-func (c *Client) binary() (string, error) {
+// binary finds gh on the fleet's PATH first, since a fleet's env may set one.
+func (c *Client) binary(base []string) (string, error) {
 	if c.Gh != "" {
 		return c.Gh, nil
 	}
-	return FindGh(c.env)
+	return FindGh(base)
 }
 
-// FindGh finds gh on the PATH in env, which a fleet may set, else on Admiral's own.
-func FindGh(env []string) (string, error) {
-	for i := len(env) - 1; i >= 0; i-- {
-		path, ok := strings.CutPrefix(env[i], "PATH=")
-		if !ok {
-			continue
-		}
-		for _, dir := range filepath.SplitList(path) {
-			if dir == "" {
-				continue
-			}
-			if p, ok := childproc.Executable(filepath.Join(dir, "gh")); ok {
-				return p, nil
-			}
-		}
-		break
-	}
-	return exec.LookPath("gh")
+// FindGh finds gh on the PATH in env, which a fleet may set, else in the base environment.
+func FindGh(env []string) (string, error) { return findGh(runtime.GOOS, env, nil) }
+
+func findGh(goos string, env []string, runnable func(string) bool) (string, error) {
+	return childenv.Find(goos, "gh", env, runnable, childenv.Base())
 }
+
+func (c *Client) base() []string {
+	if c.Fresh != nil {
+		return c.Fresh()
+	}
+	return c.env
+}
+
+var droppedEnv = []string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+	"GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED"}
 
 // environ drops every inherited GitHub token variable, which could override the fleet's account.
-func (c *Client) environ(tokenVar, token string) []string {
-	env := make([]string, 0, len(c.env)+3)
-	for _, kv := range c.env {
-		switch name, _, _ := strings.Cut(kv, "="); name {
-		case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
-			"GH_NO_UPDATE_NOTIFIER", "GH_PROMPT_DISABLED":
-		default:
+func environ(base []string, tokenVar, token string) []string {
+	env := make([]string, 0, len(base)+3)
+	for _, kv := range base {
+		if name, _, _ := strings.Cut(kv, "="); !childenv.Listed(droppedEnv, name) {
 			env = append(env, kv)
 		}
 	}

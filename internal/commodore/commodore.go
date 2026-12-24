@@ -10,10 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/skillindex"
@@ -21,6 +24,19 @@ import (
 
 // MinVersion is the oldest Commodore this Admiral needs.
 const MinVersion = "3.5.0"
+
+const (
+	// windowsMinVersion is the oldest Commodore that runs on Windows.
+	windowsMinVersion = "3.10.0"
+	windowsRefusal    = "This Commodore doesn't run on Windows yet"
+)
+
+func minimum(goos string) string {
+	if goos == "windows" {
+		return windowsMinVersion
+	}
+	return MinVersion
+}
 
 const (
 	marketplaceRepo = "jbuffin/skills"
@@ -78,25 +94,84 @@ type State struct {
 
 // StateOf classifies the Commodore a detected lookup found; detected is false when it found none.
 // latest is the newest version known, or "" when none is.
-func StateOf(c skillindex.Commodore, detected bool, latest string) State {
+func StateOf(c skillindex.Commodore, detected bool, latest, goos string) State {
 	s := State{State: StateOK, Latest: latest}
+	version, readable := comparable(c.Version, goos)
 	switch {
 	case !detected:
 		s.State = StateMissing
-	case c.Plugin == "" || c.Version == "":
+	case c.Plugin == "" || !readable:
 		s.State = StateUnknownVersion
-	case skillindex.VersionLess(c.Version, MinVersion):
-		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, MinVersion
+	case skillindex.VersionLess(version, minimum(goos)):
+		s.State, s.Installed, s.Minimum = StateOutdated, c.Version, minimum(goos)
 	case behind(c.Version, latest):
 		s.State, s.Installed = StateUpdateAvailable, c.Version
 	}
 	return s
 }
 
+var releaseVersion = regexp.MustCompile(`^(\d+(?:\.\d+)*)(?:[-+].*)?$`)
+
+// comparable is the version to hold against the minimum, and whether goos can read it.
+func comparable(version, goos string) (string, bool) {
+	if goos != "windows" {
+		return version, version != ""
+	}
+	// A pre-release counts as its own version: VersionLess would compare its suffix as text.
+	m := releaseVersion.FindStringSubmatch(version)
+	if m == nil {
+		return "", false
+	}
+	return m[1], true
+}
+
+// Refusal is why goos can't run the looked-up Commodore, or "" when it can.
+// Windows refuses only a version it can read and that is too old; a Mac or Linux computer refuses nothing.
+func Refusal(c skillindex.Commodore, detected bool, goos string) string {
+	if goos != "windows" {
+		return ""
+	}
+	if StateOf(c, detected, "", goos).State == StateOutdated {
+		return windowsRefusal
+	}
+	return ""
+}
+
+// RefusalFor is Refusal for the Commodore a launch of dock in dir would use on this computer.
+func RefusalFor(dock config.Harness, dir string) string {
+	goos := computer.GOOS()
+	// Every ship in a list asks, so the disk is read only where the answer can be a refusal.
+	if goos != "windows" {
+		return ""
+	}
+	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), dir)
+	return Refusal(c, detected, goos)
+}
+
+// IsSkill reports whether a skill name, bare or plugin-qualified, is Commodore.
+func IsSkill(name string) bool {
+	return name[strings.LastIndex(name, ":")+1:] == "commodore"
+}
+
+// Leads reports whether a ship of this kind and skill, or one sent this text, leads Commodore.
+func Leads(kind, skill, text string) bool {
+	return kind == "commodore" || IsSkill(skill) || typed(text)
+}
+
+// typed reports whether a harness would read the first word of text as the Commodore command.
+func typed(text string) bool {
+	words := strings.Fields(text)
+	if len(words) == 0 || (words[0][0] != '/' && words[0][0] != '$') {
+		return false
+	}
+	name := words[0][1:]
+	return !strings.Contains(name, "/") && IsSkill(name)
+}
+
 // Detect reads the dock's identity with no checkout, so a project copy never counts.
 func Detect(dock config.Harness) State {
 	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), "")
-	return StateOf(c, detected, "")
+	return StateOf(c, detected, "", computer.GOOS())
 }
 
 // Version is the version of the Commodore plugin in the dock's identity, or "" when there is none or it names none.
@@ -168,7 +243,7 @@ func ByHand(dock config.Harness, a Action) []string {
 // inDock points a harness command at the configuration directory the dock's env names, if it names one.
 func inDock(dock config.Harness, command string) string {
 	variable, _, ok := config.IdentityVar(dock.Name)
-	if !ok || dock.Env[variable] == "" {
+	if dir, _ := childenv.Get(dock.Env, variable); !ok || dir == "" {
 		return command
 	}
 	return variable + "=" + singleQuote(config.IdentityDir(dock.Name, dock.Env)) + " " + command
@@ -262,7 +337,9 @@ func withShipPath(environ []string, bin string) []string {
 	path := bin
 	out := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
-		if p, ok := strings.CutPrefix(kv, "PATH="); ok {
+		// Windows spells it Path, and a second PATH would hide one of the two.
+		name, p, ok := strings.Cut(kv, "=")
+		if ok && (name == "PATH" || computer.GOOS() == "windows" && strings.EqualFold(name, "PATH")) {
 			if p != "" {
 				path += string(os.PathListSeparator) + p
 			}

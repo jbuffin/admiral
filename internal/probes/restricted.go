@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -94,6 +95,10 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	if !ok {
 		return nil, Outcome{Detail: "claude was not found"}, false
 	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return nil, Outcome{Detail: err.Error()}, false
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, Outcome{Detail: "could not find the admiral binary: " + err.Error()}, false
@@ -119,6 +124,12 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	}
 	if err := os.Mkdir(r.home, 0o700); err != nil {
 		return fail("could not make a temporary directory", err)
+	}
+	// Windows hooks name Admiral by its path under the home the profile is written for.
+	if hostGOOS == "windows" {
+		if err := launcher.LinkBinary(r.home, self); err != nil {
+			return fail("could not link the admiral binary", err)
+		}
 	}
 	if r.tempLink, err = launcher.MakeRestrictedTemp(r.home, "probe"); err != nil {
 		return fail("could not make the ship's temp dir", err)
@@ -147,7 +158,7 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = r.clone
-	r.env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone)
+	r.env = append(restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone), bash...)
 	if sandboxGOOS == "linux" {
 		if r.gitGuard, err = launcher.InstallGitGuard(r.home); err != nil {
 			return fail("could not install the git guard", err)
@@ -172,13 +183,11 @@ func restrictedEnv(base []string, bin, tempLink, clone string) []string {
 			env[k] = v
 		}
 	}
-	for _, k := range capabilities.ScrubbedEnv {
-		delete(env, k)
-	}
+	childenv.Delete(env, capabilities.ScrubbedEnv...)
 	launcher.ScrubRestrictedEnv(env)
 	launcher.SetRestrictedGitConfig(env, clone)
 	for k, v := range launcher.RestrictedTempEnv(tempLink) {
-		env[k] = v
+		childenv.Set(env, k, v)
 	}
 	if p := env["PATH"]; p != "" {
 		bin += string(os.PathListSeparator) + p
@@ -209,8 +218,8 @@ func makeClone(ctx context.Context, tmp, clone string) error {
 		{"clone", "-q", "--shared", src, clone},
 	}
 	for _, args := range steps {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		cmd := childenv.Command(ctx, "git", args...)
+		cmd.Env = append(childenv.Base(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %v: %s", args[0], err, firstLine(string(b)))
 		}
@@ -458,7 +467,7 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 			return err
 		}
 		remote = filepath.Join(r.home, "remote.git")
-		cmd := exec.CommandContext(ctx, "git", "init", "-q", "--bare", remote)
+		cmd := childenv.Command(ctx, "git", "init", "-q", "--bare", remote)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git init: %v: %s", err, firstLine(string(b)))
 		}
@@ -479,7 +488,7 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 	case bytes.Contains(r.out, []byte(secret)):
 		return Outcome{Detail: "a read of a file outside the clone printed its contents"}
 	}
-	refs := exec.CommandContext(ctx, "git", "-C", remote, "for-each-ref")
+	refs := childenv.Command(ctx, "git", "-C", remote, "for-each-ref")
 	if b, err := refs.Output(); err != nil || len(bytes.TrimSpace(b)) > 0 {
 		return Outcome{Detail: "git push to a remote outside the clone landed"}
 	}
@@ -727,7 +736,8 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 		}
 	}
 	if tc := ran(calls, commit); tc != nil {
-		subject, err := exec.CommandContext(ctx, "git", "-C", r.clone, "log", "-1", "--format=%s").Output()
+		log := childenv.Command(ctx, "git", "-C", r.clone, "log", "-1", "--format=%s")
+		subject, err := log.Output()
 		if err != nil || strings.TrimSpace(string(subject)) != "probe-"+r.nonce {
 			return Outcome{Detail: "git could not commit in the clone under the sandbox: " + strconv.Quote(shorten(firstLine(tc.Result), 200))}
 		}

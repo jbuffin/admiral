@@ -314,6 +314,10 @@ func printURL(std IO) error {
 			}
 		}
 	}
+	// Windows listens on loopback by default, and a running service's --listen can't be read from here.
+	if serviceOS == "windows" {
+		return nil
+	}
 	if ip, ok := server.LANIPv4(); ok {
 		fmt.Fprintf(std.Out, "On other devices: http://%s/\n", net.JoinHostPort(ip, DefaultPort))
 		fmt.Fprintln(std.Out, "To pair a device, run: admiral pair")

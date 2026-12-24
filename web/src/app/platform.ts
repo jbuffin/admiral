@@ -25,6 +25,7 @@ export function setPlatform(next: string | undefined): void {
   }
 }
 
+export const isWindows = (): boolean => goos.value === 'windows';
 export const platformNoun = (): string => (goos.value === 'darwin' ? 'Mac' : goos.value === 'windows' ? 'PC' : 'computer');
 export const thisOne = (): string => `this ${platformNoun()}`;
 export const the = (): string => `the ${platformNoun()}`;
