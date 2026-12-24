@@ -337,7 +337,7 @@ func stdinSlots(w string, flags, cmd []string) (slots []string, appends bool) {
 // startupWord reports NAME or NAME=value that sets a shell's startup file, or whose name is not shown.
 func startupWord(word string) bool {
 	name, _, _ := strings.Cut(word, "=")
-	return hasPlaceholder(name) || slices.Contains(startupNames, name)
+	return hasPlaceholder(name) || slices.Contains(startupNames, varName(hostGOOS, name))
 }
 
 var startupInProperty = regexp.MustCompile(`(^|[\s"'])(BASH_ENV|ENV|ZDOTDIR)($|[\s"'=])`)
@@ -374,7 +374,7 @@ func (h handed) systemdRun(args []string) string {
 		case "EnvironmentFile":
 			startup = true
 		case "Environment", "PassEnvironment":
-			startup = startup || startupInProperty.MatchString(value)
+			startup = startup || startupInProperty.MatchString(varName(hostGOOS, value))
 		}
 	}
 	expand := flags.values("expand-environment") // the last one wins
@@ -703,4 +703,6 @@ func (h handed) parallelValues(flags flagValues, inputs []string) string {
 }
 
 // namesToken reports a variable's name that is a token's, or that is not shown.
-func namesToken(name string) bool { return hasPlaceholder(name) || slices.Contains(tokenNames, name) }
+func namesToken(name string) bool {
+	return hasPlaceholder(name) || slices.Contains(tokenNames, varName(hostGOOS, name))
+}
