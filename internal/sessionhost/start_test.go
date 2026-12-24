@@ -161,16 +161,16 @@ exec ` + tmux + ` "$@"
 	}
 }
 
-// failedCreate launches "ship" beside a session "other", through a tmux that makes the session, runs then on it and
-// fails the call as tmux did: the error first, the pane id after it.
-func failedCreate(t *testing.T, then func(tmux, sock string) string) (Server, error) {
+// failedCreate launches "ship" beside a session "other", through a tmux that makes the session and fails the call as
+// tmux did: the error first, the pane id after it. arms are further cases of the wrapper.
+func failedCreate(t *testing.T, arms string) (Server, error) {
 	t.Helper()
 	s, sock := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in
 *" new-session "*) id=$(` + tmux + ` "$@") || exit
-` + then(tmux, `"$(dirname "$0")/tmux.sock"`) + `
 echo "no such pane: =ship:" >&2; echo "$id"; exit 1;;
+` + arms + `
 esac
 exec ` + tmux + ` "$@"
 `
@@ -191,7 +191,7 @@ exec ` + tmux + ` "$@"
 }
 
 func TestAFailedCreateNamesWhatTmuxSawAndEndsOnlyItsOwnSession(t *testing.T) {
-	_, err := failedCreate(t, func(string, string) string { return "" })
+	_, err := failedCreate(t, "")
 	for _, want := range []string{"tmux could not create the ship's session:", "no such pane: =ship:", "sessions: other ship", "pane_dead=0", "panes: ship $1 @1 %1 active=1 dead=0 pid="} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
@@ -200,13 +200,34 @@ func TestAFailedCreateNamesWhatTmuxSawAndEndsOnlyItsOwnSession(t *testing.T) {
 }
 
 func TestAFailedCreateEndsItsSessionWhenTheNameFindsNothing(t *testing.T) {
-	_, err := failedCreate(t, func(tmux, sock string) string {
-		return tmux + ` -S ` + sock + ` rename-session -t "$id" moved`
-	})
-	for _, want := range []string{"sessions: moved other", "not found by name", "panes: moved $1 @1 %1 "} {
+	// Every later call that looks "ship" up by name answers as tmux does for a session it cannot find.
+	_, err := failedCreate(t, `*" display-message -p -t =ship: "*) echo "pane_dead= pane_dead_status="; exit 0;;
+*" -t =ship"*) echo "can't find session: ship" >&2; exit 1;;`)
+	for _, want := range []string{"sessions: other ship", "not found by name", "panes: ship $1 @1 %1 "} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+}
+
+// The wrapper swaps the server after the create, so the pane id it printed names another session.
+func TestAFailedCreateSparesASessionThatTookItsPaneID(t *testing.T) {
+	s, _ := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" new-session "*) id=$(` + tmux + ` "$@") || exit
+sock="$(dirname "$0")/tmux.sock"
+` + tmux + ` -S "$sock" kill-server && rm -f "$sock" && ` + tmux + ` -f /dev/null -S "$sock" new-session -d -s bystander -- /bin/cat || exit
+echo "no such pane: =ship:" >&2; echo "$id"; exit 1;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	if err := s.StartSession(SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{"/bin/cat"}}); err == nil {
+		t.Fatal("StartSession succeeded, want the create's failure")
+	}
+	if rows, _ := s.SessionRows(); len(rows) != 1 || rows[0][0] != "bystander" {
+		t.Errorf("sessions = %v, want the bystander alive", rows)
 	}
 }
 
