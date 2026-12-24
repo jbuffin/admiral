@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"math"
 	"os"
 	"path/filepath"
@@ -444,10 +445,11 @@ func TestTmuxClaudePanesSkipsAnOversizeStatusLine(t *testing.T) {
 }
 
 func TestTmuxCopilotFilesKeepsCopilotShipsWithAKnownDirAndBoundTranscript(t *testing.T) {
-	path := "/home/u/.copilot/session-state/" + sessionUUID + "/events.jsonl"
+	copilotHome := testexe.Abs("/srv/u/.copilot")
+	path := filepath.Join(copilotHome, "session-state", sessionUUID, "events.jsonl")
 	raw := "1800000000000000000 launch " + path
 	cmd := "copilot --session-id " + sessionUUID
-	dirs := map[string]string{"p-1": "/home/u/.copilot", "p-2": ""}
+	dirs := map[string]string{"p-1": copilotHome, "p-2": ""}
 	tm := &Tmux{Dir: func(ship string) string { return dirs[ship] }}
 	tm.panes = []sessionhost.LivePane{
 		{Session: "p-1", Harness: "copilot", Transcript: raw, StartCmd: cmd},
@@ -456,7 +458,7 @@ func TestTmuxCopilotFilesKeepsCopilotShipsWithAKnownDirAndBoundTranscript(t *tes
 		{Session: "p-1", Harness: "copilot", Transcript: "1800000000000000000 launch /etc/passwd", StartCmd: cmd}, // not bound by the launch
 	}
 	got := tm.CopilotFiles()
-	if len(got) != 1 || got[0].Ship != "p-1" || got[0].Dir != "/home/u/.copilot" || got[0].Path != path {
+	if len(got) != 1 || got[0].Ship != "p-1" || got[0].Dir != copilotHome || got[0].Path != path {
 		t.Errorf("files = %+v, want p-1's events file only", got)
 	}
 }

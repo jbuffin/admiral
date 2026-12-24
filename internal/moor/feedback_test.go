@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestWriteFeedbackPutsTheTextInTheCheckoutAndKeepsItOutOfCommits(t *testing.T) {
@@ -25,7 +27,7 @@ func TestWriteFeedbackPutsTheTextInTheCheckoutAndKeepsItOutOfCommits(t *testing.
 		filepath.Join(checkout, ".admiral", "untrusted"): 0o700,
 		want: 0o600,
 	} {
-		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != mode {
+		if fi, err := os.Stat(path); err != nil || (testexe.ModeBits() && fi.Mode().Perm() != mode) {
 			t.Errorf("%s mode = %v (%v), want %v", path, fi, err, mode)
 		}
 	}

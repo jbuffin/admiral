@@ -50,6 +50,7 @@ func newRig(t *testing.T, harness string, extraEnv ...string) *rig {
 }
 
 func (r *rig) dock() config.Harness {
+	testexe.NeedPOSIXShell(r.t)
 	exe, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", r.harness))
 	if err != nil {
 		r.t.Fatal(err)

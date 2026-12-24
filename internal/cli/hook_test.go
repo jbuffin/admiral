@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +211,9 @@ func TestHookCrewPaneWorking(t *testing.T) {
 	}
 }
 
+// Windows takes a path as absolute only with a drive.
+var drive = map[bool]string{true: "C:"}[runtime.GOOS == "windows"]
+
 func TestTranscriptCall(t *testing.T) {
 	now := time.Unix(1700000000, 5).UTC()
 	call := func(event, payload string) []string {
@@ -219,29 +223,31 @@ func TestTranscriptCall(t *testing.T) {
 		}
 		return argv("%1", transcriptCall("%1", event, p, now))
 	}
-	got := call("SessionStart", `{"transcript_path":"/h/.claude/projects/p/a.jsonl","source":"startup","cwd":"/x"}`)
-	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 startup /h/.claude/projects/p/a.jsonl"}
+	file := filepath.FromSlash(drive + "/h/.claude/projects/p/a.jsonl")
+	inJSON := func(p string) string { return strings.ReplaceAll(filepath.FromSlash(p), `\`, `\\`) }
+	got := call("SessionStart", `{"transcript_path":"`+inJSON(file)+`","source":"startup","cwd":"/x"}`)
+	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 startup " + file}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("call = %q, want %q", got, want)
 	}
 	// A clear carries the transcript's size at the hook, 0 for one not written yet.
-	if got := call("SessionStart", `{"transcript_path":"/h/.claude/projects/p/a.jsonl","source":"clear"}`); got == nil || got[5] != "1700000000000000005,0 clear /h/.claude/projects/p/a.jsonl" {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(file)+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,0 clear "+file {
 		t.Errorf("a clear of a missing transcript wrote %q, want the stamp ,0", got)
 	}
 	written := filepath.Join(t.TempDir(), "b.jsonl")
 	if err := os.WriteFile(written, []byte("{}\n{}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := call("SessionStart", `{"transcript_path":"`+written+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,6 clear "+written {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(written)+`","source":"clear"}`); got == nil || got[5] != "1700000000000000005,6 clear "+written {
 		t.Errorf("a clear of a 6-byte transcript wrote %q, want the stamp ,6", got)
 	}
-	if got := call("SessionStart", `{"transcript_path":"/p/a.jsonl","source":"a b"}`); got == nil || !strings.Contains(got[5], " unknown ") {
+	if got := call("SessionStart", `{"transcript_path":"`+inJSON(drive+"/p/a.jsonl")+`","source":"a b"}`); got == nil || !strings.Contains(got[5], " unknown ") {
 		t.Errorf("a source that is not a safe token is stored as unknown, got %q", got)
 	}
 	for name, c := range map[string][2]string{
-		"another event": {"Stop", `{"transcript_path":"/p/a.jsonl"}`},
+		"another event": {"Stop", `{"transcript_path":"` + inJSON(drive+"/p/a.jsonl") + `"}`},
 		"relative":      {"SessionStart", `{"transcript_path":"p/a.jsonl"}`},
-		"newline":       {"SessionStart", `{"transcript_path":"/p/a\n.jsonl"}`},
+		"newline":       {"SessionStart", `{"transcript_path":"` + inJSON(drive+"/p/a") + `\n.jsonl"}`},
 	} {
 		if got := call(c[0], c[1]); got != nil {
 			t.Errorf("%s: wrote %q, want nothing", name, got)
@@ -277,16 +283,16 @@ func TestTranscriptCallForACopilotChatSessionStart(t *testing.T) {
 		}
 		return argv("%1", transcriptCall("%1", "sessionStart", p, now))
 	}
-	got := call("work", "/c/copilot-home", `{"sessionId":"`+id+`","source":"new","initialPrompt":"hi"}`)
-	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 new /c/copilot-home/session-state/" + id + "/events.jsonl"}
+	got := call("work", drive+"/c/copilot-home", `{"sessionId":"`+id+`","source":"new","initialPrompt":"hi"}`)
+	want := []string{"set", "-p", "-t", "%1", sessionhost.TranscriptOption, "1700000000000000005 new " + filepath.Join(drive+"/c/copilot-home", "session-state", id, "events.jsonl")}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("call = %q, want %q", got, want)
 	}
 	for name, c := range map[string][3]string{
-		"a ship, not a chat": {"", "/c/copilot-home", `{"sessionId":"` + id + `"}`},
+		"a ship, not a chat": {"", drive + "/c/copilot-home", `{"sessionId":"` + id + `"}`},
 		"no home":            {"work", "", `{"sessionId":"` + id + `"}`},
 		"a relative home":    {"work", "copilot-home", `{"sessionId":"` + id + `"}`},
-		"an id that climbs":  {"work", "/c/copilot-home", `{"sessionId":"../../x"}`},
+		"an id that climbs":  {"work", drive + "/c/copilot-home", `{"sessionId":"../../x"}`},
 	} {
 		if got := call(c[0], c[1], c[2]); got != nil {
 			t.Errorf("%s: wrote %q, want nothing", name, got)

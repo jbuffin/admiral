@@ -358,8 +358,9 @@ func TestCloseStopsARunQuicklyAndStoresNothingAndKeepsTheVersion(t *testing.T) {
 	defer close(release)
 	r := probes.New(h, blocking(started, release))
 	errc := make(chan error, 1)
+	fleet := fleetOf(versionScript(t), "9.1.0")
 	go func() {
-		_, err := r.Run(context.Background(), fleetOf(versionScript(t), "9.1.0"), "claude")
+		_, err := r.Run(context.Background(), fleet, "claude")
 		errc <- err
 	}()
 	<-started

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/push"
 	"github.com/jbuffin/admiral/internal/push/pushtest"
 )
@@ -27,7 +29,7 @@ func TestKeyIsMadeOnFirstUseAs0600FileAndReusedAcrossRestarts(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("home holds %d entries after first use, want only the key file (no temp file left)", len(entries))
 	}
-	if fi, _ := entries[0].Info(); fi.Mode().Perm() != 0o600 {
+	if fi, _ := entries[0].Info(); testexe.ModeBits() && fi.Mode().Perm() != 0o600 {
 		t.Fatalf("key file mode %v, want 0600", fi.Mode().Perm())
 	}
 	again, err := push.LoadKey(dir)
@@ -62,9 +64,7 @@ func TestACorruptKeyFileIsAnErrorAndIsNotReplaced(t *testing.T) {
 
 func TestAnUnreadableKeyFileIsAnErrorNotANewKey(t *testing.T) {
 	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root reads any file")
-	}
+	testexe.NeedFileModes(t)
 	dir := t.TempDir()
 	if _, err := push.LoadKey(dir); err != nil {
 		t.Fatal(err)

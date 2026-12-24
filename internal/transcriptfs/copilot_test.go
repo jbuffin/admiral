@@ -4,6 +4,7 @@ package transcriptfs_test
 
 import (
 	"errors"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"os"
 	"path/filepath"
 	"testing"
@@ -150,7 +151,7 @@ func TestCopilotRefusals(t *testing.T) {
 }
 
 func TestAResumedCopilotShipBindsOnlyTheConversationItResumed(t *testing.T) {
-	path := "/cfg/session-state/" + copilotID + "/events.jsonl"
+	path := filepath.Join(testexe.Abs("/srv/cfg"), "session-state", copilotID, "events.jsonl")
 	resumed := "'/bin/copilot' '--resume' '" + copilotID + "' '--' 'fix --resume 11111111-2222-4333-8444-555555555555'"
 	if got, id, ok := transcriptfs.BindFor("copilot", "1 launch "+path, resumed); !ok || got != path || id != copilotID {
 		t.Errorf("BindFor(copilot) = %q, %q, %v; want %q, %q, true", got, id, ok, path, copilotID)

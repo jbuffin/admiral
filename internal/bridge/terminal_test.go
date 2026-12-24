@@ -269,7 +269,7 @@ $T wait-for -S setup-ran
 exec cat
 `)
 	home, path := filepath.Join(r.dir, "home"), r.dir+":"+os.Getenv("PATH")
-	t.Setenv("HOME", filepath.Join(r.dir, "user"))
+	testexe.SetHome(t, filepath.Join(r.dir, "user"))
 	t.Setenv("PATH", path)
 	s := New(r.sock, oneShip{})
 	s.Host, s.Setup = r.host(), &SetupCommand{Exe: exe, Home: home}

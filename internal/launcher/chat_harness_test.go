@@ -19,8 +19,7 @@ const unlaunchableHarness = "gemini"
 func TestStartChatRefusesAnOfferedHarnessWithNoLaunchOfItsOwn(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	exe := filepath.Join(root, unlaunchableHarness)
-	testexe.Write(t, exe, "#!/bin/sh\nexit 0\n")
+	exe := testexe.Program()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{root},
 		Chat:      config.ChatSettings{Harness: unlaunchableHarness},
 		Harnesses: []config.Harness{{Name: unlaunchableHarness, Executable: exe, Found: true}}}}}

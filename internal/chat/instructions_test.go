@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -255,7 +257,7 @@ func newClashRig(t *testing.T) *notesRig {
 	t.Helper()
 	home := t.TempDir()
 	one := func(name string) string {
-		return `{"name":"` + name + `","search_roots":["` + home + `"],"claude":{"executable":"/bin/sh"}}`
+		return `{"name":"` + name + `","search_roots":["` + filepath.ToSlash(home) + `"],"claude":{"executable":"` + testexe.Program() + `"}}`
 	}
 	cfg, err := config.Parse([]byte(`{"version":1,"fleets":{"work":` + one("Work") + `,"Work":` + one("Shouty") + `}}`))
 	if err != nil {

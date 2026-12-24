@@ -512,7 +512,7 @@ func TestAnAnswerOutlastsTheOtherRoutesTimeout(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b := newStation(t, answers(http.StatusOK, "application/json", `{"answered":true}`))
-			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout = time.Nanosecond })
+			bd := newBoard(t, b, func(r *relay.Relay) { r.Timeout, r.Deadline = time.Nanosecond, pastAtOnce })
 			rec := bd.send(t, http.MethodPost, shipRoute(bID, rest), `{"card":"permission"}`)
 			if rec.Code != http.StatusOK || rec.Body.String() != `{"answered":true}` {
 				t.Errorf("answered %d %s, want the station's 200", rec.Code, rec.Body)

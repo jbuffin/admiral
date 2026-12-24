@@ -2,6 +2,7 @@ package resources_test
 
 import (
 	"errors"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -283,6 +284,7 @@ func TestCheckRunsWithoutAShell(t *testing.T) {
 }
 
 func TestCheckTimeoutKillsTheProcessGroup(t *testing.T) {
+	testexe.NeedPOSIXShell(t)
 	dir := t.TempDir()
 	pids := filepath.Join(dir, "pids")
 	script := `echo $$ >> ` + pids + `; sleep 60 & echo $! >> ` + pids + `; wait`

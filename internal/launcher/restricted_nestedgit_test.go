@@ -3,6 +3,7 @@ package launcher
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -34,6 +35,9 @@ func wantAll(t *testing.T, where string, have []string, want ...string) {
 }
 
 func TestADraftFixShipCannotCreateAGitBelowItsCheckoutRootOrItsTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("restricted ships don't run on Windows yet: their profile is written with POSIX paths")
+	}
 	t.Parallel()
 	denyWrite, _, permDeny := nestedProfile(t, standing.DraftFix)
 	wantAll(t, "sandbox.filesystem.denyWrite", denyWrite, nestCheckout+"/*/**/.git", nestTemp+"/**/.git")
@@ -59,6 +63,9 @@ func TestADraftFixShipsOwnGitStaysWritableAsAWhole(t *testing.T) {
 }
 
 func TestAnInvestigateShipCannotCreateAGitBelowItsTempDir(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("restricted ships don't run on Windows yet: their profile is written with POSIX paths")
+	}
 	t.Parallel()
 	denyWrite, _, permDeny := nestedProfile(t, standing.Investigate)
 	wantAll(t, "sandbox.filesystem.denyWrite", denyWrite, nestTemp+"/**/.git")
@@ -78,6 +85,9 @@ func TestARestrictedProfileHoldsNoWritePermissionRules(t *testing.T) {
 }
 
 func TestTheProfileDeniesTheResolvedTempDirNotTheShortLink(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("restricted ships don't run on Windows yet: their profile is written with POSIX paths")
+	}
 	t.Parallel()
 	target := t.TempDir()
 	link := filepath.Join(t.TempDir(), "adm-link")
@@ -101,6 +111,9 @@ func TestTheProfileDeniesTheResolvedTempDirNotTheShortLink(t *testing.T) {
 }
 
 func TestEveryProfileDeniesAGitBelowClaudeCodesDefaultWriteRoots(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("restricted ships don't run on Windows yet: their profile is written with POSIX paths")
+	}
 	t.Parallel()
 	for _, level := range []standing.Restricted{standing.DraftFix, standing.Investigate} {
 		denyWrite, _, permDeny := nestedProfile(t, level)

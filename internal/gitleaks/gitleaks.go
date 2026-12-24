@@ -6,13 +6,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/childproc"
 )
@@ -183,8 +184,7 @@ func searchPath(file string, env []string) (string, error) {
 			if !filepath.IsAbs(dir) {
 				continue
 			}
-			p := filepath.Join(dir, file)
-			if info, err := os.Stat(p); err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0 {
+			if p, ok := childproc.Executable(filepath.Join(dir, file)); ok {
 				return p, nil
 			}
 		}

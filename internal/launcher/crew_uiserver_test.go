@@ -270,7 +270,7 @@ func TestCopilotCrewBoatOnABinaryWithoutUIServerStillNamesItsSession(t *testing.
 // Not parallel: it sets HOME, where the boat's default Copilot home is.
 func TestCopilotCrewBoatRecordsTheDefaultHomeWhenTheShipDocksIsCleared(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	r := uiServerRig(t, 0)
 	docks := r.l.Config().Fleets[0].Harnesses
 	docks[0].Env["COPILOT_HOME"] = t.TempDir()

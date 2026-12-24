@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // A refusal leaves one guard_denied line under the home in ADMIRAL_REPORT,
@@ -49,7 +51,7 @@ func TestGuardRefusesWhenItCannotRecord(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(blocked, "outcomes"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	for name, env := range map[string][2]string{
 		"an outcomes directory that cannot be written": {"mistral", filepath.Join(blocked, "reports", "mistral.json")},
 		"no home": {"mistral", ""},

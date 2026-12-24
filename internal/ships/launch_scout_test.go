@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -35,7 +36,7 @@ func scoutService(t *testing.T, home string, maxShips int) *Service {
 
 func scoutBody(t *testing.T, harness, extra string) string {
 	t.Helper()
-	return `{"fleet":"work","harness":"` + harness + `","dir":"` + t.TempDir() + `","skill":{"kind":"none"},"text":"find it","autopilot":true,"scout":true` + extra + `}`
+	return `{"fleet":"work","harness":"` + harness + `","dir":` + strconv.Quote(t.TempDir()) + `,"skill":{"kind":"none"},"text":"find it","autopilot":true,"scout":true` + extra + `}`
 }
 
 func TestAScoutIsRefusedWhereItsGuardIsNotProven(t *testing.T) {

@@ -35,13 +35,12 @@ func newStationFixture(t *testing.T) *stationFixture {
 	t.Helper()
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	f := &stationFixture{fixture: &fixture{t: t, home: filepath.Join(root, "home"), work: filepath.Join(root, "work")},
-		exe: filepath.Join(root, "bin", "harness")}
-	for _, d := range []string{f.home, f.work, filepath.Dir(f.exe)} {
+		exe: testexe.Program()}
+	for _, d := range []string{f.home, f.work} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	testexe.Write(t, f.exe, "#!/bin/sh\n")
 	found, gone := quote(f.exe), quote(filepath.Join(root, "bin", "gone"))
 	cfg := `{"version":1,"resources":{"simulator":{"capacity":2}},"fleets":{
 	  "work":{"name":"Work","color":"#123456","owners":["acme"],"search_roots":[` + quote(f.work) + `],
@@ -186,8 +185,9 @@ func TestStationViewCarriesNoSecretsOrPaths(t *testing.T) {
 	t.Parallel()
 	f := newStationFixture(t)
 	_, body := f.station()
+	body = strings.ReplaceAll(body, `\\`, "/") // a Windows path is escaped in JSON
 	for _, leak := range []string{"fake-token-env-1", "fake-token-env-2", "FLEET_SECRET", "DOCK_SECRET", "--fake-flag-1",
-		filepath.Dir(f.exe), f.work, `"env"`, `"args"`, `"executable"`, `"search_roots"`, `"clone_root"`} {
+		filepath.ToSlash(filepath.Dir(f.exe)), filepath.ToSlash(f.work), "/bin/gone", `"env"`, `"args"`, `"executable"`, `"search_roots"`, `"clone_root"`} {
 		if strings.Contains(body, leak) {
 			t.Errorf("the answer carries %q: %s", leak, body)
 		}

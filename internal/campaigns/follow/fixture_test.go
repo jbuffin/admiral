@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -84,8 +85,11 @@ func TestMain(m *testing.M) {
 	if _, err := os.Stat(shell); err != nil {
 		shell = "/bin/sh"
 	}
-	if err := testexe.WriteFile(ghPath, "#!"+shell+"\n"+ghScript); err != nil {
-		log.Fatal(err)
+	// Windows has no shell for it: the tests that would run it skip.
+	if runtime.GOOS != "windows" {
+		if err := testexe.WriteFile(ghPath, "#!"+shell+"\n"+ghScript); err != nil {
+			log.Fatal(err)
+		}
 	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
@@ -166,6 +170,7 @@ type fakeGH struct {
 
 func newFakeGH(t *testing.T, root iss) *fakeGH {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	dir := t.TempDir()
 	for _, sub := range []string{"resp", "calls"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {

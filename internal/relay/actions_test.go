@@ -3,6 +3,7 @@ package relay_test
 // An action on another station's ship or Inbox item is carried to the station that owns it.
 
 import (
+	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -417,7 +418,8 @@ func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
 			// A limit already spent: only a route with the longer one gets an answer.
 			h := (&server.Server{Hub: server.NewHub(), Modules: []server.Module{&relay.Relay{Self: selfID, Stations: stations,
 				MergeGuard: func(next http.Handler) http.Handler { return next },
-				Timeout:    time.Nanosecond}}}).Handler()
+				Timeout:    time.Nanosecond,
+				Deadline:   pastAtOnce}}}).Handler()
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(testCtx(t), r.method, under(aID, r.rest), strings.NewReader(`{}`)))
 			want := http.StatusGatewayTimeout
@@ -446,4 +448,12 @@ func TestAStationsCacheControlComesBackWithItsAnswer(t *testing.T) {
 	if got := rec.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("answered %d with Cache-Control %q, want the station's no-store", rec.Code, got)
 	}
+}
+
+// pastAtOnce has a nanosecond limit expire already: a coarse timer can let it outlast the call.
+func pastAtOnce(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	if d == time.Nanosecond {
+		return context.WithDeadline(ctx, time.Time{})
+	}
+	return context.WithTimeout(ctx, d)
 }

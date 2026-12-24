@@ -190,7 +190,7 @@ func TestCopilotLooksUpItsOwnConfigDir(t *testing.T) {
 	}}
 	sh := ships.Ship{Session: "s", Fleet: "work"}
 	for harness, want := range map[string]string{"claude": "/id/claude", "copilot": "/id/copilot"} {
-		if got, ok := svc.configDir(sh, harness); !ok || got != want {
+		if got, ok := svc.configDir(sh, harness); !ok || got != filepath.FromSlash(want) {
 			t.Errorf("config dir for %s = %q (found %v), want %q", harness, got, ok, want)
 		}
 	}

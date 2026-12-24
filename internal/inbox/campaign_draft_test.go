@@ -358,6 +358,7 @@ func TestARemoveOfADraftThrowsItAwayLikeDismiss(t *testing.T) {
 }
 
 func TestAnAnswerThatCouldNotBeSavedAfterTheParentExistsIsRetriedWithoutFilingASecondParent(t *testing.T) {
+	testexe.NeedFileModes(t)
 	s, home, url, mux, h := draftInbox(t)
 	id := draftAsBot(t, mux, draftBody)
 	dir := filepath.Join(home, "inbox", inbox.AdmiralSession)

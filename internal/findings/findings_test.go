@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // What the store keeps of a ship's findings after it sailed off.
@@ -235,9 +237,9 @@ func TestTheStoreKeepsFilesPrivateLikeTheOtherHomeStores(t *testing.T) {
 			return err
 		}
 		switch {
-		case d.IsDir() && fi.Mode().Perm() != 0o700:
+		case testexe.ModeBits() && d.IsDir() && fi.Mode().Perm() != 0o700:
 			t.Errorf("directory %s has mode %v, want 0700", p, fi.Mode().Perm())
-		case !d.IsDir() && fi.Mode().Perm() != 0o600:
+		case testexe.ModeBits() && !d.IsDir() && fi.Mode().Perm() != 0o600:
 			t.Errorf("file %s has mode %v, want 0600", p, fi.Mode().Perm())
 		}
 		if !d.IsDir() {

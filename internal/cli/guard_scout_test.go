@@ -37,6 +37,9 @@ type scoutRig struct {
 
 func newScoutRig(t *testing.T) scoutRig {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("scout ships don't run on Windows yet: the guard can't resolve a Windows path, so it refuses every call")
+	}
 	resolve := func(dir string) string {
 		d, err := filepath.EvalSymlinks(dir)
 		if err != nil {

@@ -35,7 +35,7 @@ func newLinuxService(t *testing.T) *linuxService {
 	prev := serviceOS
 	serviceOS = "linux"
 	t.Cleanup(func() { serviceOS = prev })
-	t.Setenv("HOME", s.home)
+	testexe.SetHome(t, s.home)
 	t.Setenv("XDG_CONFIG_HOME", "")
 	t.Setenv("ADMIRAL_HOME", filepath.Join(t.TempDir(), "admiral-home"))
 	t.Setenv("PATH", s.bin+":/usr/bin:/bin")

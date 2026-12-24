@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -417,7 +419,7 @@ func TestStationRecordsAreNotDevices(t *testing.T) {
 		t.Fatalf("the other station's token is held in %v, want one file", held)
 	}
 	for p, mode := range held {
-		if mode != 0o600 {
+		if testexe.ModeBits() && mode != 0o600 {
 			t.Errorf("%s has mode %o, want 600", p, mode)
 		}
 		if p == filepath.Join(home, "devices.json") {

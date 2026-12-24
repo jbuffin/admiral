@@ -814,6 +814,7 @@ func TestAPollThatAnswersAfterItsShipEndedSaysNothingOfTheNextShipOfTheSession(t
 }
 
 func TestAMooredRecordThatCannotBeRemovedAnswers500AndStaysMoored(t *testing.T) {
+	testexe.NeedFileModes(t)
 	t.Parallel()
 	g := &pollGitHub{}
 	g.set(prSeven, moor.Status{State: "OPEN"})

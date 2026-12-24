@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -13,6 +14,9 @@ import (
 )
 
 func TestLocatorNamesTheBinaryAndTheSocket(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows has no tmux, so no locator names one")
+	}
 	for name, tc := range map[string]struct{ tmux, socket, locator string }{
 		"plain paths":           {"/opt/homebrew/bin/tmux", "/Users/a b/.admiral/tmux.sock", "tmux:/opt/homebrew/bin/tmux:/Users/a b/.admiral/tmux.sock"},
 		"colons in both":        {"/a:b/tmux", "/s/x:y.sock", "tmux:/a%3Ab/tmux:/s/x%3Ay.sock"},
@@ -58,6 +62,7 @@ func TestParseLocatorRefusesWhatItCannotRead(t *testing.T) {
 // shimTmux writes a tmux into dir that records each call and succeeds, and gives its path and the record's reader.
 func shimTmux(t *testing.T, dir string) (string, func() string) {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}

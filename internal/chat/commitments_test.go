@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
@@ -44,10 +46,10 @@ func newPromiseRigWith(t *testing.T, tweak func(*Service)) *promiseRig {
 	raw, _ := json.Marshal(map[string]any{"version": 1,
 		"resources": map[string]any{"gpu": map[string]any{"capacity": 1}},
 		"fleets": map[string]any{
-			"home":   map[string]any{"name": "Home", "search_roots": []string{roots}, "clone_root": filepath.Join(home, "clones"), "claude": map[string]any{"executable": "/bin/sh"}},
+			"home":   map[string]any{"name": "Home", "search_roots": []string{roots}, "clone_root": filepath.Join(home, "clones"), "claude": map[string]any{"executable": testexe.Program()}},
 			"broken": map[string]any{"name": "Broken", "search_roots": []string{roots}, "claude": map[string]any{"executable": "/nonexistent/claude"}},
-			"cx":     map[string]any{"name": "Cx", "search_roots": []string{roots}, "codex": map[string]any{"executable": "/bin/sh", "args": []string{"--remote", "x"}}},
-			"work":   map[string]any{"name": "Work", "search_roots": []string{roots}, "claude": map[string]any{"executable": "/bin/sh"}},
+			"cx":     map[string]any{"name": "Cx", "search_roots": []string{roots}, "codex": map[string]any{"executable": testexe.Program(), "args": []string{"--remote", "x"}}},
+			"work":   map[string]any{"name": "Work", "search_roots": []string{roots}, "claude": map[string]any{"executable": testexe.Program()}},
 		},
 		"sources": map[string]any{"tracker": map[string]any{"plugin": "jira", "fleet": "home"}, "theirs": map[string]any{"plugin": "jira", "fleet": "work"}},
 	})
@@ -147,7 +149,7 @@ func TestACommitmentAdmiralBotRecordsIsStoredStampedAndListed(t *testing.T) {
 		c.Trigger.Kind != "ship_sailed" || c.Trigger.Subject != "saltpaw" {
 		t.Errorf("commitment = %+v, want the trimmed text, via admiralbot, action launch and trigger ship_sailed on saltpaw", c)
 	}
-	if l := r.ledger("home"); !strings.Contains(l, `"event":"added"`) || !strings.Contains(l, `"kind":"commitment"`) || !strings.Contains(l, `"harness":"claude"`) || !strings.Contains(l, r.repo) {
+	if l := r.ledger("home"); !strings.Contains(l, `"event":"added"`) || !strings.Contains(l, `"kind":"commitment"`) || !strings.Contains(l, `"harness":"claude"`) || !strings.Contains(l, inJSON(r.repo)) {
 		t.Errorf("home's ledger = %q, want one added commitment event carrying the launch spec", l)
 	}
 	if got := r.list(t, "home"); len(got) != 1 || got[0].ID != c.ID || got[0].Waiting {
@@ -267,7 +269,7 @@ func TestARecordTimeRefusalIs4xxStoresNothingAndPostsNoInboxNotice(t *testing.T)
 			return r.body(sailed, "launch", strings.Replace(r.launch(""), `"claude"`, `"emacs"`, 1))
 		}},
 		{"a dir outside the fleet's roots", "home", func(r *promiseRig) string {
-			return r.body(sailed, "launch", strings.Replace(r.launch(""), r.repo, r.other, 1))
+			return r.body(sailed, "launch", strings.Replace(r.launch(""), inJSON(r.repo), inJSON(r.other), 1))
 		}},
 		{"an unknown resource", "home", func(r *promiseRig) string { return r.body(sailed, "launch", r.launch(`"resources":["nope"]`)) }},
 		{"control characters in the prompt", "home", func(r *promiseRig) string {
@@ -428,7 +430,7 @@ func TestANilOrderSeamRefusesInsteadOfPanicking(t *testing.T) {
 	t.Parallel()
 	mux := http.NewServeMux()
 	home := t.TempDir()
-	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + home + `"],"claude":{"executable":"/bin/sh"}}}}`))
+	cfg, _ := config.Parse([]byte(`{"version":1,"fleets":{"home":{"name":"Home","search_roots":["` + filepath.ToSlash(home) + `"],"claude":{"executable":"` + testexe.Program() + `"}}}}`))
 	(&Service{Home: home, Config: func() *config.Config { return cfg }, Ships: func() []ships.Ship { return nil }}).Routes(mux)
 	spec := fmt.Sprintf(`{"harness":"claude","dir":%q,"text":"x","skill":{"kind":"none"},"source":"tracker","order_id":"T-1","autopilot":true}`, home)
 	body := `{"text":"w","trigger":{"kind":"none"},"action":"launch","launch":` + spec + `}`
@@ -448,7 +450,10 @@ func TestACommitmentNeverStoresAutoMerge(t *testing.T) {
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST commitment = %d %s, want 201", rec.Code, rec.Body)
 	}
-	if l := r.ledger("home"); !strings.Contains(l, r.repo) || strings.Contains(l, `"auto_merge":true`) {
+	if l := r.ledger("home"); !strings.Contains(l, inJSON(r.repo)) || strings.Contains(l, `"auto_merge":true`) {
 		t.Errorf("home's ledger = %q, want the launch spec without auto-merge on", l)
 	}
 }
+
+// inJSON is a path as it appears inside a JSON string, where a Windows separator is doubled.
+func inJSON(p string) string { return strings.ReplaceAll(p, `\`, `\\`) }

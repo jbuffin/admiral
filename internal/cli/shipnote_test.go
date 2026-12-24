@@ -29,7 +29,7 @@ func newShipNoteRig(t *testing.T, ship string) *shipNoteRig {
 	script := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case $1 in -u) shift;; -f|-S) shift 2;; *) break;; esac; done\n[ \"$1\" = set-option ] && { shift; set -- set \"$@\"; }\necho \"$@\" >> '" + r.tmuxLog + "'\n"
 	testexe.Write(t, filepath.Join(bin, "tmux"), script)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("HOME", r.user)
+	testexe.SetHome(t, r.user)
 	t.Setenv("ADMIRAL_HOME", "")
 	t.Setenv("ADMIRAL_PORT", "")
 	t.Setenv("ADMIRAL_SCOUT", "")

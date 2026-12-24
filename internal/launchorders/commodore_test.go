@@ -23,6 +23,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launchorders"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 var identityVars = map[string]string{"claude": "CLAUDE_CONFIG_DIR", "codex": "CODEX_HOME", "copilot": "COPILOT_HOME"}
@@ -41,6 +42,7 @@ type cmdrig struct {
 
 func fakeExe(t *testing.T, harness string) string {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	p, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", harness))
 	if err != nil {
 		t.Fatal(err)

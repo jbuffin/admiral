@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // TestMain pins the platform: the Linux lists are shorter than the Mac's, so the real gates would name fewer missing acceptances there.
@@ -57,7 +58,7 @@ type gateRig struct {
 func newGateRig(t *testing.T, shipHarness string) *gateRig {
 	t.Helper()
 	r := &gateRig{home: t.TempDir(), work: t.TempDir()}
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	env := map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir(), "COPILOT_HOME": t.TempDir(), "CODEX_HOME": t.TempDir()}
 	fleet := config.Fleet{Key: "harbor", Name: "Harbor", SearchRoots: []string{r.work}}
 	for _, h := range []string{"claude", "codex", "copilot"} {

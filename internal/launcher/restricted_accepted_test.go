@@ -19,8 +19,7 @@ func TestARestrictedShipOnAnAcceptedCodexOrCopilotIsStillRefused(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(work, ".git"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	exe := filepath.Join(t.TempDir(), "harness")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{
 		{Name: "codex", Executable: exe, Found: true}, {Name: "copilot", Executable: exe, Found: true}}}}}
 

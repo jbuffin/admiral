@@ -27,6 +27,7 @@ type slRig struct {
 
 func newSLRig(t *testing.T) *slRig {
 	t.Helper()
+	testexe.NeedPOSIXShell(t) // the engineer's line runs under sh
 	dir := t.TempDir()
 	r := &slRig{t: t, cfg: filepath.Join(dir, "cfg"), home: filepath.Join(dir, "home"), managed: filepath.Join(dir, "managed.json"), kept: filepath.Join(dir, "kept")}
 	for _, d := range []string{r.cfg, filepath.Join(r.home, ".claude")} {
@@ -410,7 +411,7 @@ func TestStatuslineCancelKillsTheEngineersLine(t *testing.T) {
 	pidfile := filepath.Join(t.TempDir(), "pid")
 	r.userStatusLine("sleep 60 & echo $! > " + pidfile + "; wait")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestStatuslineHelperProcess$")
-	cmd.Env = append(os.Environ(), "ADMIRAL_TEST_STATUSLINE_HELPER=1", "CLAUDE_CONFIG_DIR="+r.cfg, "HOME="+r.home)
+	cmd.Env = append(os.Environ(), "ADMIRAL_TEST_STATUSLINE_HELPER=1", "CLAUDE_CONFIG_DIR="+r.cfg, "HOME="+r.home, "USERPROFILE="+r.home)
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
@@ -562,7 +563,7 @@ func TestStatuslineAHungTmuxDoesNotStopTheEngineersLine(t *testing.T) {
 	t.Setenv("ADMIRAL_TMUX_SOCKET", filepath.Join(r.home, "tmux.sock"))
 	t.Setenv("ADMIRAL_PANE", "%7")
 	t.Setenv("CLAUDE_CONFIG_DIR", r.cfg)
-	t.Setenv("HOME", r.home)
+	testexe.SetHome(t, r.home)
 	var o bytes.Buffer
 	start := time.Now()
 	_ = Statusline(nil, IO{In: strings.NewReader(sample(t)), Out: &o, Err: &bytes.Buffer{}})

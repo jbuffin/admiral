@@ -1,6 +1,7 @@
 package launcher
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/promote"
 	"github.com/jbuffin/admiral/internal/standing"
 )
 
@@ -97,7 +99,8 @@ func TestTheRealCheckoutIsASharedCloneOnItsOwnBranchThatNeverTouchesTheDirsGit(t
 	if got, want := git(t, path, "rev-parse", "HEAD"), git(t, dir, "rev-parse", "HEAD"); got != want {
 		t.Errorf("checkout HEAD = %s, want Dir's committed HEAD %s", got, want)
 	}
-	if b, err := os.ReadFile(filepath.Join(path, "a.txt")); err != nil || string(b) != "committed\n" {
+	b, err := os.ReadFile(filepath.Join(path, "a.txt"))
+	if err != nil || string(b) != "committed\n" {
 		t.Errorf("a.txt in the checkout = %q (%v), want the committed file", b, err)
 	}
 	if _, err := os.Stat(filepath.Join(path, "wip.txt")); err == nil {
@@ -108,6 +111,47 @@ func TestTheRealCheckoutIsASharedCloneOnItsOwnBranchThatNeverTouchesTheDirsGit(t
 	}
 	if err := exec.Command("git", "-C", dir, "check-ignore", "-q", ".admiral/x").Run(); err == nil {
 		t.Errorf(".admiral/x is ignored in Dir, which the checkout must not change")
+	}
+}
+
+func TestAnUntouchedCheckoutHasNothingToPromoteWhereTheUsersGitTurnsAutocrlfOn(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\tautocrlf = true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	dir, home := t.TempDir(), t.TempDir()
+	commitRepo(t, dir)
+	path, err := GitCheckouts{}.Make(home, "kelp-1", dir)
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if _, err := promote.Read(context.Background(), dir, path, "admiral/kelp-1"); !errors.Is(err, promote.ErrNothing) {
+		t.Errorf("Read of an untouched checkout = %v, want ErrNothing", err)
+	}
+}
+
+func TestAKeptCheckoutKeepsItsGitmodulesWhereTheUsersGitWritesCRLF(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(config, []byte("[core]\n\teol = crlf\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", config)
+	dir, home := t.TempDir(), t.TempDir()
+	commitRepo(t, dir)
+	for name, body := range map[string]string{".gitattributes": "* text=auto\n", ".gitmodules": "[submodule \"x\"]\n\tpath = x\n\turl = ./x\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git(t, dir, "add", ".")
+	git(t, dir, "commit", "-q", "-m", "second")
+	path, err := GitCheckouts{}.Make(home, "kelp-1", dir)
+	if err != nil {
+		t.Fatalf("Make: %v", err)
+	}
+	if err := checkClonedSubmodules(path, dir); err != nil {
+		t.Errorf("checkClonedSubmodules of an untouched checkout = %v", err)
 	}
 }
 

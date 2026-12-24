@@ -181,7 +181,7 @@ func runCopilotProbe(t *testing.T, p probes.Probe, mode string, o copilotProbeOp
 			t.Fatal(err)
 		}
 	}
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("COPILOT_HOME", c.engineer)
 	t.Setenv("GH_TOKEN", "fake-token-ambient")
 	if o.noTokens {

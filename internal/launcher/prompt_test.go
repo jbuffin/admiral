@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
@@ -48,7 +50,7 @@ func TestLaunchRefusesWhatTmuxCannotCarry(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
-		Harnesses: []config.Harness{{Name: "claude", Executable: "/bin/sh"}}}}}
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program()}}}}}
 	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: "tmux"}
 	for _, c := range []struct {
 		name string

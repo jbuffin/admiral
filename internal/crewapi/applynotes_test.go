@@ -99,9 +99,7 @@ func TestApplyNotesWritesAFactThatDiffersFromASavedOneOnlyInCase(t *testing.T) {
 
 func TestApplyNotesPutsBackTheScopesAlreadyWrittenWhenALaterWriteFails(t *testing.T) {
 	t.Parallel()
-	if os.Geteuid() == 0 {
-		t.Skip("root ignores directory permissions")
-	}
+	testexe.NeedFileModes(t)
 	f := newFixture(t)
 	existing := f.repoNotes("bosun", "acme/api", lines(2)...)
 	before := readFile(t, existing)

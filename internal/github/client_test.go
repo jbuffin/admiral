@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/jbuffin/admiral/internal/computer"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -27,6 +28,7 @@ type fakeGH struct {
 
 func newFake(t *testing.T) *fakeGH {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	bin, err := filepath.Abs("../../e2e/testdata/fakegh")
 	if err != nil {
 		t.Fatal(err)
@@ -402,6 +404,7 @@ func TestCancelledContext(t *testing.T) {
 }
 
 func TestGhFoundOnEnvPath(t *testing.T) {
+	testexe.NeedPOSIXShell(t)
 	f := newFake(t)
 	f.write(t, "token", "fake-token-work-2\n")
 	bin, _ := filepath.Abs("../../e2e/testdata/fakegh")

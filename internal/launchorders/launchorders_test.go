@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launchorders"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type fixture struct {
@@ -58,6 +60,10 @@ func newFixture(t *testing.T) *fixture {
 	}
 	// Every fixture closes its store: a delayed write must not land while TempDir is being removed.
 	t.Cleanup(func() { _ = f.state.Close() })
+	// A later launch must rank later, and a coarse clock can give two the same time.
+	var used atomic.Int64
+	start := time.Now()
+	f.state.Now = func() time.Time { return start.Add(time.Duration(used.Add(1)) * time.Millisecond) }
 	mux := http.NewServeMux()
 	(&launchorders.Service{Home: f.home, Config: f.cfg, State: f.state, Ships: func() []ships.Ship { return f.ships }}).Routes(mux)
 	f.srv = httptest.NewServer(mux)
@@ -406,7 +412,7 @@ func writeSkillMD(t *testing.T, dir, name, description string) {
 func TestShipSkillsComeFromItsOwnHarnessAndCheckout(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	writeSkillMD(t, filepath.Join(ids, "claude", "skills"), "tdd", "Test-driven development.")
@@ -447,7 +453,7 @@ func TestShipSkillsComeFromItsOwnHarnessAndCheckout(t *testing.T) {
 func TestLaunchSkillsAnswerDescriptionsAndTheDocksMark(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	full := f.repo("full")
@@ -485,7 +491,7 @@ func TestLaunchSkillsAnswerDescriptionsAndTheDocksMark(t *testing.T) {
 func TestLaunchSkillsOnADirWithNoSkillsAnswersAnEmptyList(t *testing.T) {
 	f := newFixture(t)
 	ids := t.TempDir()
-	t.Setenv("HOME", filepath.Join(ids, "home"))
+	testexe.SetHome(t, filepath.Join(ids, "home"))
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(ids, "claude"))
 	t.Setenv("CODEX_HOME", filepath.Join(ids, "codex"))
 	dir := f.repo("none")

@@ -211,7 +211,7 @@ func TestARelayedCloneLaunchClonesTheSentRepo(t *testing.T) {
 	s.StationOf = testStationOf
 	body := `{"fleet":"work","harness":"claude","skill":{"kind":"none"},"clone":true,"source":"gh","order_id":"o7",` +
 		`"clone_repo":"github.com/acme/widget","order":{"text":"t","title":"T","url":"","repo":"https://github.com/acme/widget","view":"v"}}`
-	if rec := stationPost(s, thereID, body); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), checkout) {
+	if rec := stationPost(s, thereID, body); rec.Code != http.StatusConflict || !strings.Contains(strings.ReplaceAll(rec.Body.String(), `\\`, `\`), checkout) {
 		t.Errorf("a relayed clone = %d %s, want the 409 naming the sent repo's checkout %s", rec.Code, rec.Body, checkout)
 	}
 	stale := strings.Replace(body, `"clone_repo":"github.com/acme/widget"`, `"clone_repo":"github.com/acme/other"`, 1)

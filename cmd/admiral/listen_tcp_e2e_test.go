@@ -5,7 +5,6 @@ package main
 import (
 	"errors"
 	"net"
-	"syscall"
 	"testing"
 )
 
@@ -26,7 +25,7 @@ func TestAFailedLANPortBindIsReportedBeforeTheWildcardBind(t *testing.T) {
 
 	_, err = listenTCP("0.0.0.0:" + portOf(held))
 	var op *net.OpError
-	if !errors.Is(err, syscall.EADDRINUSE) || !errors.As(err, &op) || !samePort(op.Addr.String(), "127.0.0.1:"+portOf(blocker)) {
+	if !portTaken(err) || !errors.As(err, &op) || !samePort(op.Addr.String(), "127.0.0.1:"+portOf(blocker)) {
 		t.Fatalf("err = %v, want the LAN port's refusal, not the wildcard's", err)
 	}
 }

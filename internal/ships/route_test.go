@@ -3,6 +3,7 @@ package ships
 import (
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -90,13 +91,14 @@ func TestAShipNameOnTwoServersGetsNoInput(t *testing.T) {
 
 func TestASocketThatIsNoMembersHasNoHost(t *testing.T) {
 	t.Parallel()
-	host, station := sessionhost.StartAt("tmux", "/h/tmux.sock")
+	shared := filepath.FromSlash("/h/tmux.sock")
+	host, station := sessionhost.StartAt("tmux", shared)
 	s := &Service{Host: host}
 
 	if h, err := s.hostOn("/h/tmux/gone.sock"); err == nil {
 		t.Errorf("hostOn of no member = %s, want an error: a pane id from there would name a station pane", h.Socket())
 	}
-	for _, sock := range []string{"", "/h/tmux.sock"} {
+	for _, sock := range []string{"", shared} {
 		if h, err := s.hostOn(sock); err != nil || h != station {
 			t.Errorf("hostOn(%q) = %v, %v; want the station's", sock, h, err)
 		}

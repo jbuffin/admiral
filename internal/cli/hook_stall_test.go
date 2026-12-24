@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // leadAndBoat is a real tmux session with a lead pane waiting on one crew boat.
@@ -37,7 +38,7 @@ func newLeadAndBoat(t *testing.T) *leadAndBoat {
 		t.Setenv(name, "")
 	}
 	t.Setenv("ADMIRAL_HOME", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	t.Setenv(sessionhost.SessionHostEnv, "tmux:"+tmux+":"+r.sock)
 	return r
