@@ -2,6 +2,7 @@
 package outcomes
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ type Record struct {
 	Ship   string
 	Event  string
 	Fields map[string]any // the event's own fields, flattened into the line
+	At     time.Time      // the line's time; zero is when it is written
 }
 
 type item struct {
@@ -141,8 +143,31 @@ func (w *Writer) write(r Record) error {
 	return err
 }
 
+// Logged says whether a line of at's month matches.
+func (w *Writer) Logged(at time.Time, match func(line map[string]any) bool) bool {
+	f, err := os.Open(filepath.Join(w.dir, at.UTC().Format("2006-01")+".jsonl"))
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	br := bufio.NewReader(f)
+	for {
+		raw, err := ReadLine(br)
+		var line map[string]any
+		if json.Unmarshal(raw, &line) == nil && match(line) {
+			return true
+		}
+		if err != nil {
+			return false
+		}
+	}
+}
+
 func (w *Writer) append(r Record) error {
 	now := w.Now().UTC()
+	if !r.At.IsZero() {
+		now = r.At.UTC()
+	}
 	line := map[string]any{}
 	for k, v := range r.Fields {
 		line[k] = v

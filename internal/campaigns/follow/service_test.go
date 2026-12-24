@@ -391,6 +391,8 @@ func TestAChildShipAnchoringOrLeavingRereadsTheCampaign(t *testing.T) {
 	}{
 		{"child ship anchors", []ships.Ship{child("underway")}, []ships.Ship{child("anchored")}, true},
 		{"child ship is gone", []ships.Ship{child("underway")}, nil, true},
+		{"child ship is lost", []ships.Ship{child("underway")}, []ships.Ship{child("lost")}, true},
+		{"child ship stays lost", []ships.Ship{child("lost")}, []ships.Ship{child("lost")}, false},
 		{"child ship needs you", []ships.Ship{child("underway")}, []ships.Ship{child("needs_you")}, false},
 		{"slice ship anchors", []ships.Ship{slice("underway")}, []ships.Ship{slice("anchored")}, true},
 		{"slice ship is gone", []ships.Ship{slice("underway")}, nil, true},

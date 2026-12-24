@@ -509,6 +509,7 @@ func TestAGoneShipsSettledMessageIsKeptUntilItIsADayOld(t *testing.T) {
 	if err := r.s.State.SettleAdmiralBotMessage("saltpaw", "botmsg:one", state.MessageDelivered); err != nil {
 		t.Fatal(err)
 	}
+	r.s.dropLaunch("saltpaw") // a ship that ended has no record; one with a record is running or lost
 	kept := "alpha=" + state.MessageDelivered
 	pass := func(after time.Duration, want string) {
 		t.Helper()

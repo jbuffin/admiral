@@ -144,6 +144,8 @@ export function ShipHeadActions({ ship, editors, phone, wake, waking }: { ship: 
   if (phone) return <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
   // VS Code would open on this Mac, where another station's folder isn't.
   const vscode = otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} />;
+  // A lost ship has no session, so none of the session actions apply.
+  if (ship.status === 'lost') return <div class="ship-actions">{vscode}</div>;
   return moored ? (
     <div class="ship-actions">
       <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={waking} pending={['ship', shipKey(ship), 'wake']} reason={ship.commodore_reason} onClick={() => wake()} />
@@ -166,7 +168,8 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
   const stop = useShipAction(stopProps(ship));
   const hand = useHandToCommodore(ship);
   const wakeKey = ['ship', shipKey(ship), 'wake'] as const;
-  const showReturn = !moored && !noReturn(ship);
+  const lost = ship.status === 'lost';
+  const showReturn = !moored && !lost && !noReturn(ship);
   const busy = waking || isPending(wakeKey) || (showReturn && (!!ship.returning || isPending(ret.key))) || isPending(stop.key) || (hand.act.show && (!!hand.act.busy || isPending(hand.key)));
   return (
     <div class="ship-actions">
@@ -177,7 +180,7 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
             {showReturn ? <MenuItem label="Return to port" onSelect={ret.ask} disabled={!!ship.returning || isPending(ret.key)} /> : null}
             {hand.act.show ? <MenuItem label={HAND_LABEL} onSelect={hand.ask} disabled={!!hand.act.refusal || !!hand.act.busy || isPending(hand.key)} reason={hand.act.refusal} /> : null}
             {otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} phone />}
-            <MenuItem label="Stop ship" onSelect={stop.ask} />
+            {lost ? null : <MenuItem label="Stop ship" onSelect={stop.ask} />}
           </>
         )}
       </MoreMenu>

@@ -51,7 +51,7 @@ func (v *voyage) inScoutGroup() bool {
 }
 
 func (v *voyage) endResult() string {
-	for _, r := range []string{ShipSailedOff, ShipFailed, ShipAnchored} {
+	for _, r := range []string{ShipSailedOff, ShipFailed, ShipAnchored, ShipLost} {
 		if v.Done[r] {
 			return r
 		}

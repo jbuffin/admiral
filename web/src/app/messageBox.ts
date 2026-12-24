@@ -20,6 +20,7 @@ export const NOT_STARTED_BOX_NOTE = 'Not started: answer it in the terminal (Ope
 export function boxState(ship: Pick<Ship, 'status' | 'exit_code' | 'exit_signal' | 'stopped_by' | 'commodore_reason'> & { reason?: string }): BoxState {
   if (ship.status === 'needs_you' && ship.reason === 'not_started') return { enabled: false, note: NOT_STARTED_BOX_NOTE };
   if (isRunning(ship)) return { enabled: true };
+  if (ship.status === 'lost') return { enabled: false, note: 'Lost, read only' };
   if (ship.status === 'anchored') {
     // An anchored ship always exited with an error: a non-zero code, or no code and a signal.
     const stopped = wallClockNote(ship);

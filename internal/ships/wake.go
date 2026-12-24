@@ -53,7 +53,7 @@ func (s *Service) Wake(ctx context.Context, session, text string) (Ship, *launch
 		}
 		return p + s.wakePRsSection(rec) + "\n\n" + doc
 	}
-	opts := wakeOpts{noResume: true, bare: true, handPrompt: prompt}
+	opts := wakeOpts{noResume: true, bare: true, handPrompt: prompt, words: t}
 	via := viaOfCtx(ctx)
 	if via != "" && t != "" {
 		opts.botSent = func(given string) conversation.Sent {
@@ -201,6 +201,7 @@ type wakeOpts struct {
 	noResume bool
 	bare     bool   // a record with no resume text launches with the prompt as given, even an empty one
 	text     string // the launch text: the launcher builds the prompt from it and the resolved skill
+	words    string // what was typed to the wake, kept in the launch record
 	// handPrompt carries the ship-context document in a prompt no skill parses; a parsed one gets it through the hook instead.
 	handPrompt func(rec moor.Record, doc string) string
 	// botSent says where AdmiralBot's words are in the prompt the harness is given.
@@ -245,7 +246,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 	req := launcher.Request{Fleet: rec.Fleet, Harness: rec.Harness, Dir: rec.Checkout, Model: rec.Model,
 		Skill: launcher.Skill{Kind: rec.Skill.Kind, Name: rec.Skill.Name}, Source: rec.Source, OrderID: rec.OrderID, OrderStation: rec.OrderStation, LaunchingStation: rec.LaunchingStation, LaunchingFleet: rec.LaunchingFleet,
 		Title: rec.Title, URL: rec.URL, Link: rec.Link, Issues: rec.Issues, Panel: rec.Panel, Resources: rec.Resources, PRs: rec.PRs,
-		Name: rec.Name, Session: rec.Session, Round: round, Prompt: promptText, Context: doc, Bare: opts.bare && !moor.ValidResume(rec.Resume), Text: opts.text, Autopilot: by == "feedback" || by == "proposal", Unattended: by == "feedback", By: by, PR: pr, WokenVia: wokenVia, Via: rec.Via, FirstLaunched: cmpFirst(rec.FirstLaunched, rec.Launched), ChatKey: rec.Chat, RoutineKey: rec.Routine, CommitmentKey: rec.Commitment, AutoMerge: rec.AutoMerge}
+		Name: rec.Name, Session: rec.Session, Round: round, Prompt: promptText, Context: doc, Bare: opts.bare && !moor.ValidResume(rec.Resume), Text: opts.text, Words: opts.words, Autopilot: by == "feedback" || by == "proposal", Unattended: by == "feedback", By: by, PR: pr, WokenVia: wokenVia, Via: rec.Via, FirstLaunched: cmpFirst(rec.FirstLaunched, rec.Launched), ChatKey: rec.Chat, RoutineKey: rec.Routine, CommitmentKey: rec.Commitment, AutoMerge: rec.AutoMerge}
 	var undo undoFunc
 	// The launcher runs this after the name is held, just before the session is made: a Dismiss or a merged PR that
 	// ended the mooring while this wake waited wins, and from here on an ending loses to the wake.
@@ -324,6 +325,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		if err := s.setSessionOptions(context.Background(), got.Session, map[string]string{"reviewing": strings.Join(kept, ",")}); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its reviewed PRs cannot be saved on the session: %v\n", got.Session, err)
 		}
+		s.amendLaunch(got.Session, func(r *moor.LaunchRecord) { r.Reviewing = kept })
 	}
 	s.broadcast()
 	return got, nil

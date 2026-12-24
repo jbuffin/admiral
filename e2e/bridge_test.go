@@ -234,7 +234,7 @@ func TestBridgeS3_OnlyCurrentShipsAreWatchable(t *testing.T) {
 	rec := w.rec + "/" + impostor + ".stdin"
 	w.mustTmux("kill-session", "-t", w.target(s.Session))
 	w.mustTmux("new-session", "-d", "-s", impostor, "stty raw -echo; exec cat -u >"+rec)
-	w.in.waitShipsList(t, "the killed ship gone", func(l []shipJSON) bool { return statusOf(l, s.Session) == "" })
+	w.in.waitShipsList(t, "the killed ship lost", func(l []shipJSON) bool { return statusOf(l, s.Session) == "lost" })
 	expectBridgeRefused(t, w.in.LocalURL, s.Session, "", nil, "", http.StatusNotFound)
 	if got := w.controlClients(impostor); len(got) != 0 {
 		t.Errorf("a refused bridge attached to %s: %v", impostor, got)

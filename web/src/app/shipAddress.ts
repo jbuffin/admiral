@@ -43,7 +43,7 @@ export const worksOrderOf = (a: { station?: string; order_station?: string }, st
   return shown ? (a.order_station || a.station) === shown : worksOwnOrder(a);
 };
 
-const ON_ORDER: Ship['status'][] = ['underway', 'needs_you', 'standing_by', 'moored'];
+const ON_ORDER: Ship['status'][] = ['underway', 'needs_you', 'standing_by', 'moored', 'lost'];
 const urlKey = (u: string) => u.replace(/\/+$/, '').toLowerCase();
 
 /** Whether a ship of any station is working one of these URLs. This only shows a ship; acting on it also takes `worksOrderOf`. */

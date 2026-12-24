@@ -59,6 +59,7 @@ type Set struct {
 	members map[string]*member
 	subs    map[chan Event]struct{}
 	late    map[string]bool // sessions a server already held when it was first read, past its bound
+	unclear map[string]bool // sockets whose probe could not say whether a server is there, so none counts as read
 	// lagSubs are subscribeLagged's, each with whether it has dropped an event since the last Lagged.
 	lagSubs map[chan Event]*subscriber
 }
@@ -72,6 +73,7 @@ type member struct {
 	heldUnread []string  // the unreadable names it held, kept while it is lost
 	names      []string  // those rows' names and the unreadable ones: what Gone reports
 	run        *memberRun
+	joinedLate bool // joined after discovery, so what it already held is not news
 }
 
 // memberRun is one start of a member's loop.
@@ -88,7 +90,7 @@ func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
 func NewSet(tmux, home string, station *Host) *Set {
 	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second, probeTimeout: defaultProbeTimeout,
 		ReadBound: DefaultReadBound, ready: make(chan struct{}), discovered: make(chan struct{}), members: map[string]*member{},
-		subs: map[chan Event]struct{}{}, late: map[string]bool{}}
+		subs: map[chan Event]struct{}{}, late: map[string]bool{}, unclear: map[string]bool{}}
 	station.mu.Lock()
 	station.forward = s.publish
 	if station.home == "" {
@@ -196,7 +198,7 @@ func (s *Set) newMember(sock string) *member {
 	h.onFirst = func(names []string) {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if m.run != nil && closed(m.run.overdue) {
+		if m.run != nil && (m.joinedLate || closed(m.run.overdue)) {
 			for _, n := range names {
 				s.late[n] = true
 			}
@@ -352,6 +354,11 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 	var joined []*memberRun
 	s.mu.Lock()
 	for i, sock := range found {
+		if results[i] == probeUnclear && s.members[sock] == nil {
+			s.unclear[sock] = true
+			s.loops.Add(1)
+			go s.probeAgain(ctx, sock)
+		}
 		if results[i] != probeAnswers || s.members[sock] != nil {
 			continue
 		}
@@ -372,6 +379,32 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 	}
 	s.readyOnce.Do(func() { close(s.ready) })
 	<-ctx.Done()
+}
+
+// probeAgain asks until a server that was unclear at discovery answers and is joined, or nothing listens there.
+func (s *Set) probeAgain(ctx context.Context, sock string) {
+	defer s.loops.Done()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(s.retryEvery):
+		}
+		res, _ := s.probe(ctx, sock)
+		if res == probeUnclear {
+			continue
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if res == probeAnswers && s.members[sock] == nil && ctx.Err() == nil {
+			m := s.newMember(sock)
+			m.joinedLate = true
+			s.members[sock] = m
+			s.start(m, true)
+		}
+		delete(s.unclear, sock)
+		return
+	}
 }
 
 func runChans(runs []*memberRun) []<-chan struct{} {
@@ -591,11 +624,11 @@ func (s *Set) AwaitRead(ctx context.Context, socket string) error {
 	return nil
 }
 
-// ReadFor is AwaitRead's question without the wait; the station must also not be lost.
+// ReadFor is AwaitRead's question without the wait, except that a socket still unclear is unread; the station must also not be lost.
 func (s *Set) ReadFor(socket string) bool { return s.read(socket, true) }
 
-// ReadAll is whether no server's sessions are still unknown: every member has been read once or is gone. Only then does
-// a ship missing from the list mean there is none.
+// ReadAll is whether no server's sessions are still unknown: every member has been read once or is gone, and no socket's
+// probe was unclear. Only then does a ship missing from the list mean there is none.
 func (s *Set) ReadAll() bool { return s.read("", false) }
 
 func (s *Set) read(socket string, bounded bool) bool {
@@ -604,6 +637,11 @@ func (s *Set) read(socket string, bounded bool) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for sock := range s.unclear {
+		if s.members[sock] == nil && (!bounded || sock == socket) {
+			return false
+		}
+	}
 	for sock, m := range s.members {
 		if m.gone || closed(m.host.Ready()) || bounded && sock != socket && closed(m.run.overdue) {
 			continue

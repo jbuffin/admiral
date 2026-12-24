@@ -410,7 +410,7 @@ func (s *Service) watchShips(ctx context.Context) {
 }
 
 func leaving(status string) bool {
-	return status == ships.StatusAnchored || status == ships.StatusSailingOff
+	return status == ships.StatusAnchored || status == ships.StatusSailingOff || status == ships.StatusLost
 }
 
 func hasChild(n *github.TreeNode, keys map[string]bool) bool {

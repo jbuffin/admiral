@@ -87,7 +87,7 @@ func (s *Service) Poll(ctx context.Context, wg *sync.WaitGroup) {
 	}
 	s.mu.Unlock()
 	for _, sh := range s.List() {
-		if sh.Titled || sh.Source != "" || sh.Status == ships.StatusMoored || !ships.HasConversation(sh.Harness) {
+		if sh.Titled || sh.Source != "" || sh.Status == ships.StatusMoored || sh.Status == ships.StatusLost || !ships.HasConversation(sh.Harness) {
 			continue
 		}
 		seed, ok := s.Seed(sh.Session)

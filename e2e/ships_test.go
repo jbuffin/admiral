@@ -546,14 +546,8 @@ func TestTmuxChangesReachAdmiral(t *testing.T) {
 	})
 
 	w.mustTmux("kill-session", "-t", a.Session)
-	waitShipsMsg(t, ws, "the killed ship gone", func(l []shipJSON) bool {
-		_, ok := byName(l)[a.Name]
-		return !ok
-	})
-	w.in.waitShipsList(t, "the killed ship gone", func(l []shipJSON) bool {
-		_, ok := byName(l)[a.Name]
-		return !ok
-	})
+	waitShipsMsg(t, ws, "the killed ship lost", func(l []shipJSON) bool { return byName(l)[a.Name].Status == "lost" })
+	w.in.waitShipsList(t, "the killed ship lost", func(l []shipJSON) bool { return byName(l)[a.Name].Status == "lost" })
 }
 
 func TestStateFile(t *testing.T) {
@@ -604,10 +598,19 @@ func TestStateFile(t *testing.T) {
 	w.in.Stop()
 	w.mustTmux("kill-session", "-t", b.Session)
 	w.restart()
-	list := w.in.waitShipsList(t, "the surviving ship", func(l []shipJSON) bool { return len(l) == 1 })
-	if p := list[0].Position; list[0].Name != a.Name || p == nil || p.X != 0.25 || p.Y != 0.75 {
-		t.Errorf("after restart ship = %+v, want %s at (0.25, 0.75)", list[0], a.Name)
+	list := w.in.waitShipsList(t, "the surviving ship and the lost one", func(l []shipJSON) bool {
+		return len(l) == 2 && byName(l)[b.Name].Status == "lost"
+	})
+	if p := byName(list)[a.Name].Position; p == nil || p.X != 0.25 || p.Y != 0.75 {
+		t.Errorf("after restart %s is at %+v, want (0.25, 0.75)", a.Name, p)
 	}
+	if p := byName(list)[b.Name].Position; p == nil || p.X != 0.5 || p.Y != 0.5 {
+		t.Errorf("the lost %s is at %+v, want its place kept at (0.5, 0.5)", b.Name, p)
+	}
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/ships/"+b.Session+"/dismiss", nil); code != http.StatusOK {
+		t.Fatalf("dismiss the lost ship = %d, want 200: %s", code, body)
+	}
+	w.in.waitShipsList(t, "only the surviving ship", func(l []shipJSON) bool { return len(l) == 1 })
 	// Ships are listed before Admiral drops gone positions; a session recreated in that gap keeps its own.
 	until(t, "state.json dropping the position of "+b.Session, func() bool { return !hasPosition(t, w.home, b.Session) })
 	w.mustTmux("new-session", "-d", "-s", b.Session, "sleep", "3600")
@@ -750,7 +753,7 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 	}
 	until(t, "state.json holding the position of "+a.Session, func() bool { return hasPosition(t, w.home, a.Session) })
 	w.mustTmux("kill-server")
-	w.in.waitShipsList(t, "no ships once tmux is gone", func(l []shipJSON) bool { return len(l) == 0 })
+	w.in.waitShipsList(t, "the ship lost once tmux is gone", func(l []shipJSON) bool { return statusOf(l, a.Session) == "lost" })
 	// Admiral reconnects, which starts a new server with its hidden session.
 	eventually(t, "Admiral starting a new tmux server", func() (bool, string) {
 		_, err := w.tmux("has-session", "-t", "=_admiral")
@@ -759,6 +762,9 @@ func TestPositionsDroppedAfterTmuxRestarts(t *testing.T) {
 		}
 		return true, ""
 	})
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/ships/"+a.Session+"/dismiss", nil); code != http.StatusOK {
+		t.Fatalf("dismiss the lost ship = %d, want 200: %s", code, body)
+	}
 	until(t, "state.json dropping the position of "+a.Session, func() bool { return !hasPosition(t, w.home, a.Session) })
 	w.mustTmux("new-session", "-d", "-s", a.Session, "sleep", "3600")
 	w.mustTmux("set-option", "-t", a.Session+":", "@admiral-name", a.Name)
