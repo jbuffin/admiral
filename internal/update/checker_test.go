@@ -17,6 +17,7 @@ type fakeClock struct {
 	mu    sync.Mutex
 	now   time.Time
 	waits []wait
+	asked chan struct{} // closed by the next After; nil when nobody is waiting for one
 }
 
 type wait struct {
@@ -35,7 +36,28 @@ func (c *fakeClock) After(d time.Duration) <-chan time.Time {
 	defer c.mu.Unlock()
 	ch := make(chan time.Time, 1)
 	c.waits = append(c.waits, wait{d, ch})
+	if c.asked != nil {
+		close(c.asked)
+		c.asked = nil
+	}
 	return ch
+}
+
+// firstWait blocks until something waits on the clock, then returns how long it asked for.
+func (c *fakeClock) firstWait() time.Duration {
+	for {
+		c.mu.Lock()
+		if len(c.waits) > 0 {
+			defer c.mu.Unlock()
+			return c.waits[0].d
+		}
+		if c.asked == nil {
+			c.asked = make(chan struct{})
+		}
+		asked := c.asked
+		c.mu.Unlock()
+		<-asked
+	}
 }
 
 func (c *fakeClock) pending() []time.Duration {
@@ -171,19 +193,8 @@ func startOn(t *testing.T, goos, goarch, version, exe string) *rig {
 	return r
 }
 
-// waitWait blocks until the checker is waiting on the clock, then returns how long it asked for.
-func (r *rig) nextWait() time.Duration {
-	r.t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
-		if p := r.clock.pending(); len(p) > 0 {
-			return p[0]
-		}
-		time.Sleep(time.Millisecond)
-	}
-	r.t.Fatal("the checker never waited on the clock")
-	return 0
-}
+// nextWait blocks until the checker is waiting on the clock, then returns how long it asked for.
+func (r *rig) nextWait() time.Duration { return r.clock.firstWait() }
 
 // tick lets the next scheduled check happen and waits for its request to arrive.
 func (r *rig) tick() {
@@ -502,8 +513,12 @@ func TestACheckThatIsOffAtStartNeverMakesTheFirstRequest(t *testing.T) {
 
 func TestTurningTheCheckOffHidesTheUpdateAndStopsRequests(t *testing.T) {
 	r := start(t, "0.9.1", exe)
-	r.tick()
-	r.waitFor(func() bool { return r.status().UpdateAvailable }, "the update")
+	r.nextWait()
+	r.clock.fire()
+	r.nextWait() // the check is over: tick could release this wait too and start a second one
+	if !r.status().UpdateAvailable {
+		t.Fatal("no update after the first check")
+	}
 	r.enabled.Store(false)
 	r.notify()
 	r.waitFor(func() bool { return !r.status().Enabled }, "the route to say the check is off")

@@ -12,7 +12,7 @@ Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs
 
 - **One interface, two hosts.** `SessionHost` works at the pane level, the shape today's callers use: sessions hold windows (the ship and its crew boats), each window has one pane, and sessions and panes carry key/value options. Operations: start a session or window, kill, end the harness, read and set options, send bytes, paste a message, Enter and Escape, capture screen and scrollback, resize, and **join** (a snapshot plus a live output stream). Events: bell, pane died, sessions changed, pushed behind `Subscribe()` and `Snapshot()`. tmux's command strings and control-mode client become private to the tmux side. The bridge moves to join and keeps the sizing rule (ADR 0011).
 - **The process.** The server starts `admiral host` on demand, as it starts tmux on the Mac, with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB`. CLI commands never start a host. There is one host per `$ADMIRAL_HOME`, on the pipe `\\.\pipe\admiral-<hash of the absolute home>`, locked to the user's SID. The host only owns panes: it never restarts the server.
-- **Building blocks.** Admiral's own small `internal/conpty` on `golang.org/x/sys/windows` (seeded from `charmbracelet/x/conpty`), one kill-on-close job object per pane, a `go-winio` pipe, and a fork of `tuios.dev/vt` pinned in `go.mod` as the emulator, patched to grow a main-screen pane the way conhost does (blank rows at the bottom, no history pulled down). Scrollback is 10,000 lines. Windows 11 24H2 (build 26100) is the floor.
+- **Building blocks.** Admiral's own small `internal/conpty` on `golang.org/x/sys/windows` (seeded from `charmbracelet/x/conpty`), one kill-on-close job object per pane, a `go-winio` pipe, and `tuios.dev/vt` as the emulator (not the fork first planned; see the 2026-12-23 amendment). Scrollback is 10,000 lines. Windows 11 24H2 (build 26100) is the floor.
 - **Upgrades.** The host runs from a copy, `$ADMIRAL_HOME\host\admiral-<version>.exe`, removed once no host runs it. Host and server speak a versioned pipe protocol that only adds operations, and a server talks to an older host down to a minimum version. Below it the host keeps its ships but launches are refused, and the page offers **Restart session host**, which ends every ship as lost so Resume all brings them back (ADR 0037).
 - **Panes.** A pane gets a fresh user environment block (`CreateEnvironmentBlock`) plus exactly what the launcher hands it, never the host's own environment. A BEL stamps `@admiral-bell` and pushes a bell event. A pane whose harness exits stays with its exit status and last screen (remain-on-exit), so anchored still works (ADR 0008). Ending a harness is `ClosePseudoConsole`, then the grace period, then `TerminateJobObject` on the pane's job.
 - **Prompts.** The host's paste sends a bracketed paste, waits about 400 ms (a measured, tunable constant), then sends CR as its own write, for every harness. Codex submits only that way. Callers don't change.
@@ -35,7 +35,7 @@ Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs
 - Ships don't survive logoff, on either platform.
 - Anything running as the user can drive ships through the pipe, as with the tmux socket. The trust domain is unchanged.
 - `admiral attach` has no Windows form for the first release, a parity exception that shows as a missing capability (ADR 0061).
-- Admiral depends on a fork of `tuios.dev/vt` until its grow patch lands upstream.
+- Admiral depends on `tuios.dev/vt` as published; the 2026-12-23 amendment replaces the fork first planned.
 
 ## Amendment (2026-12-09)
 
@@ -46,3 +46,13 @@ Admiral runs natively on Windows 11, with no WSL and no tmux ([Map: Admiral runs
 - **Join is per pane.** It returns a snapshot and the output that follows it, with no bytes missing or repeated. The pane counts as focused while at least one join is open, and the bridge leaves when its last browser on that pane is gone or hidden. Input and resize are `Ops` calls by pane, so the bridge alone keeps ADR 0011's sizing rule.
 
 The rest of that ticket's answer is easy to change and lives in its resolution.
+
+## Amendment (2026-12-23)
+
+- **The emulator is `tuios.dev/vt` as published, not a fork.** The host grows a main-screen pane the way conhost does with a step of its own: when the cursor is on the last row and the pane gets taller or wider, it moves the cursor up one, makes the pane at least one row taller, puts the cursor back, then sets the size. What the program printed for the old height and the host reads after that is scrolled off when the repaint first positions the cursor, so those lines are normally kept. History is still lost in these cases:
+  - A one-row pane, or a pane grown while the alternate screen is active, loses up to as many lines as it grew by.
+  - A pane widened while the alternate screen is active loses at most the lines its screen held.
+  - A widened pane loses the wrapped line that the top of its screen cut in two, because conhost repaints only the end of it.
+  - Lines still on their way when a pane grows can be lost if the output that holds them positions the cursor, if the pane grows again before its repaint, or if it gets narrower as it gets taller. One grow loses at most as many lines as the rows it grew by. Before the host scrolled them off, real conhost lost 1 line in each of 10 grows made while its program printed; these remaining cases are not measured.
+  - A viewer attached while its pane grows can miss, in its own scrollback, the lines still on their way, because the new size reaches it before them. Joining again gets them.
+- **A pane's input and output are UTF-8.** Windows gives a program U+FFFD for input that is not UTF-8, so such sequences are lost. The oldest mouse encoding past column 95 is one.
