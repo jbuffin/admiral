@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -468,8 +467,7 @@ func writeEventFile(checkout, text string) error {
 
 // objectDirsOf lists the object directories a shared clone of dir reads through, taken from dir and never from the clone.
 func objectDirsOf(dir string) []string {
-	cmd := exec.Command("git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
-	cmd.Env = childenv.Base()
+	cmd := childenv.Command(context.Background(), "git", "-C", dir, "rev-parse", "--path-format=absolute", "--git-common-dir")
 	out, err := cmd.Output()
 	if err != nil {
 		return nil
@@ -544,8 +542,7 @@ func resetClonedGit(checkout string, objectDirs []string, goos string) error {
 
 // ignoreSubmodules stops git from entering a nested repo's git directory, which a ship can plant and which carries its own config.
 func ignoreSubmodules(config string) error {
-	cmd := exec.Command("git", "config", "--file", config, "diff.ignoreSubmodules", "all")
-	cmd.Env = childenv.Base()
+	cmd := childenv.Command(context.Background(), "git", "config", "--file", config, "diff.ignoreSubmodules", "all")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("git config in the clone: %v: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -555,7 +552,7 @@ func ignoreSubmodules(config string) error {
 // safeGit runs git in dir with nothing a repository can configure able to run a command: no fsmonitor, hooks, filters or user config.
 func safeGit(dir string, args ...string) (string, error) {
 	pre := []string{"-C", dir, "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all", "-c", "core.hooksPath=/dev/null"}
-	cmd := exec.Command("git", append(pre, args...)...)
+	cmd := childenv.Command(context.Background(), "git", append(pre, args...)...)
 	var env []string
 	for _, kv := range childenv.Base() {
 		if !childenv.HasPrefix(kv, "GIT_") {

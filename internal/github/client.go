@@ -6,16 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/computer"
 
 	"github.com/jbuffin/admiral/internal/childenv"
@@ -720,7 +717,7 @@ func (c *capWriter) Write(p []byte) (int, error) {
 	return c.w.Write(p)
 }
 
-// binary finds gh on the client's own PATH first, since a fleet's env may set one.
+// binary finds gh on the fleet's PATH first, since a fleet's env may set one.
 func (c *Client) binary(base []string) (string, error) {
 	if c.Gh != "" {
 		return c.Gh, nil
@@ -728,52 +725,11 @@ func (c *Client) binary(base []string) (string, error) {
 	return FindGh(base)
 }
 
-// FindGh finds gh on the PATH in env, which a fleet may set, else on Admiral's own.
-func FindGh(env []string) (string, error) {
-	for i := len(env) - 1; i >= 0; i-- {
-		path, ok := strings.CutPrefix(env[i], "PATH=")
-		if !ok {
-			continue
-		}
-		if p, ok := ghOn(path); ok {
-			return p, nil
-		}
-		break
-	}
-	if runtime.GOOS != "windows" {
-		return exec.LookPath("gh")
-	}
-	// LookPath would take a batch file.
-	if p, ok := ghOn(os.Getenv("PATH")); ok {
-		return p, nil
-	}
-	return "", &exec.Error{Name: "gh", Err: exec.ErrNotFound}
-}
+// FindGh finds gh on the PATH in env, which a fleet may set, else in the base environment.
+func FindGh(env []string) (string, error) { return findGh(runtime.GOOS, env, nil) }
 
-// ghOn skips relative entries, which would resolve against whatever the cwd is.
-func ghOn(path string) (string, bool) {
-	for _, dir := range filepath.SplitList(path) {
-		if !filepath.IsAbs(dir) {
-			continue
-		}
-		base := filepath.Join(dir, "gh")
-		if runtime.GOOS != "windows" {
-			if p, ok := childproc.Executable(base); ok {
-				return p, true
-			}
-			continue
-		}
-		// Never a batch file: cmd.exe would read a branch name in the arguments as commands.
-		for _, name := range childproc.WindowsNames(base, os.Getenv("PATHEXT")) {
-			if childproc.IsBatch(name) {
-				continue
-			}
-			if p, ok := childproc.Executable(name); ok {
-				return p, true
-			}
-		}
-	}
-	return "", false
+func findGh(goos string, env []string, runnable func(string) bool) (string, error) {
+	return childenv.Find(goos, "gh", env, runnable, childenv.Base())
 }
 
 func (c *Client) base() []string {

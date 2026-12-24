@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/moor"
 )
 
@@ -68,7 +69,7 @@ func (g *Git) Conflicts(ctx context.Context, c moor.StackCheck) (bool, error) {
 	if err := validate(c); err != nil {
 		return false, err
 	}
-	bin, err := exec.LookPath("git")
+	bin, err := childenv.LookPath("git")
 	if err != nil {
 		return false, err
 	}

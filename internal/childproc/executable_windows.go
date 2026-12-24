@@ -3,6 +3,8 @@ package childproc
 import (
 	"os"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // Executable is the program at path, or false when nothing there can run. Windows has no
@@ -12,7 +14,8 @@ func Executable(path string) (string, bool) {
 	if !strings.ContainsAny(path, `:\/`) {
 		return path, false
 	}
-	for _, name := range WindowsNames(path, os.Getenv("PATHEXT")) {
+	pathext, _ := childenv.Lookup(childenv.Base(), "PATHEXT")
+	for _, name := range WindowsNames(path, pathext) {
 		if st, err := os.Stat(name); err == nil && !st.IsDir() {
 			return name, true
 		}

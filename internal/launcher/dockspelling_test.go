@@ -106,3 +106,24 @@ func TestTheDocksOwnCompactWindowStandsWhateverItsSpellingOnWindows(t *testing.T
 		}
 	})
 }
+
+// An empty value would send IdentityDir to the server's own variable.
+func TestACopilotBoatWithNoCopilotHomeGetsTheDefaultOne(t *testing.T) {
+	onEachSystem(t, func(t *testing.T, fold bool) {
+		got, err := copilotBoatDock(context.Background(), emptySessionEnv{}, "s", config.Harness{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Env["COPILOT_HOME"] != "~/.copilot" {
+			t.Errorf("Env = %v, want COPILOT_HOME=~/.copilot", got.Env)
+		}
+	})
+}
+
+type emptySessionEnv struct {
+	sessionhost.Ops
+}
+
+func (emptySessionEnv) ReadSessionEnv(context.Context, string, string) (string, error) {
+	return "", nil
+}

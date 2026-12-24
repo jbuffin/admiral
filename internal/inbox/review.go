@@ -8,10 +8,12 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/github"
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
@@ -96,11 +98,7 @@ type ghRun struct {
 
 // A ship Admiral has no dock for runs gh in the environment every child of the server starts from.
 func (s *Service) ghFor(session, host string) (*ghRun, error) {
-	bin, err := exec.LookPath("gh")
-	if err != nil {
-		return nil, &GhError{Msg: "gh was not found on Admiral's PATH, so the review cannot be changed on GitHub", Missing: true}
-	}
-	g := &ghRun{bin: bin, host: host}
+	g := &ghRun{host: host}
 	if s.Dock != nil {
 		env, why := s.Dock(session)
 		g.env, g.note = env, why+", so gh ran without a dock's environment"
@@ -111,6 +109,16 @@ func (s *Service) ghFor(session, host string) (*ghRun, error) {
 		g.env = childenv.Base()
 	} else {
 		g.note = ""
+	}
+	// Only Windows takes the dock's gh; elsewhere it stays the one on Admiral's PATH.
+	var err error
+	if runtime.GOOS == "windows" {
+		g.bin, err = github.FindGh(g.env)
+	} else {
+		g.bin, err = childenv.LookPath("gh")
+	}
+	if err != nil {
+		return nil, &GhError{Msg: "gh was not found on Admiral's PATH, so the review cannot be changed on GitHub", Missing: true}
 	}
 	g.env = append(g.env, "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
 	return g, nil

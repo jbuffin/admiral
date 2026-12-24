@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 )
 
@@ -18,7 +19,7 @@ import (
 func lookHarness(goos, exe, searchPath, pathext string, check func(string) error) (string, error) {
 	var dirs []string
 	if goos == "windows" {
-		dirs = splitWindowsPath(searchPath)
+		dirs = childenv.SplitWindowsPath(searchPath)
 	} else {
 		dirs = strings.Split(searchPath, ":")
 	}
@@ -70,13 +71,13 @@ func lookDirs(goos, exe string, dirs []string, pathext string, check func(string
 func lookWindows(exe string, dirs []string, pathext string, check func(string) error) (string, error) {
 	var bases []string
 	switch {
-	case windowsAbs(exe):
+	case childenv.WindowsAbs(exe):
 		bases = []string{exe}
 	case strings.ContainsAny(exe, `\/:`):
 		return "", fmt.Errorf("%s: must be a name or an absolute path", exe)
 	default:
 		for _, dir := range dirs {
-			if windowsAbs(dir) {
+			if childenv.WindowsAbs(dir) {
 				bases = append(bases, strings.ReplaceAll(strings.TrimRight(dir, `\/`)+`\`+exe, "/", `\`))
 			}
 		}
@@ -84,7 +85,7 @@ func lookWindows(exe string, dirs []string, pathext string, check func(string) e
 	var shim string
 	var unusable, other error
 	for _, base := range bases {
-		for _, name := range childproc.WindowsNames(base, pathext) {
+		for _, name := range childenv.WindowsNames(base, pathext) {
 			switch err := check(name); {
 			case err == nil && BatchError(name) == nil:
 				return name, nil
@@ -96,7 +97,7 @@ func lookWindows(exe string, dirs []string, pathext string, check func(string) e
 				unusable = fmt.Errorf("%s: %w", name, err)
 			}
 		}
-		if other == nil && !childproc.IsProgramName(base) && check(base) == nil {
+		if other == nil && !childenv.IsProgramName(base) && check(base) == nil {
 			other = fmt.Errorf("%s is not a program Windows can start: install the harness's native .exe", base)
 		}
 	}
@@ -113,35 +114,11 @@ func lookWindows(exe string, dirs []string, pathext string, check func(string) e
 
 // BatchError says why Windows must not start the batch file at p, and is nil for any other file.
 func BatchError(p string) error {
-	if !childproc.IsBatch(p) {
+	if !childenv.IsBatch(p) {
 		return nil
 	}
 	// Go quotes arguments for a program's own parser, which cmd.exe does not use.
 	return fmt.Errorf("%s is a batch file, and cmd.exe would read Admiral's arguments again as commands: install the harness's native .exe, or set executable to one", p)
-}
-
-func windowsAbs(p string) bool {
-	sep := func(c byte) bool { return c == '\\' || c == '/' }
-	return len(p) >= 3 && p[1] == ':' && sep(p[2]) || len(p) >= 2 && sep(p[0]) && sep(p[1])
-}
-
-// splitWindowsPath splits at semicolons outside quotes, as Windows reads PATH.
-func splitWindowsPath(list string) []string {
-	var out []string
-	var dir strings.Builder
-	quoted := false
-	for _, r := range list {
-		switch {
-		case r == '"':
-			quoted = !quoted
-		case r == ';' && !quoted:
-			out = append(out, dir.String())
-			dir.Reset()
-		default:
-			dir.WriteRune(r)
-		}
-	}
-	return append(out, dir.String())
 }
 
 func notThere(err error) bool {

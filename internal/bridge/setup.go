@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -100,7 +101,8 @@ func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
-	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + os.Getenv("PATH")}
+	path, _ := childenv.Lookup(childenv.Base(), "PATH")
+	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + path}
 	if err := sessionhost.StartSetup(context.Background(), s.Host, env, []string{s.Setup.Exe, "setup"}); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})
 		return

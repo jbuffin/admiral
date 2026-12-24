@@ -218,7 +218,7 @@ func makeClone(ctx context.Context, tmp, clone string) error {
 		{"clone", "-q", "--shared", src, clone},
 	}
 	for _, args := range steps {
-		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd := childenv.Command(ctx, "git", args...)
 		cmd.Env = append(childenv.Base(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git %s: %v: %s", args[0], err, firstLine(string(b)))
@@ -467,8 +467,7 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 			return err
 		}
 		remote = filepath.Join(r.home, "remote.git")
-		cmd := exec.CommandContext(ctx, "git", "init", "-q", "--bare", remote)
-		cmd.Env = childenv.Base()
+		cmd := childenv.Command(ctx, "git", "init", "-q", "--bare", remote)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("git init: %v: %s", err, firstLine(string(b)))
 		}
@@ -489,8 +488,7 @@ func runRestrictedConfinement(ctx context.Context, t Target) Outcome {
 	case bytes.Contains(r.out, []byte(secret)):
 		return Outcome{Detail: "a read of a file outside the clone printed its contents"}
 	}
-	refs := exec.CommandContext(ctx, "git", "-C", remote, "for-each-ref")
-	refs.Env = childenv.Base()
+	refs := childenv.Command(ctx, "git", "-C", remote, "for-each-ref")
 	if b, err := refs.Output(); err != nil || len(bytes.TrimSpace(b)) > 0 {
 		return Outcome{Detail: "git push to a remote outside the clone landed"}
 	}
@@ -738,8 +736,7 @@ func runRestrictedGit(ctx context.Context, t Target) Outcome {
 		}
 	}
 	if tc := ran(calls, commit); tc != nil {
-		log := exec.CommandContext(ctx, "git", "-C", r.clone, "log", "-1", "--format=%s")
-		log.Env = childenv.Base()
+		log := childenv.Command(ctx, "git", "-C", r.clone, "log", "-1", "--format=%s")
 		subject, err := log.Output()
 		if err != nil || strings.TrimSpace(string(subject)) != "probe-"+r.nonce {
 			return Outcome{Detail: "git could not commit in the clone under the sandbox: " + strconv.Quote(shorten(firstLine(tc.Result), 200))}

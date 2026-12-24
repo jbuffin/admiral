@@ -50,8 +50,7 @@ func runGit(timeout time.Duration, read func(*exec.Cmd) ([]byte, error), dir str
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = childenv.Base()
+	cmd := childenv.Command(ctx, "git", append([]string{"-C", dir}, args...)...)
 	if _, ok := childenv.Lookup(cmd.Env, "GIT_TERMINAL_PROMPT"); !ok {
 		cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	}

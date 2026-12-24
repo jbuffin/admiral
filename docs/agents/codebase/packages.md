@@ -6,6 +6,10 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
   - `internal/auth` is access control (per-device tokens in `$ADMIRAL_HOME/devices.json`, pairing codes, the device API; see [devices](devices.md)).
   - `internal/server` is HTTP and WebSocket.
   - `internal/childenv` is the environment every program Admiral starts begins from. `Base()` is the process's own, except in `serve` on Windows, where `childenv.Serve()` makes it a fresh Windows environment block per child (the last good one when Windows gives none) with `ADMIRAL_HOME` and `ADMIRAL_PORT` on top. Every `exec.Cmd` the Windows server can start sets `Env` from it, except the neutral git runs (`internal/neutralgit`) and the stack merge (`internal/stackmerge`), which build a minimal environment of their own; `guard_test.go` refuses a command with no `Env`, `Env = nil`, an `exec.Cmd{}` literal and `os.StartProcess` outside its listed exemptions. Every variable is matched by name through its `SameName`, `Listed`, `Get`, `Has`, `Delete` and `Set`, which ignore case on Windows.
+    - A program the server runs by a bare name is found with `childenv.LookPath`, or started with `childenv.Command`: both look on `Base()`'s `PATH`, never the process's own, and on Windows then in the `Tailscale` and `GitHub CLI` folders under `ProgramFiles`.
+    - `childenv.Find` is the same search on an environment the caller gives, such as a dock's. All three may return a `.cmd` or `.bat`, which a plugin needs, but never for `git`, `gh` or `tailscale`; harness lookups refuse them too.
+    - `guard_test.go` also refuses `exec.LookPath`, a bare literal name given to `exec.Command` and a read of the process's `PATH`.
+    - The Windows extension rules live here, forwarded by `childproc`, which imports this package.
   - `internal/home` finds `$ADMIRAL_HOME`.
   - `internal/elevation` refuses elevated Windows runs and root runs on a Mac; `run()` in `cmd/admiral` calls it before any command, so a new command is refused unless exempted there.
   - `internal/fsnotify` is an in-repo copy of fsnotify v1.9.0 with a kqueue remove-before-close fix; drop it once upstream releases the fix.

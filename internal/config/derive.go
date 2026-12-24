@@ -110,13 +110,14 @@ func expandEnvValue(key, v string) string {
 	return strings.Join(parts, string(os.PathListSeparator))
 }
 
-// findExecutable looks a bare name up on the fleet's PATH if it sets one, else on Admiral's.
+// findExecutable looks a bare name up on the fleet's PATH if it sets one, else on the base environment's.
 func findExecutable(exe string, env map[string]string) (string, error) {
 	own := func(name string) string {
-		if v, ok := env[name]; ok {
+		if v, ok := childenv.Get(env, name); ok {
 			return v
 		}
-		return os.Getenv(name)
+		v, _ := childenv.Lookup(childenv.Base(), name)
+		return v
 	}
 	return lookHarness(runtime.GOOS, exe, own("PATH"), own("PATHEXT"), nil)
 }

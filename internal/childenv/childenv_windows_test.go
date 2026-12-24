@@ -1,7 +1,9 @@
 package childenv_test
 
 import (
+	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -10,6 +12,8 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/childenv/childenvtest"
+	"github.com/jbuffin/admiral/internal/config"
 )
 
 func lookup(env []string, name string) (string, bool) {
@@ -67,5 +71,59 @@ func TestAVariableAddedToTheRegistryReachesTheNextChild(t *testing.T) {
 	}
 	if v, ok := lookup(childenv.Base(), name); !ok || v != "late" {
 		t.Errorf("%s = %q, %v; want the value added to the registry", name, v, ok)
+	}
+}
+
+// A test killed midway would leave the user's Path changed, so only a throwaway account opts in.
+func TestAToolInstalledIntoTheUsersPathAfterTheStartIsFound(t *testing.T) {
+	if os.Getenv("ADMIRAL_TEST_WRITES_USER_PATH") != "1" {
+		t.Skip("writes the user's Path: set ADMIRAL_TEST_WRITES_USER_PATH=1 on a throwaway account")
+	}
+	name := "admiral-late-tool-" + strconv.Itoa(os.Getpid())
+	serve(t)
+	harness := config.Harness{Name: "claude", Executable: name}
+	if p, ok := harness.Resolve(); ok {
+		t.Fatalf("%s is found before the test installs it: %s", name, p)
+	}
+
+	dir := t.TempDir()
+	want := childenvtest.Program(t, dir, name)
+	key, _, err := registry.CreateKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, kind, err := key.GetStringValue("Path")
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		t.Fatal(err)
+	}
+	had := err == nil
+	t.Cleanup(func() {
+		defer key.Close()
+		var err error
+		switch {
+		case !had:
+			err = key.DeleteValue("Path")
+		case kind == registry.EXPAND_SZ:
+			err = key.SetExpandStringValue("Path", old)
+		default:
+			err = key.SetStringValue("Path", old)
+		}
+		if err != nil {
+			t.Error(err)
+		}
+	})
+	added := dir
+	if old != "" {
+		added = strings.TrimRight(old, ";") + ";" + dir
+	}
+	if err := key.SetExpandStringValue("Path", added); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, err := childenv.Find("windows", name, childenv.Base(), nil); err != nil || !strings.EqualFold(filepath.Clean(got), want) {
+		t.Errorf("Find = %q, %v; want %s", got, err, want)
+	}
+	if got, ok := harness.Resolve(); !ok || !strings.EqualFold(filepath.Clean(got), want) {
+		t.Errorf("Resolve = %q, %v; want %s", got, ok, want)
 	}
 }

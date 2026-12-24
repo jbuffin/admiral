@@ -90,7 +90,7 @@ type detector struct {
 func realDetector() detector {
 	home, _ := os.UserHomeDir()
 	return detector{
-		lookPath: exec.LookPath,
+		lookPath: childenv.LookPath,
 		isDir:    func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() },
 		home:     home,
 		getenv:   os.Getenv,

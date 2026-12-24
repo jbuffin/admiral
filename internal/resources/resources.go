@@ -5,7 +5,6 @@ package resources
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"slices"
 	"sort"
 	"sync"
@@ -154,8 +153,7 @@ func (s *Set) checkAll(wait bool) {
 
 // run starts the check as a process tree so a timeout kills the children too.
 func (s *Set) run(argv []string) bool {
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Env = childenv.Base()
+	cmd := childenv.Command(context.Background(), argv[0], argv[1:]...)
 	tree := childproc.New(cmd)
 	if err := tree.Start(); err != nil {
 		return false
