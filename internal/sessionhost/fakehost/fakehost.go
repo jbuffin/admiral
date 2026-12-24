@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -50,6 +51,7 @@ type pane struct {
 	status    int
 	signal    string
 	deathTime time.Time
+	typed     strings.Builder // what was typed at it, which no program reads
 }
 
 var _ sessionhost.SessionHost = (*Host)(nil)
