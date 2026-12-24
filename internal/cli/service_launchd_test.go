@@ -33,6 +33,7 @@ fi
 case "$1" in
 print)
 	[ -f "$STATE/wrong-domain" ] && { echo "Could not print domain: 125: Domain does not support specified action" >&2; exit 125; }
+	[ -f "$STATE/print-fails" ] && { echo "Could not print service: 5: Input/output error" >&2; exit 5; }
 	[ "$2" = "$TARGET" ] && [ -f "$STATE/loaded" ] || missing
 	if [ -f "$STATE/draining" ]; then
 		read n < "$STATE/draining"
@@ -277,6 +278,16 @@ func TestServiceOnAMacStopFailsWhenLaunchctlCannotLook(t *testing.T) {
 	}
 }
 
+func TestServiceOnAMacStopNamesTheLookThatFailedAfterTheAgentStopped(t *testing.T) {
+	s := newLaunchdService(t, "darwin")
+	s.running()
+	s.set("print-fails", "")
+	err := s.run("stop")
+	if err == nil || !strings.Contains(err.Error(), "launchctl print: ") || strings.Contains(err.Error(), "bootout") {
+		t.Errorf("stop = %v, want launchctl print's failure and no blame on bootout", err)
+	}
+}
+
 func TestServiceOnAMacWithNobodySignedIn(t *testing.T) {
 	for _, verb := range []string{"stop", "uninstall", "start", "restart"} {
 		t.Run(verb, func(t *testing.T) {
@@ -326,18 +337,20 @@ func TestServiceOnAMacStopFailsWhenTheAgentNeverDrains(t *testing.T) {
 	}
 }
 
-// As after an interrupted stop: the job is gone between looking and kickstarting.
+// As after an interrupted stop: the job is gone by the kickstart, or soon after one that succeeded.
 func TestServiceOnAMacStartAndRestartLoadAnAgentThatVanishes(t *testing.T) {
 	for _, verb := range []string{"start", "restart"} {
-		t.Run(verb, func(t *testing.T) {
-			s := newLaunchdService(t, "darwin")
-			s.running()
-			s.set("draining", "1\n")
-			s.mustRun(verb)
-			if !s.has("running") {
-				t.Errorf("the job is not running after %s: calls = %q", verb, s.changes())
-			}
-		})
+		for when, looks := range map[string]string{"before the kickstart": "1\n", "after the kickstart": "3\n"} {
+			t.Run(verb+" "+when, func(t *testing.T) {
+				s := newLaunchdService(t, "darwin")
+				s.running()
+				s.set("draining", looks)
+				s.mustRun(verb)
+				if !s.has("running") || s.has("draining") {
+					t.Errorf("the job is not running to stay after %s: calls = %q", verb, s.changes())
+				}
+			})
+		}
 	}
 }
 

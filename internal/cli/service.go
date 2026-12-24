@@ -224,7 +224,7 @@ func awaitUnload(target, msg string, err error) error {
 		if look != nil {
 			// Any other failure says nothing about the job, so report why it couldn't be stopped.
 			if err == nil {
-				msg, err = out, look
+				return fmt.Errorf("launchctl print: %v: %s", look, out)
 			}
 			return fmt.Errorf("launchctl bootout: %v: %s", err, msg)
 		}
@@ -265,6 +265,13 @@ func startAgent(domain, plist string, restart bool) error {
 	}
 	if err != nil {
 		return fmt.Errorf("launchctl kickstart: %v: %s", err, msg)
+	}
+	// kickstart also succeeds on a job that is still draining, which then vanishes within the 2 s Admiral drains for.
+	for try := 0; try < 3; try++ {
+		serviceSleep(time.Second)
+		if _, err := launchctl("print", target); jobNotFound(err) {
+			return bootstrapAgent(domain, plist)
+		}
 	}
 	return nil
 }
