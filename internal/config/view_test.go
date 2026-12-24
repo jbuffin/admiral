@@ -293,7 +293,7 @@ func TestSharedIdentityIsJudgedByFolderNotSpelling(t *testing.T) {
 		{"a dangling link elsewhere", "~/dangling", "~/real", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			t.Setenv("HOME", userHome)
+			testexe.SetHome(t, userHome)
 			m, _ := openView(t, withFleets(fmt.Sprintf(
 				`"work":{"name":"Work","claude":{"env":{"CLAUDE_CONFIG_DIR":%q}}},"home":{"name":"Home","claude":{"env":{"CLAUDE_CONFIG_DIR":%q}}}`, c.a, c.b)))
 			if w := dockOf(fleetOf(m.View(), "work"), "claude").Warnings; (len(w) != 0) != c.shared {
