@@ -54,6 +54,7 @@ export const stationCapabilityFor = {
   relayedAction: 'fleet-relay',
   mergeMethod: 'merge-method',
   chatTerminal: 'fleet-chat-bridge',
+  stationUpdate: 'station-update',
 } as const;
 
 export type StationFeature = keyof typeof stationCapabilityFor;

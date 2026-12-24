@@ -13,7 +13,7 @@ const UNCHECKED_WINDOW_MS = 2 * 60_000;
 const PROGRESS_MS = 1_000;
 
 // One function for every render, so the log is scrolled when it appears and not again.
-const scrollToEnd = (el: HTMLElement | null) => {
+export const scrollToEnd = (el: HTMLElement | null) => {
   if (el) el.scrollTop = el.scrollHeight;
 };
 
@@ -53,7 +53,7 @@ export function UpdateBadge({ reload = () => location.reload() }: { reload?: () 
   );
 }
 
-function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload: () => void; onClose: () => void }) {
+export function UpdateSheet({ status, reload, onClose }: { status: UpdateStatus; reload: () => void; onClose: () => void }) {
   const homebrew = status.install_method === 'homebrew';
   const [job, setJob] = useState<UpgradeStatus | null>(null);
   const [refused, setRefused] = useState('');

@@ -1374,6 +1374,12 @@ export interface StationLoad {
 }
 export const fetchOwnLoad = () => call<StationLoad>('GET', '/station/load');
 export const fetchStationLoad = (id: string) => call<StationLoad>('GET', `${STATIONS}/${encodeURIComponent(id)}/load`);
+const stationUpdatePath = (id: string) => `${STATIONS}/${encodeURIComponent(id)}/update`;
+export const fetchStationUpdate = (id: string) => call<UpdateStatus>('GET', stationUpdatePath(id));
+export const fetchStationUpgrade = (id: string) => call<UpgradeStatus>('GET', `${stationUpdatePath(id)}/upgrade`);
+/** Sends this page's merge token, which the opened station checks before it asks the other one. */
+export const startStationUpgrade = (id: string) => call<UpgradeStatus>('POST', `${stationUpdatePath(id)}/upgrade`, undefined, mergeToken());
+export const restartStation = (id: string) => call<unknown>('POST', `${stationUpdatePath(id)}/restart`, undefined, mergeToken());
 export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${STATIONS}/${encodeURIComponent(id)}/launch-orders/station`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
