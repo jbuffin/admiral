@@ -4,6 +4,7 @@ package e2e
 
 import (
 	"bytes"
+	"debug/buildinfo"
 	"debug/elf"
 	"debug/macho"
 	"encoding/json"
@@ -218,11 +219,6 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	}
 
 	var wants []string
-	gomod, _ := os.ReadFile(filepath.Join(repoRoot, "go.mod"))
-	var goMods []string
-	for _, m := range regexp.MustCompile(`(?m)^\s*(?:require\s+)?([a-z0-9.-]+\.[a-z]+/\S+)\s+v`).FindAllStringSubmatch(string(gomod), -1) {
-		goMods = append(goMods, m[1])
-	}
 	// Every production package in the lockfile, transitive ones included.
 	lockData, err := os.ReadFile(filepath.Join(repoRoot, "web", "package-lock.json"))
 	if err != nil {
@@ -257,11 +253,6 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	if len(wants) < 8 {
 		t.Fatalf("expected at least 8 notice subjects, derived %v", wants)
 	}
-	// Each tarball lists the modules its own binary links: purego is darwin-only.
-	const purego = "github.com/ebitengine/purego"
-	if !slices.Contains(goMods, purego) {
-		t.Fatalf("go.mod should require %s; derived %v", purego, goMods)
-	}
 	for _, g := range r.targets {
 		if g.err != "" {
 			t.Errorf("%s: %s", g, g.err)
@@ -277,22 +268,58 @@ func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 				t.Errorf("%s THIRD_PARTY_NOTICES does not mention %q", g, w)
 			}
 		}
-		for _, m := range goMods {
-			if m != purego && !strings.Contains(text, m) {
-				t.Errorf("%s THIRD_PARTY_NOTICES does not mention %q", g, m)
-			}
-		}
-		if has := strings.Contains(text, purego); has != (g.goos == "darwin") {
-			t.Errorf("%s THIRD_PARTY_NOTICES mentions purego = %v, want %v: a tarball lists the modules its own binary links", g, has, g.goos == "darwin")
-		}
+		checkModuleNotices(t, g, text)
+		var copied strings.Builder
 		for _, sec := range strings.Split("\n"+text, "\n-- ")[1:] {
 			header, body, _ := strings.Cut(sec, "\n")
 			if i := strings.Index(body, "\n== "); i >= 0 {
 				body = body[:i]
 			}
+			if strings.HasPrefix(header, "internal/conpty/") {
+				copied.WriteString(body)
+			}
 			if len(strings.TrimSpace(body)) < 40 {
 				t.Errorf("%s THIRD_PARTY_NOTICES entry %q has no license text", g, header)
 			}
+		}
+		// Code copied into this repo is in no module list: the seed's MIT text and Go's BSD text are entries of their own.
+		for _, holder := range []string{"Charmbracelet", "The Go Authors"} {
+			if !strings.Contains(copied.String(), holder) {
+				t.Errorf("%s THIRD_PARTY_NOTICES has no internal/conpty/ entry with the license of %s", g, holder)
+			}
+		}
+	}
+}
+
+// The expected modules come from the shipped binary itself, never from notices.sh's own query.
+func checkModuleNotices(t *testing.T, g releaseTarget, notices string) {
+	t.Helper()
+	info, err := buildinfo.ReadFile(filepath.Join(g.extract, g.topDir, "admiral"))
+	if err != nil {
+		t.Fatalf("%s: %v", g, err)
+	}
+	if len(info.Deps) == 0 {
+		t.Fatalf("%s binary records no module dependencies", g)
+	}
+	_, section, _ := strings.Cut(notices, "\n== Go modules ==\n")
+	section, _, _ = strings.Cut(section, "\n== ")
+	var listed, linked []string
+	for _, line := range strings.Split(section, "\n") {
+		if m, ok := strings.CutPrefix(line, "-- "); ok {
+			listed = append(listed, m)
+		}
+	}
+	for _, d := range info.Deps {
+		linked = append(linked, d.Path+" "+d.Version)
+	}
+	for _, m := range linked {
+		if !slices.Contains(listed, m) {
+			t.Errorf("%s THIRD_PARTY_NOTICES does not list %q, which the binary links", g, m)
+		}
+	}
+	for _, m := range listed {
+		if !slices.Contains(linked, m) {
+			t.Errorf("%s THIRD_PARTY_NOTICES lists %q, which the binary does not link", g, m)
 		}
 	}
 }

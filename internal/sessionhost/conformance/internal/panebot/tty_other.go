@@ -1,4 +1,4 @@
-//go:build !darwin && !linux
+//go:build !darwin && !linux && !windows
 
 package main
 
@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-// The ConPTY host's console modes are not written yet, so its Terminal tier fails here by name.
+// No terminal mode is written for this system, so a Terminal tier fails here by name.
 func terminal(string, string) {
 	fmt.Fprintln(os.Stderr, "panebot: -tty is not implemented on this system")
 	os.Exit(2)
