@@ -53,6 +53,11 @@ jobs:
       - run: go test -count=1 -v -run '^(TestALinkCountsOnlyWhenTheParentIsOlder|TestWindowsReadsThisProcessesParent)$' ./internal/proctree/
       - run: go test -count=1 -v -run '^(TestStopBreaksATreeInItsOwnProcessGroup|TestKillStillEndsATreeThatIgnoresTheBreak|TestStopIsUnsupported)$' ./internal/childproc/
       - run: go test -count=1 -v -run '^(TestWindowsCodexWrapperRunsAdmiralExeWithASocketInTheCxFolder|TestACodexLaunchWithNoLocalAppDataIsStillWrappedToRunPlain)$' ./internal/launcher/
+      # Once per listenTCP: the release build's and the e2e build's.
+      - run: go test -count=1 -v -run '^(TestAMoveWindowsRefusesForAnotherAddressNeverClosesTheLoopbackListener|TestAMoveWindowsRefusesOverItsOwnListenerStillHappens|TestAMoveWindowsRefusesClosesLiveConnectionsAndHappens|TestAMoveWindowsKeepsRefusingKeepsTheOldAddressAndTheServer|TestAMoveWindowsKeepsRefusingTakesTheNewAddressWhenItFreesFirst|TestAMoveWindowsStillWaitingIsRetargetedToTheOldAddress|TestAMoveWindowsStillWaitingEndsAtShutdown|TestAMoveWindowsRefusesResetsWhatItCloses|TestAMoveWindowsRefusesSendsWhatWasWrittenBeforeItResets|TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst|TestAWildcardListenerCannotBeShadowedOnLoopback|TestAnIdleListenerMovesToTheLANAndBackOnWindows|TestAMoveOverALiveConnectionHappensOnWindows|TestAMoveOverAnAnsweredSilentConnectionHappensOnWindows)$' ./cmd/admiral/
+      - run: go test -count=1 -v -tags e2e -run '^(TestAWildcardListenerCannotBeShadowedOnLoopback|TestAnIdleListenerMovesToTheLANAndBackOnWindows|TestAMoveOverALiveConnectionHappensOnWindows|TestAMoveOverAnAnsweredSilentConnectionHappensOnWindows)$' ./cmd/admiral/
+      - run: go test -count=1 -v -run '^TestMakeMineOfADirectoryAtTheSidecarName$' ./internal/crewapi/
+      - run: go test -count=1 -v -run '^TestRenameNoReplaceRefusesATakenNameAndLeavesBothAlone$' ./internal/launcher/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
       - run: go test -count=1 -v ./packaging/
 

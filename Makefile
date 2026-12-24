@@ -1,4 +1,4 @@
-.PHONY: build test test-short lint lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release
+.PHONY: build test test-short lint lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release check-windows
 
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 BIN ?= bin/admiral
@@ -22,7 +22,16 @@ test-short:
 
 # CI's ubuntu job: no tmux, no browser, nothing macOS-only. A pull request's
 # other jobs run the rest (see AGENTS.md).
-check: build lint test-short
+check: build lint test-short check-windows
+
+# Windows can't run here: build and vet it, so a change that breaks it fails. The tags add the e2e build and the packaging tests.
+check-windows:
+	GOOS=windows GOARCH=amd64 go build ./...
+	GOOS=windows GOARCH=amd64 go vet ./...
+	GOOS=windows GOARCH=amd64 go vet -tags "e2e packaging" ./...
+	GOOS=windows GOARCH=arm64 go build ./...
+	GOOS=windows GOARCH=arm64 go vet ./...
+	GOOS=windows GOARCH=arm64 go vet -tags "e2e packaging" ./...
 
 lint: lint-docs lint-comments lint-web
 	go vet ./...
