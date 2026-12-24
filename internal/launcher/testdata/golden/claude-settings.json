@@ -1,0 +1,191 @@
+{
+  "hooks": {
+    "Notification": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Notification",
+            "type": "command"
+          }
+        ],
+        "matcher": "permission_prompt"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Notification",
+            "type": "command"
+          }
+        ],
+        "matcher": "elicitation_dialog"
+      }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PermissionRequest",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PostToolUse",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PostToolUseFailure",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PreToolUse",
+            "type": "command"
+          }
+        ],
+        "matcher": "AskUserQuestion"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral hook PreToolUse",
+            "type": "command"
+          }
+        ],
+        "matcher": "^(?!AskUserQuestion$).*"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral guard pretooluse",
+            "onFailure": "block",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "Bash|Monitor"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral guard pretooluse",
+            "onFailure": "block",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^mcp__.*pull_request_review.*$"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral guard pretooluse",
+            "onFailure": "block",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^mcp__.*([Mm][Ee][Rr][Gg][Ee]|[Ee][Nn][Qq][Uu][Ee][Uu][Ee])"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral guard pretooluse",
+            "onFailure": "block",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^(Edit|Write|MultiEdit|NotebookEdit)$"
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral guard pretooluse",
+            "onFailure": "block",
+            "timeout": 10,
+            "type": "command"
+          }
+        ],
+        "matcher": "^mcp__(?:.*__(?:(?:[Pp][Uu][Ll][Ll]_[Rr][Ee][Qq][Uu][Ee][Ss][Tt]|[Pp][Uu][Ss][Hh]|[Mm][Ee][Rr][Gg][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh]|[Cc][Oo][Mm][Mm][Ii][Tt]|[Rr][Ee][Vv][Ii][Ee][Ww]|([Cc][Rr][Ee][Aa][Tt][Ee]|[Uu][Pp][Dd][Aa][Tt][Ee]|[Dd][Ee][Ll][Ee][Tt][Ee]|[Ww][Rr][Ii][Tt][Ee]|[Ee][Dd][Ii][Tt]|[Uu][Pp][Ll][Oo][Aa][Dd]|[Rr][Ee][Mm][Oo][Vv][Ee]|[Mm][Oo][Vv][Ee])\\w*[Ff][Ii][Ll][Ee])|(?:$|[^gls]|g(?:$|[^e]|e(?:$|[^t]|t(?:$|[^_])))|l(?:$|[^i]|i(?:$|[^s]|s(?:$|[^t]|t(?:$|[^_]))))|s(?:$|[^e]|e(?:$|[^a]|a(?:$|[^r]|r(?:$|[^c]|c(?:$|[^h]|h(?:$|[^_]))))))).*(?:[Pp][Uu][Ll][Ll]_[Rr][Ee][Qq][Uu][Ee][Ss][Tt]|[Pp][Uu][Ss][Hh]|[Mm][Ee][Rr][Gg][Ee]|[Bb][Rr][Aa][Nn][Cc][Hh]|[Cc][Oo][Mm][Mm][Ii][Tt]|[Rr][Ee][Vv][Ii][Ee][Ww]|([Cc][Rr][Ee][Aa][Tt][Ee]|[Uu][Pp][Dd][Aa][Tt][Ee]|[Dd][Ee][Ll][Ee][Tt][Ee]|[Ww][Rr][Ii][Tt][Ee]|[Ee][Dd][Ii][Tt]|[Uu][Pp][Ll][Oo][Aa][Dd]|[Rr][Ee][Mm][Oo][Vv][Ee]|[Mm][Oo][Vv][Ee])\\w*[Ff][Ii][Ll][Ee]))|.*[Gg][Ii][Tt][Hh][Uu][Bb].*__(?:$|[^gls]|g(?:$|[^e]|e(?:$|[^t]|t(?:$|[^_])))|l(?:$|[^i]|i(?:$|[^s]|s(?:$|[^t]|t(?:$|[^_]))))|s(?:$|[^e]|e(?:$|[^a]|a(?:$|[^r]|r(?:$|[^c]|c(?:$|[^h]|h(?:$|[^_]))))))))"
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "command": "admiral ship-note",
+            "type": "command"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "command": "admiral hook ShipSessionStart",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook Stop",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook SubagentStart",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook SubagentStop",
+            "type": "command"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "command": "admiral hook UserPromptSubmit",
+            "type": "command"
+          }
+        ]
+      }
+    ]
+  },
+  "statusLine": {
+    "command": "admiral statusline",
+    "type": "command"
+  }
+}

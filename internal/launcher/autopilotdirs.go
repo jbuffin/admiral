@@ -18,6 +18,8 @@ import (
 // ArgsContext is the machine and fleet a boat's --add-dir is checked against.
 type ArgsContext struct {
 	Home, AdmiralHome string
+	// GOOS is the host whose paths a permission rule is read with; empty is this host.
+	GOOS string
 	// DockEnv is the boat's own dock env.
 	DockEnv map[string]string
 	// FleetDirs are other harnesses' config directories, from every fleet's docks.

@@ -38,6 +38,8 @@ type Config struct {
 	UpdateCheck bool
 	// ChatProbe reads the capability store for the AdmiralBot gate; nil reads as not checked everywhere.
 	ChatProbe ChatProbe
+	// DeveloperMode gates the Codex chat on Windows; nil means the platform needs no such setting.
+	DeveloperMode DeveloperMode
 	// HarnessModels reads the lists each dock's harness gave; nil reads as unlisted everywhere.
 	HarnessModels HarnessModels
 }

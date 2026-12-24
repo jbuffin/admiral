@@ -365,6 +365,7 @@ func serve(args []string) error {
 	}
 	defer cfg.Close()
 	cfg.SetChatProbe(capabilities.ChatProbe(capabilities.Open(dir)))
+	cfg.SetDeveloperMode(developerModeCheck())
 	modelLists := harnessmodels.New(dir, 30*time.Second, cfg.NotifyModelsChanged)
 	cfg.SetHarnessModels(modelLists.Models)
 	cfg.SetRepoLookup(fleetRepos(cfg, ""))

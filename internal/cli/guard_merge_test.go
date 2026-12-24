@@ -4,7 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -521,12 +520,9 @@ func TestGuardReadsAbsoluteAndHomePaths(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, "env.sh"), []byte("export X=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	abs := filepath.Join(home, "env.sh")
+	abs := filepath.ToSlash(filepath.Join(home, "env.sh"))
 	for _, cmd := range []string{`cd sub && source ` + abs, `source ~/env.sh`, `cd sub && . ~/env.sh`} {
 		t.Run(cmd, func(t *testing.T) {
-			if runtime.GOOS == "windows" && strings.Contains(cmd, abs) {
-				t.Skip("the guard doesn't read a Windows path in a shell command yet")
-			}
 			denied := runMergeGuard(t, guardTestCase{tool: "Bash", input: bashInput(cmd)})
 			if denied != nil {
 				t.Errorf("refused with rule %s, want it allowed", denied.Rule)

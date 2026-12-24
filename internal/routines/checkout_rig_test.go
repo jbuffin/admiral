@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
+	"github.com/jbuffin/admiral/internal/computer"
 )
 
 // sharedCheckout is the checkout every launchRoutine uses: its origin is https://github.com/acme/api.git.
@@ -25,6 +26,8 @@ func TestMain(m *testing.M) {
 	}
 	// Linux has no risk lists, so the autopilot gate could accept nothing on a CI runner.
 	autopilotgate.SetPlatform("darwin")
+	// A Windows station offers no restricted ships, so the A3 tests stand on a Mac.
+	computer.SetGOOS("darwin")
 	code := m.Run()
 	os.RemoveAll(dir)
 	os.Exit(code)

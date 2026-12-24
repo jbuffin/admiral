@@ -68,7 +68,7 @@ const capabilityLabels: Record<string, string> = {
   'fleet-chat-bridge': 'AdmiralBot terminal',
 };
 
-/** What a station lacks, as readable labels: names without a label, and station-load (a peer may lack it for good), are left out. */
+/** What a station lacks, as readable labels: names without a label, and station-load (a build that reads no load lacks it for good), are left out. */
 export const missingLabels = (missing: string[]): string[] => missing.flatMap((c) => (capabilityLabels[c] ? [capabilityLabels[c]!] : []));
 
 /** An online station whose build lacks what `feature` needs. */

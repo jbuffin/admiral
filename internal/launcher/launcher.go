@@ -24,6 +24,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
@@ -337,7 +338,8 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	GOOS   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	GOOS   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	isFile func(string) bool // whether the host has a file; nil asks the disk, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration
@@ -506,6 +508,12 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 			memberArgs, memberPrompt, warnings = got.ModelArgs, &got.Prompt, got.Warnings
 		}
 	}
+	// Outside the block above, so a clone launch is refused before anything is cloned.
+	if commodore.Leads(req.Skill.Kind, skill, openingText(req, skill, memberPrompt)) {
+		if reason := commodore.RefusalFor(dock, req.Dir); reason != "" {
+			return Checked{}, refuse(http.StatusBadRequest, "%s", reason)
+		}
+	}
 	// opts was built before the directory was cleaned and Commodore resolved.
 	for i := range opts {
 		switch opts[i][0] {
@@ -566,6 +574,14 @@ func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
 	return name, ok && skillindex.SafeInvocation(name)
 }
 
+// CheckGitBash refuses a Claude launch a Windows host has no shell for; a caller runs it before it makes or records anything.
+func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *Error {
+	if _, err := dock.GitBash(goos, isFile); err != nil {
+		return refuse(http.StatusBadRequest, "%v", err)
+	}
+	return nil
+}
+
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
@@ -578,6 +594,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	req, fleet, dock, skill, opts := chk.Req, chk.Fleet, chk.Dock, chk.Skill, chk.Opts
 	mflags, _ := modelFlags(req.Harness, req.Model, req.Effort)
 	pins, memberArgs, memberPrompt, exe := chk.Pins, chk.MemberArgs, chk.MemberPrompt, chk.Exe
+	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
+		return nil, lerr
+	}
 	l.warn(chk.Warnings)
 	argv := append([]string{exe}, dock.Args...)
 	argv = append(argv, mflags...)
@@ -598,13 +617,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		// Only a session Admiral named is observed, so the server rides with the session id.
 		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
 	}
-	prompt := promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
-	if memberPrompt != nil {
-		prompt = *memberPrompt
-	}
-	if req.Prompt != "" || req.Bare {
-		prompt = req.Prompt
-	}
+	prompt := askedPrompt(req, skill, memberPrompt)
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
 	prompt = withMessageLines(req, prompt)
@@ -1169,6 +1182,28 @@ func skillName(s Skill) (string, error) {
 	return "", refuse(http.StatusBadRequest, "skill kind %q is not commodore, skill or none", s.Kind)
 }
 
+// askedPrompt is the prompt the request asks for, before Launch adds Admiral's own sections.
+func askedPrompt(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Prompt != "" || req.Bare:
+		return req.Prompt
+	case memberPrompt != nil:
+		return *memberPrompt
+	}
+	return promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
+}
+
+// openingText is what the harness reads first: an event's ship gets the event's ask in place of the asked prompt.
+func openingText(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Restricted != "":
+		return EventAsk(req.EventURL, req.Template)
+	case req.eventShip():
+		return promptFor(req.Harness, skill, req.Skill.Kind, "", EventAsk(req.EventURL, req.Template))
+	}
+	return askedPrompt(req, skill, memberPrompt)
+}
+
 // promptFor builds the prompt argument: /skill text (Claude Code, Copilot) or
 // $skill text (Codex), the text trimmed; Just launch sends the text as written,
 // after the note and a blank line when there is one.
@@ -1212,6 +1247,10 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 		path += string(os.PathListSeparator) + p
 	}
 	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// Every launch has refused a dock without one before it gets here.
+	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
+		env[config.GitBashEnv] = bash
+	}
 	return env
 }
 

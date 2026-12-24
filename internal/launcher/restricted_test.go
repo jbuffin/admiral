@@ -155,7 +155,7 @@ func TestTheRestrictedSettingsHoldTheSharedHooksGuardAndStatusLine(t *testing.T)
 	p := newPinRig(t, nil)
 	_, _, argv, _ := p.mustRestricted(t, standing.DraftFix)
 	_, got := settingsOf(t, argv)
-	raw, err := json.Marshal(claudeSettings())
+	raw, err := json.Marshal(claudeSettings("darwin", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
