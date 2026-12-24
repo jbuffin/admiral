@@ -205,6 +205,9 @@ func Evaluate(statusOut []byte, statusErr error, serveOut []byte, serveErr error
 	switch {
 	case !statusOK:
 		rep.add(CheckRunning, false, statusWhy)
+	// The Windows tray app owns the connection, so quitting it stops Tailscale unless Run Unattended is on.
+	case computer.GOOS() == "windows" && (st.BackendState == "Stopped" || st.BackendState == "NoState" || st.BackendState == ""):
+		rep.add(CheckRunning, false, "Tailscale isn't running: open the Tailscale app, or turn on Run Unattended in Tailscale so remote access survives quitting it.")
 	case st.BackendState != "Running":
 		rep.add(CheckRunning, false, fmt.Sprintf("tailscale is %s; start it and log in", describeState(st.BackendState)))
 	case name == "":
