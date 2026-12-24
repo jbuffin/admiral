@@ -15,6 +15,8 @@ export interface PeekTarget extends ShipAddress {
   merge?: true;
   /** The ship's Re-review entry. */
   rereview?: true;
+  /** The station's lost-ships entry, which names no ship. */
+  lost?: true;
 }
 
 /** This station's ID, '' until known. */
@@ -97,6 +99,8 @@ export function shipAddressOf(path: string): ShipAddress | null {
 }
 
 export const peekPath = (t: PeekTarget): string => {
+  // `-` holds the session's place, so the path can't be read as a ship named `lost`.
+  if (t.lost) return `/app${under(t)}/inbox/-/lost`;
   const base = `/app${under(t)}/inbox/${enc(t.session)}`;
   if (t.merge) return `${base}/merge`;
   if (t.rereview) return `${base}/rereview`;
@@ -113,6 +117,7 @@ export function peekOf(path: string): PeekTarget | null {
     // A slash would let two paths map to one queue key.
     if (decoded.includes('/')) return null;
     const ship = addressed(station, { session: decoded });
+    if (kind === 'lost' && decoded === '-' && name === undefined) return { ...ship, session: '', lost: true };
     if (kind === undefined) return ship;
     if (kind === 'merge' && name === undefined) return { ...ship, merge: true };
     if (kind === 'rereview' && name === undefined) return { ...ship, rereview: true };

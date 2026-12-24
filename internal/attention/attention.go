@@ -20,7 +20,7 @@ import (
 )
 
 // Count is how many things wait on the engineer across every fleet: inbox items other than notices,
-// ships stopped for you, waiting crew boats, ready-to-merge ships and re-review ships. A stop counts
+// ships stopped for you, lost ships (all of them as one), waiting crew boats, ready-to-merge ships and re-review ships. A stop counts
 // whether or not it was seen; a ready-to-merge ship drops once seen.
 func Count(shipList []ships.Ship, items []inbox.Item) int {
 	return len(counted(shipList, items))
@@ -34,7 +34,11 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 			out = append(out, []string{"item:" + it.Session + "/" + it.ID})
 		}
 	}
+	var lost []string
 	for _, s := range shipList {
+		if s.Status == ships.StatusLost {
+			lost = append(lost, "lost:"+s.Session+"@"+s.LostAt)
+		}
 		if s.Status == ships.StatusNeedsYou && s.Reason != ships.ReasonCrew {
 			var keys []string
 			if !s.StopUnknown {
@@ -42,7 +46,7 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 			}
 			out = append(out, keys)
 		}
-		if s.Status != ships.StatusSailingOff {
+		if s.Status != ships.StatusSailingOff && s.Status != ships.StatusLost {
 			for _, c := range s.Crew {
 				if c.Status == ships.StatusNeedsYou {
 					out = append(out, []string{"crew:" + s.Session + "/" + c.Name})
@@ -69,6 +73,9 @@ func counted(shipList []ships.Ship, items []inbox.Item) [][]string {
 		if len(responded) > 0 {
 			out = append(out, responded)
 		}
+	}
+	if len(lost) > 0 {
+		out = append(out, lost)
 	}
 	return out
 }
@@ -306,6 +313,7 @@ func (s *Service) keepRemote(kept map[string]bool) {
 // message is the group's count, with the badge count, the entries not yet viewed.
 // A station gets this Admiral's own entries, Admiral-made items included, to count them itself; the classic UI gets this Admiral's count.
 func (s *Service) message(c *server.Client) any {
+	complete := s.complete() // before the list: a scan that ends between the two must not pass a short list as whole
 	shipList := s.Ships()
 	entries := counted(shipList, s.Items())
 	if _, station := c.Station(); station {
@@ -318,9 +326,9 @@ func (s *Service) message(c *server.Client) any {
 			entries = [][]string{}
 		}
 		unread := unreadPrefixes(shipList)
-		if !s.complete() {
+		if !complete {
 			// Any ship key may belong to an unread server; "stack" with no colon matches as a prefix.
-			unread = []string{"stop:", "crew:", "rereview:", "stack"}
+			unread = []string{"stop:", "lost:", "crew:", "rereview:", "stack"}
 		}
 		return map[string]any{"type": "attention", "count": len(entries), "entries": entries, "unread": unread}
 	}

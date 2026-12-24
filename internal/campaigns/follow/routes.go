@@ -61,6 +61,7 @@ type nodeView struct {
 	Ship       string        `json:"ship"`
 	// ShipStation is set when Ship runs on another station.
 	ShipStation string     `json:"ship_station,omitempty"`
+	ShipLost    bool       `json:"ship_lost,omitempty"`
 	Mode        string     `json:"mode"`
 	Skill       skillView  `json:"skill"`
 	Labels      []string   `json:"labels"`
@@ -126,7 +127,7 @@ func toNode(n *campaigns.Node) *nodeView {
 		return nil
 	}
 	out := &nodeView{Number: n.Number, Title: n.Title, URL: n.URL, Repo: n.Repo, Closed: n.Closed, Parent: n.Parent,
-		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, Mode: string(n.Mode),
+		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, ShipLost: n.ShipLost, Mode: string(n.Mode),
 		Skill:  skillView{n.Skill.Kind, n.Skill.Name, n.Skill.Args},
 		Labels: append([]string{}, n.Labels...), Blockers: []blockerView{}, Children: []nodeView{}}
 	if n.Overridden {

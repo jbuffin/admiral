@@ -65,6 +65,8 @@ type LaunchRecord struct {
 	ResumeFailed  bool `json:"resume_failed,omitempty"`
 	// FailedExit is how a Resume's harness exited when it ended before that sign.
 	FailedExit *int `json:"failed_exit,omitempty"`
+	// FailedSignal is what killed it, and then FailedExit is no exit code.
+	FailedSignal string `json:"failed_signal,omitempty"`
 	// FailedAt dates that failure's outcome, so a restart finds its line in the right month.
 	FailedAt time.Time `json:"failed_at"`
 	// FromEvent marks a ship an accepted event proposal started, which no other field says.

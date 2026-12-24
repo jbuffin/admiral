@@ -37,7 +37,7 @@ export function useStacked(phone: boolean) {
   return phone || narrow;
 }
 
-const targetOf = (e: Entry) => ({ station: e.station, session: e.session, ...(e.type === 'merge' ? { merge: true as const } : e.type === 'rereview' ? { rereview: true as const } : e.type === 'item' ? { item: e.id } : e.crew ? { crew: e.crew.name } : {}) });
+const targetOf = (e: Entry) => ({ station: e.station, session: e.session, ...(e.type === 'lost' ? { lost: true as const } : e.type === 'merge' ? { merge: true as const } : e.type === 'rereview' ? { rereview: true as const } : e.type === 'item' ? { item: e.id } : e.crew ? { crew: e.crew.name } : {}) });
 
 export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }: { e: Entry; now: number; phone: boolean; selected: boolean; fold: (text: string) => void; peekHref?: (t: PeekTarget) => string | null; open?: (t: PeekTarget) => void }) {
   const [open, setOpen] = useState(false);

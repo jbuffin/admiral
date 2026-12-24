@@ -169,6 +169,11 @@ export interface Ship {
   fleet: string;
   harness: string;
   status: ShipStatus;
+  /** Set only on a lost ship: what brings it back, and when it was lost. */
+  recover?: 'resume' | 'fresh';
+  lost_at?: string;
+  resume_failed?: boolean;
+  failed_exit?: number;
   order_id: string;
   title: string;
   tail: string;

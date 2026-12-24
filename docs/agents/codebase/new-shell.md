@@ -34,7 +34,7 @@ The harness flag (`Flag`, `web/src/app/Flag.tsx`) renders `<img src={logoUrl(har
 
 Base `.btn` in `web/src/app/shell.css` gets `min-height: var(--shape-min-touch-target)` under `@media (pointer: coarse)`. `.btn.quiet` sets only background, border and color, so it keeps that minimum. A variant or more specific rule that sets its own `min-height` overrides it (`.btn.link` sets 0) and then needs its own coarse rule.
 
-The Ships page groups the active fleet's ships as Needs you, Underway, Moored, then Anchored (`shipList.ts`).
+The Ships page groups the active fleet's ships as Needs you, Lost, Standing by, Underway, Moored, then Anchored (`shipList.ts`).
 
 - A moored row (`Shell.tsx`, chips and labels in `moored.ts`) shows each PR's link and chips from `prs`, how long the ship has waited from `moored_at`, a quiet "last checked" when the poll is stale, and Wake, Dismiss and Don't follow reviews buttons (Wake posts the wake route with no text and is off with a reason when `no_resume` is true; the row's name links to the ship view, the buttons sit outside the link).
 - The ship view of a moored ship says it is moored, offers Wake, and shows calm moored states in the Conversation and Terminal tabs (no bridge); its message box is on unless the ship carries `commodore_reason`, which turns it off with that reason (`boxState`'s moored case), and sending posts the wake route with the text instead of `/send`, with no pending bubble, the draft kept on an error.
@@ -66,7 +66,8 @@ The Ships page groups the active fleet's ships as Needs you, Underway, Moored, t
   - `reReviewPlace` (`moored.ts`) says where Re-review is offered and with which URL: the stack bar, the responded PR, or nowhere.
   - When a reviewed PR's `responded` is true on a moored ship, the tab shows a feedback bar with Re-review (a stack ship with the bar puts Re-review stack on the bar), and `createInboxQueue` derives a `rereview:<session>` entry ("@author responded on #n") whose Peek (`/app/inbox/<session>/rereview`) holds the one-tap Re-review.
   - Both post `POST /api/ships/<session>/rereview` with the PR's or the stack's `url` as served (`ReReview.tsx`).
-  - A new Inbox entry type also goes in `RANK`, `targetOf`, `peekOf`, `peekPath`, `peekKey`, `rowVerb`, `keyHint` and `keyAction`.
+  - A new Inbox entry type also goes in `RANK`, `targetOf`, `peekOf`, `peekPath`, `peekKey`, `rowShip`, `rowVerb`, `keyHint` and `keyAction`.
+- Lost ships: the queue holds one `lost` entry per station that has any (`lost:<station>`, no session, `/app/inbox/-/lost`), and none for an offline station. A lost ship's crew boats raise no entry, and it has no auto-merge switch. Its actions live in `lostActions.tsx`, shared by the ship page and the entry's Peek (`PeekLost.tsx`); Resume all resumes only ships the server says can resume, in one call for this station and one ship at a time for another.
 - Alerts: `push.AlertSink` (a sink of the push watcher, queued through `push.Async` so a slow window never holds up the feed) sends the decided payload as an `alert` message through `Hub.SendWatching`, to the windows `Hub.Watching` counts and no other.
   - `ToastRegion.tsx` (started by `Shell`, a polite `role="status"` region) hears it through `onShipsMessage`: `createAlertHandler` (`alerts.ts`) chimes unless `admiral.muted` is set (the old UI's key; the new shell has no mute control yet) and pushes a toast onto the pure queue in `toasts.ts` (two at most, the same tag replaces, `TOAST_MS` expiry).
   - A tap opens `alertDestination`'s path: Peek while the item, stop or merge entry is still there, otherwise `/app/inbox`, and an anchored ship's view for `target: "ship"`. A panicking sink is recovered in the watcher and logged.

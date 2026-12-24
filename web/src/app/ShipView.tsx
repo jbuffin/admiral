@@ -19,13 +19,14 @@ import { AutoMergeRow, PRTab } from './ShipPRs';
 import { AgentsTab } from './AgentsTab';
 import { runningAgents } from './agents';
 import { openCount, prSummary } from './prTab';
-import { ReadyToMerge } from './StatusGlyph';
+import { LostBadge, ReadyToMerge } from './StatusGlyph';
 import { useSeenOnLeave } from './seen';
 import { autoMergeInHead, NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
 import { handAction, handFailure } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
+import { lostGoneTitle, LostNotes } from './lostActions';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
 import { useHideTabBar } from './tabBar';
 import { fleetSearch } from './fleets';
@@ -226,6 +227,7 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
   const boatName = boat?.name;
   const boatHasConversation = boat?.conversation ?? false;
   const moored = ship.status === 'moored';
+  const lost = ship.status === 'lost';
   const who = shipKey(ship);
   useEffect(() => {
     setConv({ state: 'loading', items: [], more: false });
@@ -238,7 +240,7 @@ export function useShipConversation(ship: Ship, boat: CrewBoat | undefined) {
     const f = followConversation(latest.current, setConv, { crew: boatName, retryNone: () => boatName === undefined && hasConversationAdapter(latest.current.harness) && latest.current.status !== 'anchored' && latest.current.status !== 'moored' && latest.current.status !== 'lost' });
     follow.current = f;
     return f.stop;
-  }, [who, boatName, boatHasConversation, moored]);
+  }, [who, boatName, boatHasConversation, moored, lost]);
   return { conv, loadOlder: () => void follow.current?.loadOlder() };
 }
 
@@ -303,12 +305,13 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       <p class="line">Send a message or tap Wake to start the next round.</p>
     </div>
   );
-  const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored';
+  const anchored = boat ? chipState(boat) !== 'running' : ship.status === 'anchored' || ship.status === 'lost';
   return (
     <section class={`ship-view on-${tab.toLowerCase()}`}>
       <div class="ship-view-head">
         <BackLink label="Back" />
         <Heading>{ship.name}</Heading>
+        <LostBadge ship={ship} />
         <StationPill ship={ship} />
         <ShipRepo ship={ship} />
         <ShipOrder ship={ship} />
@@ -324,6 +327,11 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       </div>
       <UsageRow ship={ship} />
       <SandboxWarning ship={ship} />
+      {ship.status === 'lost' ? (
+        <div class="lost-notes">
+          <LostNotes ship={ship} />
+        </div>
+      ) : null}
       {moored ? (
         <div class="moored-info">
           <p class="line">This ship is moored: its PRs are open and it has no session until it's woken.</p>
@@ -372,6 +380,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
                 anchored={anchored}
                 working={boat ? boat.status === 'underway' : ship.status === 'underway'}
                 noneTitle={boat ? 'No conversation for this boat' : undefined}
+                goneTitle={lostGoneTitle(ship)}
                 footer={moored ? mooredCard : undefined}
                 openTerminal={() => setTab('Terminal')}
                 loadOlder={loadOlder}

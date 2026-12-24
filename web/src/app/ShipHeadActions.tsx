@@ -4,6 +4,7 @@ import { call, relayBudget, SLOW_TIMEOUT_MS, type Ship } from './api';
 import { Actions, Button } from './Button';
 import { isPending, runPending } from './busy';
 import { HAND_LABEL, HandToCommodore, useHandToCommodore } from './HandAction';
+import { LostShipButtons, useLostActions } from './lostActions';
 import { MenuItem, MoreMenu } from './MoreMenu';
 import { OpenInVSCode, type Editors } from './OpenInVSCode';
 import { OpenPRs } from './OpenPRs';
@@ -141,11 +142,17 @@ const noReturn = (ship: Ship) => ship.status === 'anchored' || ship.status === '
 /** The ship head's actions: buttons, or on the phone one More actions menu whose items open the same confirmations. */
 export function ShipHeadActions({ ship, editors, phone, wake, waking }: { ship: Ship; editors: Editors | null; phone: boolean; wake: () => unknown; waking: boolean }) {
   const moored = ship.status === 'moored';
-  if (phone) return <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
+  if (phone) return ship.status === 'lost' ? <LostHeadMenu ship={ship} editors={editors} /> : <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
   // VS Code would open on this Mac, where another station's folder isn't.
   const vscode = otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} />;
   // A lost ship has no session, so none of the session actions apply.
-  if (ship.status === 'lost') return <div class="ship-actions">{vscode}</div>;
+  if (ship.status === 'lost')
+    return (
+      <div class="ship-actions">
+        <LostShipButtons ship={ship} dismissed={back} />
+        {vscode}
+      </div>
+    );
   return moored ? (
     <div class="ship-actions">
       <Button label="Wake" variant="primary" class="stop-ship" busyLabel="Waking" busy={waking} pending={['ship', shipKey(ship), 'wake']} reason={ship.commodore_reason} onClick={() => wake()} />
@@ -168,8 +175,7 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
   const stop = useShipAction(stopProps(ship));
   const hand = useHandToCommodore(ship);
   const wakeKey = ['ship', shipKey(ship), 'wake'] as const;
-  const lost = ship.status === 'lost';
-  const showReturn = !moored && !lost && !noReturn(ship);
+  const showReturn = !moored && !noReturn(ship);
   const busy = waking || isPending(wakeKey) || (showReturn && (!!ship.returning || isPending(ret.key))) || isPending(stop.key) || (hand.act.show && (!!hand.act.busy || isPending(hand.key)));
   return (
     <div class="ship-actions">
@@ -180,13 +186,31 @@ function ShipHeadMenu({ ship, editors, wake, waking }: { ship: Ship; editors: Ed
             {showReturn ? <MenuItem label="Return to port" onSelect={ret.ask} disabled={!!ship.returning || isPending(ret.key)} /> : null}
             {hand.act.show ? <MenuItem label={HAND_LABEL} onSelect={hand.ask} disabled={!!hand.act.refusal || !!hand.act.busy || isPending(hand.key)} reason={hand.act.refusal} /> : null}
             {otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} phone />}
-            {lost ? null : <MenuItem label="Stop ship" onSelect={stop.ask} />}
+            <MenuItem label="Stop ship" onSelect={stop.ask} />
           </>
         )}
       </MoreMenu>
       {ret.sheet}
       {stop.sheet}
       {hand.sheet}
+    </div>
+  );
+}
+
+function LostHeadMenu({ ship, editors }: { ship: Ship; editors: Editors | null }) {
+  const lost = useLostActions(ship, back);
+  return (
+    <div class="ship-actions">
+      <MoreMenu busy={lost.busy}>
+        {() => (
+          <>
+            {lost.label ? <MenuItem label={lost.label} onSelect={() => void runPending(lost.recoverKey, lost.recover)} disabled={lost.busy} /> : null}
+            <MenuItem label="Dismiss" onSelect={lost.askDismiss} disabled={lost.busy} />
+            {otherStation(ship) ? null : <OpenInVSCode ship={ship} editors={editors} phone />}
+          </>
+        )}
+      </MoreMenu>
+      {lost.sheet}
     </div>
   );
 }

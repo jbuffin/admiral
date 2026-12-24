@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, machineNoun, test, type Admiral } from './fixtures';
-import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipFormPending, shipOption, shipUIServerAnswers, shipUIServerCalls, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
+import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipFormPending, shipOption, shipUIServerAnswers, shipUIServerCalls, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, listShips, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { seedProvenScout } from './crew';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
@@ -1696,4 +1696,58 @@ test('off Homebrew the update dialog keeps today\'s notice and Admiral refuses t
     expect(refused.status).toBeLessThan(500);
     expect(await refused.json()).toMatchObject({ kind: 'not_homebrew', error: expect.stringContaining('not a Homebrew install') });
   });
+});
+
+/** Kills the test Admiral's own tmux servers while it is down, as a reboot would, and starts it again. */
+async function loseShips(a: Admiral) {
+  await a.stopServer();
+  for (const sock of homeSocks(a.home)) spawnSync('tmux', ['-S', sock, 'kill-server']);
+  await a.resumeServer();
+}
+
+/** Writes a Claude ship's transcript where its harness keeps it, which is what lets a lost ship resume. */
+async function keepConversation(a: Admiral, ship: { session: string }) {
+  const rec = join(a.home, 'rec', ship.session);
+  await expect.poll(() => existsSync(join(rec, 'recorded'))).toBe(true);
+  const argv = readFileSync(join(rec, 'argv'), 'utf8').split('\0');
+  const cwd = readFileSync(join(rec, 'cwd'), 'utf8').trim();
+  const dir = join(a.home, 'identity', 'zulu-claude', 'projects', cwd.replace(/[^a-zA-Z0-9]/g, '-'));
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, `${argv[argv.indexOf('--session-id') + 1]}.jsonl`), '{}\n');
+}
+
+test('ships lost with their tmux server show as Lost with an Inbox entry, Resume all brings one back underway and Dismiss removes the other', async ({ page, admiral }) => {
+  seedFleets(admiral, { live: true });
+  await admiral.start({ env: withFakeGh(admiral) });
+  const kept = await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });
+  const gone = await launchShip(admiral, { fleet: 'zulu', harness: 'claude' });
+  await keepConversation(admiral, kept);
+  await expect.poll(() => existsSync(join(admiral.home, 'rec', gone.session, 'recorded'))).toBe(true);
+  await loseShips(admiral);
+  await expect
+    .poll(async () => {
+      const ships = (await listShips(admiral)) as { session: string; status: string; recover?: string }[];
+      return [kept, gone].map((s) => ships.find((x) => x.session === s.session)).map((s) => `${s?.status} ${s?.recover}`);
+    })
+    .toEqual(['lost resume', 'lost fresh']);
+  const watch = watchPage(page, admiral.url);
+
+  await page.goto(`${admiral.url}app/ships?fleet=zulu`);
+  await expect(group(page, 'Lost')).toContainText(kept.name);
+  await expect(group(page, 'Lost')).toContainText(gone.name);
+
+  const peek = page.getByRole('region', { name: 'Peek' });
+  // Two lost ships count once toward the attention count, which the link's name carries.
+  await nav(page, 'Inbox 1').tap();
+  await page.getByRole('main').getByRole('link', { name: '2 ships were lost' }).tap();
+  await peek.getByRole('button', { name: 'Resume all' }).tap();
+  await page.getByRole('main').getByRole('link', { name: '1 ship was lost' }).tap();
+  await peek.getByRole('button', { name: 'Dismiss' }).tap();
+  await page.getByRole('dialog').getByRole('button', { name: 'Dismiss' }).tap();
+  await expect(page.getByRole('main').getByRole('link', { name: /(was|were) lost/ })).toHaveCount(0);
+
+  await nav(page, 'Ships').tap();
+  await expect(group(page, 'Underway')).toContainText(kept.name);
+  await expect(page.getByRole('main')).not.toContainText(gone.name);
+  expectCleanTraffic(watch);
 });

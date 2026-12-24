@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { Ship } from './api';
 import { sharedInboxQueue, type InboxItem } from './inbox';
-import { inboxItems, servedAttention, servedBadge, ships } from './shipsLink';
+import { inboxItems, servedAttention, servedBadge, ships, offline } from './shipsLink';
 import { thisStation } from './shipAddress';
 
 export interface AttentionTarget {
@@ -41,14 +41,15 @@ export function attentionApplier(target: AttentionTarget): (count: number) => vo
 // Bumped when the shared queue changes without a new push (a fold, a hold running out), so readers render again.
 export const queueRev = signal(0);
 
-let synced: [InboxItem[], Ship[], string] | null = null;
+let synced: [InboxItem[], Ship[], string, typeof offline.value] | null = null;
 /** Feeds the shared queue the shell's latest items and ships, once per push. */
 export function syncSharedQueue(items: InboxItem[], fleetShips: Ship[]): void {
   // Which ships are local changes when this station's ID arrives, after the ships may have.
   const self = thisStation.value;
-  if (synced && synced[0] === items && synced[1] === fleetShips && synced[2] === self) return;
-  synced = [items, fleetShips, self];
-  sharedInboxQueue().sync({ items, ships: fleetShips }, Date.now());
+  const away = offline.value;
+  if (synced && synced[0] === items && synced[1] === fleetShips && synced[2] === self && synced[3] === away) return;
+  synced = [items, fleetShips, self, away];
+  sharedInboxQueue().sync({ items, ships: fleetShips, offline: away }, Date.now());
 }
 
 /** Keeps the shared queue synced and ticking, and shows the server's badge count (its count, if it serves no badge) in the title, favicon and badge; returns a stop. */

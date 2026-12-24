@@ -49,6 +49,31 @@ func TestAChildAnotherStationsShipClaimsIsUnderwayNamingItsStationAndIsNotNextTo
 	}
 }
 
+func TestAChildWhoseShipIsLostStaysUnderwayAndSaysSo(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, sliceTree())
+	c := r.follow(rootURL)
+	own, _ := ships.ClaimKey(issURL(31))
+	peer, _ := ships.ClaimKey(issURL(41))
+	r.svc.Claims = func() map[string]string { return map[string]string{own: "Marlin"} }
+	r.svc.GroupClaims = func() map[string]ships.Holder {
+		return map[string]ships.Holder{
+			own:  {Ship: ships.Ship{Name: "Marlin", Status: ships.StatusLost}},
+			peer: {Ship: ships.Ship{Name: "Dory", Status: ships.StatusLost}, Station: "Studio Mac"},
+		}
+	}
+	code, body := r.do("GET", "/api/campaigns/"+c.ID, nil)
+	var got struct{ Root peerNode }
+	if err := json.Unmarshal(body, &got); err != nil || code != http.StatusOK {
+		t.Fatalf("GET campaign = %d %s: %v", code, body, err)
+	}
+	for _, url := range []string{issURL(31), issURL(41)} {
+		if n := got.Root.child(url); n == nil || n.Status != "underway" || !n.ShipLost {
+			t.Errorf("%s = %+v, want underway with ship_lost", url, n)
+		}
+	}
+}
+
 func TestAdmiralBotReadsAnotherStationsHolderAsAShipInItsFleetOnItsStation(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, sliceTree())
@@ -85,6 +110,7 @@ type peerNode struct {
 	Status      string      `json:"status"`
 	Ship        string      `json:"ship"`
 	ShipStation string      `json:"ship_station"`
+	ShipLost    bool        `json:"ship_lost"`
 	Children    []*peerNode `json:"children"`
 }
 

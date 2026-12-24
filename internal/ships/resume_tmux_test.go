@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -420,6 +421,9 @@ func TestARefusedResumeLeavesTheShipLost(t *testing.T) {
 			if got := r.offered(t, sh.Session); got != tc.offer {
 				t.Errorf("recover after the refusal = %q, want %q", got, tc.offer)
 			}
+			if got, _ := r.listed(sh.Session); got.ResumeFailed || got.FailedExit != nil {
+				t.Errorf("listed resume_failed = %v, failed_exit = %v: nothing started, so no harness exited", got.ResumeFailed, got.FailedExit)
+			}
 			if woken := r.eventsOf(t, sh.Session, "woken"); len(woken) != 0 {
 				t.Errorf("woken outcomes = %v, want none", woken)
 			}
@@ -432,9 +436,13 @@ func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 	for _, tc := range []struct {
 		harness string
 		status  int
-	}{{"claude", 0}, {"claude", 3}, {"codex", 1}} {
-		status := tc.status
-		t.Run(tc.harness+" exit "+strconv.Itoa(status), func(t *testing.T) {
+		killed  bool // by a signal, which leaves no exit code
+	}{{harness: "claude"}, {harness: "claude", status: 3}, {harness: "codex", status: 1}, {harness: "claude", killed: true}} {
+		status, name := tc.status, tc.harness+" exit "+strconv.Itoa(tc.status)
+		if tc.killed {
+			name = tc.harness + " killed"
+		}
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			r := newWakeRig(t, 0)
 			codexHome := t.TempDir()
@@ -462,7 +470,23 @@ func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 			r.mustResume(t, sh.Session)
 			r.started(t, 2)
 
-			if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte(strconv.Itoa(status)), 0o600); err != nil {
+			if tc.killed {
+				out, err := exec.Command(r.s.Launcher.Tmux, "-S", r.s.Launcher.Socket, "display-message", "-p", "-t", "="+sh.Session+":", "#{pane_pid}").Output()
+				if err != nil {
+					t.Fatal(err)
+				}
+				pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				harness, err := os.FindProcess(pid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := harness.Kill(); err != nil {
+					t.Fatal(err)
+				}
+			} else if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte(strconv.Itoa(status)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			waitUntil(t, "the failed Resume to be listed as lost", func() bool {
@@ -477,6 +501,14 @@ func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 			}
 			if o := r.offered(t, sh.Session); o != "fresh" {
 				t.Errorf("recover = %q, want fresh after a Resume failed", o)
+			}
+			switch {
+			case tc.killed:
+				if !got.ResumeFailed || got.FailedExit != nil {
+					t.Errorf("listed resume_failed = %v, failed_exit = %v, want true and none", got.ResumeFailed, got.FailedExit)
+				}
+			case !got.ResumeFailed || got.FailedExit == nil || *got.FailedExit != status:
+				t.Errorf("listed resume_failed = %v, failed_exit = %v, want true and %d", got.ResumeFailed, got.FailedExit, status)
 			}
 			if rec, ok := r.launchRecord(t, sh.Name); !ok || !rec.LostAt.Equal(lostAtNoon) {
 				t.Errorf("record = %+v (%v), want it kept with the first lost_at", rec, ok)

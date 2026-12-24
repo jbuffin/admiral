@@ -90,10 +90,13 @@ type Ship struct {
 	// Recover is what a lost ship offers: resume, fresh, or nothing but Dismiss.
 	Recover string `json:"recover,omitempty"`
 	// Resuming is set from a Resume until the harness starts its conversation.
-	Resuming   bool    `json:"-"`
-	LostAt     string  `json:"lost_at,omitempty"`
-	ExitCode   *int    `json:"exit_code"`
-	ExitSignal *string `json:"exit_signal"`
+	Resuming bool   `json:"-"`
+	LostAt   string `json:"lost_at,omitempty"`
+	// ResumeFailed and FailedExit say a lost ship was brought back and its harness exited before the conversation started.
+	ResumeFailed bool    `json:"resume_failed,omitempty"`
+	FailedExit   *int    `json:"failed_exit,omitempty"`
+	ExitCode     *int    `json:"exit_code"`
+	ExitSignal   *string `json:"exit_signal"`
 	// StoppedBy is why Admiral ended the harness: wall_clock:<minutes>.
 	StoppedBy string          `json:"stopped_by,omitempty"`
 	Position  *state.Position `json:"position"`
@@ -412,7 +415,7 @@ type Service struct {
 	recordsMu sync.Mutex
 	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
 	saveFailed, forgetting map[string]bool
-	// relaunchingLost holds each ship whose Resume is past the point a Dismiss can stop.
+	// relaunchingLost holds the lost record of each ship whose Resume or Relaunch is past the point a Dismiss can stop.
 	relaunchingLost sync.Map
 	// missedRollouts holds each lost Codex ship whose rollout the list already looked for and did not find.
 	missedRollouts sync.Map
@@ -619,7 +622,10 @@ func (s *Service) List() []Ship {
 		if leftover(r, sess) { // listed with the lost ships
 			continue
 		}
-		live[sess.Name] = true
+		// Until a brought-back session has its ship options, the lost ship is what is listed.
+		if _, back := s.relaunchingLost.Load(sess.Name); sess.IsShip() || !back {
+			live[sess.Name] = true
+		}
 		if !sess.IsShip() {
 			continue
 		}

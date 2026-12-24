@@ -685,6 +685,18 @@ test("on an ended campaign an underway child with a ship shows Open bridge and n
   expect(within(sheet).queryByRole("button", { name: "Launch another ship" })).toBeNull();
 });
 
+test.each([
+  ["underway", "Underway"],
+  ["lost", "Lost"],
+] as const)("a child the server calls underway whose ship is %s reads %s", async (status, word) => {
+  serveChild({ status: "underway", ship: "Saltpaw", ship_lost: status === "lost" });
+  ships.value = [crewShip({ status })];
+  const sheet = await childSheet();
+  expect(sheet.textContent).toContain(`${word} · Saltpaw`);
+  expect(screen.getByRole("button", { name: new RegExp(`${word} · Saltpaw`) })).toBeTruthy();
+  if (status === "lost") expect(sheet.textContent).not.toContain("Underway");
+});
+
 const peerHeld: Partial<CampaignNode> = { status: "underway", ship: "Saltpaw", ship_station: "Studio" };
 
 test("a child another station's ship holds offers Launch another ship and no Open bridge, and its launch posts anyway: true", async () => {

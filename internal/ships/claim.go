@@ -79,7 +79,8 @@ func claimingShips(list []Ship) map[string]Ship {
 	out := map[string]Ship{}
 	for _, sh := range list {
 		for _, u := range sh.IssueURLs() {
-			if k, ok := ClaimKey(u); ok {
+			// A lost ship does not take a claim from one that is afloat.
+			if k, ok := ClaimKey(u); ok && (sh.Status != StatusLost || out[k].Status == "" || out[k].Status == StatusLost) {
 				out[k] = sh
 			}
 		}

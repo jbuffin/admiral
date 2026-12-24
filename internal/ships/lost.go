@@ -477,12 +477,35 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 	writeJSON(w, http.StatusOK, map[string]any{"dismissed": rec.Session})
 }
 
+// Known is the ship with this session, live or lost. A lost one has no Recover: that takes every record to work out.
+func (s *Service) Known(session string) (Ship, bool) {
+	if sh, ok := s.Get(session); ok {
+		return sh, true
+	}
+	r, ok := s.launchRecord(session)
+	if !ok {
+		return Ship{}, false
+	}
+	lost := s.lostShips(nil, []moor.LaunchRecord{r}) // which keeps the ship while a Resume is replacing its record
+	if len(lost) == 0 {
+		return Ship{}, false
+	}
+	lost[0].Recover = ""
+	return lost[0], true
+}
+
 // lostShips lists the lost ships that no session or mooring lists.
 func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) []Ship {
 	listed := maps.Clone(live)
 	var out []Ship
 	cfg := s.Launcher.Config()
 	for _, r := range records {
+		// A Resume or Relaunch replaces the record before the host lists its session.
+		if v, ok := s.relaunchingLost.Load(r.Session); ok {
+			if before, ok := v.(moor.LaunchRecord); ok {
+				r = before
+			}
+		}
 		if _, moored := s.mooredRecord(r.Session); moored || listed[r.Session] || r.LostAt.IsZero() {
 			continue
 		}
@@ -505,6 +528,11 @@ func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) [
 			sh.Position = &p
 		}
 		sh.Recover = s.recovery(r, records)
+		// A refusal sets the record's ResumeFailed too, and there no harness ran.
+		sh.ResumeFailed, sh.FailedExit = r.FailedExit != nil, r.FailedExit
+		if r.FailedSignal != "" {
+			sh.FailedExit = nil
+		}
 		out = append(out, sh)
 	}
 	return out

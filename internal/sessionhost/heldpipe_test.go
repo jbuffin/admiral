@@ -21,17 +21,17 @@ func TestAWriteWhoseClientSucceededIsNotFailedByAHeldPipe(t *testing.T) {
 	} else if err != nil {
 		t.Fatal(err)
 	}
+	// Held read-write, so the script's open never waits; closing it gives the child its end of file.
+	w, err := os.OpenFile(hold, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
 	tmux := filepath.Join(dir, "tmux")
-	testexe.Write(t, tmux, "#!/bin/sh\ncat '"+hold+"' &\nexit 0\n")
-	t.Cleanup(func() {
-		// Opening the other end lets the child that holds the pipe reach its end of file.
-		if f, err := os.OpenFile(hold, os.O_WRONLY, 0); err == nil {
-			_ = f.Close()
-		}
-	})
+	testexe.Write(t, tmux, "#!/bin/sh\nexec 3<'"+hold+"'\ncat <&3 &\nexit 0\n")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	err := OpenAt(tmux, filepath.Join(dir, "s.sock")).SetPaneBatches(ctx, []PaneBatch{{Pane: "%0", Options: []Option{{Name: "state", Value: "idle"}}}})
+	err = OpenAt(tmux, filepath.Join(dir, "s.sock")).SetPaneBatches(ctx, []PaneBatch{{Pane: "%0", Options: []Option{{Name: "state", Value: "idle"}}}})
 	if err != nil {
 		t.Errorf("a write whose client exited successfully = %v, want no error", err)
 	}

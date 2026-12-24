@@ -271,7 +271,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
   return null;
 }
 
-function ConversationBody({ conv, harness, why, anchored = false, working, noneTitle, footer, card, ship, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; why?: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
+function ConversationBody({ conv, harness, why, anchored = false, working, noneTitle, goneTitle = 'Conversation no longer available', footer, card, ship, crew, openTerminal, loadOlder }: { conv: Conversation; harness: string; why?: string; anchored?: boolean; working: boolean; noneTitle?: string; goneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
   const now = useTick(15_000);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -293,7 +293,7 @@ function ConversationBody({ conv, harness, why, anchored = false, working, noneT
       <Card title="No conversation recorded" why={why}>{terminal}</Card>
     ) : null;
   if (conv.state === 'unreadable') return <Card title="Admiral can't read this conversation" why={why}>{terminal}</Card>;
-  if (conv.state === 'gone') return <Card title="Conversation no longer available" />;
+  if (conv.state === 'gone') return <Card title={goneTitle} />;
 
   const blocks = blocksOf(conv.items);
   const timed = timedBubbles(blocks, (b) => (b.kind === 'item' && (b.item.kind === 'user' || b.item.kind === 'assistant') ? { sender: b.item.from ?? b.item.kind, at: b.item.at } : null));
@@ -335,7 +335,7 @@ function ConversationBody({ conv, harness, why, anchored = false, working, noneT
 }
 
 /** The conversation with the card that answers its prompt in place, always in the same position below it. */
-export function ConversationView(props: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
+export function ConversationView(props: { conv: Conversation; harness: string; anchored?: boolean; working: boolean; noneTitle?: string; goneTitle?: string; footer?: preact.ComponentChildren; card: AnswerCard; ship: ShipAddress; crew?: string; openTerminal?: () => void; loadOlder: () => void }) {
   const { card, ship, crew, openTerminal } = props;
   // A state that has its own Open terminal card needs no second one, but that card carries the why; a permission card needs no transcript.
   const own = card.kind === 'terminal' && props.conv.state !== 'ok';
@@ -348,7 +348,7 @@ export function ConversationView(props: { conv: Conversation; harness: string; a
   const below: AnswerCard = repeats ? { kind: 'none' } : own && bare ? card : shown;
   return (
     <>
-      <ConversationBody conv={props.conv} harness={props.harness} why={why} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
+      <ConversationBody conv={props.conv} harness={props.harness} why={why} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} goneTitle={props.goneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
       <AnswerCardView card={below} ship={ship} crew={crew} openTerminal={openTerminal} />
     </>
   );
