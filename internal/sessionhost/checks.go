@@ -3,12 +3,16 @@ package sessionhost
 import (
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 // These are what a SessionHost that runs no tmux shares with the tmux host, so the two cannot drift apart.
 
 // SubscriberBuffer is how many events a subscriber may leave unread before it is Lagged.
 const SubscriberBuffer = 256
+
+// SignalName is the name a row gives the signal of that number.
+func SignalName(n int) string { return signalName(strconv.Itoa(n)) }
 
 // OptionNames are the options a Subscribe event can name, in the order their changes are published.
 func OptionNames() []string { return slices.Clone(optionNames) }

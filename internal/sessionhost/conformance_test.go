@@ -15,6 +15,13 @@ import (
 
 // The Model tier of the conformance suite, against tmux.
 func TestConformanceModelOnTmux(t *testing.T) {
+	// PR CI runs -short and has no tmux.
+	if testing.Short() {
+		t.Skip("needs tmux: skipped under -short")
+	}
+	if _, err := exec.LookPath("tmux"); err != nil {
+		t.Fatal("tmux is required:", err)
+	}
 	conformance.Run(t, func(t *testing.T) conformance.Subject {
 		t.Helper()
 		// A short home: macOS limits a socket path to 104 bytes.
