@@ -2,9 +2,10 @@
 # Prints THIRD_PARTY_NOTICES: the license text of the Go toolchain, every Go
 # module the binary links (not the whole module graph, which lists modules
 # that are never downloaded), every production npm package in the UI (the whole
-# tree, from the lockfile), the bundled fonts and the GitHub plugin icon. Run
-# from the repo root after `npm --prefix web ci`; `make release` calls it. It
-# fails when an entry has no license text.
+# tree, from the lockfile), the bundled fonts, the GitHub plugin icon and the
+# code copied into internal/conpty. Run from the repo root after
+# `npm --prefix web ci`; `make release` calls it. It fails when an entry has no
+# license text.
 set -eu
 
 # licence_text <dir> prints the first license file in dir, or fails.
@@ -66,3 +67,12 @@ echo "== Primer Octicons (the GitHub source's icon) =="
 echo
 echo "-- internal/sources/LICENSE-octicons"
 cat internal/sources/LICENSE-octicons
+
+echo
+echo "== Code copied into this repository =="
+echo
+echo "-- internal/conpty/LICENSE-charmbracelet (from github.com/charmbracelet/x/conpty v0.2.0)"
+cat internal/conpty/LICENSE-charmbracelet
+echo
+echo "-- internal/conpty/LICENSE-go (from the Go standard library)"
+cat internal/conpty/LICENSE-go
