@@ -69,7 +69,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 
 Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 
-A PR merges only when its branch holds the newest `main` ([ADR 0083](docs/adr/0083-a-pull-request-merges-only-up-to-date-with-main.md)). `gh api 'repos/{owner}/{repo}/compare/main...<branch>' --jq .behind_by` prints 0 when it does. `mergeStateStatus` `BEHIND` means it doesn't, but a PR also missing its macOS checks may show `BLOCKED`. Otherwise merge `main` into the branch and push. In a stack, every layer's branch must print 0; if one doesn't, rebase the whole stack with `gh stack sync`. Admiral's Update branch is for single PRs.
+A PR into `main` merges only when its branch holds the newest `main` ([ADR 0083](docs/adr/0083-a-pull-request-merges-only-up-to-date-with-main.md)): `gh api 'repos/{owner}/{repo}/compare/main...<branch>' --jq .behind_by` prints 0, whatever `mergeStateStatus` says. If it doesn't, fetch, merge `origin/main` into the branch and push. In a GitHub stack every layer must print 0; if one doesn't, rebase the whole stack with `gh stack sync`.
 
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
@@ -83,7 +83,7 @@ Keep the `@critical` set to the flows Admiral cannot ship broken: they are what 
 
 A push starts every check except `macos-test` and `macos-e2e`. Those two start when a label is added to the pull request, and they must pass on its head commit before it merges. Whoever finishes the PR starts them: a ship does it before it reports done, since Admiral doesn't wake a ship for them and its prompts name only `gh pr checks --watch`.
 
-Start them once the work is finished and reviewed, the branch holds the newest `main`, every other check is green on the head commit and the PR has no merge conflict. An update from `main` discards a macOS run, so update first, wait for the other checks, then start:
+Start them once the work is finished and reviewed, the branch holds the newest `main` (update it first), every other check is then green on the head commit and the PR has no merge conflict:
 
 ```sh
 gh pr edit <number> --remove-label run-macos

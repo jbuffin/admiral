@@ -20,7 +20,7 @@ Not every failure on `main` is this one. Those at `cee948774` (2026-12-22) and `
 ## Considered options
 
 - **Require up-to-date branches** (chosen). GitHub enforces it for every way of merging.
-- **Leave it off.** `main` keeps breaking this way, and every open pull request is red until it is fixed.
+- **Leave it off.** `main` keeps breaking this way, and every pull request whose checks run meanwhile is red until it is fixed.
 - **A cheaper required check that re-runs `make check` on each open pull request merged with the new `main`.** It would have caught the guard tests, the missing field and the size limit, but not the Windows-only failures, and it is another workflow to keep, with a run for each open pull request after each merge.
 - **A refusal in Admiral's own merge action.** It doesn't cover GitHub's merge button or `gh pr merge`.
 - **A merge queue.** GitHub offers it to organization-owned repositories only.
@@ -28,10 +28,10 @@ Not every failure on `main` is this one. Those at `cee948774` (2026-12-22) and `
 ## Consequences
 
 - After each merge into `main`, every other open pull request into it is behind. Before it can merge it needs an update, new checks and a new macOS run: by recent job times about 15 minutes, then about 20, before any queueing.
-- One that loses that race to another merge does it again. With many open pull requests and each is updated after every merge, the runs grow roughly with the square of their number. Admiral's wake, below, pushes moored ships toward that.
+- One that loses that race to another merge does it again. With many open pull requests, if each is updated after every merge, the runs grow roughly with the square of their number. Admiral's wake, below, pushes moored ships toward that.
 - This weakens what [ADR 0081](0081-the-macos-checks-start-from-a-label.md) set out to get, one macOS run per pull request. Its decision stands.
 - A GitHub stack doesn't avoid the cost: a rebase onto `main` gives every layer a new head, and every layer needs its own macOS run.
-- Admiral wakes a moored ship that can resume when GitHub reports its pull request `BEHIND`, after the wake debounce, and again after each later merge that puts it behind. A ship with no resume text is not woken for this.
+- Admiral wakes a moored ship that can resume when GitHub reports its pull request `BEHIND`, after the wake debounce, and again after a later merge only if a poll of the moored ship saw the pull request not behind in between. A ship with no resume text is not woken for this. An upper layer of a stack is likely not woken either, since Admiral reads the rule from that layer's own base branch; the bottom layer is.
 - Admiral's **Update branch** makes a head with no macOS checks, and Admiral neither starts them nor wakes a ship for them, so the pull request stays held until someone adds the label. It refuses a stack layer.
 - A pull request that is behind and also lacks its macOS checks may be reported as `BLOCKED` rather than `BEHIND`; which one GitHub gives is not confirmed. If it is `BLOCKED`, Admiral does not wake a ship for it and Update branch refuses it.
 - Auto-merge waits while a pull request is behind.
