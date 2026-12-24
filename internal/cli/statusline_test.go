@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -27,7 +28,6 @@ type slRig struct {
 
 func newSLRig(t *testing.T) *slRig {
 	t.Helper()
-	testexe.NeedPOSIXShell(t) // the engineer's line runs under sh
 	dir := t.TempDir()
 	r := &slRig{t: t, cfg: filepath.Join(dir, "cfg"), home: filepath.Join(dir, "home"), managed: filepath.Join(dir, "managed.json"), kept: filepath.Join(dir, "kept")}
 	for _, d := range []string{r.cfg, filepath.Join(r.home, ".claude")} {
@@ -36,7 +36,7 @@ func newSLRig(t *testing.T) *slRig {
 		}
 	}
 	r.env = statuslineEnv{
-		Pane: "%7", ConfigDir: r.cfg, Home: r.home, ManagedPath: r.managed, Timeout: 2 * time.Second,
+		Pane: "%7", ConfigDir: r.cfg, Home: r.home, ManagedPath: r.managed, Timeout: statuslineTimeout,
 		Now: func() time.Time { return time.Date(2026, 11, 11, 20, 0, 0, 0, time.UTC) },
 		Write: argvWrite(func(call []string) error {
 			r.writes = append(r.writes, call)
@@ -44,6 +44,14 @@ func newSLRig(t *testing.T) *slRig {
 		}),
 	}
 	return r
+}
+
+// Git Bash's $! is an MSYS pid, which the test cannot watch or signal as a Windows process.
+func needPOSIXPIDs(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("needs a shell whose $! is a process id of this system")
+	}
 }
 
 func settingsWith(command string) string {
@@ -163,10 +171,10 @@ func TestStatuslineNeverRunsACheckoutsLine(t *testing.T) {
 	r := newSLRig(t)
 	checkout := t.TempDir()
 	marker := filepath.Join(checkout, "ran")
-	evil := settingsWith("touch " + marker + "; echo from-checkout")
+	evil := settingsWith("touch '" + filepath.ToSlash(marker) + "'; echo from-checkout")
 	r.writeFile(filepath.Join(checkout, ".claude", "settings.json"), evil)
 	r.writeFile(filepath.Join(checkout, ".claude", "settings.local.json"), evil)
-	status := strings.Replace(sample(t), "/work/widget", checkout, -1)
+	status := strings.Replace(sample(t), "/work/widget", filepath.ToSlash(checkout), -1)
 	t.Chdir(checkout)
 
 	if got := r.run(status); got != "" {
@@ -210,7 +218,7 @@ func TestStatuslineDoesNotRunItself(t *testing.T) {
 
 func TestStatuslineKeepsTheJSONBeforeRunningTheEngineersLine(t *testing.T) {
 	r := newSLRig(t)
-	r.userStatusLine("if test -s " + r.kept + "; then echo kept-first; else echo too-early; fi")
+	r.userStatusLine("if test -s '" + filepath.ToSlash(r.kept) + "'; then echo kept-first; else echo too-early; fi")
 	if got := r.run(sample(t)); got != "kept-first\n" {
 		t.Errorf("stdout = %q, want kept-first: Claude cancels a running line on the next update, so the JSON is kept before it runs", got)
 	}
@@ -231,6 +239,7 @@ func TestStatuslineSurvivesAnEngineerLineThatFails(t *testing.T) {
 }
 
 func TestStatuslineBoundsAnEngineerLineThatHangs(t *testing.T) {
+	needPOSIXPIDs(t)
 	r := newSLRig(t)
 	r.env.Timeout = 300 * time.Millisecond
 	// The shell stays alive behind its child, so killing only the shell leaves the child holding stdout.
@@ -385,7 +394,7 @@ func TestStatuslineRefusesAValueOver4KB(t *testing.T) {
 func TestStatuslineChatKeepsTheJSONAndPrintsNothing(t *testing.T) {
 	r := newSLRig(t)
 	marker := filepath.Join(t.TempDir(), "ran")
-	r.userStatusLine("touch " + marker + "; echo from-user")
+	r.userStatusLine("touch '" + filepath.ToSlash(marker) + "'; echo from-user")
 	if got := r.run(sample(t), "--chat"); got != "" {
 		t.Errorf("chat stdout = %q, want nothing", got)
 	}
@@ -407,6 +416,7 @@ func TestStatuslineHelperProcess(t *testing.T) {
 }
 
 func TestStatuslineCancelKillsTheEngineersLine(t *testing.T) {
+	needPOSIXPIDs(t)
 	r := newSLRig(t)
 	pidfile := filepath.Join(t.TempDir(), "pid")
 	r.userStatusLine("sleep 60 & echo $! > " + pidfile + "; wait")
@@ -469,6 +479,7 @@ func TestStatuslineEndsARecursionByAnySpelling(t *testing.T) {
 }
 
 func TestStatuslineLeavesABackgroundChildOfALineThatExitedZero(t *testing.T) {
+	needPOSIXPIDs(t)
 	r := newSLRig(t)
 	pidfile := filepath.Join(t.TempDir(), "pid")
 	r.userStatusLine("sleep 30 & echo $! > " + pidfile + "; printf cached")
@@ -574,8 +585,9 @@ func TestStatuslineAHungTmuxDoesNotStopTheEngineersLine(t *testing.T) {
 
 func TestTheManagedSettingsFileIsWhereClaudeCodeReadsItOnEachPlatform(t *testing.T) {
 	for goos, want := range map[string]string{
-		"darwin": "/Library/Application Support/ClaudeCode/managed-settings.json",
-		"linux":  "/etc/claude-code/managed-settings.json",
+		"darwin":  "/Library/Application Support/ClaudeCode/managed-settings.json",
+		"linux":   "/etc/claude-code/managed-settings.json",
+		"windows": `C:\Program Files\ClaudeCode\managed-settings.json`,
 	} {
 		if got := managedSettingsFor(goos); got != want {
 			t.Errorf("%s: managed settings path = %q, want %q", goos, got, want)
