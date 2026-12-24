@@ -29,6 +29,8 @@ type Identity struct {
 
 // Lookup reads the computer's names.
 type Lookup struct {
+	// GOOS is the platform the names come from: only Windows generates names worth replacing.
+	GOOS         string
 	ComputerName func() (string, error)
 	Hostname     func() (string, error)
 }
@@ -45,7 +47,12 @@ func SystemLookup() Lookup {
 
 // lookupFor is SystemLookup for goos, with the commands and files it reads passed in.
 func lookupFor(goos string, run func(string, ...string) ([]byte, error), readFile func(string) ([]byte, error)) Lookup {
-	l := Lookup{Hostname: os.Hostname}
+	l := Lookup{GOOS: goos, Hostname: os.Hostname}
+	if goos == "windows" {
+		// On Windows this is GetComputerNameEx, so there is no command to run.
+		l.ComputerName = os.Hostname
+		return l
+	}
 	if goos == "linux" {
 		l.ComputerName = func() (string, error) { return prettyHostname(run, readFile) }
 		return l
@@ -101,6 +108,9 @@ func ValidID(id string) bool { return idShape.MatchString(id) }
 
 var possessive = regexp.MustCompile(`['’]s(\s|$)`)
 
+// Only Windows' own names: one a person chose, such as LAPTOP-KITCHEN, has no digit.
+var generatedPCName = regexp.MustCompile(`^(DESKTOP|LAPTOP)-[A-Z0-9]*[0-9][A-Z0-9]*$`)
+
 // DefaultName is the short name a station starts with.
 func DefaultName(computerName, hostname string) string {
 	name := strings.TrimSpace(computerName)
@@ -146,6 +156,9 @@ func Load(home string, lookup Lookup) (Identity, error) {
 	}
 	if file.Name == "" {
 		file.Name = DefaultName(ask(lookup.ComputerName), ask(lookup.Hostname))
+		if lookup.GOOS == "windows" && generatedPCName.MatchString(file.Name) {
+			file.Name = "PC"
+		}
 	}
 	return Identity(file), nil
 }

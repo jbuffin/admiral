@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/github"
@@ -64,6 +65,8 @@ type fleetCrew struct {
 	key        string
 	harness    string // the dock whose Commodore is the built-in layer; empty when the fleet has no docks
 	builtInDir string // empty when that dock has no Commodore installed
+	// commodoreReason is why this computer can't run that Commodore.
+	commodoreReason string
 }
 
 // A fleet's crew directory is not made until a write needs it.
@@ -114,6 +117,7 @@ func (s *Service) fleetCrew(w http.ResponseWriter, r *http.Request) (fleetCrew, 
 		c.harness = fleet.Harnesses[0].Name
 	}
 	if dock, ok := fleet.Harness(c.harness); ok {
+		c.commodoreReason = commodore.RefusalFor(dock, "")
 		if d, ok := skillindex.CommodoreDir(dock.Name, dock.Environ(), ""); ok {
 			c.builtInDir = filepath.Join(d, "crew")
 		}
@@ -169,12 +173,13 @@ func (s *Service) serveCrew(w http.ResponseWriter, r *http.Request) {
 		errs = []crew.Diagnostic{}
 	}
 	out := struct {
-		Harness   string            `json:"harness"`
-		Members   []memberView      `json:"members"`
-		Unclaimed []unclaimedView   `json:"unclaimed"`
-		Warnings  []crew.Diagnostic `json:"warnings"`
-		Errors    []crew.Diagnostic `json:"errors"`
-	}{c.harness, []memberView{}, []unclaimedView{}, warns, errs}
+		Harness         string            `json:"harness"`
+		CommodoreReason string            `json:"commodore_reason,omitempty"`
+		Members         []memberView      `json:"members"`
+		Unclaimed       []unclaimedView   `json:"unclaimed"`
+		Warnings        []crew.Diagnostic `json:"warnings"`
+		Errors          []crew.Diagnostic `json:"errors"`
+	}{c.harness, c.commodoreReason, []memberView{}, []unclaimedView{}, warns, errs}
 	if res.Exit != 0 {
 		writeJSON(w, http.StatusOK, out)
 		return

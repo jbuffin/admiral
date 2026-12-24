@@ -99,6 +99,15 @@ test('Check again posts the fleet and harness, shows Checking while the probe ru
   expect(screen.getByText(/Judge calls:/).textContent).toBe('Judge calls: Claude (haiku / sonnet)');
 });
 
+test('a station whose platform runs no restricted ships says why once, with nothing to check again', async () => {
+  list[0].restricted_reason = 'No sandbox on Windows.';
+  list[0].harnesses[0].features = [{ id: 'restricted', label: 'Restricted ship', capabilities: [cap('restricted.sandbox', 'Commands are confined', 'failed')] }] as Harness['features'];
+  await shown();
+  const notes = within(box('Claude')).getAllByRole('note');
+  expect(notes.map((n) => n.textContent)).toEqual(['No sandbox on Windows.']);
+  expect(within(notes[0]).queryByRole('button')).toBeNull();
+});
+
 test('the missing-capability line re-runs the same probe, and its note goes away once the capability passes', async () => {
   list[0].harnesses[0] = harness('claude', '2.1.300', guard('failed', 'hook did not run'));
   answer = async () => json(harness('claude', '2.1.300', guard('passed')));

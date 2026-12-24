@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -220,6 +221,9 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 			return Ship{}, lerr
 		}
 	}
+	if reason := s.commodoreReason(rec.Fleet, rec.Harness, rec.Checkout, rec.Skill.Kind, rec.Skill.Name, resumeCommand(rec.Resume)); reason != "" {
+		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: reason}
+	}
 	if (by == "feedback" || by == "proposal") && !slices.Contains(rec.PRs, pr) {
 		return Ship{}, &launcher.Error{Status: http.StatusBadRequest, Msg: "ship " + session + " carries no PR " + pr}
 	}
@@ -233,6 +237,10 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		promptText = opts.handPrompt(rec, doc)
 	} else {
 		promptText = prompt(rec)
+	}
+	// A ship that doesn't lead Commodore can still be woken with text that starts it.
+	if reason := s.commodoreReason(rec.Fleet, rec.Harness, rec.Checkout, "", "", promptText); reason != "" {
+		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: reason}
 	}
 	req := launcher.Request{Fleet: rec.Fleet, Harness: rec.Harness, Dir: rec.Checkout, Model: rec.Model,
 		Skill: launcher.Skill{Kind: rec.Skill.Kind, Name: rec.Skill.Name}, Source: rec.Source, OrderID: rec.OrderID, OrderStation: rec.OrderStation, LaunchingStation: rec.LaunchingStation, LaunchingFleet: rec.LaunchingFleet,
@@ -478,11 +486,29 @@ func commodoreToken(resume string) (string, bool) {
 	if !moor.ValidResume(resume) {
 		return "", false
 	}
-	name := tok[1:]
-	if i := strings.LastIndex(name, ":"); i >= 0 {
-		name = name[i+1:]
+	return tok, commodore.IsSkill(tok[1:])
+}
+
+// resumeCommand is the command a resume text starts with; an invalid resume text is never sent, so it has none.
+func resumeCommand(resume string) string {
+	tok, _ := commodoreToken(resume)
+	return tok
+}
+
+// commodoreReason is why this computer can't run the Commodore that a ship leads or that text starts, or "".
+func (s *Service) commodoreReason(fleetKey, harness, dir, kind, skill, text string) string {
+	if !commodore.Leads(kind, skill, text) || s.Launcher == nil || s.Launcher.Config == nil {
+		return ""
 	}
-	return tok, name == "commodore"
+	fleet, ok := s.Launcher.Config().Fleet(fleetKey)
+	if !ok {
+		return ""
+	}
+	dock, ok := fleet.Harness(harness)
+	if !ok {
+		return ""
+	}
+	return commodore.RefusalFor(dock, dir)
 }
 
 func notCommodore(session string) *launcher.Error {

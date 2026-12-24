@@ -347,7 +347,7 @@ function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone,
 }
 
 /** Describe, draft, review: nothing reaches disk until the editor's Save. */
-function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
+function AddCrewPanel({ fleet, harness, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; harness: string; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
   const [s, send] = useReducer(addCrewStep, ADD_CREW_START);
   const abort = useRef<AbortController | null>(null);
   const textId = useId();
@@ -366,7 +366,7 @@ function AddCrewPanel({ fleet, docks, pageHarness, members, onClose, onCreated }
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
-    const result = await draftCrew(fleet, s.description, ctl.signal);
+    const result = await draftCrew(fleet, s.description, ctl.signal, harness);
     if (abort.current === ctl) send({ type: 'result', result });
   };
   const stop = () => {
@@ -894,7 +894,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
     else setConsolidated({ fleet: fleetRef(at) });
   };
 
-  const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
+  const adding = name === null && !data?.commodore_reason && new URLSearchParams(loc.value.search).get('add') === '1';
   const toList = (replace = false) => go('/app/crew', search, replace);
   const openAdd = () => go('/app/crew', `${search}${search ? '&' : '?'}add=1`);
   const heading = title ? <h1>Crew</h1> : null;
@@ -986,7 +986,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
             <div class="crew-toolbar">
               {dock}
               <div class="crew-toolbar-actions">
-                <Button label="Add crew" onClick={openAdd} />
+                <Button label="Add crew" reason={data.commodore_reason} onClick={openAdd} />
                 <Button label="Import" onClick={() => setImporting((v) => !v)} />
                 <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
               </div>
@@ -1014,6 +1014,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               <AddCrewPanel
                 key={fleet.key}
                 fleet={at}
+                harness={harness}
                 docks={fleet.docks}
                 pageHarness={pageHarness}
                 members={data.members}

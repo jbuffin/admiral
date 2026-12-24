@@ -3,7 +3,6 @@ package cli
 
 import (
 	"maps"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -211,7 +210,7 @@ func formatNamesToken(s string) bool {
 				open--
 			}
 		}
-		if tokenInFormat.MatchString(s[:end]) {
+		if tokenInFormat.MatchString(varName(hostGOOS, s[:end])) {
 			return true
 		}
 	}
@@ -335,7 +334,7 @@ var oneWord = regexp.MustCompile(`^[\w./+-]+$`)
 // opensAShell is a shell by itself, which only opens a pane to type in.
 func (h handed) opensAShell(line string) bool {
 	line = strings.TrimSpace(line)
-	return !h.g.st.startup && !h.appended() && !h.holds(line) && oneWord.MatchString(line) && slices.Contains(shells, filepath.Base(line))
+	return !h.g.st.startup && !h.appended() && !h.holds(line) && oneWord.MatchString(line) && slices.Contains(shells, programName(hostGOOS, line))
 }
 
 // tmuxShell judges a line tmux hands to a shell.

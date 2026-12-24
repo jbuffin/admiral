@@ -2,6 +2,7 @@ package permlog
 
 import (
 	"encoding/json"
+	"runtime"
 	"strings"
 )
 
@@ -9,10 +10,16 @@ import (
 // when the reviewer left it to a person, so its answer is a person's; the reviewer's own verdicts come as reviews.
 // It is not safe for concurrent use.
 type CodexTracker struct {
+	goos    string
 	pending map[string]string // item id -> the ask waiting on a person
 }
 
-func NewCodexTracker() *CodexTracker { return &CodexTracker{pending: map[string]string{}} }
+func NewCodexTracker() *CodexTracker { return NewCodexTrackerFor(runtime.GOOS) }
+
+// NewCodexTrackerFor is the tracker for a Codex running on goos.
+func NewCodexTrackerFor(goos string) *CodexTracker {
+	return &CodexTracker{goos: goos, pending: map[string]string{}}
+}
 
 const maxCodexPending = 64
 
@@ -51,6 +58,7 @@ func (t *CodexTracker) Frame(raw []byte) []Event {
 		if !ok || p.ItemID == "" || len(t.pending) >= maxCodexPending {
 			return nil
 		}
+		call.Command = t.unwrap(call.Command)
 		id := "codex-" + p.ItemID + "-" + strings.Trim(string(f.ID), `"`)
 		t.pending[p.ItemID] = id
 		return []Event{{Ev: "ask", At: Now(), ID: id, Call: &call}}
@@ -92,6 +100,7 @@ func (t *CodexTracker) Frame(raw []byte) []Event {
 		call := Call{Tool: "Bash", Kind: "shell", Command: p.Action.Command, Cwd: p.Action.Cwd}
 		switch p.Action.Type {
 		case "command":
+			call.Command = t.unwrap(call.Command)
 		case "execve":
 			call.Command = strings.Join(p.Action.Argv, " ")
 			if call.Command == "" {
@@ -105,4 +114,15 @@ func (t *CodexTracker) Frame(raw []byte) []Event {
 		return []Event{{Ev: "ask", At: now, ID: id, Call: &call}, {Ev: "answer", At: now, ID: id, Answer: ans, By: by}}
 	}
 	return nil
+}
+
+// unwrap takes a Windows Codex command out of its PowerShell wrapper.
+func (t *CodexTracker) unwrap(command string) string {
+	if t.goos != "windows" {
+		return command
+	}
+	if script, ok := powershellScript(command); ok {
+		return script
+	}
+	return command
 }

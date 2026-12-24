@@ -18,7 +18,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `stations`: station pairing (`POST /api/v1/stations/pair`), `GET /api/stations` and `DELETE /api/stations/<id>`, and the token-free version.
   - `station-groups`: pairing with one station joins its whole group (`members` on the pair route and the `station-join` changes; see `docs/api.md`). Adding a station requires it.
   - `station-status`: `GET /api/stations/summary`, each station's status in `GET /api/stations`, `PATCH /api/stations/<id>` and the `station-name` change.
-  - `station-load`: `GET /api/station/load` and the relay `GET /api/stations/<id>/load` (see `docs/api.md`). Listed only where the build reads the figures (macOS).
+  - `station-load`: `GET /api/station/load` and the relay `GET /api/stations/<id>/load` (see `docs/api.md`). Listed only where the build reads the figures (macOS, Linux and Windows).
   - `fleet-links`: linked fleets: `links` in `GET /api/stations`, `POST /api/stations/links`, `PATCH` and `DELETE /api/stations/links/<id>`, and the `station-links` change (see `docs/api.md`).
   - `fleet-relay`: relaying a fleet's routes and launches to the station that has the fleet (see `docs/api.md`).
   - `fleet-chat-bridge`: a fleet's AdmiralBot terminal on `GET /ws/v1/chat/<fleet>/bridge` and its relay under a station. An older peer answers 401 on it (see `docs/bridge-protocol.md`).

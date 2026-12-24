@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -20,6 +21,8 @@ import (
 // TestMain pins the platform: the Linux lists are shorter than the Mac's, so the real gates would name fewer missing acceptances there.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
+	// A Windows station offers no restricted ships, so the restricted tests stand on a Mac.
+	computer.SetGOOS("darwin")
 	os.Exit(m.Run())
 }
 
@@ -67,6 +70,8 @@ func newGateRig(t *testing.T, shipHarness string) *gateRig {
 	cfg := &config.Config{Fleets: []config.Fleet{fleet}}
 	r.ops = &shipOps{options: map[string]string{"fleet": "harbor", "harness": shipHarness, "dir": r.work}}
 	r.l = &launcher.Launcher{Tmux: "tmux", Ops: r.ops, Home: r.home, Config: func() *config.Config { return cfg }}
+	// A Windows host need not have Git for these rows to launch Claude.
+	launcher.SetHost(r.l, "", func(p string) bool { return strings.HasSuffix(strings.ReplaceAll(p, "/", `\`), `\Git\bin\bash.exe`) })
 	return r
 }
 
