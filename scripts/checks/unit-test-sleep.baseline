@@ -73,4 +73,4 @@ internal/sources/refreshing_test.go 3
 internal/sources/stack_route_test.go 1
 internal/sources/stackconflict_test.go 1
 internal/sources/viewer_test.go 1
-internal/update/checker_test.go 6
+internal/update/checker_test.go 5

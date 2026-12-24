@@ -1,0 +1,239 @@
+package sessionhost
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"sync"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
+)
+
+// minHostProtocol is the oldest host the server can still launch and watch ships through.
+const minHostProtocol = 1
+
+// pipeClient is one control connection to a session host.
+type pipeClient struct {
+	conn net.Conn
+	// Unbuffered, so a canceled call gives up without cutting a frame in two.
+	frames chan []byte
+	done   chan struct{} // closed once the connection is lost or closed
+	once   sync.Once
+	cause  error // why done closed; read only after it has
+
+	mu      sync.Mutex
+	nextID  uint64
+	pending map[uint64]chan map[string]json.RawMessage
+}
+
+// newPipeClient says hello on conn; ctx bounds the handshake alone.
+func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeClient, error) {
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	err := handshake(conn, version)
+	if !stop() {
+		err = ctx.Err()
+	}
+	if err != nil {
+		_ = conn.Close()
+		return nil, err
+	}
+	c := &pipeClient{
+		conn:    conn,
+		frames:  make(chan []byte),
+		done:    make(chan struct{}),
+		pending: map[uint64]chan map[string]json.RawMessage{},
+	}
+	go c.write()
+	go c.read()
+	return c, nil
+}
+
+func handshake(conn net.Conn, version string) error {
+	body, err := json.Marshal(map[string]any{"op": pipeproto.OpHello, "protocol": pipeproto.Protocol, "version": version})
+	if err != nil {
+		return err
+	}
+	if err := pipeproto.WriteFrame(conn, pipeproto.KindJSON, body); err != nil {
+		return unavailable(err)
+	}
+	reply, err := pipeproto.ReadMessage(conn)
+	if err != nil {
+		return unavailable(err)
+	}
+	if err := replyError(reply); err != nil {
+		return err
+	}
+	var protocol int
+	// A reply with no protocol is below every minimum.
+	_ = json.Unmarshal(reply["protocol"], &protocol)
+	if protocol < minHostProtocol {
+		return fmt.Errorf("%w: it speaks protocol %d, and %d is the oldest usable", ErrHostOutdated, protocol, minHostProtocol)
+	}
+	return nil
+}
+
+func unavailable(cause error) error { return fmt.Errorf("%w: %w", ErrHostUnavailable, cause) }
+
+// call sends op with params' fields and decodes the reply into result.
+func (c *pipeClient) call(ctx context.Context, op string, params, result any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	fields, err := requestFields(params)
+	if err != nil {
+		return err
+	}
+	replies := make(chan map[string]json.RawMessage, 1)
+	c.mu.Lock()
+	c.nextID++
+	id := c.nextID
+	c.pending[id] = replies
+	c.mu.Unlock()
+	defer func() {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+	}()
+
+	fields["id"], fields["op"] = id, op
+	body, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	frame, err := pipeproto.Frame(pipeproto.KindJSON, body)
+	if err != nil {
+		return err
+	}
+	select {
+	case c.frames <- frame:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return unavailable(c.cause)
+	}
+	select {
+	case reply := <-replies:
+		return decodeReply(reply, result)
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		// A reply read just before the hang-up still counts.
+		select {
+		case reply := <-replies:
+			return decodeReply(reply, result)
+		default:
+			return unavailable(c.cause)
+		}
+	}
+}
+
+func requestFields(params any) (map[string]any, error) {
+	fields := map[string]any{}
+	if params == nil {
+		return fields, nil
+	}
+	body, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return nil, fmt.Errorf("sessionhost: request fields must be a JSON object: %w", err)
+	}
+	for name, value := range raw {
+		if name == "id" || name == "op" || name == "error" {
+			return nil, fmt.Errorf("sessionhost: %q is a reserved field name", name)
+		}
+		fields[name] = value
+	}
+	return fields, nil
+}
+
+func decodeReply(reply map[string]json.RawMessage, result any) error {
+	if err := replyError(reply); err != nil {
+		return err
+	}
+	if result == nil {
+		return nil
+	}
+	body, err := json.Marshal(reply)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(body, result)
+}
+
+func replyError(reply map[string]json.RawMessage) error {
+	raw, failed := reply["error"]
+	if !failed {
+		return nil
+	}
+	var e pipeproto.Error
+	if err := json.Unmarshal(raw, &e); err != nil {
+		return fmt.Errorf("sessionhost: the host's error cannot be read: %w", err)
+	}
+	var sentinel error
+	switch e.Code {
+	case pipeproto.CodeNoSession:
+		sentinel = ErrNoSession
+	case pipeproto.CodePaneGone:
+		sentinel = ErrPaneGone
+	case pipeproto.CodePaneDead:
+		sentinel = ErrPaneDead
+	case pipeproto.CodeUnknownOp:
+		sentinel = ErrHostOutdated
+	case pipeproto.CodeLimit:
+		return &LimitError{Msg: e.Message}
+	default:
+		return errors.New("sessionhost: " + e.Message)
+	}
+	return fmt.Errorf("%w: %s", sentinel, e.Message)
+}
+
+func (c *pipeClient) write() {
+	for {
+		select {
+		case frame := <-c.frames:
+			if _, err := c.conn.Write(frame); err != nil {
+				c.lose(err)
+				return
+			}
+		case <-c.done:
+			return
+		}
+	}
+}
+
+func (c *pipeClient) read() {
+	for {
+		reply, err := pipeproto.ReadMessage(c.conn)
+		if err != nil {
+			c.lose(err)
+			return
+		}
+		var id uint64
+		if json.Unmarshal(reply["id"], &id) != nil {
+			continue
+		}
+		c.mu.Lock()
+		replies := c.pending[id]
+		delete(c.pending, id)
+		c.mu.Unlock()
+		// nil for a canceled call's late reply.
+		if replies != nil {
+			replies <- reply
+		}
+	}
+}
+
+func (c *pipeClient) lose(cause error) {
+	c.once.Do(func() {
+		c.cause = cause
+		close(c.done)
+		_ = c.conn.Close()
+	})
+}
+
+func (c *pipeClient) close() { c.lose(net.ErrClosed) }
