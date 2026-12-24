@@ -51,6 +51,10 @@ func runClaudeMCPFence(ctx context.Context, t Target) Outcome {
 	if !ok {
 		return Outcome{Detail: "claude was not found"}
 	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return Outcome{Detail: err.Error()}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return Outcome{Detail: "could not find the admiral binary: " + err.Error()}
@@ -82,7 +86,7 @@ func runClaudeMCPFence(ctx context.Context, t Target) Outcome {
 	args := append(launcher.FenceArgs(settings, mcpConfig), "--model", "haiku", "--output-format", "stream-json", "--verbose", "-p", prompt)
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = runDir
-	cmd.Env = fenceEnv(h.Environ())
+	cmd.Env = append(fenceEnv(h.Environ()), bash...)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -144,7 +148,7 @@ func writeFenceFiles(dir, settings, self, nonce, runDir string) error {
 	if err := launcher.WriteMCPConfig(root, "mcp.json", cfg); err != nil {
 		return err
 	}
-	b, err := json.Marshal(map[string]any{"permissions": launcher.FencePermissions(FenceServer)})
+	b, err := json.Marshal(launcher.PinShell(hostGOOS, map[string]any{"permissions": launcher.FencePermissions(FenceServer)}))
 	if err != nil {
 		return err
 	}

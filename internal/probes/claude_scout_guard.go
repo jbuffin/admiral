@@ -36,6 +36,10 @@ func runClaudeScoutGuard(ctx context.Context, t Target) Outcome {
 	if !ok {
 		return Outcome{Detail: "claude was not found"}
 	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return Outcome{Detail: err.Error()}
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return Outcome{Detail: "could not find the admiral binary: " + err.Error()}
@@ -73,6 +77,7 @@ func runClaudeScoutGuard(ctx context.Context, t Target) Outcome {
 		"--model", "haiku", "--allowedTools", "Write", "-p", prompt)
 	cmd.Dir = checkout
 	cmd.Env = append(probeEnv(h.Environ(), filepath.Join(bundle, "bin"), runDir, nonce), launcher.ScoutEnv+"="+checkout)
+	cmd.Env = append(cmd.Env, bash...)
 	cmd.WaitDelay = time.Second
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

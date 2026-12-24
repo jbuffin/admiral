@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -66,6 +67,9 @@ func setup(args []string, std IO) error {
 	} else if err := s.ask(); err != nil {
 		return err
 	}
+	if err := s.checkGitBash(); err != nil {
+		return err
+	}
 	if s.remote != nil && s.remote.tailscale {
 		fmt.Fprintln(std.Out)
 		go_, err := s.tailscaleStep(*yes, *dry)
@@ -119,6 +123,9 @@ func setup(args []string, std IO) error {
 			// with the sharing check and (without --yes) the question.
 			fmt.Fprintln(std.Out, "config.json changed while setup was running; planning again.")
 			if err := s.replan(); err != nil {
+				return err
+			}
+			if err := s.checkGitBash(); err != nil {
 				return err
 			}
 			continue
@@ -745,6 +752,23 @@ func expandTilde(p, userHome string) string {
 		return filepath.Join(userHome, p[1:])
 	}
 	return filepath.Clean(p)
+}
+
+// checkGitBash refuses a Claude fleet this run sets up that could never launch, and warns about the others.
+func (s *session) checkGitBash() error {
+	cfg, err := config.Parse([]byte(`{"version":1,"fleets":` + string(s.fleets.JSON()) + `}`))
+	if err != nil {
+		return nil // planning reports it
+	}
+	for _, f := range cfg.Fleets {
+		if err := missingGitBash(f); err != nil {
+			if slices.Contains(s.touched, f.Key) {
+				return fmt.Errorf("fleet %s: %w", f.Key, err)
+			}
+			fmt.Fprintf(s.io.Out, "warning: fleet %s: %v\n", f.Key, err)
+		}
+	}
+	return nil
 }
 
 func (s *session) identityDirsInUse() map[string]string {

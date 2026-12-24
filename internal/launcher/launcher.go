@@ -337,7 +337,8 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	GOOS   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	GOOS   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	isFile func(string) bool // whether the host has a file; nil asks the disk, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration
@@ -572,6 +573,14 @@ func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
 	return name, ok && skillindex.SafeInvocation(name)
 }
 
+// CheckGitBash refuses a Claude launch a Windows host has no shell for; a caller runs it before it makes or records anything.
+func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *Error {
+	if _, err := dock.GitBash(goos, isFile); err != nil {
+		return refuse(http.StatusBadRequest, "%v", err)
+	}
+	return nil
+}
+
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
@@ -584,6 +593,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	req, fleet, dock, skill, opts := chk.Req, chk.Fleet, chk.Dock, chk.Skill, chk.Opts
 	mflags, _ := modelFlags(req.Harness, req.Model, req.Effort)
 	pins, memberArgs, memberPrompt, exe := chk.Pins, chk.MemberArgs, chk.MemberPrompt, chk.Exe
+	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
+		return nil, lerr
+	}
 	l.warn(chk.Warnings)
 	argv := append([]string{exe}, dock.Args...)
 	argv = append(argv, mflags...)
@@ -1238,6 +1250,10 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 		path += string(os.PathListSeparator) + p
 	}
 	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// Every launch has refused a dock without one before it gets here.
+	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
+		env[config.GitBashEnv] = bash
+	}
 	return env
 }
 

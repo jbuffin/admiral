@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -12,13 +13,36 @@ import (
 
 // The hook bundle is rewritten at every start and shared by all fleets.
 
-// The binary is found through the ship's PATH ($ADMIRAL_HOME/bin).
+// Except in Claude's Windows form, the binary is found through the ship's PATH ($ADMIRAL_HOME/bin).
 func hookCommand(event string) string { return "admiral hook " + event }
 
 // statusLine replaces the engineer's own (and its padding and refreshInterval); the wrapper
 // keeps Claude's JSON and runs the engineer's line itself.
-func statusLine(flags string) map[string]any {
-	return map[string]any{"type": "command", "command": "admiral statusline" + flags}
+func statusLine(goos, home, flags string) map[string]any {
+	program := "admiral"
+	if goos == "windows" {
+		// Claude Code takes only a command line here and gives it to Git Bash, which eats backslashes.
+		path := strings.ReplaceAll(AdmiralBinary(goos, home), `\`, "/")
+		program = "'" + strings.ReplaceAll(path, "'", `'\''`) + "'"
+	}
+	return map[string]any{"type": "command", "command": program + " statusline" + flags}
+}
+
+// claudeHook runs Admiral with args. Windows takes it in exec form, by full path: a bare name is looked
+// for in the ship's checkout first.
+func claudeHook(goos, home string, args ...string) map[string]any {
+	if goos == "windows" {
+		return map[string]any{"type": "command", "command": AdmiralBinary(goos, home), "args": args}
+	}
+	return map[string]any{"type": "command", "command": "admiral " + strings.Join(args, " ")}
+}
+
+// PinShell keeps a Windows Claude in Git Bash, the one shell the guard reads.
+func PinShell(goos string, settings map[string]any) map[string]any {
+	if goos == "windows" {
+		settings["env"] = map[string]any{"CLAUDE_CODE_USE_POWERSHELL_TOOL": "0"}
+	}
+	return settings
 }
 
 // MergeToolMatcher spells the case out: a matcher is a JavaScript regular expression,
@@ -87,31 +111,37 @@ func notPrefixed(prefixes []string) string {
 
 // Claude Code lets a call through when a PreToolUse hook times out or fails, so onFailure
 // "block" (Claude Code 2.1.295 and later) turns both into a refusal.
-func guardGroup(matcher string) map[string]any {
-	return map[string]any{"matcher": matcher,
-		"hooks": []any{map[string]any{"type": "command", "command": "admiral guard pretooluse", "timeout": 10, "onFailure": "block"}}}
+func guardGroup(goos, home, matcher string) map[string]any {
+	hook := claudeHook(goos, home, "guard", "pretooluse")
+	hook["timeout"], hook["onFailure"] = 10, "block"
+	return map[string]any{"matcher": matcher, "hooks": []any{hook}}
 }
 
 // Format: https://code.claude.com/docs/en/hooks. Matching hooks of one event run in
 // parallel, so the working PreToolUse hook skips AskUserQuestion, whose hook says needs_you.
-func claudeSettings() any {
+func claudeSettings(goos, home string) map[string]any {
 	group := func(matcher, event string) map[string]any {
-		g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hookCommand(event)}}}
+		g := map[string]any{"hooks": []any{claudeHook(goos, home, "hook", event)}}
 		if matcher != "" {
 			g["matcher"] = matcher
 		}
 		return g
 	}
-	return map[string]any{"statusLine": statusLine(""), "hooks": map[string]any{
+	guard := func(matcher string) map[string]any { return guardGroup(goos, home, matcher) }
+	shell := "Bash|Monitor"
+	if goos == "windows" {
+		shell = "Bash|PowerShell|Monitor"
+	}
+	return PinShell(goos, map[string]any{"statusLine": statusLine(goos, home, ""), "hooks": map[string]any{
 		"PermissionRequest": []any{group("", "PermissionRequest")},
 		"PreToolUse": []any{
 			group("AskUserQuestion", "PreToolUse"),
 			group("^(?!AskUserQuestion$).*", "PreToolUse"),
-			guardGroup("Bash|Monitor"),
-			guardGroup("^mcp__.*pull_request_review.*$"),
-			guardGroup(MergeToolMatcher),
-			guardGroup(ScoutEditMatcher),
-			guardGroup(ScoutMCPMatcher),
+			guard(shell),
+			guard("^mcp__.*pull_request_review.*$"),
+			guard(MergeToolMatcher),
+			guard(ScoutEditMatcher),
+			guard(ScoutMCPMatcher),
 		},
 		"Notification":       []any{group("permission_prompt", "Notification"), group("elicitation_dialog", "Notification")},
 		"Stop":               []any{group("", "Stop")},
@@ -123,10 +153,10 @@ func claudeSettings() any {
 		// Not admiral hook SessionStart: that would rebind the ship's transcript to a source other than launch.
 		// ShipSessionStart only clears the subagent list on a new session.
 		"SessionStart": []any{
-			map[string]any{"hooks": []any{map[string]any{"type": "command", "command": "admiral ship-note"}}},
-			map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hookCommand("ShipSessionStart")}}},
+			map[string]any{"hooks": []any{claudeHook(goos, home, "ship-note")}},
+			map[string]any{"hooks": []any{claudeHook(goos, home, "hook", "ShipSessionStart")}},
 		},
-	}}
+	}})
 }
 
 // ChatServer is the name of the one MCP server the chat gets; the allow rule below follows it.
@@ -157,22 +187,22 @@ const ChatAutoCompactWindow = 300000
 
 // No idle_prompt: it fires after a minute of quiet and would turn every idle chat into
 // waiting. SessionStart has no matcher, since Claude Code would match it against the source.
-func claudeChatSettings() any {
+func claudeChatSettings(goos, home string) map[string]any {
 	group := func(matcher, event string) map[string]any {
-		g := map[string]any{"hooks": []any{map[string]any{"type": "command", "command": hookCommand(event)}}}
+		g := map[string]any{"hooks": []any{claudeHook(goos, home, "hook", event)}}
 		if matcher != "" {
 			g["matcher"] = matcher
 		}
 		return g
 	}
-	return map[string]any{"statusLine": statusLine(" --chat"), "autoCompactWindow": ChatAutoCompactWindow, "permissions": FencePermissions(ChatServer), "hooks": map[string]any{
+	return PinShell(goos, map[string]any{"statusLine": statusLine(goos, home, " --chat"), "autoCompactWindow": ChatAutoCompactWindow, "permissions": FencePermissions(ChatServer), "hooks": map[string]any{
 		"SessionStart":     []any{group("", "SessionStart")},
 		"PreCompact":       []any{group("auto", "PreCompact")},
 		"UserPromptSubmit": []any{group("", "UserPromptSubmit")},
 		"PostToolUse":      []any{group("", "PostToolUse")},
 		"Notification":     []any{group("permission_prompt", "Notification"), group("elicitation_dialog", "Notification")},
 		"Stop":             []any{group("", "Stop")},
-	}}
+	}})
 }
 
 // Copilot 1.0.109 loads this plugin from --plugin-dir and runs these hooks, as its session-state events show.
@@ -215,11 +245,19 @@ func codexTrustFlags(dir string) []string {
 	return []string{"-c", "projects={" + strconv.Quote(dir) + `={trust_level="trusted"}}`}
 }
 
-func WriteBundle(dir string) error {
+func WriteBundle(dir string) error { return writeBundle(runtime.GOOS, dir) }
+
+// writeBundle takes the OS whose launch settings it writes.
+func writeBundle(goos, dir string) error {
+	// A hook runs from the ship's checkout, so a path in one is absolute.
+	home, err := filepath.Abs(dir)
+	if err != nil {
+		return err
+	}
 	root := filepath.Join(dir, "harness")
 	files := map[string]any{
-		filepath.Join(root, "claude-settings.json"):      claudeSettings(),
-		filepath.Join(root, "chat-claude-settings.json"): claudeChatSettings(),
+		filepath.Join(root, "claude-settings.json"):      claudeSettings(goos, home),
+		filepath.Join(root, "chat-claude-settings.json"): claudeChatSettings(goos, home),
 		filepath.Join(root, "copilot", "plugin.json"): map[string]any{"name": "admiral",
 			"description": "Tells Admiral when a ship needs you", "version": "1.0.0"},
 		filepath.Join(root, "copilot", "hooks.json"): copilotHooks(),
