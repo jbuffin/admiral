@@ -37,7 +37,7 @@ Base `.btn` in `web/src/app/shell.css` gets `min-height: var(--shape-min-touch-t
 The Ships page groups the active fleet's ships as Needs you, Underway, Moored, then Anchored (`shipList.ts`).
 
 - A moored row (`Shell.tsx`, chips and labels in `moored.ts`) shows each PR's link and chips from `prs`, how long the ship has waited from `moored_at`, a quiet "last checked" when the poll is stale, and Wake, Dismiss and Don't follow reviews buttons (Wake posts the wake route with no text and is off with a reason when `no_resume` is true; the row's name links to the ship view, the buttons sit outside the link).
-- The ship view of a moored ship says it is moored, offers Wake, and shows calm moored states in the Conversation and Terminal tabs (no bridge); its message box is on (`boxState`'s moored case) and sending posts the wake route with the text instead of `/send`, with no pending bubble, the draft kept on an error.
+- The ship view of a moored ship says it is moored, offers Wake, and shows calm moored states in the Conversation and Terminal tabs (no bridge); its message box is on unless the ship carries `commodore_reason`, which turns it off with that reason (`boxState`'s moored case), and sending posts the wake route with the text instead of `/send`, with no pending bubble, the draft kept on an error.
 - Opening Ships posts the moored refresh once, to the station that holds the fleet (`/api/moored/refresh`, or `/stations/<id>/moored/refresh` for another station's); a ship's PR tab, Merge and Update branch post it to the ship's station. The poller's `ships` push brings the new chips.
 - The old UI hides moored ships: `web/src/ships.ts` drops them from its feed.
 

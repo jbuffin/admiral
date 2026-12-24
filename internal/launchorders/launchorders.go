@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/commodore"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -325,10 +326,13 @@ func (s *Service) serveSkills(w http.ResponseWriter, r *http.Request) {
 	cmd := struct {
 		Found bool   `json:"found"`
 		Name  string `json:"name"`
+		// Reason is why this computer can't run the Commodore found.
+		Reason string `json:"reason,omitempty"`
 		answerState
 	}{answerState: detectAnswer(dock, "")} // no latest: the launch dialog never offers an update for being behind
 	cmd.Name, cmd.Found = skillindex.FindCommodore(dock.Name, dock.Environ(), dir)
 	// FindCommodore answers "" when it finds nothing, so Name needs no reset.
+	cmd.Reason = commodore.RefusalFor(dock, dir)
 	writeJSON(w, http.StatusOK, map[string]any{"mark": skillindex.Mark(dock.Name), "skills": list, "commodore": cmd})
 }
 
@@ -368,7 +372,7 @@ type looseState struct {
 
 func detectLoose(d config.Harness, latest string) looseState {
 	c, detected := skillindex.LookupCommodore(d.Name, d.Environ(), "")
-	return looseState{State: commodore.StateOf(c, detected, latest), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
+	return looseState{State: commodore.StateOf(c, detected, latest, computer.GOOS()), Loose: detected && c.Plugin == "" && c.Name == "commodore", Path: c.Dir}
 }
 
 func (s *Service) latest() string {
@@ -501,7 +505,9 @@ func (s *Service) serveCommodore(w http.ResponseWriter, r *http.Request) {
 	// Read once, so every answer to this request is judged against the same version.
 	latest := s.latest()
 	before := detectAnswer(dock, latest)
-	if action == commodore.Update && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
+	// An unreadable version may be too old to run on Windows, so Update stays open for it.
+	unreadable := computer.GOOS() == "windows" && before.State.State == commodore.StateUnknownVersion
+	if action == commodore.Update && !unreadable && before.State.State != commodore.StateOutdated && before.State.State != commodore.StateUpdateAvailable {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error": "Commodore is " + before.State.State + " here, so there is nothing to update",
 			"code":  codeNothingToUpdate,

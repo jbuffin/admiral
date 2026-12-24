@@ -37,6 +37,7 @@ type Manager struct {
 	cur     *Config
 	probe   ChatProbe     // wired by the server; every reload carries it onto the new config
 	models  HarnessModels // wired by the server; carried like probe
+	devMode DeveloperMode // wired on a Windows station; carried like probe
 	repos   RepoLookup    // wired by the server; checks a saved repo allowlist
 	errMsg  string        // empty when the file is fine
 	existed bool          // the file has been seen; a later absence is an error
@@ -294,6 +295,7 @@ func (m *Manager) reload() {
 		} else {
 			cfg.ChatProbe = m.probe
 			cfg.HarnessModels = m.models
+			cfg.DeveloperMode = m.devMode
 			m.cur, m.errMsg = cfg, ""
 		}
 	}

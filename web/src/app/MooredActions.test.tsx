@@ -95,3 +95,17 @@ test.each([
   render(<MooredActions ship={remoteShip('relay-on')} onError={() => undefined} />);
   for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-disabled')).toBeNull();
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Wake on a ship whose Commodore can't run here is disabled with the reason and posts nothing, while Dismiss still works", async () => {
+  const calls = stub();
+  render(<MooredActions ship={{ ...ship('actions-windows'), commodore_reason: NO_WINDOWS }} onError={() => undefined} />);
+
+  const wake = screen.getByRole('button', { name: 'Wake' });
+  expect(wake.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(wake);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(calls).toEqual(['POST /api/v1/ships/actions-windows/dismiss']));
+});

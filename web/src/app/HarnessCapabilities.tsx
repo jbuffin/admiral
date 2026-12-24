@@ -106,7 +106,7 @@ function AcceptedRow({ fleet, name, entry, reload }: { fleet: FleetAddress; name
   );
 }
 
-function HarnessBox({ fleet, name, h, risk, reload }: { fleet: FleetAddress; name: string; h: Harness; risk?: RiskAcceptanceEntry; reload: () => Promise<void> }) {
+function HarnessBox({ fleet, name, h, restrictedGap, risk, reload }: { fleet: FleetAddress; name: string; h: Harness; restrictedGap?: string; risk?: RiskAcceptanceEntry; reload: () => Promise<void> }) {
   const address = fleet;
   const key = checkKey(address, h.harness);
   const busy = !!checking.value[key];
@@ -127,13 +127,14 @@ function HarnessBox({ fleet, name, h, risk, reload }: { fleet: FleetAddress; nam
       {h.features.map((f) => (
         <div key={f.id} class="feature">
           <h3>{f.label}</h3>
+          {f.id === 'restricted' && restrictedGap ? <MissingCapability fleet={address} harness={h.harness} reason={restrictedGap} settled /> : null}
           <ul class="set-list">
             {f.capabilities.map((c) => (
               <li key={c.id} class="set">
                 <div class="set-text">
                   <strong>{c.label}</strong>
                   {c.detail ? <span class="muted">{c.detail}</span> : null}
-                  {c.status === 'failed' ? <MissingCapability fleet={address} harness={h.harness} capability={c.label} /> : null}
+                  {c.status === 'failed' && !(f.id === 'restricted' && restrictedGap) ? <MissingCapability fleet={address} harness={h.harness} capability={c.label} /> : null}
                 </div>
                 <span class={`status status-${c.status}`}>{STATUS[c.status]}</span>
               </li>
@@ -196,7 +197,7 @@ export function HarnessCapabilities({ fleet }: { fleet: Fleet }) {
       {loaded && !failed && harnesses.length === 0 ? <p class="line">No harnesses set up in this fleet.</p> : null}
       {current?.judge ? <JudgeLine judge={current.judge} /> : null}
       {harnesses.map((h) => (
-        <HarnessBox key={h.harness} fleet={address} name={fleet.name} h={h} risk={risks?.entries?.find((e) => e.fleet === fleet.key && e.harness === h.harness && e.platform === risks.platform)} reload={reloadRisks} />
+        <HarnessBox key={h.harness} fleet={address} name={fleet.name} h={h} restrictedGap={current?.restricted_reason} risk={risks?.entries?.find((e) => e.fleet === fleet.key && e.harness === h.harness && e.platform === risks.platform)} reload={reloadRisks} />
       ))}
     </section>
   );

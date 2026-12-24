@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -20,6 +21,8 @@ import (
 // TestMain pins the platform: the Linux lists are shorter than the Mac's, so the real gates would name fewer missing acceptances there.
 func TestMain(m *testing.M) {
 	autopilotgate.SetPlatform("darwin")
+	// A Windows station offers no restricted ships, so the restricted tests stand on a Mac.
+	computer.SetGOOS("darwin")
 	os.Exit(m.Run())
 }
 

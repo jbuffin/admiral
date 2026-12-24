@@ -322,3 +322,28 @@ test('Answer all reviews refused for unaccepted risks opens the Accept sheet', a
   fireEvent.click(within(screen.getByRole('dialog', { name: 'Answer all reviews' })).getByRole('button', { name: 'Answer all reviews' }));
   expect(await screen.findByRole('dialog', { name: "Accept Copilot's risks on the Mac?" })).toBeTruthy();
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Answer all reviews is disabled with the reason where Commodore can't run, and opens nothing", () => {
+  render(<AnswerAll ship={{ ...ship('answer-all-windows', behindPR), commodore_reason: NO_WINDOWS }} stackUrl="https://github.com/acme/api/stack/4" command="/commodore x" locked={false} onBusy={() => undefined} />);
+
+  const button = screen.getByRole('button', { name: 'Answer all reviews' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test("Fix PR is disabled with the reason where Commodore can't run, and opens nothing", async () => {
+  const sent = serve(detail({ mergeable: 'CONFLICTING', merge_state: 'DIRTY' }));
+  const conflicting: MooredPR = { ...behindPR, behind: false, conflicts: true, mergeable: 'CONFLICTING', merge_reasons: ['conflicts'] };
+  render(<PRTab ship={{ ...ship('fix-windows', conflicting), commodore_reason: NO_WINDOWS, fix: { pr: URL7, command: '/commodore resume run-7', problems: [{ pr: URL7, conflicts: true }] } }} />);
+
+  const button = await screen.findByRole('button', { name: 'Fix PR' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(posts(sent)).toEqual([]);
+});

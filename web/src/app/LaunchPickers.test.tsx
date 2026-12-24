@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/pre
 import { useState } from 'preact/hooks';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { DirsAnswer, Dock } from './api';
-import { CheckoutSelect, DockPicker, ModelEffortPair, ModelSelect, ResourcesPicker } from './LaunchPickers';
+import { CheckoutSelect, DockPicker, ModelEffortPair, ModelSelect, ResourcesPicker, SkillSelect } from './LaunchPickers';
 import { resources } from './shipsLink';
 
 beforeEach(() => {
@@ -179,4 +179,15 @@ test('the checkout list says what each folder is, flags a ship underway, and off
   expect(optionsOf('Checkout')).toEqual(['proj (checkout, ship underway)', 'w (search root)']);
   rerender(<CheckoutSelect dir="" dirs={null} allowClone onChange={() => undefined} />);
   expect(optionsOf('Checkout')).toEqual(['Choose a checkout']);
+});
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("the Skill select disables a Commodore this station can't run and says why", () => {
+  render(<SkillSelect value="" skills={{ mark: '/', commodore: { found: true, name: 'commodore', state: 'outdated', reason: NO_WINDOWS }, skills: [] }} uses={[]} onChange={() => undefined} />);
+
+  const row = within(screen.getByLabelText('Skill')).getByRole('option', { name: /^Commodore/ }) as HTMLOptionElement;
+  expect(row.disabled).toBe(true);
+  expect(row.textContent).toContain(NO_WINDOWS);
+  expect(row.textContent).not.toContain('not installed');
 });

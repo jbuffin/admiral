@@ -1,6 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import type { Fleet } from './api';
+import type { Fleet, FleetCapabilities } from './api';
+import { capabilities, capabilitiesFailed, capabilitiesLoaded } from './capabilities';
+import { thisStation } from './shipAddress';
 import { fleets } from './fleets';
 import { LimitsPage } from './LimitsPage';
 import { setPlatform } from './platform';
@@ -19,23 +21,30 @@ const limits = {
 const fleet = { key: 'zulu', name: 'Westwind', preset: 'work', limits, sentences: [], overridden: [] } as unknown as Fleet;
 
 let puts: Record<string, unknown>[];
+let caps: FleetCapabilities[];
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 beforeEach(() => {
   puts = [];
+  caps = [];
+  capabilities.value = {};
+  capabilitiesLoaded.value = {};
+  capabilitiesFailed.value = {};
   fleets.value = [fleet];
   vi.stubGlobal(
     'fetch',
-    vi.fn(async (_path: string, init?: RequestInit) => {
+    vi.fn(async (path: string, init?: RequestInit) => {
       if (init?.method === 'PUT') {
         puts.push(JSON.parse(String(init.body)) as Record<string, unknown>);
         return json({ fleets: [fleet] });
       }
+      if (path.endsWith('/harness-capabilities')) return json({ fleets: caps });
       return json({ routines: [] });
     }),
   );
 });
 afterEach(() => {
+  thisStation.value = '';
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -129,4 +138,44 @@ test('on Linux the quiet hours are in this computer’s time zone', async () => 
   setPlatform('linux');
   render(<LimitsPage fleet={fleet} />);
   expect(await screen.findByText(same('In this computer’s time zone. An event inside a window becomes a proposal. Scheduled runs still run.'))).toBeTruthy();
+});
+
+const zulu = (over: Partial<FleetCapabilities>): FleetCapabilities => ({ key: 'zulu', name: 'Westwind', harnesses: [], restricted: false, ...over });
+const ceiling = (name: string) => screen.getByRole('combobox', { name: `${name} ceiling` }) as HTMLSelectElement;
+const restrictedShipOption = (name: string) => within(ceiling(name)).getByRole('option', { name: 'A3 Restricted ship' }) as HTMLOptionElement;
+const CEILINGS_WITH_A3 = ['You (T1)', 'Allowed senders (T2)', 'Any sender'];
+
+test("another station's fleet that says it can never run restricted ships disables A3 on every ceiling and shows its reason", async () => {
+  const station = 'fedcba9876543210fedcba9876543210';
+  const reason = 'Claude Code has no sandbox on Windows, so this station runs no restricted ships.';
+  thisStation.value = '0123456789abcdef0123456789abcdef';
+  const answer = fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (!path.endsWith('/harness-capabilities')) return answer(path, init);
+      return json({ fleets: [zulu(path.includes(station) ? { restricted_reason: reason } : { restricted: true })] });
+    }),
+  );
+  const { ceilings } = fleet.limits as { ceilings: object };
+  const away = { ...fleet, station, limits: { ...fleet.limits, ceilings: { ...ceilings, t1: { level: 'A3', restricted: 'draft_fix' } } } } as unknown as Fleet;
+  render(<LimitsPage fleet={away} />);
+
+  expect((await screen.findAllByText(reason, { exact: false })).length).toBeGreaterThan(0);
+  for (const name of CEILINGS_WITH_A3) expect(restrictedShipOption(name).disabled, name).toBe(true);
+  // A stored A3 stays on screen; only choosing it is closed off.
+  expect(ceiling('You (T1)').value).toBe('A3');
+  expect((within(ceiling('You (T1)')).getByRole('option', { name: /^A5 / }) as HTMLOptionElement).disabled).toBe(false);
+  // Probing again cannot change what the platform lacks.
+  expect(screen.queryByRole('button', { name: /Check again/ })).toBeNull();
+});
+
+test('a station that gives no platform reason, as an older one does, offers A3 as before', () => {
+  for (const restricted of [false, undefined]) {
+    caps = [zulu({ restricted })];
+    capabilities.value = { '': caps };
+    render(<LimitsPage fleet={fleet} />);
+    for (const name of CEILINGS_WITH_A3) expect(restrictedShipOption(name).disabled, name).toBe(false);
+    cleanup();
+  }
 });

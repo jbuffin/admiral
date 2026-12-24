@@ -185,3 +185,20 @@ test('the menu owns only its items: a tooltip sits beside its item in a presenta
   expect(tip.parentElement?.getAttribute('role')).toBe('none');
   expect(tip.parentElement?.parentElement?.getAttribute('role')).toBe('menu');
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test.each([
+  ['off the phone', false],
+  ['on the phone', true],
+])("%s, Wake on a moored ship whose Commodore can't run is disabled with the reason", (_, phone) => {
+  const wake = vi.fn();
+  view(ship({ status: 'moored', commodore_reason: NO_WINDOWS }), { phone, wake });
+  if (phone) menu();
+
+  const button = screen.getByRole(phone ? 'menuitem' : 'button', { name: 'Wake' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(wake).not.toHaveBeenCalled();
+});
