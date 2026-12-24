@@ -123,8 +123,11 @@ func (s *Service) keepLaunch(req launcher.Request, got *launcher.Launched, layer
 		Restricted: got.Restricted, Event: got.Event, Promoted: got.Promoted, OwnSession: got.OwnSession,
 		PromptKey: req.PromptKey, LaunchPRs: req.LaunchPRs, By: req.By, PR: req.PR, OnInstruction: req.OnInstruction,
 		Stack:    req.Stack || isStackOrder(got.Options["order"]), // a wake asks for no stack, though its order is one
-		WakeText: req.Words, Layers: layers, Worktree: launcher.HasWorktree(s.Launcher.Home, got.Session)}
+		WakeText: req.Words, Layers: layers, Worktree: launcher.HasWorktree(s.Launcher.Home, got.Session),
+		Handed: req.Handed, Wake: req.Wake, FromEvent: req.FromEvent}
 	r.PRs, r.AutoMerge = req.PRs, req.AutoMerge
+	// A relaunch that ends before its first hook is lost again, as a Resume is.
+	r.Resuming = req.RelaunchOf
 	s.recordsMu.Lock()
 	defer s.recordsMu.Unlock()
 	_ = s.saveLaunch(r)
@@ -449,9 +452,15 @@ func (s *Service) dismissLost(w http.ResponseWriter, r *http.Request, rec moor.L
 	// Not the request's context: a client that hangs up must not abandon the write.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	unlock, err := s.lockClose(ctx, rec.Session)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the session of its failed Resume is being closed. Try again")
+		return
+	}
+	defer unlock()
 	if sess, live := s.find(rec.Session); live && leftover(rec, sess) { // a failed Resume's session goes first, or the ship is kept
-		defer s.holdKill(rec.Session)()
-		if err := s.Host.KillTarget(ctx, sessionhost.Target{Session: sess.Name, Socket: sess.Socket}); err != nil {
+		defer s.holdKill(rec.Session)() // until the record is gone
+		if err := s.closeFailedResume(ctx, sess); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

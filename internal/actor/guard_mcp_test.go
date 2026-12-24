@@ -7,7 +7,7 @@ import (
 
 func TestAnActorMayGiveAShipItsNextPromptAndWakeAMooredOneInItsOwnFleet(t *testing.T) {
 	for _, prefix := range []string{"/api", "/api/v1"} {
-		for _, path := range []string{"/ships/p-1/next", "/ships/p-1/wake", "/ships/p-1/resume"} {
+		for _, path := range []string{"/ships/p-1/next", "/ships/p-1/wake", "/ships/p-1/resume", "/ships/p-1/relaunch"} {
 			r := newRig(t)
 			if code := r.do("POST", prefix+path, `{"text":"carry on"}`, "tok-personal", local).Code; code != 200 || r.reached != 1 || !r.acting || r.fleet != "personal" {
 				t.Errorf("POST %s%s: code %d, reached %d, acting %v for %q; want AdmiralBot let through for personal", prefix, path, code, r.reached, r.acting, r.fleet)
@@ -17,11 +17,20 @@ func TestAnActorMayGiveAShipItsNextPromptAndWakeAMooredOneInItsOwnFleet(t *testi
 }
 
 func TestAnActorCannotGiveAnotherFleetsShipANextPromptOrWakeIt(t *testing.T) {
-	for _, path := range []string{"/api/ships/w-1/next", "/api/ships/w-1/wake", "/api/v1/ships/w-1/next", "/api/ships/w-1/resume"} {
+	for _, path := range []string{"/api/ships/w-1/next", "/api/ships/w-1/wake", "/api/v1/ships/w-1/next", "/api/ships/w-1/resume", "/api/ships/w-1/relaunch"} {
 		r := newRig(t)
 		rec := r.do("POST", path, `{"text":"carry on"}`, "tok-personal", local)
 		if rec.Code != 403 || r.reached != 0 || !strings.Contains(rec.Body.String(), "work") {
 			t.Errorf("POST %s: code %d, reached %d, body %q; want 403 naming fleet work and nothing reached", path, rec.Code, r.reached, rec.Body)
+		}
+	}
+}
+
+func TestAnActorCannotResumeEveryLostShipAtOnce(t *testing.T) {
+	for _, path := range []string{"/api/lost/resume", "/api/v1/lost/resume"} {
+		r := newRig(t)
+		if rec := r.do("POST", path, "", "tok-personal", local); rec.Code != 403 || r.reached != 0 {
+			t.Errorf("POST %s: code %d, reached %d; want 403 and nothing reached", path, rec.Code, r.reached)
 		}
 	}
 }

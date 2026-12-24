@@ -14,6 +14,7 @@ const (
 	ruleScoutEnvOverride = "scout_env_override"
 	ruleScoutCrewShip    = "scout_crew_ship"
 	ruleScoutRunner      = "scout_command_runner"
+	ruleScoutShips       = "scout_ships"
 )
 
 // The variables a crew launch and the ship's tmux reach depend on: a scout's shell must not drop or change them.
@@ -154,6 +155,9 @@ func envOverrideInWords(words []string, depth int) string {
 			if crewWithShip(rest) {
 				return ruleScoutCrewShip
 			}
+			if actsOnShips(rest) {
+				return ruleScoutShips
+			}
 		case slices.Contains(shells, name):
 			for j, a := range rest {
 				if strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "--") && strings.Contains(a, "c") && j+1 < len(rest) {
@@ -208,6 +212,12 @@ func crewWithShip(args []string) bool {
 	return slices.ContainsFunc(args, func(a string) bool {
 		return a == "--ship" || strings.HasPrefix(a, "--ship=") || a == "-ship" || strings.HasPrefix(a, "-ship=")
 	})
+}
+
+// actsOnShips is true for `admiral ships resume|relaunch|dismiss`: a scout may list ships, not change them.
+func actsOnShips(args []string) bool {
+	at := slices.Index(args, "ships")
+	return at >= 0 && slices.ContainsFunc(args[at+1:], func(a string) bool { return shipActs[a] != "" || hasPlaceholder(a) })
 }
 
 // envChanges returns the rule for flags and assignments after env that drop or change a mode variable, or that

@@ -65,6 +65,40 @@ func PlanShipCopy(report, inboxDir string) ShipCopy {
 	return p
 }
 
+// ShipCopiesIn names the copies already in checkout, reached through no link. They are only for naming: WriteShipCopy
+// removes what is there before it copies, so this must never be its plan.
+func ShipCopiesIn(checkout string) ShipCopy {
+	var p ShipCopy
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return p
+	}
+	defer root.Close()
+	dir := filepath.Join(".admiral", "untrusted")
+	for _, d := range []string{".admiral", dir} {
+		if fi, err := root.Lstat(d); err != nil || !fi.IsDir() {
+			return p
+		}
+	}
+	if fi, err := root.Lstat(filepath.Join(dir, lastReportFile)); err == nil && copyable(fi) {
+		p.Report = LastReportPath(checkout)
+	}
+	inbox := filepath.Join(dir, inboxCopyDir)
+	if fi, err := root.Lstat(inbox); err != nil || !fi.IsDir() {
+		return p
+	}
+	ents, err := fs.ReadDir(root.FS(), filepath.ToSlash(inbox))
+	if err != nil {
+		return p
+	}
+	for _, e := range ents {
+		if fi, err := root.Lstat(filepath.Join(inbox, e.Name())); err == nil && strings.HasSuffix(e.Name(), ".json") && copyable(fi) {
+			p.InboxFile = append(p.InboxFile, e.Name())
+		}
+	}
+	return p
+}
+
 // WriteShipCopy replaces the copies of an earlier round with the planned ones in <checkout>/.admiral/untrusted, through
 // the root writeUntrusted uses: a link planted at the copy directory or a file is refused, not followed. A source that
 // vanished since the plan is skipped.

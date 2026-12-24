@@ -18,10 +18,14 @@ import (
 )
 
 // retriesItself says the request is a feedback or return wake, which the poll sends again on its own.
-func retriesItself(req launcher.Request) bool { return req.By == "feedback" || req.By == "return" }
+func retriesItself(req launcher.Request) bool {
+	return !req.Relaunch() && (req.By == "feedback" || req.By == "return")
+}
 
 // isWake says the request is a round of a moored ship, not a launch.
-func isWake(req launcher.Request) bool { return retriesItself(req) || req.Round > 0 || req.Resume() }
+func isWake(req launcher.Request) bool {
+	return retriesItself(req) || req.Round > 0 || req.Resume() || req.Relaunch()
+}
 
 // heldKey is the same for the same work held again, so a retry replaces its entry: a commitment or its child under the commitment key,
 // a routine run under its trigger, a chat launch under its chat key, an order under its id, and anything else under a hash of what makes it that launch.

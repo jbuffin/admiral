@@ -428,7 +428,7 @@ func plainGet(path string) func(*mcpClient, json.RawMessage) (string, error) {
 const findingsLimit = 8000
 
 var mcpTools = []mcpTool{
-	{"list_ships", "List the ships of this fleet with their status, what they are working on and what they need. A lost ship's recover says whether resume_ship can bring it back.", obj(nil, nil), plainGet("/api/ships")},
+	{"list_ships", "List the ships of this fleet with their status, what they are working on and what they need. A lost ship's recover says whether resume_ship (resume) or relaunch_ship (fresh) can bring it back.", obj(nil, nil), plainGet("/api/ships")},
 	{"read_conversation", "Read a ship's conversation: what the engineer and the agent said, its tool calls and its pending questions.",
 		obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}),
 		func(c *mcpClient, raw json.RawMessage) (string, error) {
@@ -615,6 +615,8 @@ var mcpTools = []mcpTool{
 	{"dismiss_ship", "Dismiss an anchored or lost ship.", obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}), shipPost("/dismiss", false)},
 	{"resume_ship", "Resume a lost ship in the conversation it had, when list_ships shows its recover as resume. Use it only on the engineer's word.",
 		obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}), shipPost("/resume", false)},
+	{"relaunch_ship", "Start a lost ship over in a new conversation with its order, under the same name, when list_ships shows its recover as fresh. Use it only on the engineer's word.",
+		obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}), shipPost("/relaunch", false)},
 	{"list_routines", "List this fleet's routines: when each runs, its mode, and whether it is on.", obj(nil, nil), fleetGet("/routines")},
 	{"draft_routine", "Draft a routine for this fleet from the engineer's words, and get back a summary and a link to the draft. It drafts and never saves: the engineer opens the link, reviews it and saves it. Turning a routine on, saving or editing one is the engineer's.",
 		obj([]string{"prose"}, map[string]any{"prose": str("what the engineer wants the routine to do and when, in their own words")}), draftRoutine},
