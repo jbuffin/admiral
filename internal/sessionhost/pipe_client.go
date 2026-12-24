@@ -290,11 +290,19 @@ func (c *pipeClient) cancels(next uint64) (unsent bool, err error) {
 }
 
 func (c *pipeClient) read() {
+	// parts collects, per request, a reply too big for one frame.
+	parts := map[uint64][]byte{}
 	for {
 		reply, err := pipeproto.ReadMessage(c.conn)
 		if err != nil {
 			c.lose(err)
 			return
+		}
+		if reply, err = joinReply(parts, reply); err != nil {
+			c.lose(err)
+			return
+		} else if reply == nil {
+			continue
 		}
 		if raw, pushed := reply["event"]; pushed && string(raw) != `"`+pipeproto.EventSynced+`"` {
 			c.mu.Lock()
@@ -318,6 +326,30 @@ func (c *pipeClient) read() {
 			replies <- reply
 		}
 	}
+}
+
+// joinReply is msg, or nil while it is one part of a longer reply, or that reply once its last part is in.
+func joinReply(parts map[uint64][]byte, msg map[string]json.RawMessage) (map[string]json.RawMessage, error) {
+	if string(msg["event"]) != `"`+pipeproto.EventPart+`"` || msg["id"] == nil {
+		return msg, nil
+	}
+	var part pipeproto.Part
+	body, err := json.Marshal(msg)
+	if err == nil {
+		err = json.Unmarshal(body, &part)
+	}
+	if err != nil || part.ID == nil {
+		return nil, fmt.Errorf("sessionhost: a part of a reply cannot be read: %v", err)
+	}
+	id := *part.ID
+	parts[id] = append(parts[id], part.Data...)
+	if !part.Last {
+		return nil, nil
+	}
+	var whole map[string]json.RawMessage
+	err = json.Unmarshal(parts[id], &whole)
+	delete(parts, id)
+	return whole, err
 }
 
 func (c *pipeClient) lose(cause error) {

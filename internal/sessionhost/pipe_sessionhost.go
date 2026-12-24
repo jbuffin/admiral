@@ -37,6 +37,8 @@ type pipeHost struct {
 	dialing chan struct{}
 	// bound ends the wait for a host that does not answer; a test ends it on a signal.
 	bound func(context.Context, time.Duration) (context.Context, context.CancelFunc)
+	// after times the wait before a redial; a test ends it on a signal.
+	after func(time.Duration) <-chan time.Time
 
 	mu   sync.Mutex
 	conn *pipeClient
@@ -47,8 +49,10 @@ type pipeHost struct {
 	parts            []byte
 	listed           map[string]Session
 	isReady, isLost  bool
-	ready            chan struct{}
-	subs             map[chan Event]*pipeSubscriber
+	// ended is set once Run has returned, after which nothing is dialed.
+	ended bool
+	ready chan struct{}
+	subs  map[chan Event]*pipeSubscriber
 }
 
 type pipeSubscriber struct{ lagged bool }
@@ -60,18 +64,23 @@ func NewPipeHost(dial func(context.Context) (net.Conn, error), version string) (
 	}
 	return &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
-		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{},
+		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
 		bound: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(parent, d)
 		}}, nil
 }
 
-// bounded runs a call under the caller's own deadline when it has one, else under bound.
-func (h *pipeHost) bounded(ctx context.Context, within time.Duration, call func(context.Context) error) error {
-	limited, cancel := ctx, context.CancelFunc(func() {})
-	if _, ok := ctx.Deadline(); !ok {
-		limited, cancel = h.bound(ctx, within)
+// limit is the caller's context when it has a deadline of its own, else one under bound.
+func (h *pipeHost) limit(ctx context.Context, within time.Duration) (context.Context, context.CancelFunc) {
+	if _, ok := ctx.Deadline(); ok {
+		return ctx, func() {}
 	}
+	return h.bound(ctx, within)
+}
+
+// bounded runs a call under limit.
+func (h *pipeHost) bounded(ctx context.Context, within time.Duration, call func(context.Context) error) error {
+	limited, cancel := h.limit(ctx, within)
 	defer cancel()
 	err := call(limited)
 	if err != nil && limited.Err() != nil && ctx.Err() == nil {
@@ -80,22 +89,31 @@ func (h *pipeHost) bounded(ctx context.Context, within time.Duration, call func(
 	return err
 }
 
-// connection is the live control connection, dialed if there is none.
-func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
+// connection is the live control connection, dialed if there is none. It gives up when limited, the caller's context or one under it, ends.
+func (h *pipeHost) connection(ctx, limited context.Context) (*pipeClient, error) {
 	select {
 	case h.dialing <- struct{}{}:
-	case <-ctx.Done():
-		return nil, ctx.Err()
+		defer func() { <-h.dialing }()
+	case <-limited.Done():
 	}
-	defer func() { <-h.dialing }()
+	// Checked after the slot too: select picks either when both are ready.
+	if limited.Err() != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, unavailable(pipeNoAnswer{})
+	}
 	h.mu.Lock()
-	c := h.conn
+	c, ended := h.conn, h.ended
 	h.mu.Unlock()
+	if ended {
+		return nil, errPipeHostEnded()
+	}
 	if c != nil && !c.lost() {
 		return c, nil
 	}
 	// Bounded whatever the caller's deadline: a host that accepts and says nothing holds up every caller.
-	greeting, cancel := h.bound(ctx, answerWithin)
+	greeting, cancel := h.bound(limited, answerWithin)
 	defer cancel()
 	conn, err := h.dial(greeting)
 	if err != nil {
@@ -110,24 +128,36 @@ func (h *pipeHost) connection(ctx context.Context) (*pipeClient, error) {
 		return nil, err
 	}
 	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.ended {
+		c.close()
+		return nil, errPipeHostEnded()
+	}
 	h.conn = c
-	h.mu.Unlock()
 	return c, nil
 }
+
+func errPipeHostEnded() error { return unavailable(errors.New("the pipe host has stopped")) }
 
 // Run keeps the sessions and the subscribers current until ctx ends, redialing a lost host.
 func (h *pipeHost) Run(ctx context.Context) {
 	wait := time.Duration(0)
 	for ctx.Err() == nil {
-		if c, err := h.connection(ctx); err == nil && h.watch(ctx, c) {
+		if c, err := h.connection(ctx, ctx); err == nil && h.watch(ctx, c) {
 			wait = 0
 			continue
 		}
 		wait = min(max(2*wait, firstRedial), lastRedial)
 		select {
 		case <-ctx.Done():
-		case <-time.After(wait):
+		case <-h.after(wait):
 		}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.ended = true
+	if h.conn != nil {
+		h.conn.close()
 	}
 }
 
@@ -388,8 +418,4 @@ func (h *pipeHost) SyncSession(ctx context.Context, name string) error {
 		return fmt.Errorf("%w: %s", ErrNoSession, name)
 	}
 	return nil
-}
-
-func (h *pipeHost) Join(context.Context, PaneID) (View, error) {
-	return nil, errors.New("sessionhost: the pipe host cannot join a pane yet")
 }

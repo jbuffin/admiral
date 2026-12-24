@@ -17,13 +17,17 @@ func main() {
 		terminal(os.Args[2], os.Args[3])
 		return
 	}
+	if len(os.Args) == 4 && os.Args[1] == "-pipe" {
+		pipes(os.Args[2], os.Args[3])
+		return
+	}
 	// Whatever follows the file is an argument a start command has to carry.
 	if len(os.Args) >= 3 && os.Args[1] == "-stdin" {
 		keep(os.Args[2])
 		return
 	}
 	if len(os.Args) != 2 && len(os.Args) != 3 {
-		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>] | -stdin <file> [...] | -tty <command file> <report file>")
+		fmt.Fprintln(os.Stderr, "usage: panebot <gate file> [<record file>] | -stdin <file> [...] | -tty|-pipe <command file> <report file>")
 		os.Exit(2)
 	}
 	gate := os.Args[1]

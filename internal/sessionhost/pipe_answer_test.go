@@ -8,6 +8,7 @@ import (
 	"net"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -19,6 +20,8 @@ type expiring struct {
 	mu      sync.Mutex
 	cancels []context.CancelFunc
 	asked   []time.Duration
+	// asks, when set, is told of each bound given out.
+	asks chan struct{}
 }
 
 func (e *expiring) bound(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
@@ -27,6 +30,9 @@ func (e *expiring) bound(parent context.Context, d time.Duration) (context.Conte
 	defer e.mu.Unlock()
 	e.cancels = append(e.cancels, cancel)
 	e.asked = append(e.asked, d)
+	if e.asks != nil {
+		e.asks <- struct{}{}
+	}
 	return ctx, cancel
 }
 
@@ -143,6 +149,20 @@ func TestAHostThatNeverSaysHelloFailsTheCallAndIsDialedAgain(t *testing.T) {
 	}
 }
 
+func TestAHostThatNeverSaysHelloIsUnavailableToACallWithNoDeadline(t *testing.T) {
+	e := &expiring{}
+	mute := scripted(t, func(host net.Conn) {
+		if _, err := readMsg(host); err == nil {
+			e.expire()
+		}
+	})
+	err := boundedHost(t, e, mute).KillSession(t.Context(), "a")
+	noAnswer(t, "a call with no deadline to a host that never says hello", err)
+	if !errors.Is(err, ErrHostUnavailable) {
+		t.Errorf("error = %v, want ErrHostUnavailable", err)
+	}
+}
+
 func TestACallTheHostNeverAnswersGivesUp(t *testing.T) {
 	e := &expiring{}
 	conn := scripted(t, func(host net.Conn) {
@@ -174,6 +194,89 @@ func TestASubscriptionTheHostNeverAnswersIsDialedAgain(t *testing.T) {
 	<-again
 }
 
+func TestALostHostIsDialedAgainAfterLongerWaitsUpToFiveSeconds(t *testing.T) {
+	dials := make(chan struct{}, 64)
+	h, err := NewPipeHost(func(context.Context) (net.Conn, error) {
+		dials <- struct{}{}
+		return nil, errors.New("no host")
+	}, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked, fire := make(chan time.Duration), make(chan time.Time)
+	h.(*pipeHost).after = func(d time.Duration) <-chan time.Time {
+		select {
+		case asked <- d:
+		case <-t.Context().Done():
+		}
+		return fire
+	}
+	runHost(t, h)
+	<-dials
+	for _, ms := range []time.Duration{50, 100, 200, 400, 800, 1600, 3200, 5000, 5000} {
+		select {
+		case got := <-asked:
+			if got != ms*time.Millisecond {
+				t.Fatalf("the wait before the next dial is %v, want %v", got, ms*time.Millisecond)
+			}
+		case <-dials:
+			t.Fatal("dialed again without waiting on the host's clock")
+		}
+		fire <- time.Time{}
+		<-dials
+	}
+}
+
+// closing tells whether its connection was closed.
+type closing struct {
+	net.Conn
+	closed atomic.Bool
+}
+
+func (c *closing) Close() error {
+	c.closed.Store(true)
+	return c.Conn.Close()
+}
+
+func TestNoConnectionIsLeftOpenByACallAfterRunHasEnded(t *testing.T) {
+	answering := func(subscribes bool) *closing {
+		return &closing{Conn: scripted(t, func(host net.Conn) {
+			m, err := greet(host)
+			if err != nil || subscribes && (writeMsg(host, wireMsg{"event": "snapshot"}) != nil || writeMsg(host, wireMsg{"event": "ready"}) != nil) {
+				return
+			}
+			if writeMsg(host, wireMsg{"id": m["id"]}) == nil {
+				_, _ = io.Copy(io.Discard, host)
+			}
+		})}
+	}
+	conns := []*closing{answering(true), answering(false)}
+	var dialed atomic.Int32
+	h, err := NewPipeHost(func(context.Context) (net.Conn, error) {
+		n := int(dialed.Add(1))
+		if n > len(conns) {
+			return nil, errors.New("no host")
+		}
+		return conns[n-1], nil
+	}, "1.2.3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); h.Run(ctx) }()
+	<-h.Ready()
+	cancel()
+	<-done
+	// Refusing the call and closing what it dialed are both right.
+	_ = h.KillSession(t.Context(), "a")
+	for i, c := range conns[:min(int(dialed.Load()), len(conns))] {
+		if !c.closed.Load() {
+			t.Errorf("connection %d was left open", i+1)
+		}
+	}
+}
+
 func TestACallWaitingBehindADialGivesUpWithItsOwnContext(t *testing.T) {
 	e := &expiring{}
 	reached := make(chan struct{})
@@ -193,6 +296,38 @@ func TestACallWaitingBehindADialGivesUpWithItsOwnContext(t *testing.T) {
 	}
 	e.expire()
 	noAnswer(t, "the call that was dialing", <-first)
+}
+
+func TestCallersBehindAMuteHostAllEndWithTheirOneBound(t *testing.T) {
+	const callers = 5
+	e := &expiring{asks: make(chan struct{}, 4*callers)}
+	mute := scripted(t, func(host net.Conn) { _, _ = io.Copy(io.Discard, host) })
+	h := boundedHost(t, e, mute)
+	ended := make(chan error, callers)
+	for range callers {
+		go func() { ended <- h.KillSession(t.Context(), "a") }()
+	}
+	guard := time.After(30 * time.Second)
+	// One bound each, and one for the handshake of the caller that is dialing.
+	for range callers + 1 {
+		select {
+		case <-e.asks:
+		case <-guard:
+			t.Fatal("not every caller has its bound while it waits for the dial")
+		}
+	}
+	e.expire()
+	for range callers {
+		select {
+		case err := <-ended:
+			noAnswer(t, "a call behind a mute host", err)
+			if !errors.Is(err, ErrHostUnavailable) {
+				t.Errorf("error = %v, want ErrHostUnavailable", err)
+			}
+		case <-guard:
+			t.Fatal("a call outlived its bound")
+		}
+	}
 }
 
 func TestACallTheCallerGivesUpOnIsCanceledAtTheHost(t *testing.T) {

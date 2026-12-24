@@ -28,6 +28,8 @@ func commandWord(a string) string {
 // PastedText is text as a paste carries it: no control character but newline and tab, so none ends the paste early,
 // and each newline a carriage return unless keepLF.
 func PastedText(text string, keepLF bool) string {
+	// A lone carriage return is a line break, not a control to drop.
+	text = strings.ReplaceAll(strings.ReplaceAll(text, "\r\n", "\n"), "\r", "\n")
 	text = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) && r != '\n' && r != '\t' {
 			return -1

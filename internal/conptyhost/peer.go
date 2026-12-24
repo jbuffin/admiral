@@ -6,6 +6,7 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -23,6 +24,12 @@ const (
 )
 
 // peer is one connection. One goroutine writes it, so frames never interleave and no pane waits on a slow reader.
+type typing struct {
+	queue    *inputQueue
+	entry    *entry
+	canceled chan struct{}
+}
+
 type peer struct {
 	host    *Host
 	conn    net.Conn
@@ -32,9 +39,12 @@ type peer struct {
 	once    sync.Once
 	running sync.WaitGroup
 
+	// unanswered counts the calls with their own goroutine, so a peer that reads no answer cannot pile them up.
+	unanswered atomic.Int32
+
 	mu sync.Mutex
-	// typing is closed, per request, to give up an input call that is still waiting.
-	typing map[uint64]chan struct{}
+	// typing holds, per request, the input call that is still waiting.
+	typing map[uint64]typing
 
 	// Guarded by host.mu.
 	subscribed bool
@@ -55,7 +65,7 @@ type event struct {
 
 func newPeer(h *Host, conn net.Conn) *peer {
 	return &peer{host: h, conn: conn, replies: make(chan []byte, queuedReplies), wake: make(chan struct{}, 1),
-		gone: make(chan struct{}), typing: map[uint64]chan struct{}{}}
+		gone: make(chan struct{}), typing: map[uint64]typing{}}
 }
 
 func (p *peer) hangUp() {
@@ -293,11 +303,22 @@ func (p *peer) run(id uint64, op string, msg map[string]json.RawMessage) {
 		return
 	}
 	// Not limited: ending a harness is how a pane that takes no input is freed.
+	p.apart(func() {
+		result, err := handler.do(p.host, &req)
+		p.answer(id, result, err)
+	})
+}
+
+// apart runs one call beside the read loop, and hangs up on a peer that has too many of them unanswered.
+func (p *peer) apart(call func()) {
+	if p.unanswered.Add(1) > queuedIDs {
+		p.hangUp()
+	}
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		result, err := handler.do(p.host, &req)
-		p.answer(id, result, err)
+		defer p.unanswered.Add(-1)
+		call()
 	}()
 }
 
@@ -323,36 +344,46 @@ func (p *peer) typeInto(id uint64, pane string, data []byte) {
 	}
 	canceled := make(chan struct{})
 	p.mu.Lock()
-	p.typing[id] = canceled
+	p.typing[id] = typing{target.input, e, canceled}
 	p.mu.Unlock()
-	p.running.Add(1)
-	go func() {
-		defer p.running.Done()
+	p.apart(func() {
+		var failed error
 		select {
 		case <-e.done:
+			failed = e.err
 		case <-target.done:
 		case <-canceled:
-			target.input.drop(e)
 		case <-p.gone:
 			target.input.drop(e)
 			return
 		}
 		p.mu.Lock()
-		if p.typing[id] == canceled {
+		if p.typing[id].canceled == canceled {
 			delete(p.typing, id)
 		}
 		p.mu.Unlock()
-		p.answer(id, none, nil)
-	}()
+		p.answer(id, none, failed)
+	})
 }
 
 // cancel gives up one call that waits to be typed; the request is still answered.
 func (p *peer) cancel(id uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if canceled, waiting := p.typing[id]; waiting {
+	if call, waiting := p.typing[id]; waiting {
+		// Here, not in the call's goroutine: the next request must find its place free.
+		call.queue.drop(call.entry)
 		delete(p.typing, id)
-		close(canceled)
+		close(call.canceled)
+	}
+}
+
+// dropTyping takes out every call a connection that went away left unstarted.
+func (p *peer) dropTyping() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, call := range p.typing {
+		call.queue.drop(call.entry)
 	}
 }
 
@@ -367,6 +398,15 @@ func (p *peer) answer(id uint64, result pipeproto.Reply, err error) {
 	}{id, result})
 	if err == nil && len(body) <= pipeproto.MaxPayload {
 		p.reply(json.RawMessage(body))
+		return
+	}
+	// The session list is the one answer that grows with what the host holds.
+	if err == nil && result.Sessions != nil {
+		for len(body) > 0 {
+			n := min(len(body), partBytes)
+			p.reply(pipeproto.Part{Event: pipeproto.EventPart, ID: &id, Data: body[:n], Last: n == len(body)})
+			body = body[n:]
+		}
 		return
 	}
 	p.reply(refusal(&id, pipeproto.CodeLimit, "the reply is too large to send"))

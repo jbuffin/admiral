@@ -1,6 +1,7 @@
 package conptyhost
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	uv "github.com/charmbracelet/ultraviolet"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -80,7 +83,9 @@ var operations = map[string]operation{
 	pipeproto.OpSendText:  input(func(r *pipeproto.Request) []byte { return []byte(r.Text) }),
 	pipeproto.OpSendKey:   input(func(r *pipeproto.Request) []byte { return keys[sessionhost.Key(r.Key)] }),
 	// Plain pipes keep no screen.
-	pipeproto.OpCapture: onPane(func(*pane, *pipeproto.Request) pipeproto.Reply { return none }),
+	pipeproto.OpCapture: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
+		return pipeproto.Reply{Value: strings.Join(p.rows((*uv.Line).String), "\n")}
+	}),
 }
 
 var keys = map[sessionhost.Key][]byte{sessionhost.KeyEnter: {'\r'}, sessionhost.KeyEscape: {0x1b}, sessionhost.KeyCtrlV: {0x16}}
@@ -97,8 +102,21 @@ func onPane(do func(*pane, *pipeproto.Request) pipeproto.Reply) operation {
 
 func (p *pane) resize(size sessionhost.Size) {
 	// ownSize "manual" is what tmux's resize-window leaves on a window.
+	changed := size != p.size
 	p.size, p.ownSize = size, "manual"
 	_ = p.proc.Resize(size)
+	if !changed {
+		return
+	}
+	p.term.Resize(size.Cols, size.Rows)
+	p.answerProgram(p.term.TakeResponses())
+	body, _ := json.Marshal(pipeproto.SizeChange{Event: pipeproto.EventSize, Cols: size.Cols, Rows: size.Rows})
+	for j := range p.joins {
+		if !j.add(pipeproto.KindJSON, body) {
+			delete(p.joins, j)
+			p.watched()
+		}
+	}
 }
 
 func sized(p *pane) pipeproto.Reply { return pipeproto.Reply{Cols: p.size.Cols, Rows: p.size.Rows} }
@@ -383,6 +401,7 @@ func (h *Host) killSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 	}
 	for _, p := range s.panes {
 		p.kill()
+		p.leaveAll()
 	}
 	delete(h.sessions, s.name)
 	h.publish(s.name)

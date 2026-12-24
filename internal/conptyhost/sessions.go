@@ -24,6 +24,7 @@ type session struct {
 
 // pane is a window too: none is ever split.
 type pane struct {
+	screen
 	pipeproto.Pane
 	command []string
 	proc    Process
@@ -131,6 +132,7 @@ func (h *Host) seen(r *pipeproto.Request) (*session, *pane, error) {
 
 // remove takes the pane out, and its session with the last one.
 func (h *Host) remove(s *session, gone *pane) {
+	gone.leaveAll()
 	s.panes = slices.DeleteFunc(s.panes, func(p *pane) bool { return p == gone })
 	if len(s.panes) == 0 {
 		delete(h.sessions, s.name)
@@ -151,10 +153,12 @@ func (h *Host) newPane(dir string, argv []string, env map[string]string) (*pane,
 	if err != nil {
 		return nil, err
 	}
-	return &pane{
+	p := &pane{
 		Pane:    pipeproto.Pane{ID: fmt.Sprintf("%%%d@%s", h.lastPane, pipeproto.Socket), Num: h.lastPane, Dir: dir, Options: map[string]string{}},
 		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}), input: newInputQueue(),
-	}, nil
+	}
+	p.newScreen()
+	return p, nil
 }
 
 // told is env with the pane's own id, over any the request carried; Windows reads names in any case.
@@ -172,10 +176,18 @@ func told(env map[string]string, num int) map[string]string {
 func (h *Host) reap(p *pane) {
 	h.wg.Add(2)
 	go func() { defer h.wg.Done(); p.write() }()
+	// Not waited for: something the program left behind can hold its output open for good.
+	printed := make(chan struct{})
+	go h.read(p, printed)
 	go func() {
 		defer h.wg.Done()
 		defer close(p.done)
 		status, signal := p.proc.Wait()
+		// The pane reads dead only once the rest of its output is on the screen.
+		select {
+		case <-printed:
+		case <-h.after(drainWait):
+		}
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		s, found, err := h.find(p.ID)
@@ -223,4 +235,12 @@ func checkNames(names ...string) error {
 		}
 	}
 	return nil
+}
+
+// leaveAll ends the joins of a pane that is gone.
+func (p *pane) leaveAll() {
+	for j := range p.joins {
+		j.finish(pipeproto.EventGone)
+		delete(p.joins, j)
+	}
 }

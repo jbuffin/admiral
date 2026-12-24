@@ -57,7 +57,13 @@ func (r *rig) newTerm(name string) *termShip {
 	return s
 }
 
-func (s *termShip) argv() []string { return []string{s.r.bot, "-tty", s.commands, s.report} }
+func (s *termShip) argv() []string {
+	mode := "-tty"
+	if s.r.noTerminal != "" {
+		mode = "-pipe"
+	}
+	return []string{s.r.bot, mode, s.commands, s.report}
+}
 
 func (s *termShip) ready(pane sessionhost.PaneID) *termShip {
 	s.r.t.Helper()
@@ -265,15 +271,21 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		if snap.Cursor.Y < 0 || snap.Cursor.Y >= snap.Size.Rows || snap.Cursor.X < 0 || snap.Cursor.X > snap.Size.Cols || !snap.Cursor.Visible {
 			t.Errorf("the snapshot's cursor = %+v in a pane of %+v", snap.Cursor, snap.Size)
 		}
-		if want := s.size(); fmt.Sprintf("%dx%d", snap.Size.Cols, snap.Size.Rows) != want {
-			t.Errorf("the snapshot's size = %+v, the pane program sees %s", snap.Size, want)
-		}
 		all := counts(unrow(snap.Scrollback) + upToCursor(snap) + unrow(v.got.String()))
 		for i := 1; i < len(all); i++ {
 			if all[i] != all[i-1]+1 {
 				t.Fatalf("snapshot then output counts %d after %d, want each number once and in order; cursor %+v, output starts %.60q",
 					all[i], all[i-1], snap.Cursor, v.got.String())
 			}
+		}
+	})
+
+	sub(t, "the join snapshot has the size the pane program sees", factory, bot, func(t *testing.T, r *rig) {
+		r.needTerminal()
+		s := r.startTerm("sized")
+		snap := r.join(s.pane, "the snapshot's size").Snapshot()
+		if want := s.size(); fmt.Sprintf("%dx%d", snap.Size.Cols, snap.Size.Rows) != want {
+			t.Errorf("the snapshot's size = %+v, the pane program sees %s", snap.Size, want)
 		}
 	})
 
@@ -294,6 +306,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "joining does not resize the pane", factory, bot, func(t *testing.T, r *rig) {
+		r.needTerminal()
 		s := r.startTerm("unmoved")
 		// A size no new client has by default, then handed back to automatic sizing so that one could move it.
 		if _, err := r.h.Resize(r.ctx, s.pane, 120, 40); err != nil {
@@ -508,6 +521,7 @@ func terminal(t *testing.T, factory Factory, bot string) {
 	})
 
 	sub(t, "a resize reaches the View and the pane", factory, bot, func(t *testing.T, r *rig) {
+		r.needTerminal()
 		s := r.startTerm("resized")
 		v := r.join(s.pane, "the View's Sized")
 		want := sessionhost.Size{Cols: 101, Rows: 31}

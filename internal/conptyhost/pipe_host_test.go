@@ -425,6 +425,35 @@ func TestASnapshotOverAFrameStillReachesANewServer(t *testing.T) {
 	}
 }
 
+func TestSessionsOverAFrameAreReadWhole(t *testing.T) {
+	bot := conformance.PaneBot(t)
+	ctx := within(t)
+	h := client(t, newServing(t).dial)
+	// Over 1 MiB of options in all.
+	options := []string{"title", "url", "link", "issues", "panel", "resources", "prs", "reviewing", "skill", "source",
+		"order", "branch", "model", "round", "via", "scout", "commitment", "routine", "drafting", "dir"}
+	names := []string{"a", "b", "c", "d", "e", "f"}
+	for _, name := range names {
+		start(t, ctx, h, bot, name)
+		for _, o := range options {
+			setOption(t, ctx, h, name, o, strings.Repeat(name, wideValue))
+		}
+	}
+	all, err := h.ReadSessions(ctx)
+	if err != nil {
+		t.Fatalf("ReadSessions: %v", err)
+	}
+	got := map[string]string{}
+	for _, s := range all {
+		got[s.Name] = s.Options["dir"]
+	}
+	for _, name := range names {
+		if got[name] != strings.Repeat(name, wideValue) {
+			t.Errorf("session %q read with %d bytes of dir, want %d", name, len(got[name]), wideValue)
+		}
+	}
+}
+
 func TestAOneServerHostAnswersForEveryFleet(t *testing.T) {
 	bot := conformance.PaneBot(t)
 	ctx := within(t)

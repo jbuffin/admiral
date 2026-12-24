@@ -7,12 +7,15 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 // Host holds the sessions and their panes in memory and answers connections about them.
 type Host struct {
+	// after times the wait for an ended program's last output.
+	after   func(time.Duration) <-chan time.Time
 	version string
 	spawn   Spawner
 
@@ -27,7 +30,7 @@ type Host struct {
 
 // New is a host that answers hello with the Admiral version it runs; it has no way to start a pane.
 func New(version string) *Host {
-	return &Host{version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{}}
+	return &Host{after: time.After, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{}}
 }
 
 // NewPlain is a host whose panes run their programs on plain pipes.
@@ -80,6 +83,7 @@ func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 	defer h.wg.Done()
 	defer context.AfterFunc(ctx, p.hangUp)()
 	defer func() {
+		p.dropTyping()
 		p.hangUp()
 		p.running.Wait()
 		h.mu.Lock()
@@ -91,10 +95,20 @@ func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 	}
 	p.running.Add(1)
 	go p.write()
-	for {
+	for fresh := true; ; fresh = false {
 		msg, err := pipeproto.ReadMessage(conn)
 		if err != nil {
 			return
+		}
+		if op, id := head(msg); op == pipeproto.OpJoin && id != nil {
+			var pane string
+			_ = json.Unmarshal(msg["pane"], &pane)
+			if !fresh {
+				p.reply(refusal(id, pipeproto.CodeBadRequest, "join needs a connection of its own"))
+			} else if p.serveJoin(conn, *id, pane) {
+				return
+			}
+			continue
 		}
 		p.handle(msg)
 	}
