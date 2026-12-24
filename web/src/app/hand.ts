@@ -4,7 +4,7 @@ export type HandAction = { show: false } | { show: true; busy: boolean; refusal:
 
 /** What a live ship's Hand to Commodore action looks like: absent, busy, or shown with the reason it is disabled. */
 export function handAction(ship: Ship): HandAction {
-  if (ship.status === 'moored' || ship.status === 'anchored' || ship.status === 'sailing_off' || ship.returning || ship.skill_kind === 'commodore') return { show: false };
+  if (ship.status === 'moored' || ship.status === 'anchored' || ship.status === 'sailing_off' || ship.status === 'lost' || ship.returning || ship.skill_kind === 'commodore') return { show: false };
   return { show: true, busy: !!ship.handing, refusal: ship.hand_refusal ?? '' };
 }
 

@@ -332,6 +332,10 @@ func (s *Service) sandboxedSince(session, launched string) bool {
 // serveStop ends a ship, live or anchored.
 func (s *Service) serveStop(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
+	if rec, lost := s.lostResume(session); lost { // its session is all there is to stop
+		s.dismissLost(w, r, rec)
+		return
+	}
 	sess, ok := s.find(session)
 	if !ok {
 		if rec, moored := s.mooredRecord(session); moored {

@@ -26,8 +26,8 @@ type crewRow struct {
 
 func crewCall(w *world, ship string, stdin string, args ...string) cliResult {
 	w.t.Helper()
-	// FAKE_CALLER_ONLY is in the caller's environment only: a teammate must not get it.
-	o := cliOpts{stdin: stdin, env: []string{"FAKE_CALLER_ONLY=1"}}
+	// These are in the caller's environment only: a teammate must not get them.
+	o := cliOpts{stdin: stdin, env: []string{"FAKE_CALLER_ONLY=1", "CLAUDECODE=1", "CLAUDE_CODE_CHILD_SESSION=1"}}
 	if ship != "" {
 		o.env = append(o.env, "ADMIRAL_SHIP="+ship)
 	}
@@ -152,6 +152,11 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 				t.Errorf("scout has %s=%q; a teammate gets none of the ship's contract", k, v)
 			}
 		}
+		for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"} {
+			if v, ok := scout.env[k]; ok {
+				t.Errorf("scout has %s=%q: a teammate must not inherit a Claude Code session's variables", k, v)
+			}
+		}
 		crewDir := filepath.Join(w.home, "fleets", "work", "crew")
 		if scout.env["ADMIRAL_CREW_DIR"] != crewDir {
 			t.Errorf("scout ADMIRAL_CREW_DIR = %q, want the ship's fleet crew directory %s", scout.env["ADMIRAL_CREW_DIR"], crewDir)
@@ -173,6 +178,11 @@ func TestCrew_LaunchSendListCloseAndRestart(t *testing.T) {
 		w.waitFile(sess+"/crew/mate", "cues-done")
 		if mate.env["ADMIRAL_CREW_DIR"] != crewDir {
 			t.Errorf("mate ADMIRAL_CREW_DIR = %q, want the ship's fleet crew directory %s", mate.env["ADMIRAL_CREW_DIR"], crewDir)
+		}
+		for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION"} {
+			if v, ok := mate.env[k]; ok {
+				t.Errorf("mate has %s=%q: a teammate must not inherit a Claude Code session's variables", k, v)
+			}
 		}
 		if _, ok := mate.env["FAKE_CALLER_ONLY"]; ok {
 			t.Errorf("mate has FAKE_CALLER_ONLY: a teammate must not inherit the caller's environment")

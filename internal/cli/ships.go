@@ -132,12 +132,40 @@ func Ships(args []string, std IO) error {
 	fs := newFlags("ships")
 	port := fs.String("port", defaultPort(), "the port Admiral listens on")
 	names := fs.Bool("names", false, "print display names only, one per line")
-	if err := parseFlags(fs, args); err != nil {
-		return err
+	offered := fs.String("for", "", "with --names, only the ships that resume, relaunch or dismiss can act on")
+	all := fs.Bool("all", false, "with resume, every lost ship that can resume")
+	var words []string
+	for {
+		if err := parseFlags(fs, args); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		words = append(words, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	var verb, name string
+	if len(words) > 0 {
+		verb, name = words[0], strings.Join(words[1:], " ")
+		if shipActs[verb] == "" || (*all && (verb != "resume" || name != "")) || (!*all && name == "") {
+			return usagef("%s", usages["ships"])
+		}
+	} else if *all {
+		return usagef("%s", usages["ships"])
+	}
+	if *offered != "" && (shipActs[*offered] == "" || !*names) {
+		return usagef("%s", usages["ships"])
 	}
 	dir, err := admiralHome()
 	if err != nil {
 		return err
+	}
+	switch {
+	case *all:
+		return resumeAll(*port, dir, std)
+	case verb != "":
+		return shipAct(*port, dir, verb, name, std)
 	}
 	list, running, err := readShips(*port, dir, std.Err)
 	if err != nil {
@@ -150,6 +178,9 @@ func Ships(args []string, std IO) error {
 			fmt.Fprintln(std.Err, notice)
 		}
 		for _, s := range list {
+			if *offered != "" && !actsOn(*offered, s.Status) {
+				continue
+			}
 			fmt.Fprintln(std.Out, printable(s.Name))
 		}
 		return nil
@@ -172,6 +203,14 @@ func Ships(args []string, std IO) error {
 		}
 	}
 	return nil
+}
+
+// actsOn reports a status the server takes the act for.
+func actsOn(verb, status string) bool {
+	if verb == "dismiss" && (status == ships.StatusMoored || status == ships.StatusAnchored) {
+		return true
+	}
+	return status == ships.StatusLost
 }
 
 // Attach tries the whole argument list as a ship first (Saltpaw II, unquoted);
@@ -291,8 +330,13 @@ _admiral() {
   commands=(setup fleet config ships attach completion)
   if (( CURRENT == 2 )); then
     compadd -a commands
+  elif [[ ${words[2]} == ships ]] && (( CURRENT == 3 )); then
+    compadd resume relaunch dismiss
   elif [[ ${words[2]} == attach ]]; then
     ship_names=("${(@f)$(admiral ships --names 2>/dev/null)}")
+    compadd -Q -- ${(q)ship_names}
+  elif [[ ${words[2]} == ships && ${words[3]} == (resume|relaunch|dismiss) ]]; then
+    ship_names=("${(@f)$(admiral ships --names --for ${words[3]} 2>/dev/null)}")
     compadd -Q -- ${(q)ship_names}
   fi
 }
@@ -304,10 +348,14 @@ _admiral() {
   local cur=${COMP_WORDS[COMP_CWORD]}
   if [ "$COMP_CWORD" -eq 1 ]; then
     COMPREPLY=($(compgen -W "setup fleet config ships attach completion" -- "$cur"))
-  elif [ "${COMP_WORDS[1]}" = attach ]; then
+  elif [ "${COMP_WORDS[1]}" = ships ] && [ "$COMP_CWORD" -eq 2 ]; then
+    COMPREPLY=($(compgen -W "resume relaunch dismiss" -- "$cur"))
+  elif [[ ${COMP_WORDS[1]} == attach || "${COMP_WORDS[1]} ${COMP_WORDS[2]}" =~ ^ships\ (resume|relaunch|dismiss)$ ]]; then
     local IFS=$'\n' name
+    local -a of=()
+    [ "${COMP_WORDS[1]}" = ships ] && of=(--for "${COMP_WORDS[2]}")
     COMPREPLY=()
-    for name in $(admiral ships --names 2>/dev/null); do
+    for name in $(admiral ships --names ${of[@]+"${of[@]}"} 2>/dev/null); do
       case "$name" in "$cur"*) COMPREPLY+=("$(printf '%q' "$name")");; esac
     done
   fi

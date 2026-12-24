@@ -2,6 +2,7 @@
 package shipconv
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -212,7 +213,7 @@ type wakingShip struct {
 	svc      *ships.Service
 	mux      *http.ServeMux
 	home     string
-	pipe     string // the fake claude writes its prompt here
+	pipe     *os.File // the fake claude writes its prompt here, ended by a NUL
 	log      *outcomes.Writer
 	released func()
 }
@@ -234,8 +235,14 @@ func newWakingShip(t *testing.T) *wakingShip {
 	if out, err := exec.Command("mkfifo", pipe).CombinedOutput(); err != nil {
 		t.Fatalf("mkfifo: %v: %s", err, out)
 	}
+	// Held read-write: macOS can leave a reader asleep in open after a writer has come and gone.
+	prompts, err := os.OpenFile(pipe, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = prompts.Close() })
 	exe := filepath.Join(tmp, "claude")
-	testexe.Write(t, exe, "#!/bin/sh\nfor last; do :; done\nprintf '%s' \"$last\" > '"+pipe+"'\nexec sleep 600\n")
+	testexe.Write(t, exe, "#!/bin/sh\nfor last; do :; done\nprintf '%s\\0' \"$last\" > '"+pipe+"'\nexec sleep 600\n")
 
 	root, home := t.TempDir(), t.TempDir()
 	checkout := filepath.Join(root, "widgets")
@@ -268,22 +275,28 @@ func newWakingShip(t *testing.T) *wakingShip {
 	f.svc.Ships = svc
 	mux := http.NewServeMux()
 	svc.Routes(mux)
-	return &wakingShip{f: f, svc: svc, mux: mux, home: home, pipe: pipe, log: log, released: release}
+	return &wakingShip{f: f, svc: svc, mux: mux, home: home, pipe: prompts, log: log, released: release}
+}
+
+// prompt waits for the fake claude to start and returns the prompt it got.
+func (w *wakingShip) prompt(t *testing.T) string {
+	t.Helper()
+	s, err := bufio.NewReader(w.pipe).ReadString(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSuffix(s, "\x00")
 }
 
 func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	t.Parallel()
 	w := newWakingShip(t)
-	f, mux, pipe, log, release := w.f, w.mux, w.pipe, w.log, w.released
+	f, mux, log, release := w.f, w.mux, w.log, w.released
 
 	if code, why := gapPost(actor.WithFleet(context.Background(), "work"), mux, "/api/ships/saltpaw/wake", botWords); code >= 300 {
 		t.Fatalf("POST wake = %d %s", code, why)
 	}
-	b, err := os.ReadFile(pipe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prompt := string(b)
+	prompt := w.prompt(t)
 	before := resume + " "
 	if !strings.HasPrefix(prompt, before+botWords) {
 		t.Fatalf("the wake's first prompt = %q, want it to open %q", prompt, before+botWords)
@@ -302,17 +315,13 @@ func TestBotWakeTextIsMarkedBeforeItsRecordIsWritten(t *testing.T) {
 func TestBotWakeTextIsPushedMarkedBeforeItsRecordIsWritten(t *testing.T) {
 	t.Parallel()
 	w := newWakingShip(t)
-	f, pipe := w.f, w.pipe
+	f := w.f
 	t.Cleanup(w.released)
 
 	if code, why := gapPost(actor.WithFleet(context.Background(), "work"), w.mux, "/api/ships/saltpaw/wake", botWords); code >= 300 {
 		t.Fatalf("POST wake = %d %s", code, why)
 	}
-	b, err := os.ReadFile(pipe)
-	if err != nil {
-		t.Fatal(err)
-	}
-	prompt := string(b)
+	prompt := w.prompt(t)
 	f.ship("saltpaw", f.path("zz"))
 	appendTo(t, f.path("zz"), claudeLine("assistant", "a-0", time.Now().UTC(), "Waking."))
 	sub := dial(t, serve(t, f))

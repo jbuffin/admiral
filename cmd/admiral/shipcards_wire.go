@@ -56,8 +56,8 @@ func (r *shipCardRunner) Changed() {
 	}
 }
 
-// Run passes on every change and every few seconds, so a sail-off settles when its grace ends. It waits for the host's
-// first listing: a pass over an empty list would seed nothing and then post a card for every ship already moored.
+// Run passes on every change and every few seconds, so a sail-off settles when its grace ends. It waits for the
+// service's first listing: a pass over an empty list would seed nothing and then post a card for every ship already moored.
 func (r *shipCardRunner) Run(ctx context.Context) {
 	if r.ready != nil {
 		select {

@@ -67,6 +67,21 @@ func TestClaimsOfCountsListedShipsOfEveryStatus(t *testing.T) {
 	}
 }
 
+func TestClaimsOfNamesTheShipAfloatOverALostOneOnTheSameIssue(t *testing.T) {
+	t.Parallel()
+	const u = "https://github.com/acme/widgets/issues/21"
+	lost, afloat := Ship{Name: "lost", Status: StatusLost, URL: u}, Ship{Name: "afloat", Status: StatusUnderway, URL: u}
+	k, _ := ClaimKey(u)
+	for _, list := range [][]Ship{{lost, afloat}, {afloat, lost}} {
+		if got := ClaimsOf(list)[k]; got != "afloat" {
+			t.Errorf("claim of %s with %s listed first = %q, want the ship afloat", u, list[0].Name, got)
+		}
+	}
+	if got := ClaimsOf([]Ship{lost})[k]; got != "lost" {
+		t.Errorf("claim of %s held only by a lost ship = %q, want it", u, got)
+	}
+}
+
 func TestClaimsHoldAnIssueWhileItsLaunchIsPendingOrInFlight(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

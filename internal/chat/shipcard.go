@@ -49,6 +49,7 @@ type ShipCard struct {
 	Skill         string
 	SkillKind     string
 	Result        string
+	Loss          int // which of the voyage's losses a lost card reports
 	PRs           []ShipCardPR
 	Branch        string // the branch a local-only ship committed its work on
 	ReportResult  string // the Admiral report's result when its ended record carried one; not part of the posted card
@@ -120,6 +121,7 @@ type voyage struct {
 	FirstLaunched string
 	PRs           []ShipCardPR
 	Done          map[string]bool
+	Losses        int       // lost cards posted
 	EndedAt       time.Time // the latest clean end
 	MooredAt      time.Time
 	UnmooredAt    time.Time // the PRs all closed
@@ -217,6 +219,9 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			continue
 		}
 		inSnap[v] = true
+		if s.Status != ships.StatusLost && !s.Resuming {
+			delete(v.Done, ShipLost) // a later loss is news again
+		}
 		switch s.Status {
 		case ships.StatusMoored:
 			mooredNow[v] = true
@@ -234,6 +239,8 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			}
 		case ships.StatusAnchored:
 			errs = append(errs, d.emit(v, ShipAnchored, seeding))
+		case ships.StatusLost:
+			errs = append(errs, d.emit(v, ShipLost, seeding))
 		}
 	}
 	if !seeding {
@@ -464,7 +471,7 @@ func (d *ShipCards) scoutResult(v *voyage) string {
 
 // endCarded says a scout's end card has posted.
 func (v *voyage) endCarded() bool {
-	return v.Done[ShipSailedOff] || v.Done[ShipFailed] || v.Done[ShipAnchored]
+	return v.Done[ShipSailedOff] || v.Done[ShipFailed] || v.Done[ShipAnchored] || v.Done[ShipLost]
 }
 
 // offResult is the card a sail-off posts: a scout that left no findings failed, and a local-only ship that reported done is done.
@@ -485,12 +492,15 @@ func (d *ShipCards) emit(v *voyage, result string, silent bool) error {
 		return nil
 	}
 	reports := v.reportsOn(result)
-	scoutEnd := v.Scout && (result == ShipSailedOff || result == ShipFailed || result == ShipAnchored)
+	scoutEnd := v.Scout && (result == ShipSailedOff || result == ShipFailed || result == ShipAnchored || result == ShipLost)
 	if (reports || scoutEnd) && silent {
 		v.Reported = true
 	}
 	if !silent {
 		card := ShipCard{Ship: v.Ship, Name: v.Name, Title: v.Title, FirstLaunched: v.FirstLaunched, Skill: v.Skill, SkillKind: v.cardKind(), Result: result, PRs: v.PRs, ReportResult: v.ReportResult}
+		if result == ShipLost {
+			card.Loss = v.Losses + 1
+		}
 		if result == ShipDone {
 			card.Branch = v.Branch
 		}
@@ -506,6 +516,9 @@ func (d *ShipCards) emit(v *voyage, result string, silent bool) error {
 	}
 	if scoutEnd && !silent {
 		v.ScoutEnd = cmp.Or(latest(v.ScoutEndedAt, v.StoppedAt, v.EndedAt), d.at)
+	}
+	if result == ShipLost {
+		v.Losses++
 	}
 	v.Done[result] = true
 	return nil

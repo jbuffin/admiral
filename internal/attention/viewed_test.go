@@ -278,6 +278,55 @@ func TestAViewedEntryThatLeavesTheCountAndComesBackIsNewAgain(t *testing.T) {
 	}
 }
 
+func lostAt(session, at string) ships.Ship {
+	return ships.Ship{Session: session, Status: ships.StatusLost, LostAt: at}
+}
+
+func TestAViewedLostEntryIsNewAgainOnlyWhenAShipIsLost(t *testing.T) {
+	a := lostAt("a", "2026-12-01T10:00:00Z")
+	b := lostAt("b", "2026-12-01T10:00:00Z")
+	v := newViewRig(t, t.TempDir(), []ships.Ship{a, b}, nil)
+	conn := v.window()
+	wantCounts(t, conn, 1, 1, "on connect with two lost ships")
+	v.view()
+	wantCounts(t, conn, 1, 0, "after viewing")
+
+	v.setShips([]ships.Ship{a})
+	v.setItems([]inbox.Item{question("1")})
+	wantCounts(t, conn, 2, 1, "one lost ship was resumed or dismissed, so only the item is new")
+	v.view()
+	wantCounts(t, conn, 2, 0, "after viewing again")
+
+	v.setShips([]ships.Ship{a, lostAt("c", "2026-12-01T11:00:00Z")})
+	wantCounts(t, conn, 2, 1, "after another ship was lost")
+	v.view()
+	wantCounts(t, conn, 2, 0, "after viewing the new loss")
+
+	v.setShips([]ships.Ship{lostAt("a", "2026-12-01T12:00:00Z"), lostAt("c", "2026-12-01T11:00:00Z")})
+	wantCounts(t, conn, 2, 1, "after a ship was lost a second time")
+}
+
+func TestViewedLostShipsStayViewedAcrossARestartThatHasNotReadEveryServer(t *testing.T) {
+	home := t.TempDir()
+	lost := []ships.Ship{lostAt("a", "2026-12-01T10:00:00Z")}
+	before := newViewRig(t, home, lost, nil)
+	conn := before.window()
+	wantCounts(t, conn, 1, 1, "on connect")
+	before.view()
+	wantCounts(t, conn, 1, 0, "after viewing")
+
+	after := newViewRig(t, home, nil, []inbox.Item{question("1")})
+	var complete atomic.Bool
+	after.svc.Complete = complete.Load
+	conn = after.window()
+	wantCounts(t, conn, 1, 1, "on connect before the lost ship is listed")
+	after.view()
+	wantCounts(t, conn, 1, 0, "after viewing before the lost ship is listed")
+	complete.Store(true)
+	after.setShips(lost)
+	wantCounts(t, conn, 2, 0, "once the lost ship is listed")
+}
+
 func TestListsThatGoUnknownForgetNothingViewed(t *testing.T) {
 	sh := []ships.Ship{stoppedAt("a", "2026-12-01T10:00:00Z")}
 	v := newViewRig(t, t.TempDir(), sh, []inbox.Item{question("1")})
@@ -404,7 +453,8 @@ func TestWhatWasViewedOfAShipOnAnUnreadServerStays(t *testing.T) {
 	if err := json.Unmarshal([]byte(rawNext(t, conn)), &sent); err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"stop:", "crew:", "rereview:", "stack"}; !slices.Equal(sent.Unread, want) {
+	slices.Sort(sent.Unread)
+	if want := []string{"crew:", "lost:", "rereview:", "stack", "stop:"}; !slices.Equal(sent.Unread, want) {
 		t.Errorf("a station was sent unread %q, want %q", sent.Unread, want)
 	}
 

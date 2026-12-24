@@ -31,6 +31,17 @@ func stoppedAt(at time.Duration) func(*rig) { return func(g *rig) { g.stopped("s
 func dismissedAt(at time.Duration) func(*rig) {
 	return func(g *rig) { g.event("saltpaw", "dismissed", t0.Add(at), nil) }
 }
+func lostAt(at time.Duration) func(*rig) {
+	return func(g *rig) { g.event("saltpaw", "ended", t0.Add(at), map[string]any{"reason": "lost"}) }
+}
+
+// resumeFailedAt is a lost ship whose Resume ended before the harness started its conversation.
+func resumeFailedAt(at time.Duration) func(*rig) {
+	return all(lostAt(at), func(g *rig) {
+		g.event("saltpaw", "woken", t0.Add(at+time.Minute), map[string]any{"by": "lost"})
+		g.event("saltpaw", "ended", t0.Add(at+2*time.Minute), map[string]any{"reason": "resume_failed", "harness_exit": 0})
+	})
+}
 func unmooredAt(reason string, at time.Duration) func(*rig) {
 	return func(g *rig) { g.unmoored("saltpaw", reason, t0.Add(at)) }
 }
@@ -64,6 +75,8 @@ var shipRows = []struct {
 	{"sailed: nothing happened waits", ledger.TriggerShipSailed, step{func(*rig) {}, later, waits, ""}, &step{clean(2 * time.Hour), 3 * time.Hour, fires, ""}},
 	{"sailed: an anchored ship waits", ledger.TriggerShipSailed, step{errored(time.Minute), later, waits, ""}, &step{dismissedAt(2 * time.Hour), 3 * time.Hour, drops, "dismissed"}},
 	{"sailed: a moored ship waits", ledger.TriggerShipSailed, step{all(clean(time.Minute), mooredAt(2*time.Minute)), later, waits, ""}, &step{unmooredAt("merged", 2*time.Hour), 3 * time.Hour, fires, ""}},
+	{"sailed: a lost ship waits", ledger.TriggerShipSailed, step{lostAt(time.Minute), later, waits, ""}, &step{dismissedAt(2 * time.Hour), 3 * time.Hour, drops, "dismissed"}},
+	{"sailed: a ship whose Resume failed waits", ledger.TriggerShipSailed, step{resumeFailedAt(time.Minute), later, waits, ""}, &step{dismissedAt(2 * time.Hour), 3 * time.Hour, drops, "dismissed"}},
 	{"sailed: a stopped ship drops", ledger.TriggerShipSailed, step{stoppedAt(time.Minute), later, drops, "stopped"}, nil},
 	{"sailed: a dismissed ship drops", ledger.TriggerShipSailed, step{dismissedAt(time.Minute), later, drops, "dismissed"}, nil},
 	{"sailed: unmoored as dismissed drops", ledger.TriggerShipSailed, step{unmooredAt("dismissed", time.Minute), later, drops, "dismissed"}, nil},
@@ -73,6 +86,10 @@ var shipRows = []struct {
 	{"anchored: an end with an error fires", ledger.TriggerShipAnchored, step{errored(time.Minute), later, fires, ""}, nil},
 	{"anchored: nothing happened waits", ledger.TriggerShipAnchored, step{func(*rig) {}, later, waits, ""}, &step{errored(2 * time.Hour), 3 * time.Hour, fires, ""}},
 	{"anchored: a moored ship waits", ledger.TriggerShipAnchored, step{all(clean(time.Minute), mooredAt(2*time.Minute)), later, waits, ""}, &step{all(
+		func(g *rig) { g.event("saltpaw", "woken", t0.Add(2*time.Hour), nil) }, errored(3*time.Hour)), 4 * time.Hour, fires, ""}},
+	{"anchored: a lost ship waits", ledger.TriggerShipAnchored, step{lostAt(time.Minute), later, waits, ""}, &step{all(
+		func(g *rig) { g.event("saltpaw", "woken", t0.Add(2*time.Hour), nil) }, errored(3*time.Hour)), 4 * time.Hour, fires, ""}},
+	{"anchored: a ship whose Resume failed waits", ledger.TriggerShipAnchored, step{resumeFailedAt(time.Minute), later, waits, ""}, &step{all(
 		func(g *rig) { g.event("saltpaw", "woken", t0.Add(2*time.Hour), nil) }, errored(3*time.Hour)), 4 * time.Hour, fires, ""}},
 	{"anchored: a clean end drops, the ship sailed off", ledger.TriggerShipAnchored, step{clean(time.Minute), later, drops, "sailed"}, nil},
 	{"anchored: unmoored as merged drops, the ship sailed off", ledger.TriggerShipAnchored, step{unmooredAt("merged", time.Minute), later, drops, "sailed"}, nil},

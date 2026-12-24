@@ -18,6 +18,7 @@ const (
 	StatusStandingBy = "standing_by"
 	StatusAnchored   = "anchored"
 	StatusSailingOff = "sailing_off"
+	StatusLost       = "lost"
 )
 
 var (

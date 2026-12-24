@@ -66,6 +66,8 @@ var shipRoutes = []stationRoute{
 	{method: http.MethodPost, name: "dismiss", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "unfollow", maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "wake", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "resume", maxBody: 4096, maxAnswer: maxAnswer, slow: true},
+	{method: http.MethodPost, name: "relaunch", maxBody: 4096, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "answer-review", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "fix", maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "next", maxBody: 1 << 20, maxAnswer: maxAnswer},

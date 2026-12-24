@@ -223,7 +223,7 @@ func TestAMalformedLineDoesNotKillTheServer(t *testing.T) {
 var wantTools = []string{
 	"add_order", "answer_item", "answer_stop", "ask_question", "commodore_status", "dismiss_ship", "draft_campaign", "draft_routine", "fix_commodore", "get_drafting_skill", "get_standing_orders", "hold_fire_on", "launch_ship", "list_campaigns", "list_cloneable_repos",
 	"list_crew", "list_docks", "list_inbox", "list_repos", "list_routines", "list_ships", "list_skills", "list_sources", "make_commitment", "message_ship", "next_prompt", "read_campaign", "read_conversation", "read_findings", "read_hold_fire", "read_outcomes",
-	"save_note", "set_ship_auto_merge", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
+	"relaunch_ship", "resume_ship", "save_note", "set_ship_auto_merge", "stop_ship", "turn_routine_off", "wake_ship", "work_on_campaign",
 }
 
 func TestToolsListNamesEveryToolWithAnInputSchemaAndNoMore(t *testing.T) {
@@ -355,6 +355,8 @@ func TestEachToolSendsItsRouteBodyAndTheActorHeader(t *testing.T) {
 		{"message_ship", `{"ship":"saltpaw","text":"rebase on main first"}`, "POST", "/api/ships/saltpaw/admiralbot-messages", "", map[string]any{"text": "rebase on main first"}},
 		{"wake_ship", `{"session":"saltpaw","text":"also the docs"}`, "POST", "/api/ships/saltpaw/wake", "", map[string]any{"text": "also the docs"}},
 		{"list_routines", `{}`, "GET", "/api/fleets/work/routines", "", nil},
+		{"resume_ship", `{"session":"saltpaw"}`, "POST", "/api/ships/saltpaw/resume", "", nil},
+		{"relaunch_ship", `{"session":"saltpaw"}`, "POST", "/api/ships/saltpaw/relaunch", "", nil},
 		{"turn_routine_off", `{"routine":"r-1"}`, "POST", "/api/fleets/work/routines/r-1/off", "", nil},
 		{"hold_fire_on", `{}`, "POST", "/api/fleets/work/hold-fire/on", "", nil},
 		{"read_hold_fire", `{}`, "GET", "/api/fleets/work/hold-fire", "", nil},

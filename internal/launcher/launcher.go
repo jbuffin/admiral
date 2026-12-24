@@ -136,6 +136,12 @@ type Request struct {
 	Round   int    `json:"-"`
 	// ResumeConversation is the conversation id (Codex's thread id) the launch resumes in place of starting a new one.
 	ResumeConversation string `json:"-"`
+	// KeepShipFiles keeps what the ship of this name already wrote, for a relaunch of that same ship.
+	KeepShipFiles bool `json:"-"`
+	// MemberArgs are the model flags Member resolved to at first launch, which a Resume passes again.
+	MemberArgs []string `json:"-"`
+	// InWorktree says the session ran in a worktree, so a relaunch without it is refused.
+	InWorktree bool
 	// Prompt, when set, is the harness's prompt verbatim: a wake's resume text already carries its skill invocation.
 	Prompt string `json:"-"`
 	// Bare makes Prompt the harness's prompt even when empty, with no skill invocation: a wake with no resume text.
@@ -144,9 +150,18 @@ type Request struct {
 	Context string `json:"-"`
 	// Before runs after the name is held, just before the session is made, with the validated checkout; its error refuses the launch.
 	Before func(dir string) error `json:"-"`
+	// Words is what a person or AdmiralBot typed to a wake, already built into Prompt.
+	Words string `json:"-"`
 	// By and PR say what started a round, for the `woken` event.
 	By string `json:"-"`
 	PR string `json:"-"`
+	// RelaunchOf is when the lost ship this launch starts over was lost, zero for any other launch.
+	RelaunchOf time.Time `json:"-"`
+	// LostLine ends a relaunch's prompt, saying the earlier conversation is gone.
+	LostLine string `json:"-"`
+	// Handed marks a Hand to Commodore's launch, and Wake a wake's: what the launch record keeps of each.
+	Handed bool             `json:"-"`
+	Wake   *moor.WakeLaunch `json:"-"`
 	// WokenVia stamps the `woken` event with the actor that woke the ship, apart from the ship's own via.
 	WokenVia string `json:"-"`
 	// BotSent is where AdmiralBot's words are in a wake's prompt, for the `woken` record.
@@ -185,6 +200,21 @@ type Request struct {
 	LaunchPRs []string `json:"-"`
 	// StartFrom starts the ship from a restricted ship's work: its own clone, with Branch of Clone as the start.
 	StartFrom *StartFrom `json:"-"`
+}
+
+// Resume reports the relaunch of a lost ship in the conversation it had.
+func (r Request) Resume() bool { return r.KeepShipFiles && r.ResumeConversation != "" }
+
+// Relaunch reports a lost ship started over under its own name, in a new conversation.
+func (r Request) Relaunch() bool { return !r.RelaunchOf.IsZero() }
+
+// KeepsOwnClaims reports a launch of a ship Admiral has had before, which its own holds and claims must not refuse.
+func (r Request) KeepsOwnClaims() bool { return r.Round > 0 || r.Resume() || r.Relaunch() }
+
+// KeepsRecordedOrder reports a launch that takes the order as the ship carried it and never reads its source again. A
+// relaunch reads this station's own ordinary order again at round 0.
+func (r Request) KeepsRecordedOrder() bool {
+	return r.Round > 0 || r.Resume() || r.Relaunch() && (r.Source == "" || r.Stack || r.OrderStation != "")
 }
 
 // StartFrom names the restricted clone and the branch a promoted ship starts from. Tip is the commit the caller read
@@ -249,7 +279,7 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
-	case CauseClosedURLs:
+	case CauseClosedURLs, CauseNoConversation:
 		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
@@ -274,6 +304,8 @@ const (
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
 	CauseRiskUnaccepted = "risk_unaccepted"
+	// CauseNoConversation refuses a resume whose conversation the harness no longer has.
+	CauseNoConversation = "no_conversation"
 	// CauseClosedURLs: the launch names a pull request or issue that is merged or closed.
 	CauseClosedURLs = "closed_urls"
 )
@@ -287,6 +319,11 @@ func refuse(status int, format string, a ...any) *Error {
 type Launched struct {
 	Session string
 	Options map[string]string // without the @admiral- prefix
+	// Socket and Conversation are where the session started and the conversation it opened or resumed, if known.
+	Socket, Conversation string
+	// Restricted, Event and Promoted say which profile the ship runs; OwnSession that its arguments chose the conversation.
+	Restricted, Event, Promoted, OwnSession bool
+	MemberArgs                              []string
 }
 
 // Fleets is what a launch needs from the session host over the Fleet servers.
@@ -318,6 +355,8 @@ type Launcher struct {
 	// checks have passed: the chat service withdraws that fleet's old chat questions there.
 	BeforeChat func(fleet string)
 	Config     func() *config.Config
+	// rollouts holds where each Codex thread's rollout was last found.
+	rollouts sync.Map
 	// A kept session's name is never picked, so a launch cannot clear its inbox.
 	Kept func(session string) bool
 	// A name another station's ship holds is never picked, so one list never shows two ships under it.
@@ -490,7 +529,8 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 			}
 			skill = name
 		}
-		if len(req.Crew) > 0 {
+		// A Resume keeps the run layer and model flags of its first launch, so a member gone since cannot stop it.
+		if len(req.Crew) > 0 && !req.Resume() {
 			abs, err := filepath.Abs(home)
 			if err != nil {
 				return Checked{}, refuse(http.StatusInternalServerError, "could not resolve %s: %v", home, err)
@@ -499,7 +539,11 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 				return Checked{}, asError(err)
 			}
 		}
-		if req.Member != "" {
+		if req.Resume() {
+			if !SetsModel(dock.Args) {
+				memberArgs = req.MemberArgs
+			}
+		} else if req.Member != "" {
 			got, lerr := resolveMember(home, memberAsk{Name: req.Member, Fleet: fleet, Explicit: req.Harness, Default: req.Harness,
 				Dir: req.Dir, Prompt: promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text), Model: req.Model, Args: req.ExtraArgs, GOOS: goos})
 			if lerr != nil {
@@ -603,9 +647,17 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// The member rule, not modelFlags' list, has judged a member's model.
 	argv = append(argv, memberArgs...)
 	argv = append(argv, req.ExtraArgs...)
-	sessionFlags, paneOpts, lerr := anchorLaunch(req, dock, time.Now())
+	at := req
+	if at.ResumeConversation != "" {
+		at.Dir = l.runDir(req)
+	}
+	sessionFlags, paneOpts, lerr := anchorLaunch(at, dock, time.Now())
 	if lerr != nil {
 		return nil, lerr
+	}
+	conversation := ""
+	if len(sessionFlags) > 1 {
+		conversation = sessionFlags[1]
 	}
 	if req.Harness == "codex" && len(sessionFlags) > 0 {
 		// "resume <id>" is a subcommand, so it goes ahead of every flag.
@@ -618,9 +670,14 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
 	}
 	prompt := askedPrompt(req, skill, memberPrompt)
-	prompt = l.withGuidance(req, prompt)
-	prompt = withScoutContract(req, prompt)
-	prompt = withMessageLines(req, prompt)
+	if !req.Resume() {
+		prompt = l.withGuidance(req, prompt)
+		prompt = withScoutContract(req, prompt)
+		prompt = withMessageLines(req, prompt)
+	}
+	if req.LostLine != "" && prompt != "" {
+		prompt += "\n\n" + req.LostLine
+	}
 	localOnly := LocalOnly(req.Dir)
 	if req.Drafting && localOnly {
 		return nil, refuse(http.StatusBadRequest, "campaigns need a GitHub repo, and %s has no GitHub origin", req.Dir)
@@ -679,8 +736,11 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 
 	// A scout runs in the checkout it was launched in so its guard fences that checkout.
-	wantsWorktree := !restricted && !evented && !promoted && !req.Scout
-	tracking, err := l.fetchForWorktree(req, wantsWorktree)
+	if lerr := l.worktreeThere(req); lerr != nil {
+		return nil, lerr
+	}
+	worktree := wantsWorktree(req)
+	tracking, err := l.fetchForWorktree(req, worktree)
 	if err != nil {
 		return nil, err
 	}
@@ -710,11 +770,15 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, refuse(http.StatusInternalServerError, "could not resolve %s: %v", l.Home, err)
 		}
 		ref := filepath.Join(home, "ships", session, CampaignRefFile)
-		// A reused name must not inherit the ref of the ship that had it before.
-		if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
-			return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
+		if !req.KeepShipFiles && !req.Relaunch() {
+			// A reused name must not inherit the ref of the ship that had it before.
+			if err := os.Remove(ref); err != nil && !os.IsNotExist(err) {
+				return nil, refuse(http.StatusInternalServerError, "could not clear %s: %v", ref, err)
+			}
 		}
-		prompt, beforeSteps = withCampaignRef(prompt, ref), withCampaignRef(beforeSteps, ref)
+		if !req.Resume() {
+			prompt, beforeSteps = withCampaignRef(prompt, ref), withCampaignRef(beforeSteps, ref)
+		}
 		if restricted || evented {
 			argv = addPrompt(argv, prompt)
 			if err := tooLong(); err != nil {
@@ -750,7 +814,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, err
 		}
 	}
-	if wantsWorktree {
+	if worktree {
 		wt, undo, err := l.shipWorktree(req, session, tracking)
 		if err != nil {
 			return nil, err
@@ -774,7 +838,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		if localOnly {
 			opts = append(opts, [2]string{"local-only", "1"})
 		}
-		if wt != "" && req.Session == "" {
+		if wt != "" && (req.Session == "" || req.Relaunch() && !req.Handed) {
 			prompt = withClosingSteps(req, withOtherRepositories(req, beforeSteps, wt, session, localOnly), localOnly)
 		}
 	}
@@ -789,20 +853,25 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			return nil, err
 		}
 	}
-	if err := l.shipContract(env, session, fleet.Key); err != nil {
+	if err := l.shipContract(env, session, fleet.Key, req.KeepShipFiles); err != nil {
 		return nil, err
 	}
 	if !restricted {
 		roots, clone := fleetRepoRoots(fleet)
 		env[SearchRootsEnv], env[CloneRootEnv] = roots, clone
 	}
-	if req.Context != "" {
+	if req.KeepShipFiles {
+		l.keptContext(env, session)
+	} else if req.Context != "" {
 		if err := l.writeContext(env, session, req.Context); err != nil {
 			return nil, err
 		}
 	}
 	var runCrew string
-	if len(pins) > 0 {
+	if req.KeepShipFiles {
+		home, _ := filepath.Abs(l.Home)
+		runCrew = keptRunCrew(home, session)
+	} else if len(pins) > 0 {
 		home, _ := filepath.Abs(l.Home)
 		if runCrew, err = writeRunCrew(home, session, pins); err != nil {
 			return nil, err
@@ -833,6 +902,13 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 	}
 
+	// Unset as well as left out: a running tmux server may hold them.
+	for _, k := range sessionhost.ClaudeSessionVars {
+		if !childenv.Has(env, k) {
+			unset = append(unset, k)
+		}
+	}
+
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.
 	if req.Skill.Kind == "commodore" && req.Harness == "claude" {
@@ -846,14 +922,17 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 	}
 	if err := l.createSession(sock, fleet.Key, session, req.Dir, opts, paneOpts, env, unset, argv, true); err != nil {
-		if runCrew != "" {
+		if runCrew != "" && !req.KeepShipFiles {
 			home, _ := filepath.Abs(l.Home)
 			_ = removeRunCrew(home, session)
 		}
 		return nil, err
 	}
 	launched = true
-	out := &Launched{Session: session, Options: map[string]string{}}
+	out := &Launched{Session: session, Options: map[string]string{}, Socket: sock, Conversation: conversation,
+		Restricted: restricted, Event: evented, Promoted: promoted,
+		OwnSession: choosesSession(req.Harness, dock.Args) || choosesSession(req.Harness, req.ExtraArgs),
+		MemberArgs: memberArgs}
 	for _, o := range opts {
 		out.Options[o[0]] = o[1]
 	}
@@ -862,7 +941,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 
 // A source's order is titled at launch, and a later round keeps its first round's title.
 func titledOption(req Request) string {
-	if req.Source != "" || req.Round > 0 {
+	if req.Source != "" || req.KeepsRecordedOrder() {
 		return "1"
 	}
 	return ""
@@ -1233,12 +1312,17 @@ func defaultCompactWindow(env, dock map[string]string) {
 }
 
 // shipEnv is the fleet's environment over Admiral's, minus the tmux variables
-// the pane gets from its own tmux, with $ADMIRAL_HOME/bin first on PATH (hooks
-// run `admiral`) and the tmux directory last.
+// the pane gets from its own tmux and the Claude Code session variables the
+// dock's env doesn't set, with $ADMIRAL_HOME/bin first on PATH (hooks run
+// `admiral`) and the tmux directory last.
 func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	env := map[string]string{}
 	for _, kv := range dock.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
+		k, v, ok := strings.Cut(kv, "=")
+		if !childenv.Has(dock.Env, k) && childenv.Listed(sessionhost.ClaudeSessionVars, k) {
+			continue
+		}
+		if ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
 			env[k] = v
 		}
 	}
@@ -1312,7 +1396,7 @@ func realDir(root *os.Root, name string) bool {
 
 // A name can be reused, so any report or inbox left under it by a ship that never sailed
 // off is removed.
-func (l *Launcher) shipContract(env map[string]string, session, fleetKey string) error {
+func (l *Launcher) shipContract(env map[string]string, session, fleetKey string, keep ...bool) error {
 	home, err := filepath.Abs(l.Home)
 	if err != nil {
 		return refuse(http.StatusInternalServerError, "could not resolve %s: %v", l.Home, err)
@@ -1329,14 +1413,16 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 	if err != nil {
 		return err
 	}
-	if err := removeRunCrew(home, session); err != nil {
-		return refuse(http.StatusInternalServerError, "could not clear the run layer of %s: %v", session, err)
-	}
 	findings, _ := FindingsFile(home, session)
 	contextFile, _ := ContextFile(home, session)
-	for _, p := range []string{report, findings, contextFile, inbox} {
-		if err := os.RemoveAll(p); err != nil {
-			return refuse(http.StatusInternalServerError, "could not clear %s: %v", p, err)
+	if !slices.Contains(keep, true) {
+		if err := removeRunCrew(home, session); err != nil {
+			return refuse(http.StatusInternalServerError, "could not clear the run layer of %s: %v", session, err)
+		}
+		for _, p := range []string{report, findings, contextFile, inbox} {
+			if err := os.RemoveAll(p); err != nil {
+				return refuse(http.StatusInternalServerError, "could not clear %s: %v", p, err)
+			}
 		}
 	}
 	for _, d := range []string{filepath.Dir(report), inbox} {
@@ -1390,7 +1476,7 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 	if req.startedByEvent() {
 		ours[EventShipEnv] = "1"
 	}
-	if req.Context != "" {
+	if env["ADMIRAL_CONTEXT"] != "" && (req.Context != "" || req.KeepShipFiles) {
 		ours["ADMIRAL_CONTEXT"] = env["ADMIRAL_CONTEXT"]
 	}
 	for _, k := range []string{SearchRootsEnv, CloneRootEnv} {
@@ -1399,6 +1485,20 @@ func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string
 		}
 	}
 	return ours, nil
+}
+
+// keptContext names the context document a relaunched ship kept, when it has one.
+func (l *Launcher) keptContext(env map[string]string, session string) {
+	delete(env, "ADMIRAL_CONTEXT")
+	home, err := filepath.Abs(l.Home)
+	if err != nil {
+		return
+	}
+	if path, ok := ContextFile(home, session); ok {
+		if _, err := os.Lstat(path); err == nil {
+			env["ADMIRAL_CONTEXT"] = path
+		}
+	}
 }
 
 // writeContext puts a woken ship's context document beside its report, after shipContract cleared the old one.
@@ -1493,6 +1593,10 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 	for _, r := range moored {
 		shipNames[r.Name], sessions[r.Session] = true, true
 	}
+	launches, _ := moor.ListLaunches(l.Home)
+	for _, r := range launches {
+		shipNames[r.Name], sessions[r.Session] = true, true
+	}
 	var branches map[string]bool
 	if dir != "" {
 		branches = map[string]bool{}
@@ -1524,7 +1628,7 @@ func (l *Launcher) pickNameIn(dir string) (string, error) {
 	return pickName(taken(shipNames, sessions, kept)), nil
 }
 
-// A kept inbox takes a name too, and so does a moored ship's record.
+// A kept inbox takes a name too, and so does a moored or launched ship's record.
 func taken(shipNames, sessions map[string]bool, kept func(session string) bool) func(name string) bool {
 	return func(n string) bool {
 		return shipNames[n] || sessions[Slug(n)] || (kept != nil && kept(Slug(n)))

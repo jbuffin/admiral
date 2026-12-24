@@ -17,6 +17,10 @@ func standingBy(session string) ships.Ship {
 	return ships.Ship{Session: session, Status: "standing_by", Reason: "stop", StopSince: "2026-12-01T10:00:00Z"}
 }
 
+func lost(session, at string) ships.Ship {
+	return ships.Ship{Session: session, Status: ships.StatusLost, LostAt: at}
+}
+
 func TestCount(t *testing.T) {
 	seen := stop("a", "idle")
 	seen.Seen = true
@@ -34,6 +38,9 @@ func TestCount(t *testing.T) {
 	respondedLive := ships.Ship{Session: "v", Status: "underway", PRs: []moor.PR{{URL: "p1", State: "OPEN", Reviewing: true, Responded: true}}}
 	otherFleet := stop("f2", "idle")
 	otherFleet.Fleet = "other"
+
+	lostWithBoat := lost("l", "2026-12-01T10:00:00Z")
+	lostWithBoat.Crew = []ships.CrewBoat{{Name: "x", Status: "needs_you"}, {Name: "y", Status: "needs_you"}}
 
 	question := inbox.Item{Session: "q", ID: "1", Kind: inbox.KindQuestion}
 	review := inbox.Item{Session: "q", ID: "2", Kind: inbox.KindReview}
@@ -62,6 +69,10 @@ func TestCount(t *testing.T) {
 		{"a moored ship with a responded open reviewed PR is a re-review", []ships.Ship{reReview}, nil, 1},
 		{"a responded PR that isn't open is no re-review", []ships.Ship{respondedClosed}, nil, 0},
 		{"a re-review needs a moored ship", []ships.Ship{respondedLive}, nil, 0},
+		{"one lost ship counts once", []ships.Ship{lost("a", "2026-12-01T10:00:00Z")}, nil, 1},
+		{"three lost ships count once together", []ships.Ship{lost("a", "2026-12-01T10:00:00Z"), lost("b", "2026-12-01T10:00:00Z"), lost("c", "2026-12-01T11:00:00Z")}, nil, 1},
+		{"lost ships add one to a needs-you stop and a question", []ships.Ship{lost("a", "2026-12-01T10:00:00Z"), lost("b", "2026-12-01T10:00:00Z"), stop("s", "stop")}, []inbox.Item{question}, 3},
+		{"waiting boats on a lost ship add nothing", []ships.Ship{lostWithBoat}, nil, 1},
 		{"ships of every fleet add up", []ships.Ship{stop("a", "idle"), otherFleet, ready}, []inbox.Item{question}, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {

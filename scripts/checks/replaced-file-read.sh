@@ -34,6 +34,7 @@ hits=$(git grep -nE '(^|[^A-Za-z0-9_.])os\.(ReadFile|Open)\(' -- \
 	internal/inbox/risk_held.go \
 	internal/launcher/allowrules.go \
 	internal/launchorders/skilluses.go \
+	internal/moor/launch.go \
 	internal/moor/record.go \
 	internal/moor/rounds.go \
 	internal/moor/wakestate.go \

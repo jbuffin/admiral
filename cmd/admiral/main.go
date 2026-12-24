@@ -505,22 +505,13 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	// A ship that sailed off with an item unanswered is known from its record.
-	inboxService := &inbox.Service{Home: absDir, Hub: hub, Outcomes: outcomeLog, AllowRules: shipService.Launcher.AllowRules(), Kept: st, Ship: func(session string) (inbox.ShipInfo, bool) {
-		if sh, ok := shipService.Get(session); ok {
-			return inbox.ShipInfo{Name: sh.Name, Title: sh.Title, Harness: sh.Harness, Fleet: sh.Fleet, FleetName: sh.FleetName, FleetColor: sh.FleetColor}, true
-		}
-		k, ok := st.KeptInbox(session)
-		return inbox.ShipInfo{Name: k.Name, Harness: k.Harness, Fleet: k.Fleet, FleetName: k.FleetName, FleetColor: k.FleetColor}, ok
-	}, Dock: func(session string) ([]string, string) {
-		fleet, harness := "", ""
-		if sh, ok := shipService.Get(session); ok {
-			fleet, harness = sh.Fleet, sh.Harness
-		} else if k, ok := st.KeptInbox(session); ok {
-			fleet, harness = k.Fleet, k.Harness
-		} else {
+	shipOf := inboxShip(shipService, st)
+	inboxService := &inbox.Service{Home: absDir, Hub: hub, Outcomes: outcomeLog, AllowRules: shipService.Launcher.AllowRules(), Kept: st, Ship: shipOf, Dock: func(session string) ([]string, string) {
+		info, ok := shipOf(session)
+		if !ok {
 			return nil, "ship " + session + " is unknown"
 		}
+		fleet, harness := info.Fleet, info.Harness
 		f, ok := cfg.Current().Fleet(fleet)
 		if !ok {
 			return nil, "the ship's fleet " + strconv.Quote(fleet) + " is not in the config"
@@ -755,7 +746,7 @@ func serve(args []string) error {
 	routineStore := &routines.Store{Home: absDir, Now: clock.Now, AllFleets: func() []config.Fleet { return cfg.Current().Fleets }, Fleets: func(k string) (config.Fleet, bool) { return cfg.Current().Fleet(k) },
 		ResourceKnown: func(name string) bool { _, ok := cfg.Current().Resources[name]; return ok }}
 	cfg.RoutineNamer = func(fleet string) standing.RoutineNamer { return routineStore.Namer(fleet) }
-	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: sessionHost.Ready(), HostKnown: sessionHost.StationKnown,
+	routineScheduler := &routines.Scheduler{Store: routineStore, Clock: clock, Ships: routineShips{shipService}, Chat: chatService, Facts: newFleetFacts(routineStore, chatService, shipService.List, inboxService, campaignService), Proposer: routineProposer{inboxService}, Zone: time.Local, Ready: shipService.Started(), HostKnown: sessionHost.StationKnown,
 		GitHubHosts: func(fleet string) []string {
 			c := cfg.Current()
 			if f, ok := c.Fleet(fleet); ok {
@@ -785,7 +776,7 @@ func serve(args []string) error {
 		return nil
 	}
 	commitmentRunner := &commitments.Runner{Home: absDir, Ledger: chatService.Notes(), Clock: commitments.Clock{Now: time.Now, After: time.After},
-		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: sessionHost.Ready(),
+		Ships: commitmentShips{svc: shipService, config: cfg.Current}, Cards: chatService, Proposals: chatService, SourceFleet: chatService.SourceFleet, Ready: shipService.Started(),
 		GitHubFor: func(fleet, host string) commitments.GitHub {
 			if c, ok := supervisor.GitHubClient(fleet, host); ok {
 				return c
@@ -814,7 +805,7 @@ func serve(args []string) error {
 		}
 		return "", false
 	}
-	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, sessionHost.Ready())
+	shipCards := newShipCardRunner(absDir, chatService.PostShipCard, shipService.List, shipService.Started())
 	shipCards.flush = outcomeLog.Flush
 	shipCards.cards.QueueReports(shipReportHook(chatService.EnqueueShipReport, shipService.ReportResult))
 	shipCards.cards.QueueScoutReports(chatService.EnqueueScoutReport)

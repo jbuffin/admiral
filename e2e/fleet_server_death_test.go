@@ -2,13 +2,15 @@ package e2e
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 // Each fleet's ships run on that fleet's own tmux server, so one server's death takes only its own ships (ADR 0070).
@@ -119,13 +121,13 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 
 	w.killServer(aSock)
 
-	until(t, "alpha's ship leaving GET /api/ships", func() bool {
-		gone := true
+	until(t, "alpha's ship listed as lost by GET /api/ships", func() bool {
+		lost := false
 		bravoListed := false
 		for _, s := range fetchShips(t, w.in) {
 			switch s.Session {
 			case alpha.Session:
-				gone = false
+				lost = s.Status == "lost"
 			case bravo.Session:
 				bravoListed = s.Status == "underway"
 			}
@@ -133,7 +135,7 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 		if !bravoListed {
 			t.Fatal("bravo's ship left the underway list when alpha's server died")
 		}
-		return gone
+		return lost
 	})
 	holdThat(t, "after alpha's server died, bravo's ship stopped being underway on its server, or alpha's server came back unasked", func() bool {
 		return w.underway(bravo.Session) && w.holdsSession(bSock, bravo.Session) && w.silent(aSock)
@@ -149,8 +151,8 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 	if rows[bravo.Session].status != "underway" {
 		t.Errorf("admiral ships should show bravo underway:\n%s", r.stdout)
 	}
-	if _, ok := rows[alpha.Session]; ok {
-		t.Errorf("admiral ships still lists alpha's ship, whose server is dead:\n%s", r.stdout)
+	if rows[alpha.Session].status != "lost" {
+		t.Errorf("admiral ships should show alpha, whose server is dead, as lost:\n%s", r.stdout)
 	}
 
 	dir, rec := w.installFakeTmux()
@@ -174,6 +176,20 @@ func TestFleetServerDeath_OneFleetsServerSparesTheOthers(t *testing.T) {
 	w.waitShip(again.Session, "underway", func(s apiShip) bool { return s.Status == "underway" })
 	if !w.underway(bravo.Session) || bravoPane() != before {
 		t.Errorf("bravo's ship was touched: pane %q, was %q", bravoPane(), before)
+	}
+}
+
+func TestFleetServerDeath_ARestartListsTheDeadServersShipAsLost(t *testing.T) {
+	t.Parallel()
+	w, alpha, bravo := twoFleetWorld(t)
+	w.killServer(w.fleetSock("alpha"))
+	w.restart()
+
+	w.waitShip(alpha.Session, "lost", func(s apiShip) bool { return s.Status == "lost" })
+	w.waitShip(bravo.Session, "underway", func(s apiShip) bool { return s.Status == "underway" })
+	until(t, "one ended outcome for the lost ship", func() bool { return countEvent(w.shipLog(alpha.Session), "ended") == 1 })
+	if log := w.shipLog(bravo.Session); countEvent(log, "ended") != 0 {
+		t.Errorf("bravo's ship has an ended outcome: %v", log)
 	}
 }
 
@@ -227,7 +243,9 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 		if err != nil {
 			return false, err.Error()
 		}
-		return true, fmt.Sprint(f.Close())
+		// Kept open: macOS can leave Admiral asleep in open if the writer has already closed.
+		t.Cleanup(func() { _ = f.Close() })
+		return true, ""
 	})
 	eventually(t, "Admiral starting a new station server", func() (bool, string) {
 		pid, ok := station()
@@ -237,4 +255,39 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	if !spared() {
 		t.Error("a fleet ship was lost when the station came back")
 	}
+}
+
+func TestFleetServerDeath_AResumedShipComesBackUnderwayInItsConversation(t *testing.T) {
+	t.Parallel()
+	w, alpha, _ := twoFleetWorld(t)
+	argv := func() []string { return strings.Split(w.waitFile(alpha.Session, "argv"), "\x00") }
+	after := func(args []string, flag string) string {
+		if i := slices.Index(args, flag); i >= 0 && i+1 < len(args) {
+			return args[i+1]
+		}
+		return ""
+	}
+	conversation := after(argv(), "--session-id")
+	if conversation == "" {
+		t.Fatalf("the first launch passed no --session-id: %q", argv())
+	}
+	cwd := strings.TrimSpace(w.waitFile(alpha.Session, "cwd"))
+	transcript := launcher.ConversationPath("claude", filepath.Join(w.userHom, ".claude"), cwd, conversation)
+	if err := os.MkdirAll(filepath.Dir(transcript), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w.writeRaw(transcript, "{}\n", 0o600)
+
+	w.killServer(w.fleetSock("alpha"))
+	w.restart()
+	lost := w.waitShip(alpha.Session, "lost", func(s apiShip) bool { return s.Status == "lost" })
+	if !strings.Contains(lost.rawAll, `"recover":"resume"`) {
+		t.Errorf("the lost ship does not offer Resume: %s", lost.rawAll)
+	}
+
+	if code, body := send(t, http.MethodPost, w.shipURL(alpha.Session, "/resume"), nil); code != http.StatusCreated {
+		t.Fatalf("POST resume = %d %s, want 201: a lost ship cannot be resumed", code, body)
+	}
+	until(t, "the harness resuming its conversation", func() bool { return after(argv(), "--resume") == conversation })
+	w.waitShip(alpha.Session, "underway", func(s apiShip) bool { return s.Status == "underway" })
 }

@@ -292,7 +292,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
     <Sheet label={node.title} onClose={onClose}>
       <Actions class="detail">
         <p class="mono">
-          {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {statusLabel(status)}
+          {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {node.ship_lost ? 'Lost' : statusLabel(status)}
           {node.ship ? ` · ${node.ship}` : ''}
           {node.ship_station ? ` on ${node.ship_station}` : ''}
         </p>
@@ -375,9 +375,10 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
 
 function stateOf(r: Row, ship: string | undefined, ended: boolean, clock: string): string {
   const n = r.node;
-  const running = clock ? ` · ${clock}` : '';
+  const running = clock && !n.ship_lost ? ` · ${clock}` : '';
   if (n.status === 'done') return 'closed';
   if (n.status === 'blocked') return '';
+  if (n.status === 'underway' && n.ship_lost) return `Lost · ${ship ?? n.ship ?? ''}${n.ship_station ? ` on ${n.ship_station}` : ''}`;
   if (n.status === 'underway' && n.ship_station) return `Underway · ${n.ship ?? ''} on ${n.ship_station}${running}`;
   if (n.status === 'underway') return `Underway · ${ship ?? n.ship ?? ''}${running}`;
   if (ship) return `Underway · ${ship}${running}`;

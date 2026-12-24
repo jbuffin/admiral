@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CrewBoat, Ship } from './api';
 import { createInboxQueue, HOLD_MS, type InboxItem } from './inbox';
+import { thisStation } from './shipAddress';
 
 const T0 = Date.parse('2026-10-22T10:00:00Z');
 const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
@@ -48,6 +49,50 @@ const item = (session: string, id: string, created: string, extra: Partial<Inbox
 });
 
 const keys = (q: ReturnType<typeof createInboxQueue>) => q.entries().map((e) => e.key);
+
+describe('createInboxQueue with lost ships', () => {
+  const here = '1'.repeat(32);
+  const studio = '2'.repeat(32);
+  const lost = (session: string, min: number, extra: Partial<Ship> = {}) => ship(session, 'alpha', 'lost', { station: here, lost_at: at(min), ...extra });
+  const sync = (q: ReturnType<typeof createInboxQueue>, ships: Ship[], now = T0) => q.sync({ items: [], ships }, now);
+  beforeEach(() => void (thisStation.value = here));
+  afterEach(() => void (thisStation.value = ''));
+
+  it('has one entry for all of a station’s lost ships, addressed by no ship', () => {
+    const q = createInboxQueue();
+    sync(q, [lost('a', 3), lost('b', 1)]);
+    expect(q.entries()).toHaveLength(1);
+    expect(q.entries()[0].session).toBeFalsy();
+  });
+
+  it('has one entry per station, dated by when its ships were lost', () => {
+    const q = createInboxQueue();
+    sync(q, [lost('a', 3), lost('b', 4), lost('c', 2, { station: studio })]);
+    q.sync({ items: [item('z', 'q-1', at(1))], ships: [lost('a', 3), lost('b', 4), lost('c', 2, { station: studio })] }, T0);
+    const list = q.entries();
+    expect(list).toHaveLength(3);
+    expect(list[0].key).toBe('item:z/q-1');
+    expect([list[1].station, list[2].station].map((s) => s ?? here)).toEqual([studio, here]);
+  });
+
+  it('keeps the entry while a ship is still lost, and drops it once none is', () => {
+    const q = createInboxQueue();
+    sync(q, [lost('a', 1), lost('b', 1)]);
+    sync(q, [lost('b', 1)], T0 + 1000);
+    q.tick(T0 + 1000 + HOLD_MS);
+    expect(q.entries()).toHaveLength(1);
+    sync(q, [ship('b', 'alpha', 'underway', { station: here })], T0 + 60_000);
+    q.tick(T0 + 60_000 + HOLD_MS);
+    expect(q.entries()).toEqual([]);
+  });
+
+  it('raises nothing for a lost ship’s crew boat', () => {
+    const q = createInboxQueue();
+    sync(q, [lost('a', 1, { crew: [crew('Mate', 'needs_you')] })]);
+    expect(q.entries()).toHaveLength(1);
+    expect(keys(q)).not.toContain('stop:a/Mate');
+  });
+});
 
 describe('createInboxQueue', () => {
   it('lists items and stops from two fleets, each tagged with its fleet', () => {

@@ -173,6 +173,28 @@ func TestParseRowsDistrustsForgedRows(t *testing.T) {
 	}
 }
 
+func TestParseRowsReadsASplitShipsConversationFromThePaneThatHasIt(t *testing.T) {
+	row := func(name, conversation string) string {
+		f := make([]string, fixedFields+len(optionNames)+tailFields)
+		f[0] = name
+		f[fixedFields+slices.Index(optionNames, OptConversation)] = conversation
+		return strings.Join(f, sep)
+	}
+	got, unreadable := parseRows([]string{
+		row("lead", "1 clear a"), row("lead", ""),
+		row("late", ""), row("late", "1 clear b"),
+		row("both", "1 clear c"), row("both", "2 clear d"),
+	}, map[string]bool{"lead": true, "late": true, "both": true})
+	if len(unreadable) != 0 {
+		t.Errorf("unreadable = %v, want every split ship read", unreadable)
+	}
+	for name, want := range map[string]string{"lead": "1 clear a", "late": "1 clear b", "both": "1 clear c"} {
+		if value := got[name].Options[OptConversation]; value != want {
+			t.Errorf("%s holds conversation %q, want %q", name, value, want)
+		}
+	}
+}
+
 func TestAShortRowIsReadAgainAndKeepsItsSession(t *testing.T) {
 	reads := 0
 	run := func(args ...string) ([]string, error) {

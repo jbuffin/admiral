@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 	"github.com/jbuffin/admiral/internal/testexe"
@@ -234,15 +235,15 @@ func TestAStationShipOfAServiceWithNoServersViewIsStillListedAndGetsInput(t *tes
 }
 
 // A3 at the ships layer: one fleet's server dying leaves the other fleet's ship alone.
-func TestAKilledFleetServersShipLeavesTheListWithNoOutcomeAndTheOtherFleetCarriesOn(t *testing.T) {
+func TestAKilledFleetServersShipIsLostAndTheOtherFleetCarriesOn(t *testing.T) {
 	t.Parallel()
 	killFleetAServer(t, nil)
 }
 
-// A ship whose `ended` is already recorded is pruned when its server goes Gone, and nothing is written for it again.
+// A ship whose `ended` is already recorded goes with its server, and nothing is written for it again.
 func TestAGoneServersShipWithARecordedOutcomeIsPrunedWithNoNewOutcome(t *testing.T) {
 	t.Parallel()
-	killFleetAServer(t, &endState{written: true, clean: true})
+	killFleetAServer(t, &endState{written: true})
 }
 
 func killFleetAServer(t *testing.T, endA *endState) {
@@ -252,9 +253,20 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	f.ship(t, a, "alpha")
 	f.ship(t, b, "beta")
 	f.isListed(t, "alpha", "beta")
+	if endA != nil {
+		// A pass reads Ended off the pane, so the seeded record holds only for a dead one; exit 3 keeps it from sailing off.
+		f.tmuxOn(t, a, "respawn-pane", "-k", "-t", "=alpha:", "exit 3")
+		waitUntil(t, "alpha to be anchored", func() bool { got, _ := f.listed("alpha"); return got.Status == StatusAnchored })
+	}
 	f.s.mu.Lock()
 	if f.s.tracks == nil {
 		f.s.tracks = map[string]*track{}
+	}
+	if endA != nil {
+		rec := moor.LaunchRecord{Record: moor.Record{Name: "alpha", Session: "alpha", Fleet: "work", Harness: "claude"}, Socket: a, Ended: true}
+		if err := moor.WriteLaunch(f.home, rec); err != nil {
+			t.Fatal(err)
+		}
 	}
 	trA, trB := &track{seen: true, end: endA}, &track{seen: true}
 	f.s.tracks["alpha"], f.s.tracks["beta"] = trA, trB
@@ -264,9 +276,16 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	defer func() { stop(); <-ran }()
 	go func() { defer close(ran); f.s.Run(ctx) }()
 
+	if endA == nil {
+		waitUntil(t, "the startup to record alpha", func() bool { _, ok := f.s.launchRecord("alpha"); return ok })
+	}
 	_ = exec.Command(f.tmux, "-f", "/dev/null", "-S", a, "kill-server").Run()
 	waitUntil(t, "A's member to be gone", func() bool { return f.set.State(a) == sessionhost.MemberGone })
-	waitUntil(t, "alpha to leave the list", func() bool { _, ok := f.listed("alpha"); return !ok })
+	if endA != nil {
+		waitUntil(t, "alpha to leave the list", func() bool { _, ok := f.listed("alpha"); return !ok })
+	} else {
+		waitUntil(t, "alpha to be listed as lost", func() bool { got, _ := f.listed("alpha"); return got.Status == StatusLost })
+	}
 	waitUntil(t, "alpha's track to be dropped", func() bool {
 		f.s.mu.Lock()
 		defer f.s.mu.Unlock()
@@ -285,15 +304,27 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	if rec := f.postJSON("/api/ships/beta/messages", `{"text":"still here"}`); rec.Code != http.StatusOK {
 		t.Errorf("a write to beta = %d %s, want 200", rec.Code, rec.Body)
 	}
+	stop()
+	<-ran
 	f.s.Outcomes.Close()
 	logs, _ := filepath.Glob(filepath.Join(f.home, "outcomes", "*"))
+	var alpha []string
 	for _, p := range logs {
 		b, _ := os.ReadFile(p)
-		for _, name := range []string{"alpha", "beta"} {
-			if strings.Contains(string(b), `"`+name+`"`) {
-				t.Errorf("%s holds an outcome for %s: a dead server's ships are not closed ships", p, name)
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, `"alpha"`) {
+				alpha = append(alpha, line)
+			}
+			if strings.Contains(line, `"beta"`) {
+				t.Errorf("%s holds an outcome for beta, whose server lives: %s", p, line)
 			}
 		}
+	}
+	switch {
+	case endA != nil && len(alpha) > 0:
+		t.Errorf("outcomes for alpha = %v, want none: its `ended` was already recorded", alpha)
+	case endA == nil && (len(alpha) != 1 || !strings.Contains(alpha[0], `"event":"ended"`) || !strings.Contains(alpha[0], `"reason":"lost"`)):
+		t.Errorf("outcomes for alpha = %v, want one `ended` with reason lost", alpha)
 	}
 }
 

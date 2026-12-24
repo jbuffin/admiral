@@ -1,3 +1,4 @@
+import { LostNotes, LostShipButtons, lostGoneTitle } from './lostActions';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
 import { cardFor } from './answerCard';
@@ -19,6 +20,7 @@ import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, Routin
 import { MergeBody } from './PeekMerge';
 import { RiskUnacceptedBody } from './PeekRisk';
 import { ReReviewBody } from './ReReview';
+import { LostBody } from './PeekLost';
 import { PeekQuestions } from './PeekQuestions';
 import { ConsolidationBody } from './PeekConsolidate';
 import { EVENTS } from './PeekItem';
@@ -37,6 +39,12 @@ import { offlineReason, relayReason } from './stations';
 export const isChatSession = (session: string) => session.startsWith('_chat');
 const GONE = 'This question expired or was dismissed.';
 const ANSWERED = 'This question was already answered.';
+// Resume keeps the ship's inbox; a fresh start clears it.
+const LOST_QUESTION = {
+  resume: 'This ship is lost, so it can’t take an answer until it’s back.',
+  fresh: 'This ship is lost, so it can’t take an answer. Relaunching it fresh drops this question.',
+  none: 'This ship is lost and can’t come back, so this question can’t be answered.',
+};
 const inboxSurface = SURFACES.find((s) => s.id === 'inbox')!;
 /** The open Peek's answer to a key the Inbox heard; the Inbox owns the listener. */
 export const peekKeys: { current: ((a: KeyAct) => void) | null } = { current: null };
@@ -61,9 +69,10 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           card={item ? { kind: 'none' } : cardFor(ship, boat, conv)}
           ship={ship}
           crew={boat?.name}
-          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored'}
+          anchored={boat ? boat.status === 'anchored' : ship.status === 'anchored' || ship.status === 'lost'}
           working={(boat ?? ship).status === 'underway'}
           noneTitle={boat ? 'No conversation for this boat' : undefined}
+          goneTitle={lostGoneTitle(ship)}
           openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
           loadOlder={loadOlder}
         />
@@ -87,6 +96,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const title = rowTitle(entry);
   const shipTitle = rowShipTitle(entry);
   const question = entry.item?.kind === 'question';
+  const lostQuestion = question && ship?.status === 'lost';
   // The draft lives here, above the ship's arrival, so it survives ShipTurn replacing the bare form.
   const [draft, setDraft] = useState<Draft>(blankDraft);
   const [questionLocked, setQuestionLocked] = useState(false);
@@ -106,6 +116,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const answeredHere = entry.fleet?.key ? chats.value[refIn({ station: entry.station, fleet: entry.fleet.key })]?.questions?.some((q) => q.id === entry.id && q.answer) : false;
   const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'gone' || gone ? GONE : '';
   const send = async (body: AnswerBody) => {
+    if (lostQuestion) return;
     setDraft((d) => ({ ...d, sending: true, error: '' }));
     const r = await call('POST', itemApi(entry, entry.id!, '/answer'), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) return fold(foldText(body));
@@ -137,7 +148,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
       acting.clear();
       setRemoving(true);
     } else if (a.kind === 'pick' && question) {
-      if (questionLocked || notice || draft.sending) return;
+      if (questionLocked || notice || draft.sending || lostQuestion) return;
       const qs = entry.item?.question?.questions ?? [];
       const q = qs.find((x) => !answeredQuestion(pickOf(draft, x)));
       const o = q?.options[a.n - 1];
@@ -165,8 +176,22 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
     <div class="peek-form">
       {question ? (
         <>
+          {lostQuestion ? (
+            <div class="lost-notes">
+              <p class="lost-note">{LOST_QUESTION[ship.recover ?? 'none']}</p>
+              {/* The ship's page has these in its head. */}
+              {onBridge ? null : (
+                <>
+                  <div class="lost-acts">
+                    <LostShipButtons ship={ship} />
+                  </div>
+                  <LostNotes ship={ship} />
+                </>
+              )}
+            </div>
+          ) : null}
           {entry.item?.context ? <ContextView src={entry.item.context} class="inbox-question-context" /> : null}
-          <PeekQuestions pending={['item', shipKey(entry), entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== ''} />
+          <PeekQuestions pending={['item', shipKey(entry), entry.id!, 'answer']} questions={entry.item?.question?.questions ?? []} draft={draft} edit={(fn) => setDraft(fn)} onSend={send} locked={questionLocked || notice !== '' || lostQuestion} />
           {notice ? (
             <p class="line" role="alert">
               {notice}
@@ -240,7 +265,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
             {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
             {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
           </h2>
-          {titleLines(entry, title ?? '', shipTitle).map((t, i) => (
+          {titleLines(entry, entry.ships ? '' : (title ?? ''), shipTitle).map((t, i) => (
             <p key={i} class="peek-title"><InboxTitle entry={entry} text={t} /></p>
           ))}
           {entry.fleet?.name ? <p class="peek-fleet">{entry.fleet.name}</p> : null}
@@ -265,7 +290,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         ) : null}
       </div>
       <div class="peek-body">
-        {entry.type === 'merge' || entry.type === 'rereview' ? (
+        {entry.type === 'lost' ? (
+          <LostBody ships={entry.ships ?? []} />
+        ) : entry.type === 'merge' || entry.type === 'rereview' ? (
           ship ? (
             entry.type === 'merge' ? <MergeBody ship={ship} fold={fold} /> : <ReReviewBody ship={ship} fold={fold} />
           ) : settled ? (

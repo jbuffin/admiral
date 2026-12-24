@@ -28,6 +28,8 @@ var writes = []struct{ method, path, body string }{
 	{"POST", "/api/ships/w-1/admiralbot-messages", `{"text":"hi"}`},
 	{"POST", "/api/ships/w-1/answer", `{}`},
 	{"POST", "/api/ships/w-1/wake", ""},
+	{"POST", "/api/ships/w-1/resume", ""},
+	{"POST", "/api/ships/w-1/relaunch", ""},
 	{"POST", "/api/fleets/work/routines/r1/off", ""},
 	{"POST", "/api/fleets/work/routines/draft", `{}`},
 	{"POST", "/api/fleets/work/campaign-drafts", `{"repo":"acme/widgets","title":"T","body":"B"}`},

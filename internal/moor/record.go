@@ -73,42 +73,50 @@ func checkName(name string) error {
 }
 
 // Write replaces the ship's record. The name is a ship name, never a path.
-func Write(home string, r Record) error {
-	if err := checkName(r.Name); err != nil {
+func Write(home string, r Record) error { return writeJSON(dir(home), r.Name, r) }
+
+func writeJSON(dir, name string, v any) error {
+	if err := checkName(name); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir(home), 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	b, err := json.MarshalIndent(r, "", "  ")
+	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
-	path := filepath.Join(dir(home), r.Name+".json")
-	return savefile.Write(path, append(b, '\n'), savefile.Options{})
+	return savefile.Write(filepath.Join(dir, name+".json"), append(b, '\n'), savefile.Options{})
 }
 
 // List reads every record, skipping one that is not valid JSON.
 func List(home string) ([]Record, error) {
-	entries, err := os.ReadDir(dir(home))
+	out, err := readAll(dir(home), func(r Record) string { return r.Name })
+	for i := range out {
+		out[i].Round = max(out[i].Round, 0) // a negative one would read as a first launch
+	}
+	return out, err
+}
+
+func readAll[T any](dir string, name func(T) string) ([]T, error) {
+	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var out []Record
+	var out []T
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 			continue
 		}
-		b, err := savefile.ReadFile(filepath.Join(dir(home), e.Name()))
+		b, err := savefile.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			continue
 		}
-		var r Record
-		if json.Unmarshal(b, &r) == nil && r.Name != "" {
-			r.Round = max(r.Round, 0) // a negative one would read as a first launch
+		var r T
+		if json.Unmarshal(b, &r) == nil && name(r) != "" {
 			out = append(out, r)
 		}
 	}

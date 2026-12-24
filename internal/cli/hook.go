@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/ledger"
 	"github.com/jbuffin/admiral/internal/riskaccept"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // Hook never fails: a harness treats a hook's exit code and output as its own signal.
@@ -83,6 +84,7 @@ func Hook(args []string, std IO) error {
 			subagentCall(pane, args[0], p, now),
 			transcriptCall(pane, args[0], p, now),
 			chatPromptCall(pane, args[0], os.Getenv("ADMIRAL_CHAT_FLEET"), now),
+			conversationCall(pane, args[0], os.Getenv("ADMIRAL_CHAT_FLEET"), p, now),
 			rolloutsCall(pane, args[0], p))},
 			// Last, so a failure here can't undo the writes before it.
 			sessionhost.PaneBatch{Pane: id, CrewOnly: true, Options: crewTranscriptCall(pane, args[0], p)})
@@ -541,6 +543,36 @@ func transcriptCall(pane, event string, p hookPayload, now time.Time) []sessionh
 }
 
 var copilotSessionID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// conversationCall notes the conversation a ship's lead harness is in, apart from the transcript option, which stays on
+// the launch's own id. A chat and a crew boat have no launch record to follow it.
+func conversationCall(pane, event, chatFleet string, p hookPayload, now time.Time) []sessionhost.Option {
+	source, id := safeID(p.Source), ""
+	switch event {
+	case "ShipSessionStart":
+		id, _ = transcriptfs.SessionIDFor("claude", p.TranscriptPath)
+	case "sessionStart":
+		id = p.SessionIDCopilot
+	case "userPromptSubmitted":
+		source, id = "prompt", p.SessionIDCopilot
+	}
+	if chatFleet != "" || !p.lead() || !transcriptfs.IsSessionID(id) {
+		return nil
+	}
+	cur, err := paneRead(func(ctx context.Context, ops sessionhost.Ops) (map[string]string, error) {
+		return ops.ReadOptions(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), []string{"crew-name", sessionhost.OptConversation})
+	})
+	if err != nil || cur["crew-name"] != "" {
+		return nil
+	}
+	if f := strings.Fields(cur[sessionhost.OptConversation]); len(f) == 3 && f[2] == id {
+		return nil
+	}
+	if source == "" {
+		source = "unknown"
+	}
+	return set(sessionhost.ConversationOption, strconv.FormatInt(now.UnixNano(), 10)+" "+source+" "+id)
+}
 
 // copilotChatTranscript is a Copilot chat session's events file, "" for anything but a chat with a home of its own.
 func copilotChatTranscript(chatFleet, copilotHome, id string) string {

@@ -16,8 +16,8 @@ interface KeyEvent {
 
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT']);
 
-/** The hint line under the Inbox; a merge or Re-review entry takes no answer or remove key. */
-export const keyHint = (type?: Entry['type']): string => (type === 'merge' || type === 'rereview' ? MERGE_KEY_HINT : KEY_HINT);
+/** The hint line under the Inbox; a merge or Re-review entry takes no answer or remove key, and a lost one only moves. */
+export const keyHint = (type?: Entry['type']): string => (type === 'lost' ? 'J K move' : type === 'merge' || type === 'rereview' ? MERGE_KEY_HINT : KEY_HINT);
 
 /** What a key press means on the Inbox, or null when the browser or a field owns it. */
 export function keyAction(e: KeyEvent, type?: Entry['type']): KeyAct | null {
@@ -27,6 +27,8 @@ export function keyAction(e: KeyEvent, type?: Entry['type']): KeyAct | null {
   const k = e.key.toLowerCase();
   // Merging and Re-review act by tap on the Peek only, and their entries have nothing to answer or remove.
   if ((type === 'merge' || type === 'rereview') && k !== 'j' && k !== 'k' && e.key !== 'Enter') return null;
+  // The lost entry names no one ship to open.
+  if (type === 'lost' && k !== 'j' && k !== 'k') return null;
   if (k === 'j') return { kind: 'move', by: 1 };
   if (k === 'k') return { kind: 'move', by: -1 };
   if (e.key === 'Enter') return { kind: 'bridge' };

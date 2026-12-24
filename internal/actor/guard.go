@@ -62,6 +62,8 @@ var allowed = []struct {
 	{"POST", []string{"ships", "*", "admiralbot-messages"}, reply},
 	{"POST", []string{"ships", "*", "answer"}, ship},
 	{"POST", []string{"ships", "*", "wake"}, ship},
+	{"POST", []string{"ships", "*", "resume"}, ship},
+	{"POST", []string{"ships", "*", "relaunch"}, ship},
 	{"PUT", []string{"ships", "*", "auto-merge"}, ship},
 	{"GET", []string{"outcomes"}, plain},
 	{"POST", []string{"chat", "questions"}, ask},

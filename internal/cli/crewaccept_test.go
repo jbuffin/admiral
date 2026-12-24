@@ -28,7 +28,7 @@ import (
 
 // TestMain pins the platform: Linux has no risk lists, so nothing could be accepted there.
 func TestMain(m *testing.M) {
-	if server := os.Getenv("ADMIRAL_FAKE_GH"); server != "" && filepath.Base(os.Args[0]) == "gh" {
+	if server := os.Getenv("ADMIRAL_FAKE_GH"); server != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "gh" {
 		os.Exit(runFakeGH(server))
 	}
 	autopilotgate.SetPlatform("darwin")
