@@ -144,7 +144,7 @@ func newGHFake(t *testing.T) *ghFake {
 	}
 	bin, name := t.TempDir(), "gh"
 	if runtime.GOOS == "windows" {
-		name += ".exe"
+		name += ".exe" // PATH lookup there passes over a name without one
 	}
 	if err := os.Symlink(self, filepath.Join(bin, name)); err != nil {
 		t.Fatal(err)
