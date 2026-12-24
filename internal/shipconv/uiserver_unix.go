@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/proctree"
 )
 
@@ -33,7 +34,9 @@ func listenerBelongsTo(port, panePID int) bool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), probeWait)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t").Output()
+	cmd := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t")
+	cmd.Env = childenv.Base()
+	out, err := cmd.Output()
 	if err != nil {
 		return false
 	}
