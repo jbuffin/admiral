@@ -59,6 +59,7 @@ The reply echoes the `id`:
 
 - `id` is a plain integer from 0 to 2^64-1, with no fraction or exponent, that the client chooses and never uses twice on one connection.
 - Several requests may be in flight, and replies may come in any order.
+- `start_session`, `start_pane`, `kill_session`, `kill_pane`, `resize`, `grow` and `restore_size` wait on the system without holding up other sessions. On one session they, and every later operation on that session that is not input, reads and `reset_size` included, take effect in the order the host read them (`end_harness` waits for what is ahead of it but takes no turn, so nothing waits for it): a kill sent while a pane is starting ends it once it has started, and a read by name sent after a `start_session` is answered once the session is there. Input waits for no turn, so what is typed at a pane that is still starting gets `pane_gone`.
 - An operation's own fields sit flat beside `id` and `op`, in requests and replies. `id`, `op`, `error` and `event` are reserved: no operation may use one of them for a field.
 - A successful reply has no `error` field, not even `null`.
 - A reply for an id the client no longer waits for is dropped, and so is a message with neither an `id` nor an `event`.
@@ -81,6 +82,7 @@ A host is one server: every pane id is `%N@host`, `N` counts up and is never reu
 | `read_pane_session` | `pane` | `pane_session` |
 | `read_live_panes` | | `live_panes` |
 | `read_pane_start_command`, `read_pane_pid` | `pane` | `value` or `pid` |
+| `read_pane_started` | `pane` | `started`, the creation time of the process `read_pane_pid` names in Unix nanoseconds, left out where the host cannot say |
 | `read_session`, `read_sessions` | `session` for the first | `sessions` |
 | `start_session` | `spec` | `pane` |
 | `start_pane` | `session`, `pane_spec` | `pane` |
@@ -100,6 +102,8 @@ An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral
 
 `start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`, and `ADMIRAL_PANE`: nothing is taken from the host's own. `ADMIRAL_PANE` is the new pane's `%N`, with no `@host`, over any value the request carried; the session's stored `env` does not hold it. Options given to `start_session` or `start_pane` are checked as `set_options` checks them, before anything starts.
 
+A host on Windows takes an environment name in any case: it merges, unsets, requires `PATH` and reads `session` `env` that way, and a pane gets one value per name. A ConPTY host looks a bare program name up with the pane's `PATH` and `PATHEXT`, and refuses a batch file.
+
 `read_pane_start_command`, and a live pane's start command, give the arguments as one line: an argument that is empty or holds anything but ASCII letters, digits and `-_./:=@%+,` is single-quoted, and `'` is written `'"'"'`, so splitting the line as a shell does gives the same arguments back, a Windows path included.
 
 `capture` gives the rows the pane shows, as plain text joined by newlines.
@@ -110,7 +114,7 @@ A paste carries no control character but newline and tab (U+0080 to U+009F are d
 
 `end_harness`, the paste and send operations wait on a program, so later requests of the connection may be answered first.
 
-Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. What the host types itself, answers to terminal queries and focus reports, has separate room for 64 entries and 64 KiB: past that it is dropped, and it never takes a request's room. `end_harness` and `kill_session` wait in no queue. A program that has ended or closed its input takes the request and does nothing. Any other failure to write to it is answered with `failed`.
+Each pane has one queue of input and one writer, so the bytes of two requests never interleave and a program that reads nothing holds up only its own pane. Input is written in the order the host read it; a paste or send is answered once written. A pane holds at most 64 requests and 4 MiB, the one being written included; the next is refused with `failed`. What the host types itself, answers to terminal queries and focus reports, has separate room for 64 entries and 64 KiB: past that it is dropped, and it never takes a request's room. `end_harness` and `kill_session` wait behind no input. A program that has ended or closed its input takes the request and does nothing. Any other failure to write to it is answered with `failed`.
 
 `{"op": "cancel", "request": 7}` says the client no longer waits for request 7. It has no `id` and no reply of its own. Input still waiting leaves the queue and is never written; input whose bytes have started goes on. Request 7 is still answered once. A `cancel` for an id the host does not hold is ignored. Losing the connection cancels its waiting input the same way.
 

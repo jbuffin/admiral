@@ -20,6 +20,8 @@ type operation struct {
 	do func(*Host, *pipeproto.Request) (pipeproto.Reply, error)
 	// waits marks an operation that lasts as long as a program takes to end: it runs off the connection's read loop and takes the lock itself. The others run with the lock held.
 	waits bool
+	// slow marks an operation that waits on the system: it runs off the read loop, and lets the lock go for the wait.
+	slow bool
 	// types gives the bytes an input operation puts in its pane's queue.
 	types func(*pipeproto.Request) []byte
 }
@@ -42,23 +44,30 @@ var operations = map[string]operation{
 	pipeproto.OpReadPanePID: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
 		return pipeproto.Reply{PID: p.proc.PID()}
 	}),
+	pipeproto.OpReadPaneStarted: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
+		var reply pipeproto.Reply
+		if !p.started.IsZero() {
+			reply.Started = p.started.UnixNano()
+		}
+		return reply
+	}),
 	pipeproto.OpReadSession:  {do: (*Host).readSession},
 	pipeproto.OpReadSessions: {do: (*Host).readSessions},
-	pipeproto.OpStartSession: {do: (*Host).startSession},
-	pipeproto.OpStartPane:    {do: (*Host).startPane},
-	pipeproto.OpKillSession:  {do: (*Host).killSession},
-	pipeproto.OpKillPane:     {do: (*Host).killPane},
+	pipeproto.OpStartSession: {do: (*Host).startSession, slow: true},
+	pipeproto.OpStartPane:    {do: (*Host).startPane, slow: true},
+	pipeproto.OpKillSession:  {do: (*Host).killSession, slow: true},
+	pipeproto.OpKillPane:     {do: (*Host).killPane, slow: true},
 	pipeproto.OpHasSession:   {do: (*Host).hasSession},
 	pipeproto.OpEndHarness:   {do: (*Host).endHarness, waits: true},
-	pipeproto.OpResize: onPane(func(p *pane, r *pipeproto.Request) pipeproto.Reply {
+	pipeproto.OpResize: resizing(func(p *pane, r *pipeproto.Request) (pipeproto.Reply, bool) {
 		p.resize(sessionhost.Size{Cols: r.Cols, Rows: r.Rows})
-		return sized(p)
+		return sized(p), true
 	}),
 	pipeproto.OpResetSize: onPane(func(p *pane, _ *pipeproto.Request) pipeproto.Reply {
 		p.ownSize = ""
 		return sized(p)
 	}),
-	pipeproto.OpGrow: onPane(func(p *pane, r *pipeproto.Request) pipeproto.Reply {
+	pipeproto.OpGrow: resizing(func(p *pane, r *pipeproto.Request) (pipeproto.Reply, bool) {
 		memo := pipeproto.SizeMemo{BeforeCols: p.size.Cols, BeforeRows: p.size.Rows}
 		if p.size.Cols < r.Cols || p.size.Rows < r.Rows {
 			memo.Own, memo.Grown = p.ownSize, true
@@ -66,14 +75,16 @@ var operations = map[string]operation{
 		}
 		out := sized(p)
 		out.Memo = &memo
-		return out
+		return out, memo.Grown
 	}),
-	pipeproto.OpRestoreSize: onPane(func(p *pane, r *pipeproto.Request) pipeproto.Reply {
-		if m := r.Memo; m != nil && m.Grown {
+	pipeproto.OpRestoreSize: resizing(func(p *pane, r *pipeproto.Request) (pipeproto.Reply, bool) {
+		m := r.Memo
+		grown := m != nil && m.Grown
+		if grown {
 			p.resize(sessionhost.Size{Cols: m.BeforeCols, Rows: m.BeforeRows})
 			p.ownSize = m.Own
 		}
-		return sized(p)
+		return sized(p), grown
 	}),
 	pipeproto.OpPaste: input(func(r *pipeproto.Request) []byte { return pasted(r.Text, r.KeepLF) }),
 	pipeproto.OpPasteMessage: input(func(r *pipeproto.Request) []byte {
@@ -100,15 +111,31 @@ func onPane(do func(*pane, *pipeproto.Request) pipeproto.Reply) operation {
 	}}
 }
 
+// resizing is an operation that may set a pane's size; do says whether the program has to be told.
+func resizing(do func(*pane, *pipeproto.Request) (pipeproto.Reply, bool)) operation {
+	return operation{slow: true, do: func(h *Host, r *pipeproto.Request) (pipeproto.Reply, error) {
+		_, p, err := h.find(r.Pane)
+		if err != nil {
+			return none, err
+		}
+		reply, tell := do(p, r)
+		if tell {
+			proc, size := p.proc, p.size
+			h.unlocked(func() { _ = proc.Resize(size) })
+		}
+		return reply, nil
+	}}
+}
+
+// resize sizes the screen, ahead of the program, so that what it prints at the new size lands on a screen of that size.
 func (p *pane) resize(size sessionhost.Size) {
 	// ownSize "manual" is what tmux's resize-window leaves on a window.
 	changed := size != p.size
 	p.size, p.ownSize = size, "manual"
-	_ = p.proc.Resize(size)
 	if !changed {
 		return
 	}
-	p.term.Resize(size.Cols, size.Rows)
+	p.resizeLive(size)
 	p.answerProgram(p.term.TakeResponses())
 	body, _ := json.Marshal(pipeproto.SizeChange{Event: pipeproto.EventSize, Cols: size.Cols, Rows: size.Rows})
 	for j := range p.joins {
@@ -239,7 +266,8 @@ func (h *Host) readSessionEnv(r *pipeproto.Request) (pipeproto.Reply, error) {
 	if err != nil {
 		return none, err
 	}
-	return pipeproto.Reply{Value: s.env[r.Name]}, nil
+	value, _ := lookup(s.env, r.Name, foldNames)
+	return pipeproto.Reply{Value: value}, nil
 }
 
 func unprefixed(option string) string { return strings.TrimPrefix(option, sessionhost.Prefix) }
@@ -314,17 +342,21 @@ func (h *Host) startSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 			return none, tooLong(k, n)
 		}
 	}
+	if err := checkEnvNames(spec.Env, foldNames); err != nil {
+		return none, err
+	}
 	if err := checkStartOptions(sessionhost.SessionTarget(spec.Name), spec.Options); err != nil {
 		return none, err
 	}
 	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
 		return none, err
 	}
-	env := maps.Clone(spec.Env)
+	env := map[string]string{}
+	overlay(env, spec.Env, foldNames)
 	for _, k := range spec.Unset {
-		delete(env, k)
+		unset(env, k, foldNames)
 	}
-	p, err := h.newPane(spec.Dir, spec.Argv, env)
+	p, err := h.newPane(spec.Name, spec.Dir, spec.Argv, env)
 	if err != nil {
 		return none, err
 	}
@@ -362,23 +394,35 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 		return none, err
 	}
 	spec := r.PaneSpec
-	if spec == nil || spec.Env["PATH"] == "" {
+	var path string
+	if spec != nil {
+		path, _ = lookup(spec.Env, "PATH", foldNames)
+	}
+	if path == "" {
 		return none, errors.New("sessionhost: StartPane needs Env[\"PATH\"], the spawning client's PATH")
 	}
-	env := map[string]string{}
-	maps.Copy(env, s.env)
-	for k, v := range spec.Env {
-		if n := len(k) + 1 + len(v); k != "PATH" && n > sessionhost.MaxMessage {
+	for _, k := range slices.Sorted(maps.Keys(spec.Env)) {
+		if n := len(k) + 1 + len(spec.Env[k]); !sameName(k, "PATH", foldNames) && n > sessionhost.MaxMessage {
 			return none, tooLong(k, n)
 		}
-		env[k] = v
 	}
+	if err := checkEnvNames(spec.Env, foldNames); err != nil {
+		return none, err
+	}
+	env := map[string]string{}
+	overlay(env, s.env, foldNames)
+	overlay(env, spec.Env, foldNames)
 	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
 		return none, err
 	}
-	p, err := h.newPane(spec.Dir, spec.Command, env)
+	p, err := h.newPane(s.name, spec.Dir, spec.Command, env)
 	if err != nil {
 		return none, err
+	}
+	// Its program may have ended, and taken the session with it, while this one started.
+	if h.sessions[s.name] != s {
+		h.discard(p.proc)
+		return none, fmt.Errorf("%w: %s", sessionhost.ErrNoSession, s.name)
 	}
 	p.Window = map[string]string{"crew-name": spec.Name, "harness": spec.Harness, "dir": spec.Dir,
 		"launched": time.Now().UTC().Format(time.RFC3339), "access": spec.Access, "launch-args": sessionhost.EncodeLaunchArgs(spec.LaunchArgs)}
@@ -399,12 +443,14 @@ func (h *Host) killSession(r *pipeproto.Request) (pipeproto.Reply, error) {
 	if err != nil {
 		return none, err
 	}
-	for _, p := range s.panes {
-		p.kill()
+	panes := slices.Clone(s.panes)
+	for _, p := range panes {
 		p.leaveAll()
 	}
 	delete(h.sessions, s.name)
 	h.publish(s.name)
+	// Ended after it is gone, so that no death of it is published first.
+	h.unlocked(func() { kill(panes) })
 	return none, nil
 }
 
@@ -413,9 +459,9 @@ func (h *Host) killPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 	if err != nil {
 		return none, err
 	}
-	p.kill()
 	h.remove(s, p)
 	h.publish(s.name)
+	h.unlocked(p.kill)
 	return none, nil
 }
 

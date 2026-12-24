@@ -7,10 +7,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"tuios.dev/vt"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -239,14 +242,33 @@ func highest(s string) int {
 	return n
 }
 
-// upToCursor is the screen's text before the cursor, which is where the stream takes over.
-func upToCursor(snap sessionhost.PaneSnapshot) string {
+// replayed is the text of a terminal that drew the snapshot and then got the output, as a viewer's does.
+// ConPTY redraws cells rather than copying bytes, so the bytes alone repeat text.
+func replayed(snap sessionhost.PaneSnapshot, output string) string {
+	term := vt.NewEmulator(snap.Size.Cols, snap.Size.Rows)
+	var draw strings.Builder
+	draw.WriteString(strings.ReplaceAll(snap.Scrollback, "\n", "\r\n"))
+	draw.WriteString(strings.Repeat("\r\n", snap.Size.Rows))
 	rows := strings.Split(snap.Screen, "\n")
-	for len(rows) <= snap.Cursor.Y {
-		rows = append(rows, "")
+	for y, row := range rows {
+		fmt.Fprintf(&draw, "\x1b[%d;1H%s", y+1, row)
 	}
-	last := []rune(unrow(rows[snap.Cursor.Y]))
-	return unrow(strings.Join(rows[:snap.Cursor.Y], "")) + string(last[:min(snap.Cursor.X, len(last))])
+	fmt.Fprintf(&draw, "\x1b[%d;%dH", snap.Cursor.Y+1, snap.Cursor.X+1)
+	// A cursor past the last column waits to wrap; printing the last character again leaves it so.
+	if snap.Cursor.X == snap.Size.Cols && snap.Cursor.Y < len(rows) {
+		if text := []rune(unrow(rows[snap.Cursor.Y])); len(text) > 0 {
+			draw.WriteRune(text[len(text)-1])
+		}
+	}
+	_, _ = term.Write([]byte(draw.String() + output))
+	var text strings.Builder
+	for i := range term.ScrollbackLen() {
+		text.WriteString(strings.TrimRight(term.ScrollbackLine(i).String(), " "))
+	}
+	for _, row := range strings.Split(term.String(), "\n") {
+		text.WriteString(strings.TrimRight(row, " "))
+	}
+	return text.String()
 }
 
 func terminal(t *testing.T, factory Factory, bot string) {
@@ -258,9 +280,9 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		v := r.join(s.pane, "the snapshot and the stream")
 		snap := v.Snapshot()
 		at := highest(snap.Screen)
-		v.readUntil("counting that went on after the Join", func(out string) bool { return highest(snap.Screen+out) >= at+100 })
+		v.readUntil("counting that went on after the Join", func(out string) bool { return highest(replayed(snap, out)) >= at+100 })
 		s.do("stop")
-		v.readUntil("the end of the counting", func(out string) bool { return strings.Contains(out, "<end>") })
+		v.readUntil("the end of the counting", func(out string) bool { return strings.Contains(replayed(snap, out), "<end>") })
 
 		if len(counts(snap.Scrollback)) == 0 {
 			t.Errorf("the snapshot's scrollback has none of the counting: %q", snap.Scrollback)
@@ -271,7 +293,10 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		if snap.Cursor.Y < 0 || snap.Cursor.Y >= snap.Size.Rows || snap.Cursor.X < 0 || snap.Cursor.X > snap.Size.Cols || !snap.Cursor.Visible {
 			t.Errorf("the snapshot's cursor = %+v in a pane of %+v", snap.Cursor, snap.Size)
 		}
-		all := counts(unrow(snap.Scrollback) + upToCursor(snap) + unrow(v.got.String()))
+		all := counts(replayed(snap, v.got.String()))
+		if len(all) == 0 || all[len(all)-1] < at+100 {
+			t.Fatalf("snapshot then output does not reach %d: %v", at+100, all)
+		}
 		for i := 1; i < len(all); i++ {
 			if all[i] != all[i-1]+1 {
 				t.Fatalf("snapshot then output counts %d after %d, want each number once and in order; cursor %+v, output starts %.60q",
@@ -367,12 +392,26 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		r.join(s.pane, "input to a viewed pane")
 		// Longer than one tmux command carries.
 		want := "\x1b[A\x00\xff;'\"$-é" + strings.Repeat("0123456789", 2000) + "end"
+		// A pseudoconsole takes its input as UTF-8, so a byte that is not reaches the program as U+FFFD.
+		console := runtime.GOOS == "windows" && r.noTerminal == ""
+		if console {
+			want = strings.Replace(want, "\xff", "", 1)
+		}
 		if err := r.h.SendBytes(r.ctx, s.pane, []byte(want)); err != nil {
 			t.Fatalf("SendBytes: %v", err)
 		}
 		s.await("the raw bytes", func() bool { return len(s.received()) >= len(want) })
 		if got := s.received(); got != want {
 			t.Errorf("the pane received %d bytes starting %.60q, want %d starting %.60q", len(got), got, len(want), want)
+		}
+		if console {
+			if err := r.h.SendBytes(r.ctx, s.pane, []byte("<\xff>")); err != nil {
+				t.Fatalf("SendBytes: %v", err)
+			}
+			s.await("the invalid byte", func() bool { return strings.HasSuffix(s.received(), ">") && len(s.received()) > len(want) })
+			if got := s.received()[len(want):]; got != "<\ufffd>" {
+				t.Errorf("an invalid byte arrived as %q, want %q", got, "<\ufffd>")
+			}
 		}
 	})
 
@@ -453,6 +492,27 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		rows := strings.Split(r.join(s.pane, "a long history").Snapshot().Scrollback, "\n")
 		if len(rows) != 2000 {
 			t.Errorf("the snapshot's scrollback has %d rows, from %q to %q, want 2000", len(rows), rows[0], rows[len(rows)-1])
+		}
+	})
+
+	sub(t, "a pane that grows keeps its scrollback", factory, bot, func(t *testing.T, r *rig) {
+		r.needTerminal()
+		s := r.startTerm("grown")
+		s.do("lines 200")
+		s.await("the last row", func() bool { return strings.Contains(s.capture(), "<row 200>") })
+		if _, err := r.h.Resize(r.ctx, s.pane, 120, 40); err != nil {
+			t.Fatalf("Resize: %v", err)
+		}
+		s.await("the pane program to see 120x40", func() bool { return slices.Contains(s.lines("winch "), "120x40") })
+		s.do("print <grown>")
+		s.await("output after the grow", func() bool { return strings.Contains(s.capture(), "<grown>") })
+		now := r.join(s.pane, "a grown pane's history").Snapshot()
+		var want []string
+		for i := 1; i <= 200; i++ {
+			want = append(want, fmt.Sprintf("<row %d>", i))
+		}
+		if got := regexp.MustCompile(`<row \d+>`).FindAllString(now.Scrollback+"\n"+now.Screen, -1); !slices.Equal(got, want) {
+			t.Errorf("the grown pane holds %d rows, %q, want rows 1 to 200 once each in order", len(got), got)
 		}
 	})
 

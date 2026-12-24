@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"unicode/utf16"
 	"unsafe"
 
@@ -34,6 +35,7 @@ type Pane struct {
 	in, out *os.File
 	process windows.Handle
 	pid     int
+	started time.Time
 	// port hears from the job; only Wait and a failed Start use it.
 	port  windows.Handle
 	ended atomic.Bool
@@ -57,7 +59,9 @@ func Start(c Config) (_ *Pane, err error) {
 		return nil, fmt.Errorf("conpty: %q is not an absolute path", c.Path)
 	}
 	// Windows drops trailing dots and spaces, and runs a batch file through cmd.exe, which quotes differently.
-	if name := strings.ToLower(strings.TrimRight(c.Path, ". ")); strings.HasSuffix(name, ".cmd") || strings.HasSuffix(name, ".bat") {
+	// What follows a colon names a stream of the same file.
+	file, _, _ := strings.Cut(c.Path[len(filepath.VolumeName(c.Path)):], ":")
+	if name := strings.ToLower(strings.TrimRight(file, ". ")); strings.HasSuffix(name, ".cmd") || strings.HasSuffix(name, ".bat") {
 		return nil, fmt.Errorf("conpty: %s is a batch file: cmd.exe could run its arguments as commands", c.Path)
 	}
 	if err := releasePseudoConsole.Find(); err != nil {
@@ -137,6 +141,12 @@ func Start(c Config) (_ *Pane, err error) {
 	}
 	_ = windows.CloseHandle(info.Thread)
 	p.process, p.pid = info.Process, int(info.ProcessId)
+	// Read now: Wait closes the handle.
+	var created, ended, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(p.process, &created, &ended, &kernel, &user); err != nil {
+		return nil, fmt.Errorf("conpty: the program's creation time: %w", err)
+	}
+	p.started = time.Unix(0, created.Nanoseconds())
 	// Released, the pseudoconsole exits by itself once its last program has gone, which ends the output.
 	if hresult, _, _ := releasePseudoConsole.Call(uintptr(p.console)); uint32(hresult) != 0 {
 		return nil, fmt.Errorf("conpty: release pseudoconsole: %w", windows.Errno(uint32(hresult)))
@@ -235,6 +245,9 @@ func (p *Pane) Write(b []byte) (int, error) {
 
 // PID is the program's process id.
 func (p *Pane) PID() int { return p.pid }
+
+// Started is when Windows made the program's process, which with PID names it and no later one.
+func (p *Pane) Started() time.Time { return p.started }
 
 // Resize sets the pseudoconsole's size.
 func (p *Pane) Resize(cols, rows int) error {

@@ -3,6 +3,7 @@ package conptyhost
 import (
 	"encoding/json"
 	"net"
+	"slices"
 	"sync"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -18,6 +19,8 @@ const (
 type queued struct {
 	kind byte // pipeproto.KindJSON or pipeproto.KindOutput
 	body []byte
+	// owned: body is this join's own copy; until then other joins share its array.
+	owned bool
 }
 
 // join is one viewer's stream. Queueing never waits, so a slow viewer cannot stall its pane.
@@ -46,7 +49,16 @@ func (j *join) add(kind byte, body []byte) bool {
 		close(j.lagged)
 		return false
 	}
-	j.queue = append(j.queue, queued{kind, body})
+	// Small chunks share a frame, so what joinBytes counts is what the queue holds.
+	if last := len(j.queue) - 1; kind == pipeproto.KindOutput && last >= 0 && j.queue[last].kind == kind && len(j.queue[last].body)+len(body) <= outputBytes {
+		tail := &j.queue[last]
+		if !tail.owned {
+			tail.body, tail.owned = slices.Clip(tail.body), true
+		}
+		tail.body = append(tail.body, body...)
+	} else {
+		j.queue = append(j.queue, queued{kind: kind, body: body})
+	}
 	j.bytes += len(body)
 	j.signal()
 	return true
@@ -89,7 +101,7 @@ func (j *join) next() (item queued, last, ok bool) {
 		return item, false, true
 	}
 	if j.end != nil {
-		return queued{pipeproto.KindJSON, j.end}, true, true
+		return queued{kind: pipeproto.KindJSON, body: j.end}, true, true
 	}
 	return queued{}, false, false
 }

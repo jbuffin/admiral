@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -27,6 +28,7 @@ type pane struct {
 	screen
 	pipeproto.Pane
 	command []string
+	started time.Time // when proc was made, where it can say
 	proc    Process
 	size    sessionhost.Size
 	ownSize string // the window's window-size option
@@ -38,6 +40,12 @@ type pane struct {
 var defaultSize = sessionhost.Size{Cols: 80, Rows: 24}
 
 func (p *pane) kill() { _ = p.proc.Kill() }
+
+func kill(panes []*pane) {
+	for _, p := range panes {
+		p.kill()
+	}
+}
 
 // value is the option as the pane sees it.
 func (s *session) value(p *pane, name string) string {
@@ -139,26 +147,62 @@ func (h *Host) remove(s *session, gone *pane) {
 	}
 }
 
-// newPane starts a program in a pane no session holds yet; the caller holds mu.
-func (h *Host) newPane(dir string, argv []string, env map[string]string) (*pane, error) {
+var errClosing = errors.New("sessionhost: the host is closing")
+
+// newPane starts a program in a pane no session holds yet. The caller holds mu, which is let go while the program starts.
+func (h *Host) newPane(session, dir string, argv []string, env map[string]string) (*pane, error) {
 	if h.closed {
-		return nil, errors.New("sessionhost: the host is closing")
+		return nil, errClosing
 	}
 	if h.spawn == nil {
 		return nil, errors.New("sessionhost: this host has no way to start a pane")
 	}
 	// A spawn that fails spends the id, which nothing has seen.
 	h.lastPane++
-	proc, err := h.spawn(Command{Argv: argv, Dir: dir, Env: told(env, h.lastPane), Size: defaultSize})
+	num := h.lastPane
+	id := fmt.Sprintf("%%%d@%s", num, pipeproto.Socket)
+	// The caller adds the pane to its session before letting mu go again.
+	h.starting[id] = session
+	defer delete(h.starting, id)
+	command := Command{Argv: argv, Dir: dir, Env: told(env, num), Size: defaultSize}
+	// Close waits for a program still starting.
+	h.wg.Add(1)
+	defer h.wg.Done()
+	var proc Process
+	var err error
+	h.unlocked(func() { proc, err = h.spawn(command) })
 	if err != nil {
 		return nil, err
 	}
+	if h.closed {
+		h.discard(proc)
+		return nil, errClosing
+	}
 	p := &pane{
-		Pane:    pipeproto.Pane{ID: fmt.Sprintf("%%%d@%s", h.lastPane, pipeproto.Socket), Num: h.lastPane, Dir: dir, Options: map[string]string{}},
+		Pane:    pipeproto.Pane{ID: id, Num: num, Dir: dir, Options: map[string]string{}},
+		started: startedOf(proc),
 		command: slices.Clone(argv), proc: proc, size: defaultSize, done: make(chan struct{}), input: newInputQueue(),
 	}
 	p.newScreen()
 	return p, nil
+}
+
+// startedOf is when a program was started, zero for a process that cannot say.
+func startedOf(proc Process) time.Time {
+	if p, ok := proc.(interface{ Started() time.Time }); ok {
+		return p.Started()
+	}
+	return time.Time{}
+}
+
+// discard ends a program no pane will hold; the caller holds mu.
+func (h *Host) discard(proc Process) {
+	h.unlocked(func() {
+		// Read to the end, or a pseudoconsole keeps its handles; not waited for, as in reap.
+		go func() { _, _ = io.Copy(io.Discard, proc) }()
+		_ = proc.Kill()
+		proc.Wait()
+	})
 }
 
 // told is env with the pane's own id, over any the request carried; Windows reads names in any case.

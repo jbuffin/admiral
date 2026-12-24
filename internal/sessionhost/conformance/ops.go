@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -15,9 +16,13 @@ import (
 func (r *rig) catShip(name string) ship {
 	r.t.Helper()
 	argv := []string{"cat"}
-	// Without a screen or a terminal nothing echoes to read, and Windows has no cat.
-	if r.noProgram != "" || r.noTerminal != "" {
+	switch {
+	// Without a screen or a terminal nothing echoes to read.
+	case r.noProgram != "" || r.noTerminal != "":
 		argv = []string{r.bot, filepath.Join(r.t.TempDir(), "gate")}
+	// Windows has no cat.
+	case runtime.GOOS == "windows":
+		argv = []string{r.bot, "-cat"}
 	}
 	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: argv})
 	if err != nil {
