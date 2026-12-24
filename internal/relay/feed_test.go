@@ -196,9 +196,9 @@ func start(t *testing.T, stations *paired, edit func(r *relay.Relay)) *running {
 		return c
 	}}
 	run.r.Changed = func() {
-		now := held(t, run.r)
+		// Read under the lock: two calls can overlap, and the last one recorded must be the latest.
 		run.mu.Lock()
-		run.seen = append(run.seen, now)
+		run.seen = append(run.seen, held(t, run.r))
 		run.mu.Unlock()
 		select {
 		case run.changed <- struct{}{}:
