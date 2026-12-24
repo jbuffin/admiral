@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/commodore"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launchorders"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -55,6 +56,8 @@ func fakeExe(t *testing.T, harness string) string {
 // Each dock's identity is <root>/id/<fleet>-<harness>.
 func newCmdRig(t *testing.T, installer commodore.Installer, dockEnv map[string]string) *cmdrig {
 	t.Helper()
+	// Windows has its own minimum, so these versions are judged as a Mac would.
+	t.Cleanup(computer.SetGOOS("darwin"))
 	root, _ := filepath.EvalSymlinks(t.TempDir())
 	r := &cmdrig{t: t, root: root, home: filepath.Join(root, "admiral"), work: filepath.Join(root, "work"), record: filepath.Join(root, "record"), env: dockEnv}
 	for _, d := range []string{r.home, r.work, r.record} {

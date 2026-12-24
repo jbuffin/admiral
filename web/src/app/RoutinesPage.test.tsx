@@ -31,6 +31,7 @@ let zone: string | undefined;
 let calls: Call[];
 let skills: { name: string; description: string }[];
 let uses: { name: string; count: number; last_used: string }[];
+let commodore: { found: boolean; name: string; reason?: string };
 let draftReply: () => Response | Promise<Response>;
 const start = { value: loc.value };
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -51,6 +52,7 @@ beforeEach(() => {
   calls = [];
   skills = [];
   uses = [];
+  commodore = { found: false, name: '' };
   draftReply = () => json({ error: 'not found' }, 404);
   capabilities.value = {};
   capabilitiesLoaded.value = {};
@@ -64,7 +66,7 @@ beforeEach(() => {
       const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined;
       if (path.endsWith('/harness-capabilities')) return json({ fleets: proven });
       if (path.endsWith('/launch-orders/dirs')) return json({ entries: [{ path: '/h/proj', name: 'proj', kind: 'checkout', ships_here: 0 }], selected: null, clone: null });
-      if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore: { found: false, name: '' }, skills });
+      if (path.includes('/launch-orders/skills')) return json({ mark: '/', commodore, skills });
       if (method === 'GET' && path.endsWith('/skill-uses')) return json({ uses });
       if (path.endsWith('/runs')) return json({ runs: [] });
       if (method === 'GET' && path.endsWith('/routines')) return json({ routines, zone });
@@ -376,6 +378,18 @@ test('a draft link fills the editor from the kept draft with its first problem o
   fireEvent.click(save());
   await waitFor(() => expect(routines.map((r) => r.name)).toEqual(['Linked sweep']));
   expect(calls.filter((c) => c.method === 'GET')).toHaveLength(1);
+});
+
+test("a new routine that asks for a Commodore this computer can't run falls back to Just launch", async () => {
+  commodore = { found: true, name: 'jasonbuffin:commodore', reason: "This Commodore doesn't run on Windows yet" };
+  draftReply = linked({ do: { launch: { harness: 'claude', dir: '/h/proj', text: 'go', skill: { kind: 'commodore' } } } });
+  link('?fleet=zulu&draft=d1');
+  page(null, true);
+  const form = within(await screen.findByRole('form', { name: 'Routine' }));
+  await waitFor(() => expect((form.getByLabelText('Skill') as HTMLSelectElement).value).toBe('none'));
+  fireEvent.click(save());
+  await waitFor(() => expect(routines).toHaveLength(1));
+  expect(routines[0]!.do.launch?.skill).toBeUndefined();
 });
 
 test('the editor slot shows the loading line, not an empty form, until the linked draft answers', async () => {

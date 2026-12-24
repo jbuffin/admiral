@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -203,7 +204,7 @@ func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
 		return "fleet " + fleet.Name + " has no " + harness + " dock any more: a relaunch could not happen"
 	}
 	if _, found := launcher.CommodoreInvocation(dock, dir); found {
-		return ""
+		return commodore.RefusalFor(dock, dir)
 	}
 	return "Commodore is not installed for " + harness + " in fleet " + fleet.Name + ": install it first, then hand the ship"
 }

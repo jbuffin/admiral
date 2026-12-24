@@ -5,7 +5,7 @@ import { fleetAddress, isLocalFleet, localFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
   bareSkillName,
-  campaignLaunch,
+  campaignLaunch, commodoreRefusal,
   campaignOrder,
   sliceOrder,
   type CrewAnswer,
@@ -192,7 +192,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   readNow.current = read;
   const startOf = (answer: SkillsAnswer) => (campaign ? startSkill(answer, campaign.skill, usesNow.current) : defaultSkill(answer, usesNow.current));
   useEffect(() => {
-    if (!fleetKey || !dirForSkills || campaign?.issues) return;
+    // A slice's skill is the server's pick, but one that runs Commodore still needs to know whether it can.
+    if (!fleetKey || !dirForSkills || (campaign?.issues && !viewChoice(campaign.skill))) return;
     let live = true;
     const q = new URLSearchParams({ fleet: fleetKey, harness, dir: dirForSkills });
     void call<SkillsAnswer>('GET', `${lists('skills')}?${q}`).then((r) => {
@@ -287,9 +288,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const as = launchingAs ? memberRun(memberViews, harness, member) : null;
   const refusal = typed !== null && skills && bareSkillName(typed) ? typedSkill(skills, typed, harness) : null;
   const warning = refusal ? ('warning' in refusal ? refusal.warning : null) : typed === null && skills && !campaign?.issues ? pickWarning(skills, skill, harness) : null;
+  const sliceRefusal = campaign?.issues && skills ? commodoreRefusal(skills, viewChoice(campaign.skill)) : null;
   // Without an answer for this dock and checkout, a skill name or typed text can't be checked, so it can't launch.
   const unchecked = !skills && !campaign?.issues && (typed !== null || (skill.kind === 'skill' && (!campaign || skillPicked.current)));
-  const stop = blocked || !!warning || unchecked || (typed !== null && !bareSkillName(typed));
+  const stop = blocked || !!warning || !!sliceRefusal || unchecked || (typed !== null && !bareSkillName(typed));
   const type = (text: string | null) => {
     setTyped(text);
     const named = text !== null && skills && bareSkillName(text) ? typedSkill(skills, text, harness) : null;
@@ -447,6 +449,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
             <>
               <p class="note">{campaign.issues ? `${modeLabel(campaign.mode)} · ${skillLabel(campaign.skill)}` : modeLabel(campaign.mode)}</p>
               <IssueLabels labels={campaign.labels} />
+              {sliceRefusal ? <p class="note warn">{sliceRefusal}</p> : null}
             </>
           ) : null}
           {campaign?.issues ? null : <LaunchSkillPicker answer={skills} uses={uses} value={skill} blank={!skills && !!campaign && !viewChoice(campaign.skill)} typed={typed} warning={warning} failure={skillsError ? `Couldn't load skills: ${skillsError}` : null} onType={type} onPick={pick} />}
