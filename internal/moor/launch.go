@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // Boat is one crew boat a ship has or had.
@@ -71,7 +73,7 @@ func ReadLaunch(home, session string) (LaunchRecord, bool, error) {
 	if err := checkName(session); err != nil {
 		return r, false, err
 	}
-	b, err := os.ReadFile(filepath.Join(launchDir(home), session+".json"))
+	b, err := savefile.ReadFile(filepath.Join(launchDir(home), session+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return r, false, nil
 	}

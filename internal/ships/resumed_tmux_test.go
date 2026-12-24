@@ -284,7 +284,7 @@ func TestAResumedShipLeavesAPRThatALostShipWasLaunchedOn(t *testing.T) {
 	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
 	r.opens(t, first, prSeven)
 	r.anchor(t, first)
-	onIt := r.mustLaunch(t, commodore("look at "+prSeven))
+	onIt := r.mustLaunch(t, viaCommodore("look at "+prSeven))
 	r.poll()
 	r.wantPRs(t, onIt, "the ship launched on the PR", prSeven)
 	if err := r.s.Host.Sync(context.Background()); err != nil {
@@ -308,7 +308,7 @@ func TestAResumedShipTakesAPRThatAnAnchoredShipWasLaunchedOn(t *testing.T) {
 	first := r.launchAt(t, r.base, "build the issues", keyIssueA)
 	r.opens(t, first, prSeven)
 	r.anchor(t, first)
-	onIt := r.mustLaunch(t, commodore("look at "+prSeven))
+	onIt := r.mustLaunch(t, viaCommodore("look at "+prSeven))
 	r.poll()
 	r.wantPRs(t, onIt, "the ship launched on the PR", prSeven)
 	if err := r.s.Host.Sync(context.Background()); err != nil {
