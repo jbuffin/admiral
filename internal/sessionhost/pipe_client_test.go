@@ -11,6 +11,7 @@ import (
 	"net"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 type wireMsg = map[string]any
@@ -63,6 +64,16 @@ func scripted(t *testing.T, script func(host net.Conn)) net.Conn {
 
 func hello(protocol int) wireMsg {
 	return wireMsg{"op": "hello", "protocol": protocol, "version": "host-version", "pid": 4242}
+}
+
+// readRequest is the next message that is not a cancel notice.
+func readRequest(c io.Reader) (wireMsg, error) {
+	for {
+		m, err := readMsg(c)
+		if err != nil || m["op"] != "cancel" {
+			return m, err
+		}
+	}
 }
 
 // connected is a client past the handshake, with serve playing the host after it.
@@ -225,7 +236,7 @@ func TestPipeClientCanceledRequestLeavesTheConnectionWorking(t *testing.T) {
 			return
 		}
 		asked <- struct{}{}
-		second, err := readMsg(host)
+		second, err := readRequest(host)
 		if err != nil {
 			return
 		}
@@ -267,9 +278,11 @@ func TestPipeClientRequestCanceledMidWriteDoesNotCutItsFrame(t *testing.T) {
 		}
 		rest := io.MultiReader(bytes.NewReader(first), host)
 		if m, err := readMsg(rest); err != nil || m["pane"] != "a" {
+			// Hangs up, so a cut frame fails the next call rather than leaving it waiting.
+			_ = host.Close()
 			return
 		}
-		if m, err := readMsg(host); err == nil {
+		if m, err := readRequest(host); err == nil {
 			_ = writeMsg(host, wireMsg{"id": m["id"], "value": "second"})
 		}
 	})
@@ -323,18 +336,19 @@ func TestPipeClientLostConnectionIsErrHostUnavailable(t *testing.T) {
 }
 
 func TestPipeClientErrorCodes(t *testing.T) {
-	sentinels := []error{ErrNoSession, ErrPaneGone, ErrPaneDead, ErrHostOutdated, ErrHostUnavailable}
+	sentinels := []error{ErrNoSession, ErrSessionExists, ErrPaneGone, ErrPaneDead, ErrHostOutdated, ErrHostUnavailable}
 	for code, want := range map[string]struct {
 		is    error // nil for a code that matches no sentinel
 		limit bool
 	}{
-		"no_session":  {is: ErrNoSession},
-		"pane_gone":   {is: ErrPaneGone},
-		"pane_dead":   {is: ErrPaneDead},
-		"unknown_op":  {is: ErrHostOutdated},
-		"limit":       {limit: true},
-		"bad_request": {},
-		"added_later": {},
+		"no_session":     {is: ErrNoSession},
+		"session_exists": {is: ErrSessionExists},
+		"pane_gone":      {is: ErrPaneGone},
+		"pane_dead":      {is: ErrPaneDead},
+		"unknown_op":     {is: ErrHostOutdated},
+		"limit":          {limit: true},
+		"bad_request":    {},
+		"added_later":    {},
 	} {
 		t.Run(code, func(t *testing.T) {
 			c := connected(t, func(host net.Conn) {
@@ -361,5 +375,79 @@ func TestPipeClientErrorCodes(t *testing.T) {
 				t.Errorf("error = %q, want the host's message in it", err)
 			}
 		})
+	}
+}
+
+func TestPipeClientCleansAndCapsTheHostsMessage(t *testing.T) {
+	// An escape, a carriage return, a newline, a null, a bidi override and a zero-width space, then far too much.
+	message := "the host's words\x1b[31m\r\n\x00\u202e\u200b" + strings.Repeat("x", 100_000)
+	for _, code := range []string{"bad_request", "limit", "no_session"} {
+		t.Run(code, func(t *testing.T) {
+			c := connected(t, func(host net.Conn) {
+				if m, err := readMsg(host); err == nil {
+					_ = writeMsg(host, wireMsg{"id": m["id"], "error": wireMsg{"code": code, "message": message}})
+				}
+			})
+			err := (<-callInBackground(t.Context(), c, "a")).err
+			if err == nil {
+				t.Fatal("call succeeded on an error reply")
+			}
+			got := err.Error()
+			if i := strings.IndexFunc(got, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }); i >= 0 {
+				t.Errorf("the error keeps a control or format character at byte %d", i)
+			}
+			if !strings.Contains(got, "the host's words") {
+				t.Errorf("the error lost the host's words: %.80q", got)
+			}
+			if len(got) > 8<<10 {
+				t.Errorf("the error is %d bytes long, want it capped", len(got))
+			}
+		})
+	}
+}
+
+func TestPipeClientCloseHangsUp(t *testing.T) {
+	hosts := make(chan net.Conn, 1)
+	c := connected(t, func(host net.Conn) { hosts <- host })
+	host := <-hosts
+	c.close()
+	if _, err := host.Write([]byte{0}); !errors.Is(err, io.ErrClosedPipe) {
+		t.Errorf("writing to a closed client = %v, want io.ErrClosedPipe", err)
+	}
+}
+
+func TestPipeClientHelloReplyWithNoProtocolIsAnOutdatedHost(t *testing.T) {
+	conn := scripted(t, func(host net.Conn) {
+		if _, err := readMsg(host); err == nil {
+			_ = writeMsg(host, wireMsg{"op": "hello", "version": "host-version", "pid": 4242})
+		}
+	})
+	if _, err := newPipeClient(t.Context(), conn, "1.2.3"); !errors.Is(err, ErrHostOutdated) {
+		t.Errorf("newPipeClient = %v, want ErrHostOutdated", err)
+	}
+}
+
+func TestPipeClientReportsAnErrorReplyToHello(t *testing.T) {
+	conn := scripted(t, func(host net.Conn) {
+		if _, err := readMsg(host); err == nil {
+			_ = writeMsg(host, wireMsg{"error": wireMsg{"code": "bad_request", "message": "the host's words"}})
+		}
+	})
+	_, err := newPipeClient(t.Context(), conn, "1.2.3")
+	if err == nil || !strings.Contains(err.Error(), "the host's words") || errors.Is(err, ErrHostOutdated) || errors.Is(err, ErrHostUnavailable) {
+		t.Errorf("newPipeClient = %v, want the host's error", err)
+	}
+}
+
+func TestPipeClientIgnoresAMessageWithNoID(t *testing.T) {
+	c := connected(t, func(host net.Conn) {
+		m, err := readMsg(host)
+		if err != nil || writeMsg(host, wireMsg{"value": "stray"}) != nil {
+			return
+		}
+		_ = writeMsg(host, wireMsg{"id": m["id"], "value": "ours"})
+	})
+	if got := <-callInBackground(t.Context(), c, "a"); got.err != nil || got.value != "ours" {
+		t.Errorf("call = %q, %v; want ours", got.value, got.err)
 	}
 }

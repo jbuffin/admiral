@@ -8,12 +8,18 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
 // catShip starts a ship whose pane runs cat, so text typed into it is echoed once and printed again when Enter ends the line.
 func (r *rig) catShip(name string) ship {
 	r.t.Helper()
-	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: []string{"cat"}})
+	argv := []string{"cat"}
+	// A host with no screen echoes nothing to read, and Windows has no cat.
+	if r.noProgram != "" {
+		argv = []string{r.bot, filepath.Join(r.t.TempDir(), "gate")}
+	}
+	pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: name, Dir: r.t.TempDir(), Options: [][2]string{{"name", name}}, Argv: argv})
 	if err != nil {
 		r.t.Fatalf("StartSession(%q): %v", name, err)
 	}
@@ -58,7 +64,12 @@ func ops(t *testing.T, factory Factory, bot string) {
 		if got, err := r.h.RestoreSize(r.ctx, s.pane, memo); err != nil || got != base {
 			t.Errorf("RestoreSize to the first memo = %+v, %v; want %+v", got, err, base)
 		}
-		for _, own := range []string{"largest", ""} {
+		sizes := []string{"largest", ""}
+		// A host with no window-size setting of its own has none to restore.
+		if r.setOwnWindowSize == nil {
+			sizes = nil
+		}
+		for _, own := range sizes {
 			r.setOwnWindowSize(r.t, s.pane, own)
 			_, memo, err := r.h.Grow(r.ctx, s.pane, base.Cols+20, base.Rows+10)
 			if err != nil || !memo.Grown {
@@ -108,6 +119,52 @@ func ops(t *testing.T, factory Factory, bot string) {
 		r.until("cat printed the one line abcd, echoed and printed", func() bool { return r.lines(s.pane, "abcd") == 2 })
 		if got := r.lines(s.pane, "ab") + r.lines(s.pane, "cd"); got != 0 {
 			t.Errorf("%d lines read ab or cd alone: the first paste pressed Enter", got)
+		}
+	})
+
+	sub(t, "a pasted message keeps its lines", factory, bot, func(t *testing.T, r *rig) {
+		if r.noProgram == "" && r.typed == nil {
+			t.Skip("a terminal reads this: the terminal tier reads what arrives there")
+		}
+		record := filepath.Join(t.TempDir(), "typed")
+		pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "lines", Dir: t.TempDir(), Argv: []string{r.bot, "-stdin", record}})
+		if err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		if err := r.h.PasteMessage(r.ctx, pane, "one\ntwo"); err != nil {
+			t.Fatalf("PasteMessage: %v", err)
+		}
+		// The bracketed-paste marks are the backend's own business.
+		marks := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "")
+		read := func() string {
+			if r.typed != nil {
+				return marks.Replace(r.typed(pane))
+			}
+			body, _ := os.ReadFile(record)
+			return marks.Replace(string(body))
+		}
+		r.until("the message and its Enter", func() bool { return strings.HasSuffix(read(), "\r") })
+		if got := read(); got != "one\ntwo\r" {
+			t.Errorf("the pane was typed %q, want %q", got, "one\ntwo\r")
+		}
+	})
+
+	sub(t, "the start command keeps each argument whole", factory, bot, func(t *testing.T, r *rig) {
+		const spaced = "two words --session-id x"
+		pane, err := r.h.StartSession(r.ctx, sessionhost.SessionSpec{Name: "argued", Dir: t.TempDir(),
+			Argv: []string{r.bot, "-stdin", filepath.Join(t.TempDir(), "typed"), "--note", spaced}})
+		if err != nil {
+			t.Fatalf("StartSession: %v", err)
+		}
+		cmd, err := r.h.ReadPaneStartCommand(r.ctx, pane)
+		if err != nil {
+			t.Fatalf("ReadPaneStartCommand: %v", err)
+		}
+		if got, _ := transcriptfs.StartFlag(cmd, "--note"); got != spaced {
+			t.Errorf("--note in %q = %q, want %q", cmd, got, spaced)
+		}
+		if got, ok := transcriptfs.StartFlag(cmd, "--session-id"); ok {
+			t.Errorf("an argument's text reads as --session-id %q", got)
 		}
 	})
 

@@ -41,6 +41,7 @@ func subject(t *testing.T) conformance.Subject {
 		},
 		Missing:   func(sessionhost.PaneID) sessionhost.PaneID { return h.MissingPane() },
 		NoProgram: "the fake runs no program to read and print what is typed",
+		Typed:     h.Typed,
 		OwnWindowSize: func(t *testing.T, pane sessionhost.PaneID) string {
 			t.Helper()
 			value, err := h.OwnWindowSize(pane)

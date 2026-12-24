@@ -23,6 +23,8 @@ type Subject struct {
 	Missing func(live sessionhost.PaneID) sessionhost.PaneID
 	// NoProgram says why a pane runs no program that reads and prints, "" if it does.
 	NoProgram string
+	// Typed is what has been typed at a pane, for a host that runs no program to read it.
+	Typed func(pane sessionhost.PaneID) string
 
 	// The rest is for a host with more than one server: a case skips when what it needs is nil.
 
@@ -87,6 +89,17 @@ func Run(t *testing.T, factory Factory) {
 func RunModel(t *testing.T, factory Factory) {
 	// The path is only data to such a host, which ends a pane through Subject.End.
 	runTiers(t, factory, "panebot", modelTiers)
+}
+
+// RunModelPrograms is the Model tiers against a host that runs real programs, with no tmux.
+func RunModelPrograms(t *testing.T, factory Factory) {
+	runTiers(t, factory, buildPaneBot(t), modelTiers)
+}
+
+// PaneBot builds the pane program for a case outside the tiers.
+func PaneBot(t *testing.T) string {
+	t.Helper()
+	return buildPaneBot(t)
 }
 
 func runTiers(t *testing.T, factory Factory, bot string, tiers []tier) {

@@ -6,14 +6,52 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"sync"
 
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
-type Host struct{ version string }
+// Host holds the sessions and their panes in memory and answers connections about them.
+type Host struct {
+	version string
+	spawn   Spawner
 
-// New is a host that answers hello with the Admiral version it runs.
-func New(version string) *Host { return &Host{version: version} }
+	mu       sync.Mutex
+	closed   bool
+	sessions map[string]*session
+	lastPane int // never reused, so a killed pane's id stays missing
+	peers    map[*peer]struct{}
+	// wg counts the connections being served and the programs not yet reaped.
+	wg sync.WaitGroup
+}
+
+// New is a host that answers hello with the Admiral version it runs; it has no way to start a pane.
+func New(version string) *Host {
+	return &Host{version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{}}
+}
+
+// NewPlain is a host whose panes run their programs on plain pipes.
+func NewPlain(version string) *Host {
+	h := New(version)
+	h.spawn = spawnPlain
+	return h
+}
+
+// Close hangs up every connection, ends every pane's program and waits for them.
+func (h *Host) Close() {
+	h.mu.Lock()
+	h.closed = true
+	for p := range h.peers {
+		p.hangUp()
+	}
+	for _, s := range h.sessions {
+		for _, p := range s.panes {
+			p.kill()
+		}
+	}
+	h.mu.Unlock()
+	h.wg.Wait()
+}
 
 type helloReply struct {
 	Op       string `json:"op"`
@@ -30,50 +68,66 @@ type errorReply struct {
 // ServeConn answers one connection until it closes or ctx ends, and closes it.
 func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 	defer conn.Close()
-	defer context.AfterFunc(ctx, func() { _ = conn.Close() })()
-	greeted := false
+	p := newPeer(h, conn)
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	h.peers[p] = struct{}{}
+	h.wg.Add(1)
+	h.mu.Unlock()
+	defer h.wg.Done()
+	defer context.AfterFunc(ctx, p.hangUp)()
+	defer func() {
+		p.hangUp()
+		p.running.Wait()
+		h.mu.Lock()
+		delete(h.peers, p)
+		h.mu.Unlock()
+	}()
+	if !h.greet(conn) {
+		return
+	}
+	p.running.Add(1)
+	go p.write()
 	for {
 		msg, err := pipeproto.ReadMessage(conn)
 		if err != nil {
 			return
 		}
-		var op string
-		_ = json.Unmarshal(msg["op"], &op)
-		var id *uint64
-		// A type error leaves id pointing at 0.
-		if json.Unmarshal(msg["id"], &id) != nil {
-			id = nil
-		}
-		var reply any
-		switch {
-		case !greeted && op != pipeproto.OpHello:
-			_ = send(conn, refusal(id, pipeproto.CodeBadRequest, "say hello first"))
-			return
-		case !greeted:
-			greeted = true
-			reply = helloReply{pipeproto.OpHello, pipeproto.Protocol, h.version, os.Getpid()}
-		case id == nil:
-			reply = refusal(nil, pipeproto.CodeBadRequest, "a request needs a numeric id")
-		case op == "" || op == pipeproto.OpHello:
-			reply = refusal(id, pipeproto.CodeBadRequest, "a request needs an operation, and hello comes once")
-		default:
-			// The name is the peer's and may be nearly a whole frame, so it is not echoed.
-			reply = refusal(id, pipeproto.CodeUnknownOp, "this host does not know the operation")
-		}
-		if send(conn, reply) != nil {
-			return
-		}
+		p.handle(msg)
 	}
+}
+
+// greet answers the hello that must come first; it is written before anything else can be, so it goes straight out.
+func (h *Host) greet(conn net.Conn) bool {
+	msg, err := pipeproto.ReadMessage(conn)
+	if err != nil {
+		return false
+	}
+	op, id := head(msg)
+	var reply any = helloReply{pipeproto.OpHello, pipeproto.Protocol, h.version, os.Getpid()}
+	if op != pipeproto.OpHello {
+		reply = refusal(id, pipeproto.CodeBadRequest, "say hello first")
+	}
+	body, err := json.Marshal(reply)
+	if err != nil || pipeproto.WriteFrame(conn, pipeproto.KindJSON, body) != nil {
+		return false
+	}
+	return op == pipeproto.OpHello
+}
+
+// head reads op and id from the message map; id is nil unless it is a number.
+func head(msg map[string]json.RawMessage) (op string, id *uint64) {
+	_ = json.Unmarshal(msg["op"], &op)
+	// A type error leaves id pointing at 0.
+	if json.Unmarshal(msg["id"], &id) != nil {
+		id = nil
+	}
+	return op, id
 }
 
 func refusal(id *uint64, code, message string) errorReply {
 	return errorReply{ID: id, Error: pipeproto.Error{Code: code, Message: message}}
-}
-
-func send(conn net.Conn, reply any) error {
-	body, err := json.Marshal(reply)
-	if err != nil {
-		return err
-	}
-	return pipeproto.WriteFrame(conn, pipeproto.KindJSON, body)
 }
