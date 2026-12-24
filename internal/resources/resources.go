@@ -5,12 +5,12 @@ package resources
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"slices"
 	"sort"
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -153,7 +153,7 @@ func (s *Set) checkAll(wait bool) {
 
 // run starts the check as a process tree so a timeout kills the children too.
 func (s *Set) run(argv []string) bool {
-	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd := childenv.Command(context.Background(), argv[0], argv[1:]...)
 	tree := childproc.New(cmd)
 	if err := tree.Start(); err != nil {
 		return false

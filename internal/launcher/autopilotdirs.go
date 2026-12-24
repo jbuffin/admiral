@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/pathid"
 )
@@ -16,6 +17,8 @@ import (
 // ArgsContext is the machine and fleet a boat's --add-dir is checked against.
 type ArgsContext struct {
 	Home, AdmiralHome string
+	// GOOS is the host whose paths a permission rule is read with; empty is this host.
+	GOOS string
 	// DockEnv is the boat's own dock env.
 	DockEnv map[string]string
 	// FleetDirs are other harnesses' config directories, from every fleet's docks.
@@ -58,7 +61,7 @@ func ArgsContextFor(admiralHome string, all []config.Fleet, fleet config.Fleet, 
 			if ctx.DockEnv == nil {
 				ctx.DockEnv = map[string]string{}
 			}
-			ctx.DockEnv[v.env] = config.IdentityDir(harness, dock.Env)
+			childenv.Set(ctx.DockEnv, v.env, config.IdentityDir(harness, dock.Env))
 		}
 	}
 	return ctx

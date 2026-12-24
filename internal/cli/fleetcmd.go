@@ -129,7 +129,7 @@ func fleetCheck(args []string, std IO) error {
 				fmt.Fprintf(std.Out, "%s %s ok %s\n", f.Key, h.Name, p)
 			} else {
 				missing++
-				fmt.Fprintf(std.Out, "%s %s missing %s\n", f.Key, h.Name, h.Executable)
+				fmt.Fprintf(std.Out, "%s %s missing %s%s\n", f.Key, h.Name, h.Executable, h.Refusal())
 			}
 		}
 	}

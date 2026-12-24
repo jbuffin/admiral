@@ -189,6 +189,8 @@ export interface Ship {
   handing?: boolean;
   // Why the ship cannot be handed to Commodore, when its own options say so.
   hand_refusal?: string;
+  // Why this Commodore ship's Commodore can't run on its station.
+  commodore_reason?: string;
   // Why the last hand failed on a ship that stayed live, until the next hand starts.
   hand_failed?: string;
   // The skill the ship was launched with; null when none.
@@ -868,6 +870,8 @@ export interface FleetCapabilities {
   judge?: JudgeHarness;
   /** True when a harness in the fleet has proven both restricted-ship capabilities, the guard and the fleet has an advisor. */
   restricted?: boolean;
+  /** Why this station can never run a restricted ship; absent when nothing says it can't. */
+  restricted_reason?: string;
 }
 export type CheckAnswer = HarnessCapabilities & { judge?: JudgeHarness };
 

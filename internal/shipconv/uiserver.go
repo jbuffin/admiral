@@ -4,10 +4,8 @@ package shipconv
 
 import (
 	"context"
-	"os/exec"
-	"runtime"
+	"net/netip"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
@@ -36,10 +34,10 @@ func (s *Service) observe(ctx context.Context, pane, sessionID string, port int,
 	first, most := orDefault(s.uiRetry, time.Second), 15*time.Second
 	wait := first
 	for ctx.Err() == nil {
-		if s.ownsPort(pane, port) {
+		if s.ownsPort(pane, port, netip.AddrPort{}) != proctree.OwnerOther {
 			began := time.Now()
 			// The listener is checked again after connect, before the session id goes out.
-			_ = conversation.ObserveUIServerChecked(ctx, port, sessionID, r, func() bool { return s.ownsPort(pane, port) })
+			_ = conversation.ObserveUIServerChecked(ctx, port, sessionID, r, func(client netip.AddrPort) proctree.Owner { return s.ownsPort(pane, port, client) })
 			if time.Since(began) > 10*time.Second {
 				wait = first
 			}
@@ -107,39 +105,15 @@ func (s *Service) panePID(pane string) (int, bool) {
 	return pid, err == nil
 }
 
-func (s *Service) ownsPort(pane string, port int) bool {
+// ownsPort judges the listener on port, or with a client address the server's end of that connection.
+func (s *Service) ownsPort(pane string, port int, client netip.AddrPort) proctree.Owner {
 	if s.owns != nil {
-		return s.owns(pane, port)
+		return s.owns(pane, port, client)
 	}
-	pid, ok := s.panePID(pane)
-	return ok && listenerBelongsTo(port, pid)
+	return s.paneOwnsPort(pane, port, client)
 }
 
-const probeWait = 5 * time.Second
-
-// listenerBelongsTo is true when every process listening on the port is the pane's process or one of its
-// descendants. A foreign server on a taken port would answer session.resume for a session it does not own,
-// so the observer attaches only to its own. Unknown counts as no.
-func listenerBelongsTo(port, panePID int) bool {
-	if runtime.GOOS == "linux" {
-		return listenerBelongsToProc("/proc", port, panePID)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), probeWait)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "lsof", "-nP", "-iTCP:"+strconv.Itoa(port), "-sTCP:LISTEN", "-t").Output()
-	if err != nil {
-		return false
-	}
-	var pids []int
-	for _, f := range strings.Fields(string(out)) {
-		if n, err := strconv.Atoi(f); err == nil {
-			pids = append(pids, n)
-		}
-	}
-	return proctree.DescendsFrom(pids, panePID, proctree.Parent(ctx))
-}
-
-// listenerBelongsToProc is listenerBelongsTo read from /proc, so a Linux machine needs neither lsof nor ps.
+// listenerBelongsToProc is the Linux check, read from /proc so it needs neither lsof nor ps.
 func listenerBelongsToProc(root string, port, panePID int) bool {
 	return proctree.DescendsFrom(proctree.ListenersOnPort(root, port), panePID, proctree.ParentFromProc(root))
 }

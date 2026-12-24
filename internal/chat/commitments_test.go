@@ -81,6 +81,8 @@ func newPromiseRigWith(t *testing.T, tweak func(*Service)) *promiseRig {
 			return "do T-1", "https://github.com/acme/widget", source == "tracker" && id == "T-1"
 		},
 	}
+	// Claude needs a Git Bash on Windows, and no test may depend on the host's.
+	svc.isFile = func(string) bool { return true }
 	if tweak != nil {
 		tweak(svc)
 	}
@@ -393,6 +395,23 @@ func TestACloneLaunchIsAcceptedAndStoredWithShapeChecksOnly(t *testing.T) {
 	}
 	if got := strings.Count(r.ledger("home"), `"clone":true`); got != 2 {
 		t.Errorf("ledger holds %d clone specs, want 2:\n%s", got, r.ledger("home"))
+	}
+}
+
+func TestAWindowsClaudeLaunchWithoutGitBashIsNotRecorded(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_GIT_BASH_PATH", "")
+	r := newPromiseRigWith(t, func(s *Service) { s.goos, s.isFile = "windows", func(string) bool { return false } })
+	for name, spec := range map[string]string{
+		"a ship":  fmt.Sprintf(`{"harness":"claude","dir":%q,"text":"x","skill":{"kind":"none"},"autopilot":true}`, r.repo),
+		"a clone": cloneSpec(`"text":"https://github.com/acme/widget"`),
+	} {
+		rec := r.do("POST", "/api/chat/commitments", r.body(sailed, "launch", spec), "home")
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "winget install Git.Git") {
+			t.Errorf("%s: POST = %d %s, want a 400 saying how to install Git", name, rec.Code, rec.Body)
+		}
+	}
+	if got := r.ledger("home"); got != "" {
+		t.Errorf("a refused commitment was recorded:\n%s", got)
 	}
 }
 

@@ -66,13 +66,13 @@ func wantShipNoteAtSessionStart(t *testing.T, where string, raw []byte) {
 
 func TestClaudeShipSettingsRunTheShipNoteAtSessionStart(t *testing.T) {
 	t.Parallel()
-	wantShipNoteAtSessionStart(t, "claudeSettings", settingsJSON(t, claudeSettings()))
+	wantShipNoteAtSessionStart(t, "claudeSettings", settingsJSON(t, claudeSettings("darwin", "")))
 }
 
 func TestEveryClaudeShipSettingsFileRunsTheShipNote(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	if err := WriteBundle(home); err != nil {
+	if err := writeBundle("darwin", home); err != nil {
 		t.Fatal(err)
 	}
 	bundled, err := os.ReadFile(ClaudeSettingsPath(home))
@@ -81,7 +81,7 @@ func TestEveryClaudeShipSettingsFileRunsTheShipNote(t *testing.T) {
 	}
 	wantShipNoteAtSessionStart(t, "claude-settings.json", bundled)
 
-	path, err := writeClaudeRuled(home, nil)
+	path, err := writeClaudeRuled("darwin", home, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestEveryClaudeShipSettingsFileRunsTheShipNote(t *testing.T) {
 func TestRestrictedShipSettingsHaveNoShipNote(t *testing.T) {
 	t.Parallel()
 	for _, level := range []standing.Restricted{standing.Investigate, standing.DraftFix} {
-		raw := settingsJSON(t, restrictedSettings(level, nestCheckout, "/home/x/admiral", nestTemp, nil))
+		raw := settingsJSON(t, restrictedSettings("darwin", level, nestCheckout, "/home/x/admiral", nestTemp, nil))
 		if groups, ok := hookEvents(t, raw)["SessionStart"]; ok {
 			t.Errorf("restricted %v SessionStart = %+v; a restricted ship can't reach Admiral, so it gets no note", level, groups)
 		}
@@ -107,7 +107,7 @@ func TestRestrictedShipSettingsHaveNoShipNote(t *testing.T) {
 
 func TestChatCodexAndCopilotBundlesGetNoShipNote(t *testing.T) {
 	t.Parallel()
-	chat := settingsJSON(t, claudeChatSettings())
+	chat := settingsJSON(t, claudeChatSettings("darwin", ""))
 	groups := hookEvents(t, chat)["SessionStart"]
 	if len(groups) != 1 || len(groups[0].Hooks) != 1 || groups[0].Hooks[0].Command != "admiral hook SessionStart" {
 		t.Errorf("chat SessionStart = %+v; want only admiral hook SessionStart", groups)

@@ -5,7 +5,6 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -51,9 +50,6 @@ func TestACrewLaunchRecordsTheDocksFlagsThenTheCallers(t *testing.T) {
 		{"a Codex caller's sandbox", "codex", []string{"--model", "gpt"}, []string{"-s", "read-only"}, "readonly-sandbox"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && slices.ContainsFunc(c.args, func(a string) bool { return strings.Contains(a, "{dir}") }) {
-				t.Skip("Claude permission rules aren't read with Windows paths yet")
-			}
 			r, ops := newPaneRig(t)
 			for i, d := range r.l.Config().Fleets[0].Harnesses {
 				if d.Name == c.harness {
@@ -63,8 +59,12 @@ func TestACrewLaunchRecordsTheDocksFlagsThenTheCallers(t *testing.T) {
 			req := r.boat(c.harness)
 			req.Autopilot = false
 			// The rows that name the boat's folder can only know it here.
+			dir := req.Dir
+			if vol := filepath.VolumeName(dir); vol != "" { // Claude Code matches C:\x as /c/x
+				dir = "/" + strings.ToLower(vol[:1]) + filepath.ToSlash(dir[len(vol):])
+			}
 			for i, a := range c.args {
-				c.args[i] = strings.ReplaceAll(a, "{dir}", req.Dir)
+				c.args[i] = strings.ReplaceAll(a, "{dir}", dir)
 			}
 			req.Args = slices.Clone(c.args)
 			if err := r.l.LaunchCrew(req); err != nil {

@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { setPlatform } from './platform';
-import { OpenInVSCode, OpenInVSCodeNote, useEditors } from './OpenInVSCode';
+import { OpenInVSCode, OpenInVSCodeNote, useEditors, vscodeUrl } from './OpenInVSCode';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -184,4 +184,19 @@ test.each([
   stub(editors(true, false));
   view(ship());
   await screen.findByText(note);
+});
+
+test('a Windows ship opens its worktree, with forward slashes, the drive colon kept and each part encoded', async () => {
+  setPlatform('windows');
+  stub(editors(true, true));
+  view(ship({ dir: 'C:\\Users\\me\\repo', worktree: 'C:\\Users\\me\\.admiral\\worktrees\\c# ship' }));
+  await waitFor(() => expect(control().getAttribute('href')).toBe('vscode://file/C:/Users/me/.admiral/worktrees/c%23%20ship/'));
+});
+
+test('every form of a drive path makes a folder link, and a backslash in a Mac or Linux name stays in the name', () => {
+  expect(vscodeUrl('d:/work/my app')).toBe('vscode://file/d:/work/my%20app/');
+  expect(vscodeUrl('C:\\work\\')).toBe('vscode://file/C:/work/');
+  expect(vscodeUrl('C:\\')).toBe('vscode://file/C:/');
+  expect(vscodeUrl('/work/a\\b')).toBe('vscode://file/work/a%5Cb/');
+  expect(vscodeUrl('C:repo')).toBeNull();
 });

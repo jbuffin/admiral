@@ -16,7 +16,7 @@ func TestBundleRegistersSubagentEvents(t *testing.T) {
 		}
 		return string(raw)
 	}
-	claude, copilot, codex := asJSON(claudeSettings()), asJSON(copilotHooks()), strings.Join(codexFlags(), " ")
+	claude, copilot, codex := asJSON(claudeSettings("darwin", "")), asJSON(copilotHooks()), strings.Join(codexFlags(), " ")
 	for _, c := range []struct{ harness, bundle, event string }{
 		{"claude", claude, "SubagentStart"}, {"claude", claude, "SubagentStop"},
 		{"copilot", copilot, "subagentStart"}, {"copilot", copilot, "subagentStop"},
@@ -36,7 +36,7 @@ func TestBundleRegistersSubagentEvents(t *testing.T) {
 
 func TestBundleRunsTheGuard(t *testing.T) {
 	t.Parallel()
-	raw, _ := json.Marshal(claudeSettings())
+	raw, _ := json.Marshal(claudeSettings("darwin", ""))
 	var settings struct {
 		Hooks map[string][]struct {
 			Matcher string `json:"matcher"`
@@ -103,8 +103,8 @@ func TestBundleSettingsRunTheStatuslineWrapper(t *testing.T) {
 		settings any
 		command  string
 	}{
-		{"ship settings", claudeSettings(), "admiral statusline"},
-		{"chat settings", claudeChatSettings(), "admiral statusline --chat"},
+		{"ship settings", claudeSettings("darwin", ""), "admiral statusline"},
+		{"chat settings", claudeChatSettings("darwin", ""), "admiral statusline --chat"},
 	} {
 		raw, _ := json.Marshal(c.settings)
 		var s struct {
@@ -124,7 +124,7 @@ func TestBundleSettingsRunTheStatuslineWrapper(t *testing.T) {
 
 func TestChatBundleCarriesTheBackstopWindowAndAnAutoPreCompactHook(t *testing.T) {
 	t.Parallel()
-	raw, err := json.Marshal(claudeChatSettings())
+	raw, err := json.Marshal(claudeChatSettings("darwin", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestChatBundleCarriesTheBackstopWindowAndAnAutoPreCompactHook(t *testing.T)
 
 func TestShipBundleHasNeitherTheWindowNorAPreCompactHook(t *testing.T) {
 	t.Parallel()
-	raw, err := json.Marshal(claudeSettings())
+	raw, err := json.Marshal(claudeSettings("darwin", ""))
 	if err != nil {
 		t.Fatal(err)
 	}

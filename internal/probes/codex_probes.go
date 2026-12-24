@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -65,6 +66,9 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	}
 	exe, ok := h.Resolve()
 	if !ok {
+		if runtime.GOOS == "windows" {
+			return Outcome{Detail: capabilities.HarnessFailure(runtime.GOOS, "codex", h.ResolveError())}
+		}
 		return Outcome{Detail: "codex was not found"}
 	}
 	auth := launcher.CodexLoginPath(h)
@@ -107,6 +111,9 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	runErr := childproc.New(cmd).Run()
 	if ctx.Err() != nil {
 		return Outcome{Detail: "codex did not finish before the probe's time limit"}
+	}
+	if runtime.GOOS == "windows" && cmd.Process == nil {
+		return Outcome{Detail: capabilities.HarnessFailure(runtime.GOOS, "codex", runErr)}
 	}
 	run := codexRun{events: readCodexEvents(stdout.Bytes()), home: home, runErr: runErr}
 	if runErr != nil {

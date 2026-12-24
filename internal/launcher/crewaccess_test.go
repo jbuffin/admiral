@@ -4,7 +4,6 @@ package launcher
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 )
 
@@ -31,7 +30,6 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		dock, args    []string
 		dockHome      string // the HOME the dock sets, if any
 		want          string
-		path          bool // the answer depends on matching a path, which needs Unix paths
 	}{
 		{name: "-s read-only", harness: "codex", args: f("-s", "read-only"), want: ro},
 		{name: "--sandbox read-only", harness: "codex", args: f("--sandbox", "read-only"), want: ro},
@@ -81,8 +79,8 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "deny only after --", harness: "copilot", args: f("--available-tools", "view", "--", "--deny-tool=write"), want: writer},
 
 		{name: "Edit", harness: "claude", args: f("--disallowedTools", "Edit"), want: tools},
-		{name: "Edit under a path", harness: "claude", args: f("--disallowedTools", "Edit(/w/**)"), want: writer, path: true},
-		{name: "Commodore's shape", harness: "claude", args: f("--disallowedTools", "Edit(//Users/me/w/**)", "NotebookEdit(//Users/me/w/**)"), want: tools, path: true},
+		{name: "Edit under a path", harness: "claude", args: f("--disallowedTools", "Edit(/w/**)"), want: writer},
+		{name: "Commodore's shape", harness: "claude", args: f("--disallowedTools", "Edit(//Users/me/w/**)", "NotebookEdit(//Users/me/w/**)"), want: tools},
 		{name: "Edit as a later value", harness: "claude", args: f("--disallowedTools", "NotebookEdit", "Edit"), want: tools},
 		{name: "kebab spelling", harness: "claude", args: f("--disallowed-tools", "Edit"), want: tools},
 		{name: "= form", harness: "claude", args: f("--disallowedTools=Edit"), want: tools},
@@ -103,18 +101,18 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "copilot's tool list stops at the caller's args", harness: "copilot", dock: f("--deny-tool=write", "--available-tools", "view"), args: f("edit"), want: tools},
 		{name: "copilot's deny list stops at the caller's args", harness: "copilot", dock: f("--available-tools=view", "--deny-tool", "shell"), args: f("write"), want: writer},
 
-		{name: "Edit on the boat's folder", harness: "claude", args: deny("//Users/me/w/**"), want: tools, path: true},
-		{name: "Edit above the folder", harness: "claude", args: deny("//Users/me/**"), want: tools, path: true},
-		{name: "Edit on the filesystem root", harness: "claude", args: deny("//**"), want: tools, path: true},
-		{name: "Edit on a subfolder", harness: "claude", args: deny("//Users/me/w/secrets/**"), want: writer, path: true},
-		{name: "Edit under the project root", harness: "claude", args: deny("/repo/secrets/**"), want: writer, path: true},
-		{name: "Edit elsewhere", harness: "claude", args: deny("//other/place/**"), want: writer, path: true},
-		{name: "Edit on a folder sharing a prefix", harness: "claude", args: deny("//Users/me/wx/**"), want: writer, path: true},
-		{name: "Edit **", harness: "claude", args: deny("**"), want: tools, path: true},
-		{name: "Edit ./**", harness: "claude", args: deny("./**"), want: tools, path: true},
-		{name: "Edit /**", harness: "claude", args: deny("/**"), want: tools, path: true},
-		{name: "Edit ~/** above the folder", harness: "claude", args: deny("~/**"), want: tools, path: true},
-		{name: "Edit ~/w/**", harness: "claude", args: deny("~/w/**"), want: tools, path: true},
+		{name: "Edit on the boat's folder", harness: "claude", args: deny("//Users/me/w/**"), want: tools},
+		{name: "Edit above the folder", harness: "claude", args: deny("//Users/me/**"), want: tools},
+		{name: "Edit on the filesystem root", harness: "claude", args: deny("//**"), want: tools},
+		{name: "Edit on a subfolder", harness: "claude", args: deny("//Users/me/w/secrets/**"), want: writer},
+		{name: "Edit under the project root", harness: "claude", args: deny("/repo/secrets/**"), want: writer},
+		{name: "Edit elsewhere", harness: "claude", args: deny("//other/place/**"), want: writer},
+		{name: "Edit on a folder sharing a prefix", harness: "claude", args: deny("//Users/me/wx/**"), want: writer},
+		{name: "Edit **", harness: "claude", args: deny("**"), want: tools},
+		{name: "Edit ./**", harness: "claude", args: deny("./**"), want: tools},
+		{name: "Edit /**", harness: "claude", args: deny("/**"), want: tools},
+		{name: "Edit ~/** above the folder", harness: "claude", args: deny("~/**"), want: tools},
+		{name: "Edit ~/w/**", harness: "claude", args: deny("~/w/**"), want: tools},
 		{name: "~ follows the dock's HOME", harness: "claude", args: deny("~/w/**"), dockHome: "/other", want: writer},
 		{name: "~ with a relative HOME", harness: "claude", args: deny("~/**"), dockHome: "rel", want: writer},
 		{name: "another user's ~", harness: "claude", args: deny("~me/**"), want: writer},
@@ -128,19 +126,16 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 		{name: "a doubled slash inside the path", harness: "claude", args: deny("//Users//me/**"), want: writer},
 		{name: "the folder without /**", harness: "claude", args: deny("//Users/me/w"), want: writer},
 		{name: "a trailing slash", harness: "claude", args: deny("//Users/me/w/**/"), want: writer},
-		{name: "a narrow rule beside a covering one", harness: "claude", args: deny("//other/**", "//Users/me/w/**"), want: tools, path: true},
+		{name: "a narrow rule beside a covering one", harness: "claude", args: deny("//other/**", "//Users/me/w/**"), want: tools},
 		{name: "a carve-out from a relative rule", harness: "claude", args: deny("**", "!src/**"), want: writer},
 		{name: "a carve-out beside a bare Edit", harness: "claude", args: f("--disallowedTools", "Edit", "Edit(!src/**)"), want: tools},
 
 		{name: "a harness Admiral has no rule for", harness: "opencode", args: f("-s", "read-only"), want: unknown},
 	} {
 		t.Run(c.harness+" "+c.name, func(t *testing.T) {
-			if runtime.GOOS == "windows" && c.path {
-				t.Skip("Claude permission rules aren't read with Windows paths yet")
-			}
 			t.Parallel()
 			home := t.TempDir()
-			ctx := ArgsContext{Home: "/Users/me", AdmiralHome: filepath.Join(home, ".admiral"), DockEnv: map[string]string{"CODEX_HOME": home}}
+			ctx := ArgsContext{Home: "/Users/me", AdmiralHome: filepath.Join(home, ".admiral"), GOOS: "darwin", DockEnv: map[string]string{"CODEX_HOME": home}}
 			if c.dockHome != "" {
 				ctx.DockEnv["HOME"] = c.dockHome
 			}
@@ -157,5 +152,33 @@ func TestCrewAccessIsReadFromTheBoatsLaunchFlags(t *testing.T) {
 				t.Errorf("redacted to dock %q, args %q: %q, want %q", dock, args, got, c.want)
 			}
 		})
+	}
+}
+
+// Claude Code matches a Windows path as /c/Users/me, so that is how a rule has to name it.
+func TestCrewAccessReadsClaudesRulesOnWindowsPaths(t *testing.T) {
+	t.Parallel()
+	const folder = `C:\Users\me\w`
+	for pattern, want := range map[string]string{
+		"//c/Users/me/w/**":         "readonly-tools",
+		"//c/Users/me/**":           "readonly-tools",
+		"//c/**":                    "readonly-tools",
+		"//**":                      "readonly-tools",
+		"~/w/**":                    "readonly-tools",
+		"~/**":                      "readonly-tools",
+		"**":                        "readonly-tools",
+		"./**":                      "readonly-tools",
+		"/**":                       "readonly-tools",
+		"//d/**":                    "writer",
+		"//c/Users/me/wx/**":        "writer",
+		"//c/Users/me/w/secrets/**": "writer",
+		"//Users/me/w/**":           "writer",
+		"~/other/**":                "writer",
+	} {
+		ctx := ArgsContext{Home: `C:\Users\me`, AdmiralHome: `C:\Users\me\.admiral`, GOOS: "windows"}
+		args := []string{"--disallowedTools", "Edit(" + pattern + ")"}
+		if got := CrewAccess(ctx, "claude", folder, nil, args); got != want {
+			t.Errorf("Edit(%s): access = %q, want %s", pattern, got, want)
+		}
 	}
 }

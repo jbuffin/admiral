@@ -101,7 +101,7 @@ func (g *githubConn) answeredAt(panel string) time.Time {
 type githubConn struct {
 	openArgs
 	fleet string
-	env   []string
+	env   func() []string
 
 	gone   chan struct{}
 	ctx    context.Context
@@ -139,9 +139,9 @@ func openGitHub(a openArgs) *githubConn {
 	g := &githubConn{openArgs: a, fleet: a.def.Fleet, gone: make(chan struct{}), ctx: ctx, cancel: cancel,
 		wake: make(chan struct{}, 1), views: map[string]ghView{}, kinds: map[string]*kindPoll{}}
 	if f, ok := a.cfg().Fleet(a.def.Fleet); ok {
-		g.env = f.Environ()
+		g.env = f.Environ
 	} else {
-		g.env = config.Fleet{}.Environ()
+		g.env = config.Fleet{}.Environ
 	}
 	if a.conn != nil {
 		g.conn = *a.conn
@@ -278,7 +278,8 @@ func (g *githubConn) initialize(params any) (json.RawMessage, error) {
 		g.viewer = "" // the stack route must not check authorship against the old account's login
 	}
 	g.settings = s
-	g.client = github.NewClient(s.Host, s.Account, s.HotLabels, g.env)
+	g.client = github.NewClient(s.Host, s.Account, s.HotLabels, nil)
+	g.client.Fresh = g.env
 	for _, v := range s.SearchViews() {
 		g.views[v.ID] = ghView{orders: []map[string]any{}}
 	}

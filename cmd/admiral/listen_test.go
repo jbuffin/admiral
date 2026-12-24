@@ -37,8 +37,10 @@ func TestListenDefaultFollowsTailscaleMode(t *testing.T) {
 		{"mode on, --listen on another port", "127.0.0.1:7499", on, false, "127.0.0.1:7499"},
 		{"mode off, --listen loopback", "127.0.0.1:7499", off, false, "127.0.0.1:7499"},
 	} {
-		if got := listenAddr(c.explicit, c.cfg, c.unreadable); got != c.want {
-			t.Errorf("%s: listen = %q, want %q", c.name, got, c.want)
+		for _, goos := range []string{"darwin", "linux"} {
+			if got := listenAddr(goos, c.explicit, c.cfg, c.unreadable); got != c.want {
+				t.Errorf("%s on %s: listen = %q, want %q", c.name, goos, got, c.want)
+			}
 		}
 	}
 }
@@ -55,7 +57,7 @@ func TestFirstStartAfterSetupBindsLoopback(t *testing.T) {
 		body := `{"version":1,"fleets":{"w":{"name":"W","claude":{}}},"remote":{"tailscale":true}}`
 		return true, os.WriteFile(filepath.Join(dir, config.FileName), []byte(body), 0o600)
 	}
-	got, err := resolveListen(cfg, "", offer)
+	got, err := resolveListen("darwin", cfg, "", offer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +73,7 @@ func TestListenPortFromEnvIgnoresABadValue(t *testing.T) {
 	}
 	for env, want := range map[string]string{"7499": "0.0.0.0:7499", "abc": "0.0.0.0:7420", "0": "0.0.0.0:7420", "70000": "0.0.0.0:7420"} {
 		t.Setenv("ADMIRAL_PORT", env)
-		if got := listenAddr("", cfg, false); got != want {
+		if got := listenAddr("darwin", "", cfg, false); got != want {
 			t.Errorf("ADMIRAL_PORT=%q: listen = %q, want %q", env, got, want)
 		}
 	}

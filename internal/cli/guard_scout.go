@@ -223,8 +223,9 @@ var gitProgramEnv = []string{"PAGER", "EDITOR", "VISUAL", "LESSOPEN", "LESS"}
 var gitConfigEnv = []string{"HOME", "XDG_CONFIG_HOME"}
 
 func (st *scoutState) assigned(name string) {
-	st.gitEnv = st.gitEnv || strings.HasPrefix(name, "GIT_") && !slices.Contains(gitSafeEnv, name) || slices.Contains(gitConfigEnv, name) || slices.Contains(gitProgramEnv, name)
 	st.renamed = st.renamed || slices.Contains(aliasTables, name)
+	name = varName(hostGOOS, name)
+	st.gitEnv = st.gitEnv || strings.HasPrefix(name, "GIT_") && !slices.Contains(gitSafeEnv, name) || slices.Contains(gitConfigEnv, name) || slices.Contains(gitProgramEnv, name)
 	st.shellEnv = st.shellEnv || slices.Contains(startupNames, name)
 }
 
@@ -363,8 +364,8 @@ func (c scoutCheck) words(words []string, redirs []*syntax.Redirect, depth int, 
 		if hasPlaceholder(words[0]) {
 			return ruleScoutWrite // a command held in a variable
 		}
-		w, args := strings.TrimPrefix(filepath.Base(words[0]), "="), words[1:]
-		if slices.Contains(scoutRunners, w) {
+		w, args := strings.TrimPrefix(programName(hostGOOS, words[0]), "="), words[1:]
+		if slices.Contains(scoutRunners, w) || otherShell(hostGOOS, w) {
 			return ruleScoutRunner
 		}
 		if readings, ok := wrapperReadings(w, args); !ok {
@@ -843,7 +844,9 @@ func (c scoutCheck) scriptFile(name string, depth int) string {
 	if !ok {
 		return ruleScoutWrite
 	}
-	if !filepath.IsAbs(name) {
+	// readFile resolves ~/ and refuses a rooted path on Windows; joined onto cwd, either would name another file.
+	asWritten := unmappable(hostGOOS, name) || hostGOOS == "windows" && strings.HasPrefix(name, "~/")
+	if !asWritten && !filepath.IsAbs(name) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return ruleScoutWrite
 		}

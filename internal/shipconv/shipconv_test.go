@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,11 +18,17 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/proctree"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
 const sid = "0f8fad5b-d9cb-469f-a165-70867728950e"
+
+// ownedBy is an ownership check that always says the same.
+func ownedBy(o proctree.Owner) func(string, int, netip.AddrPort) proctree.Owner {
+	return func(string, int, netip.AddrPort) proctree.Owner { return o }
+}
 
 type itemJSON struct {
 	ID   string `json:"id"`
@@ -98,7 +105,7 @@ func newFixture(t *testing.T) *fixture {
 	f.dir, f.threads = codexShipState(t)
 	f.svc = &Service{
 		home: func(_, harness string) (string, bool) { return f.homeOf(harness), true },
-		owns: func(string, int) bool { return true }, // the fakes listen in this process, not under a pane
+		owns: ownedBy(proctree.OwnerPane), // the fakes listen in this process, not under a pane
 		ship: func(session string) (ships.Ship, bool) {
 			f.mu.Lock()
 			defer f.mu.Unlock()

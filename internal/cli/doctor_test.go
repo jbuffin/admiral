@@ -16,6 +16,7 @@ import (
 )
 
 func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
+	tempHome(t)
 	for _, c := range []struct {
 		name, goos string
 		onPath     []string
@@ -43,6 +44,11 @@ func TestDoctorWarnsWithoutBwrapOnLinuxAndStillSucceeds(t *testing.T) {
 	}
 }
 
+func tempHome(t *testing.T) {
+	t.Helper()
+	t.Setenv("ADMIRAL_HOME", t.TempDir())
+}
+
 // failingBox is a bwrap whose nested user namespace is denied by AppArmor's unpriv_bwrap, as on Ubuntu 24.04.
 func failingBox(_ context.Context, _ string, args ...string) (string, error) {
 	joined := strings.Join(args, " ")
@@ -56,6 +62,7 @@ func failingBox(_ context.Context, _ string, args ...string) (string, error) {
 }
 
 func TestDoctorWarnsWhenClaudesSandboxCannotStartAndStillSucceeds(t *testing.T) {
+	tempHome(t)
 	pg, pl, pr := hostGOOS, doctorLookPath, hostRun
 	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun = pg, pl, pr })
 	hostGOOS = "linux"
@@ -80,6 +87,7 @@ func TestDoctorWarnsWhenClaudesSandboxCannotStartAndStillSucceeds(t *testing.T) 
 }
 
 func TestDoctorGivesNoAppArmorFixWhenBwrapFailsForAnotherReason(t *testing.T) {
+	tempHome(t)
 	pg, pl, pr, pf := hostGOOS, doctorLookPath, hostRun, hostReadFile
 	t.Cleanup(func() { hostGOOS, doctorLookPath, hostRun, hostReadFile = pg, pl, pr, pf })
 	hostGOOS = "linux"
@@ -104,6 +112,7 @@ func TestDoctorGivesNoAppArmorFixWhenBwrapFailsForAnotherReason(t *testing.T) {
 }
 
 func TestDoctorWarnsWhenCopilotIsASnap(t *testing.T) {
+	tempHome(t)
 	if runtime.GOOS == "windows" {
 		t.Skip("snaps exist only on Linux")
 	}

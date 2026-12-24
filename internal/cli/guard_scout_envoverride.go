@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -20,7 +19,7 @@ const (
 // The variables a crew launch and the ship's tmux reach depend on: a scout's shell must not drop or change them.
 var scoutModeVars = []string{launcher.ScoutEnv, "ADMIRAL_AUTOPILOT", "ADMIRAL_SHIP", "TMUX", "TMUX_PANE", "TMUX_TMPDIR", sessionhost.SocketEnv, sessionhost.PaneEnv, sessionhost.SessionHostEnv}
 
-func isModeVar(name string) bool { return slices.Contains(scoutModeVars, name) }
+func isModeVar(name string) bool { return slices.Contains(scoutModeVars, varName(hostGOOS, name)) }
 
 // namesModeVar is true for a mode variable, and for a word the guard cannot read (an expansion could be one).
 func namesModeVar(w string) bool { return isModeVar(w) || hasPlaceholder(w) }
@@ -122,7 +121,7 @@ func arithNamesModeVar(e syntax.ArithmExpr) bool {
 func envOverrideInWords(words []string, depth int) string {
 	for i, w := range words {
 		rest := words[i+1:]
-		switch name := filepath.Base(w); {
+		switch name := programName(hostGOOS, w); {
 		case name == "unset", name == "read", name == "mapfile", name == "readarray", name == "getopts":
 			if slices.ContainsFunc(rest, namesModeVar) {
 				return ruleScoutEnvOverride
@@ -151,7 +150,7 @@ func envOverrideInWords(words []string, depth int) string {
 			if r := scoutEnvOverrideRule(strings.Join(rest, " "), depth+1); r != "" {
 				return r
 			}
-		case name == "admiral":
+		case isAdmiral(name):
 			if crewWithShip(rest) {
 				return ruleScoutCrewShip
 			}

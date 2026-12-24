@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
@@ -64,12 +65,11 @@ func CopilotToolArgs(server string, tools ...string) []string {
 // CopilotEnvKept reports whether a variable of the engineer's environment or dock may reach a Copilot run in a home of
 // its own: another login, provider, skill dir or config would otherwise ride in with it.
 func CopilotEnvKept(name string) bool {
-	switch name {
-	case "GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST":
+	if childenv.Listed([]string{"GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"}, name) {
 		return false
 	}
 	// OTEL_* would point the run's telemetry, which carries prompts, at another collector.
-	return !strings.HasPrefix(name, "COPILOT_") && !strings.HasPrefix(name, "OTEL_")
+	return !childenv.HasPrefix(name, "COPILOT_") && !childenv.HasPrefix(name, "OTEL_")
 }
 
 // copilotStaleFiles are what Copilot loads from a trusted working directory: MCP configs, hooks, agents, skills and

@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -193,6 +194,9 @@ func Attach(args []string, std IO) error {
 	name := strings.Join(args, " ")
 	if err := refuse(name); err != nil {
 		return err
+	}
+	if computer.GOOS() == "windows" {
+		return errors.New("admiral attach has no Windows form yet: ships there run in Admiral's own host, not tmux. Open the ship in the dashboard")
 	}
 	dir, err := admiralHome()
 	if err != nil {

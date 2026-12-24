@@ -18,7 +18,7 @@ func (r *ServerReader) Asked() []AnswerHandle {
 	defer r.mu.Unlock()
 	var out []AnswerHandle
 	for _, id := range r.asked {
-		if h, ok := r.handles[id]; ok {
+		if h, ok := r.handle(id); ok {
 			out = append(out, h)
 		}
 	}
