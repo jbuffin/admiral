@@ -224,9 +224,9 @@ func (rig *offlineRig) run(edit ...func(*relay.Relay)) {
 		r.SelfName = func() string { return "MacBook" }
 		inner := r.Changed
 		r.Changed = func() {
-			s := snapshot{r.Offline(), held(t, r)}
+			// Read under the lock, as start's recorder does.
 			rig.snapMu.Lock()
-			rig.snaps = append(rig.snaps, s)
+			rig.snaps = append(rig.snaps, snapshot{r.Offline(), held(t, r)})
 			rig.snapMu.Unlock()
 			inner()
 		}
