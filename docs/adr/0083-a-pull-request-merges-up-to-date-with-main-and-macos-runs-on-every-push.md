@@ -11,7 +11,7 @@ A `pull_request` run tests the pull request merged with `main` as it was when th
 
 It had happened before: on 2026-12-21 [#1598](https://github.com/jbuffin/admiral/pull/1598) passed with `docs/agents/testing/fakes.md` just under its size limit, one commit behind `main`, and landed over it as `d8ba3334a` ([CI](https://github.com/jbuffin/admiral/actions/runs/50853943893)). In all three, the tree that failed on `main` is the one an updated branch would have checked.
 
-[ADR 0081](0081-the-macos-checks-start-from-a-label.md) had moved the macOS checks from every push to a label added just before the merge. That made the gate depend on a step someone must remember, and the `run-macos` label was never created, so its documented commands failed. It did not cause the two breaks: `ubuntu`, `windows` and `linux-e2e`, which failed on `main`, run on every push.
+[ADR 0081](0081-the-macos-checks-start-from-a-label.md) had moved the macOS checks from every push to a label added just before the merge. That made the gate depend on a step someone must remember, and the `run-macos` label did not exist in the repository when this was decided, so its documented commands failed. It did not cause the two breaks: `ubuntu`, `windows` and `linux-e2e`, which failed on `main`, run on every push.
 
 The engineer requires a gate with no label to add and no step to remember.
 
