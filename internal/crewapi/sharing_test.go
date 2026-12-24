@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -575,9 +574,6 @@ func TestCheckPublishRefusesEachHiddenRuneAndNamesTheCodePointAndLine(t *testing
 }
 
 func TestCheckPublishRefusesEveryFormOfAMacPath(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("publish checks don't match every Windows spelling of a path yet")
-	}
 	t.Parallel()
 	p := crewapi.PublishPaths{AdmiralHome: "/Users/ann/admiral-home", Home: "/Users/ann", CloneRoot: "/Volumes/code/clones", SearchRoots: []string{"/Volumes/work/repos"}}
 	for _, line := range []string{

@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -225,14 +225,11 @@ func withoutLabels(t *testing.T, it map[string]any) map[string]any {
 }
 
 func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("saving over a file a reader has open fails on Windows")
-	}
 	r := newCrewRig(t)
 	r.fillScope("bosun", "", fullScope(30))
 	was, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "one more than thirty"))
 	before := snap(t, itemFile(r.home, id))
-	reader, err := os.Open(itemFile(r.home, id))
+	reader, err := savefile.Open(itemFile(r.home, id))
 	if err != nil {
 		t.Fatal(err)
 	}
