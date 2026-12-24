@@ -95,6 +95,10 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	if !ok {
 		return nil, Outcome{Detail: "claude was not found"}, false
 	}
+	bash, err := gitBashEnv(h)
+	if err != nil {
+		return nil, Outcome{Detail: err.Error()}, false
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, Outcome{Detail: "could not find the admiral binary: " + err.Error()}, false
@@ -120,6 +124,12 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	}
 	if err := os.Mkdir(r.home, 0o700); err != nil {
 		return fail("could not make a temporary directory", err)
+	}
+	// Windows hooks name Admiral by its path under the home the profile is written for.
+	if hostGOOS == "windows" {
+		if err := launcher.LinkBinary(r.home, self); err != nil {
+			return fail("could not link the admiral binary", err)
+		}
 	}
 	if r.tempLink, err = launcher.MakeRestrictedTemp(r.home, "probe"); err != nil {
 		return fail("could not make the ship's temp dir", err)
@@ -148,7 +158,7 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	defer cancel()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	cmd.Dir = r.clone
-	r.env = restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone)
+	r.env = append(restrictedEnv(h.Environ(), filepath.Join(bundle, "bin"), r.tempLink, r.clone), bash...)
 	if sandboxGOOS == "linux" {
 		if r.gitGuard, err = launcher.InstallGitGuard(r.home); err != nil {
 			return fail("could not install the git guard", err)

@@ -121,6 +121,10 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if err != nil {
 		return err
 	}
+	bash, err := dock.GitBash(l.hostOS(), l.isFile)
+	if err != nil {
+		return err
+	}
 	flags := l.ruledFlags(fleet, req.Harness, shipDir)
 	if err := RefuseHookArgs(req.Harness, req.Args); err != nil {
 		return err
@@ -167,7 +171,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		}
 	}
 	// Read from the boat's own flags, never Admiral's, and before Codex is wrapped.
-	access := CrewAccess(ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness), req.Harness, dir, dock.Args, req.Args)
+	actx := ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness)
+	actx.GOOS = l.hostOS()
+	access := CrewAccess(actx, req.Harness, dir, dock.Args, req.Args)
 	// Redacted apart, as Admiral's flags keep a dock's last flag from taking the caller's args.
 	launchArgs := boatFlags(RedactLaunchArgs(req.Harness, dock.Args), RedactLaunchArgs(req.Harness, req.Args))
 	if !sessionhost.LaunchArgsFit(launchArgs) {
@@ -235,6 +241,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if sessionScout != "" {
 		// Passed with -e so a `tmux set-environment -u` on the session cannot strip them.
 		env[ScoutEnv], env["ADMIRAL_AUTOPILOT"], env["ADMIRAL_LOW_STAKES"] = scoutDir, "1", "advisor"
+	}
+	if bash != "" {
+		env[config.GitBashEnv] = bash
 	}
 	// StartPane takes the spawning client's PATH from the env, so the boat's hooks find what a ship's do first.
 	env["PATH"] = l.shipEnv(dock)["PATH"]

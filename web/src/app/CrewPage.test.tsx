@@ -27,14 +27,14 @@ interface Call {
 }
 
 // A fake crew API: GET serves `state`, every other request is recorded and answered by `reply`.
-function server(state: { members: unknown[]; unclaimed?: unknown[] }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
+function server(state: { members: unknown[]; unclaimed?: unknown[]; commodore_reason?: string }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       const c: Call = { method, path, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined };
-      if (method === 'GET' && path.startsWith('/api/v1/fleets/zulu/crew')) return new Response(JSON.stringify({ harness: 'claude', members: state.members, unclaimed: state.unclaimed ?? [] }));
+      if (method === 'GET' && path.startsWith('/api/v1/fleets/zulu/crew')) return new Response(JSON.stringify({ harness: 'claude', members: state.members, unclaimed: state.unclaimed ?? [], commodore_reason: state.commodore_reason }));
       if (method === 'GET') return new Response(JSON.stringify({ skills: [] }));
       calls.push(c);
       return reply(c) ?? new Response('{}');
@@ -301,6 +301,20 @@ test('a new list for the open editor updates the options and keeps what was type
   expect((screen.getByLabelText(/pick me when/i) as HTMLInputElement).value).toBe('Pick for grammar work.');
 });
 
+test('Add crew drafts with the harness the page shows', async () => {
+  const calls = server({ members: [member('ada', 'Pick for parser work.')] });
+  history.pushState({}, '', '/app/crew');
+  loc.value = { ...loc.value, path: '/app/crew', search: '' };
+  page(null, false, twoDocks);
+  fireEvent.change(await screen.findByDisplayValue('claude'), { target: { value: 'codex' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Add crew' }));
+  const panel = await screen.findByRole('region', { name: 'Add crew' });
+  fireEvent.input(within(panel).getByRole('textbox', { name: 'Describe the member' }), { target: { value: 'A quartermaster.' } });
+  await whenIdle(within(panel).getByRole('button', { name: 'Draft' }));
+  fireEvent.click(within(panel).getByRole('button', { name: 'Draft' }));
+  await waitFor(() => expect(calls.map((c) => c.path)).toContain('/api/v1/fleets/zulu/crew/draft?harness=codex'));
+});
+
 test('Add crew drafts from a description into a form and writes nothing until Save; Discard returns to the description, still filled', async () => {
   const draft = { name: 'quartermaster', role: 'scribe', skills: ['tdd'], 'pick-me-when': 'Pick for stocking the galley.', instructions: 'Keep the ship stocked.' };
   const calls = server({ members: [member('ada', 'Pick for parser work.')] }, (c) => (c.path.endsWith('/draft') ? new Response(JSON.stringify({ draft, problems: [] })) : undefined));
@@ -520,4 +534,19 @@ test("Consolidate crew notes shows the server's refusal and stays on the page", 
   await consolidate(() => new Response(JSON.stringify({ error: 'no such fleet' }), { status: 404 }));
   expect((await screen.findByRole('alert')).textContent).toBe('no such fleet');
   expect(loc.value.path).toBe('/app/crew');
+});
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Add crew is disabled with the reason where Commodore can't run, and a link to it opens no form", async () => {
+  server({ members: [member('ada', 'Pick for parser work.')], commodore_reason: NO_WINDOWS });
+  loc.value = { ...loc.value, path: '/app/crew', search: '?add=1' };
+  page();
+  await screen.findByRole('region', { name: /^Fleet\b/ });
+
+  const button = screen.getByRole('button', { name: 'Add crew' });
+  expect(button.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(button);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(screen.queryByRole('region', { name: 'Add crew' })).toBeNull();
 });

@@ -13,6 +13,13 @@ func SetCopilotGOOS(goos string) (restore func()) {
 	return func() { copilotGOOS = prev }
 }
 
+// SetHostGOOS makes the Claude probes launch as on another platform, and returns the undo.
+func SetHostGOOS(goos string) (restore func()) {
+	prev := hostGOOS
+	hostGOOS = goos
+	return func() { hostGOOS = prev }
+}
+
 // SetSandboxHost makes the sandbox checks see another platform and a PATH holding only the named tools, and returns the undo.
 func SetSandboxHost(goos string, onPath ...string) (restore func()) {
 	pg, pl := sandboxGOOS, sandboxLookPath

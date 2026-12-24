@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Conversation } from './conversation';
 import { Composer, InterruptButton, MessageField, useComposer, type Target } from './Composer';
+import { boxState } from './messageBox';
 import { loadStations } from './stations';
 import { ALL_IDS, jsonOf, putMergeToken, refused, riskEntry } from './riskFixtures';
 import { STUDIO, stubStations } from './testStations';
@@ -414,4 +415,17 @@ test('a wake answered risk_unaccepted opens the Accept sheet, and Accept records
   expect(posts[2].body).toEqual({ text: 'Carry on' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   off();
+});
+
+test("a moored ship whose Commodore can't run takes no message to wake it, and says why", () => {
+  const why = "This Commodore doesn't run on Windows yet";
+  const moored: Target = { ...ship, wake: true, state: boxState({ status: 'moored', exit_code: null, exit_signal: '', commodore_reason: why }) };
+  function Waker() {
+    const box = useComposer(moored, conv);
+    return <Composer target={moored} box={box} />;
+  }
+  render(<Waker />);
+
+  expect((screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement).disabled).toBe(true);
+  expect(screen.getByText(why)).toBeTruthy();
 });

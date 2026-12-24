@@ -5,6 +5,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -294,6 +295,10 @@ func firstWord(s string) string {
 func codexRule(rec permlog.Record, at place) ([]drawn, string) {
 	if rec.Call.Kind != "shell" {
 		return nil, "Codex rules cover commands only"
+	}
+	// PowerShell ends a string at a curly quote too, so a command could hide behind one from splitWords.
+	if runtime.GOOS == "windows" && strings.ContainsAny(rec.Call.Command, "‘’‚‛“”„") {
+		return nil, "it holds a curly quote, which PowerShell reads as a quote"
 	}
 	words, ok := splitWords(rec.Call.Command)
 	if ok && len(words) == 3 && slices.Contains([]string{"bash", "sh", "zsh"}, path.Base(words[0])) &&

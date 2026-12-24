@@ -236,6 +236,10 @@ func (s *Service) serveDraft(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if c.commodoreReason != "" {
+		writeError(w, http.StatusConflict, c.commodoreReason)
+		return
+	}
 	var req struct {
 		Description string `json:"description"`
 	}

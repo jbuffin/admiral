@@ -3,7 +3,6 @@ package launcher
 import (
 	"context"
 	"path/filepath"
-	"runtime"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/childenv"
@@ -56,17 +55,19 @@ func TestAutopilotProtectsADocksFolderWhateverItsSpellingOnWindows(t *testing.T)
 }
 
 func TestACrewBoatsAccessExpandsTheDocksHomeWhateverItsSpellingOnWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("Claude permission rules aren't read with Windows paths yet")
+	for _, c := range []struct {
+		goos, name, home, dir, want string
+	}{
+		{"windows", "UserProfile", `C:\Users\dock`, `C:\Users\dock\work`, "readonly-tools"},
+		{"linux", "home", "/home/dock", "/home/dock/work", "writer"},
+	} {
+		t.Run(c.goos, func(t *testing.T) {
+			ctx := ArgsContext{GOOS: c.goos, Home: t.TempDir(), DockEnv: map[string]string{c.name: c.home}}
+			if got := CrewAccess(ctx, "claude", c.dir, nil, []string{"--disallowedTools", "Edit(~/work/**)"}); got != c.want {
+				t.Errorf("CrewAccess = %q, want %q", got, c.want)
+			}
+		})
 	}
-	home := t.TempDir()
-	onEachSystem(t, func(t *testing.T, fold bool) {
-		ctx := ArgsContext{Home: t.TempDir(), DockEnv: map[string]string{"home": home}}
-		got := CrewAccess(ctx, "claude", filepath.Join(home, "work"), nil, []string{"--disallowedTools", "Edit(~/work/**)"})
-		if (got == "readonly-tools") != fold {
-			t.Errorf("CrewAccess = %q", got)
-		}
-	})
 }
 
 type sessionEnv struct {
