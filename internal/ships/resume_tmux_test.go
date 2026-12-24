@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -480,7 +479,11 @@ func TestAResumeThatEndsBeforeItsConversationStartsIsLostAgain(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+				harness, err := os.FindProcess(pid)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := harness.Kill(); err != nil {
 					t.Fatal(err)
 				}
 			} else if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte(strconv.Itoa(status)), 0o600); err != nil {
