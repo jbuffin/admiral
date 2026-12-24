@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as api from './api';
 import { setPlatform } from './platform';
 import { RemoteAccess } from './RemoteAccessPage';
@@ -9,6 +9,8 @@ vi.mock('./api', async (orig) => ({
   fetchDevices: vi.fn(),
   fetchRemote: vi.fn(),
   mintPairingCode: vi.fn(),
+  runTailscaleSetup: vi.fn(),
+  turnOffTailscale: vi.fn(),
 }));
 
 // The pending registry outlives a test, and would swallow the next page's first mint.
@@ -35,7 +37,7 @@ const rowOf = async (d: api.Device) => {
 
 beforeEach(() => {
   vi.mocked(api.mintPairingCode).mockResolvedValue({ ok: false, error: 'no server', status: 0 });
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
 });
 afterEach(() => {
   cleanup();
@@ -75,7 +77,7 @@ test('the address has a copy icon button, and a refused clipboard asks to select
   Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
   onTestFinished(() => void vi.unstubAllGlobals());
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://mac.example.ts.net/', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://mac.example.ts.net/', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
   vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
   render(<RemoteAccess />);
   const copy = await screen.findByRole('button', { name: 'Copy' });
@@ -92,7 +94,7 @@ test.each([
 ])('before tailscale serve is set up the page says where Admiral answers on %s', async (goos, tail) => {
   setPlatform(goos);
   vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
   render(<RemoteAccess />);
   expect((await screen.findByText(/Until tailscale serve is set up/)).textContent).toContain(tail);
 });
@@ -104,13 +106,13 @@ test.each([
 ])('on %s the off mode and Turn off speak of the network only when Admiral listens there', async (goos, onNetwork) => {
   setPlatform(goos);
   vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
   const off = render(<RemoteAccess />);
   const line = await screen.findByText(/Tailscale mode is off\./);
   expect.soft(line.textContent!.includes('this network')).toBe(onNetwork);
   off.unmount();
 
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://pc.example.ts.net/', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://pc.example.ts.net/', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
   render(<RemoteAccess />);
   fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }));
   const confirm = screen.getByRole('group', { name: 'Turn off Tailscale mode' });
@@ -121,7 +123,7 @@ test.each([
 test('on windows an address set by --listen is not called reachable or not', async () => {
   setPlatform('windows');
   vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: true, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: true, lanOpen: false, checks: [] } });
   render(<RemoteAccess />);
   expect((await screen.findByText(/Tailscale mode is off\./)).textContent).toBe('Tailscale mode is off.');
 });
@@ -140,4 +142,86 @@ test.each([
   expect(within(box).getByRole('img', { name: 'Pairing QR code' })).toBeTruthy();
   expect(box.textContent).toContain('The code works one time.');
   expect(box.textContent!.includes('No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on.')).toBe(unreachable);
+});
+
+describe('a move to Tailscale mode', () => {
+  const off: api.RemoteView = { tailscale: false, allowedLogins: [], url: '', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] };
+  const on: api.RemoteView = { ...off, tailscale: true };
+  const moving: api.RemoteView = { ...on, lanOpen: true };
+  const failed: api.RemoteView = { ...moving, checks: [{ id: 'listen', ok: false, detail: 'could not listen on 127.0.0.1:7420: address already in use' }] };
+  const answer = (data: api.RemoteView) => vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data });
+  const settle = (ms = 0) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  const click = async (name: string) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await settle();
+  };
+  const claimsOn = () => screen.queryByText('Tailscale mode is on.') ?? screen.queryByText(/answers only on this/);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    setPlatform('darwin');
+    vi.mocked(api.fetchDevices).mockResolvedValue({ ok: true, data: [] });
+    vi.mocked(api.mintPairingCode).mockResolvedValue({ ok: true, data: { code: 'ABCD-EFGH', url: 'http://192.0.2.7:7420/pair?code=ABCD-EFGH', expires: '2099-01-01T00:00:00Z' } });
+    vi.mocked(api.runTailscaleSetup).mockResolvedValue({ ok: true, data: { ok: true, checks: [] } });
+    vi.mocked(api.turnOffTailscale).mockResolvedValue({ ok: true, data: off });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const setUp = async () => {
+    answer(off);
+    render(<RemoteAccess />);
+    await settle();
+    await click('Set up');
+  };
+
+  test('that fails after Set up answered warns that the LAN is open, with no reload', async () => {
+    await setUp();
+    answer(moving);
+    await click('Turn on Tailscale mode');
+    expect(claimsOn()).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    answer(failed);
+    await settle(1000);
+    expect(screen.getByRole('alert').textContent).toBe(
+      "Tailscale mode didn't fully turn on. Devices on the local network can still reach Admiral. Why: could not listen on 127.0.0.1:7420: address already in use. " +
+        'To fix it, free that port on the Mac that runs Admiral (quit whatever else is using it), then turn Tailscale mode off and on again.',
+    );
+    expect(claimsOn()).toBeNull();
+
+    // A later move that succeeds, from any window, ends the warning.
+    answer(on);
+    await settle(5000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/answers only on this Mac/)).toBeTruthy();
+  });
+
+  test('that failed stops warning when the mode is turned off', async () => {
+    answer(failed);
+    render(<RemoteAccess />);
+    await settle();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    await click('Turn off');
+    answer(off);
+    await click('Turn off Tailscale mode');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByText(/Tailscale mode is off/)).toBeTruthy();
+  });
+
+  test('that succeeds says the mode is on and reads the view no further', async () => {
+    await setUp();
+    answer(on);
+    await click('Turn on Tailscale mode');
+    expect(screen.getByText('Tailscale mode is on.')).toBeTruthy();
+    expect(screen.getByText(/answers only on this Mac/)).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    const reads = vi.mocked(api.fetchRemote).mock.calls.length;
+    await settle(20000);
+    expect(vi.mocked(api.fetchRemote).mock.calls.length).toBe(reads);
+  });
 });

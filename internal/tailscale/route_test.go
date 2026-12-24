@@ -217,3 +217,16 @@ func TestViewNamesTheCommandThatStopsServe(t *testing.T) {
 		t.Errorf("GET /api/remote: %d %s, want serveOff %q", rec.Code, rec.Body, "tailscale serve --https=8443 off")
 	}
 }
+
+// An address fixed by --listen is on the LAN by choice, so it is no failed or unfinished move.
+func TestViewReportsNoOpenLANWhenListenIsExplicit(t *testing.T) {
+	fakeOnPath(t)
+	mux := http.NewServeMux()
+	(&Route{Port: "7420", Explicit: true, Config: func() *config.Config { return &config.Config{Remote: config.Remote{Tailscale: true}} },
+		Listening: func() (bool, error) { return true, nil }}).Routes(mux)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/remote", nil))
+	if !strings.Contains(rec.Body.String(), `"lanOpen":false`) {
+		t.Errorf("view %s, want lanOpen false", rec.Body)
+	}
+}

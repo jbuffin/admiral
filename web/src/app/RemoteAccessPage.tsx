@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { editLogins, fetchDevices, fetchRemote, runTailscaleSetup, turnOffTailscale, mintPairingCode, renameDevice, revokeAllDevices, revokeDevice, type Device, type PairingCode, type RemoteCheck, type RemoteView, type Result } from './api';
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
+import { usePollUntil } from './hooks/poll';
 import { qrMatrix } from './qr';
 import { checkLogin, removingOwnLogin } from './remoteTailscale';
 import { CopyCommand } from './CopyCommand';
 import { expiryState, formatCode, routeOf, signedOutLine, thisDeviceMark } from './remoteAccess';
-import { isWindows, platformNoun, thisOne } from './platform';
+import { isWindows, platformNoun, the, thisOne } from './platform';
 
 const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
 
@@ -157,6 +158,17 @@ function ListenNote() {
   return <p class="note">Admiral's address was set by --listen, so Tailscale mode changes who is allowed but not where Admiral listens.</p>;
 }
 
+const failedMove = (view: RemoteView | null) => (view?.tailscale && view.lanOpen ? view.checks.find((c) => c.id === 'listen' && !c.ok) : undefined);
+
+function LanOpenWarning({ why }: { why: string }) {
+  return (
+    <div class="note warning" role="alert">
+      <strong>Tailscale mode didn't fully turn on.</strong> Devices on the local network can still reach Admiral. Why: {why}. To fix it, free that port on {the()} that runs Admiral
+      (quit whatever else is using it), then turn Tailscale mode off and on again.
+    </div>
+  );
+}
+
 function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView | null; local: boolean; remote: boolean; reload: () => Promise<void>; onResult: (r: Result<unknown>) => void }) {
   const [asking, setAsking] = useState(false);
   const [askingOff, setAskingOff] = useState(false);
@@ -199,6 +211,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
   const on = view?.tailscale ?? false;
   // Windows listens on loopback by default, so only Mac and Linux go back onto the network.
   const loopbackDefault = isWindows();
+  const failed = failedMove(view);
   return (
     <>
       <section role="group" aria-labelledby="tailscale-title" class="tailscale">
@@ -209,14 +222,15 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
           <p class="line">Reading Tailscale…</p>
         ) : on ? (
           <>
+            {failed ? <LanOpenWarning why={failed.detail} /> : null}
             {served ? <p class="note">{served}</p> : null}
-            <CheckRows rows={view.checks} />
+            <CheckRows rows={view.checks.filter((c) => c !== failed)} />
             {view.serveOff ? (
               <p class="note">
                 To stop serving Admiral over Tailscale, run <code>{view.serveOff}</code>
               </p>
             ) : null}
-            {view.listenExplicit ? <ListenNote /> : !view.url ? <p class="note">Until tailscale serve is set up (the serve check above has the command), Admiral answers only on {thisOne()}.</p> : null}
+            {view.listenExplicit ? <ListenNote /> : !view.url && !view.lanOpen ? <p class="note">Until tailscale serve is set up (the serve check above has the command), Admiral answers only on {thisOne()}.</p> : null}
             {view.url ? (
               <CopyCommand command={view.url} class="box tailscale-url" codeClass="pair-url" selectHint="Select the address and copy it." />
             ) : null}
@@ -244,7 +258,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
             {remote ? <p class="note">Run Set up on the {platformNoun()} that runs Admiral, or run admiral setup there.</p> : null}
           </>
         )}
-        {turnedOn ? <p class="note">Tailscale mode is on.</p> : null}
+        {turnedOn && on && !view?.lanOpen ? <p class="note">Tailscale mode is on.</p> : null}
         {error ? (
           <p class="note error-text" role="alert">
             {error}
@@ -254,7 +268,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
       {askingOff ? (
         <div class="confirm" role="group" aria-label="Turn off Tailscale mode">
           <span>
-            Turn off stops Admiral from answering tailnet devices{view?.listenExplicit || loopbackDefault ? '' : ' and moves it back onto this network'}. Allowed logins and tailscale serve stay as they are.
+            Turn off stops Admiral from answering tailnet devices{view?.listenExplicit || view?.lanOpen || loopbackDefault ? '' : ' and moves it back onto this network'}. Allowed logins and tailscale serve stay as they are.
           </span>
           <Actions class="confirm-actions">
             <Button label="Turn off Tailscale mode" variant="danger" pending={['tailscale', 'turn-off']} onClick={turnOff} />
@@ -374,12 +388,22 @@ export function RemoteAccess() {
       setListError(null);
     } else setListError(r.error);
   };
+  const latestRemote = useRef(0);
   const loadRemote = async () => {
+    const seq = ++latestRemote.current;
     const r = await fetchRemote();
+    if (seq !== latestRemote.current) return;
     onResult(r);
     if (r.ok) setRemote(r.data);
   };
+  const showRemote = (v: RemoteView) => {
+    latestRemote.current++;
+    setRemote(v);
+  };
   useEffect(() => void loadRemote(), []);
+  // Set up answers before the listener has moved, so read on until it has. A failed move is read less often: each read runs the tailscale CLI.
+  const lanOpen = remote?.lanOpen ?? false;
+  usePollUntil(loadRemote, [], { everyMs: failedMove(remote) ? 5000 : 1000, active: lanOpen && !signedOut });
   // A device that redeems the code on screen shows up without a reload.
   useEffect(() => {
     void reload();
@@ -408,7 +432,7 @@ export function RemoteAccess() {
   return (
     <>
       <Tailscale view={remote} {...routeOf(devices, listError !== null)} reload={loadRemote} onResult={onResult} />
-      <AllowedLogins view={remote} devices={devices ?? []} onView={setRemote} onResult={onResult} />
+      <AllowedLogins view={remote} devices={devices ?? []} onView={showRemote} onResult={onResult} />
       <Pairing onResult={onResult} />
       <h2 class="h2" id="devices-title">
         Devices

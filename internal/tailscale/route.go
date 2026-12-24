@@ -24,8 +24,8 @@ type Route struct {
 	Port string
 	// Local reports whether a request comes from this Mac itself; only such a request may run Set up.
 	Local func(*http.Request) bool
-	// ListenErr is why the last move of the listener failed, nil when it didn't or none has happened.
-	ListenErr func() error
+	// Listening is whether the listener answers beyond loopback, and why its last move failed, nil when it didn't.
+	Listening func() (lan bool, err error)
 	// Explicit is true when --listen fixed the address, so the mode doesn't move the listener.
 	Explicit bool
 
@@ -52,8 +52,9 @@ func (rt *Route) writeViewOff(w http.ResponseWriter, r *http.Request, serveOff s
 		URL           string   `json:"url"`
 		ServeOff      string   `json:"serveOff"`
 		Listen        bool     `json:"listenExplicit"`
+		LANOpen       bool     `json:"lanOpen"`
 		Checks        []Check  `json:"checks"`
-	}{remote.Tailscale, remote.AllowedLogins, "", serveOff, rt.Explicit, []Check{}}
+	}{remote.Tailscale, remote.AllowedLogins, "", serveOff, rt.Explicit, false, []Check{}}
 	if view.AllowedLogins == nil {
 		view.AllowedLogins = []string{}
 	}
@@ -65,8 +66,10 @@ func (rt *Route) writeViewOff(w http.ResponseWriter, r *http.Request, serveOff s
 		}
 	}
 	// A failed move shows with the mode off too: the listener is where it was, not where the mode says.
-	if rt.ListenErr != nil {
-		if err := rt.ListenErr(); err != nil {
+	if rt.Listening != nil {
+		lan, err := rt.Listening()
+		view.LANOpen = lan && remote.Tailscale && !rt.Explicit
+		if err != nil {
 			view.Checks = append(view.Checks, Check{CheckListen, false, err.Error()})
 		}
 	}

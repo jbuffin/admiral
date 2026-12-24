@@ -194,6 +194,15 @@ func (l *listener) Err() error {
 	return l.err
 }
 
+// Listening is whether the bound address answers other devices, and why the last move failed, read together.
+func (l *listener) Listening() (lan bool, err error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	host, _, _ := net.SplitHostPort(l.addr)
+	ip := net.ParseIP(host)
+	return ip == nil || !ip.IsLoopback(), l.err
+}
+
 // Attempted is the address the last move aimed at, which is the bound one unless that bind failed.
 func (l *listener) Attempted() string {
 	l.mu.Lock()
