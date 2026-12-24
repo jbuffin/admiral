@@ -241,12 +241,7 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent command.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	// The poll cache can trail a hook, so the pane's own options are read under the lock.
-	state, err := s.readPaneOption(ctx, t.pane, "state")
-	reason := ""
-	if err == nil {
-		reason, err = s.readPaneOption(ctx, t.pane, "reason")
-	}
+	state, open, err := s.copilotPrompt(ctx, t.pane, session)
 	launched := ""
 	if err == nil {
 		launched, err = s.readPaneOption(ctx, t.pane, "launched")
@@ -260,18 +255,71 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, t.what+" has not started: answer it in the Terminal tab")
 		return
 	}
-	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
-	if state == "needs_you" && reason != "stop" ||
-		s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
-		s.Questions != nil && len(s.Questions(session, "")) > 0 {
-		writeError(w, http.StatusConflict, t.what+" is waiting on your answer: give it, then turn the sandbox off")
+	waiting := t.what + " is waiting on your answer: give it, then turn the sandbox off"
+	if open {
+		writeError(w, http.StatusConflict, waiting)
 		return
 	}
-	if err := s.Host.PasteMessage(ctx, t.pane, "/sandbox disable session"); err != nil {
+	pane := paneIO{capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) }}
+	screen, err := pane.capture(ctx)
+	// An attempt that stopped before Enter leaves the command typed.
+	if err == nil && !sandboxOffTyped(screen) {
+		err = s.Host.Paste(ctx, t.pane, sandboxOffCommand, true)
+	}
+	// A prompt that opened since the check takes the input line's place, and Enter would answer it.
+	typed := false
+	if err == nil {
+		typed, err = pane.waitFor(ctx, sandboxOffTyped, stepWait)
+	}
+	if err == nil && typed {
+		_, open, err = s.copilotPrompt(ctx, t.pane, session)
+	}
+	switch {
+	case err != nil:
+		writeError(w, http.StatusBadGateway, "could not send the command: "+err.Error())
+		return
+	case !typed:
+		writeError(w, http.StatusBadGateway, t.what+" did not show the command on its input line, so Enter was not pressed: check the Terminal tab")
+		return
+	case open:
+		writeError(w, http.StatusConflict, waiting)
+		return
+	}
+	if err := s.Host.SendKey(ctx, t.pane, sessionhost.KeyEnter); err != nil {
 		writeError(w, http.StatusBadGateway, "could not send the command: "+err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"sent": true})
+}
+
+const sandboxOffCommand = "/sandbox disable session"
+
+// sandboxOffTyped is whether Copilot's input line, the last ❯ on its screen, holds the command and nothing else.
+func sandboxOffTyped(screen string) bool {
+	last := ""
+	for line := range strings.Lines(screen) {
+		if text, ok := strings.CutPrefix(strings.TrimLeft(line, " │"), "❯"); ok {
+			last = strings.TrimSpace(text)
+		}
+	}
+	return last == sandboxOffCommand
+}
+
+// copilotPrompt reads the pane's state and whether Enter there could answer a prompt.
+func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, session string) (state string, open bool, err error) {
+	// The poll cache can trail a hook, so the pane's own options are read.
+	state, err = s.readPaneOption(ctx, pane, "state")
+	if err != nil {
+		return "", false, err
+	}
+	reason, err := s.readPaneOption(ctx, pane, "reason")
+	if err != nil {
+		return "", false, err
+	}
+	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
+	return state, state == "needs_you" && reason != "stop" ||
+		s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
+		s.Questions != nil && len(s.Questions(session, "")) > 0, nil
 }
 
 // sandboxedSince is whether this launch, not an earlier one of the same conversation, ran a call in the sandbox.

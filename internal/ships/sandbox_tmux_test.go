@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,10 +52,26 @@ func (p *answerPane) launchedAgo(age time.Duration) time.Time {
 	return at
 }
 
+const command = "/sandbox disable session\r"
+
+// newCopilotPane draws Copilot's input line, or with a prompt open its menu in that line's place.
+func newCopilotPane(t *testing.T, prompt bool) *answerPane {
+	t.Helper()
+	draw := `$b eq "\r" ? "\r\n❯ " : $b`
+	first := "❯ "
+	if prompt {
+		draw, first = `""`, "❯ /sandbox disable session\r\n│ ❯ 1. Yes │\r\n"
+	}
+	// The screen is drawn before the key is logged, so a test that has seen the key sees the screen too.
+	return newPaneRunning(t, "copilot", nil, func(stdin string) string {
+		return "stty raw -echo; exec perl -e '$|=1; open(L,\">\",$ARGV[0]); print $ARGV[1]; " +
+			"while(sysread(STDIN,$b,1)){print(" + draw + "); syswrite(L,$b)}' " + stdin + " '" + first + "'"
+	})
+}
+
 func TestTurningTheSandboxOffTypesTheSessionCommandAndAnswersNoStop(t *testing.T) {
 	t.Parallel()
-	p := newAnswerPane(t, "copilot", nil)
-	const command = "/sandbox disable session\r"
+	p := newCopilotPane(t, false)
 	var sent string
 	launched := p.launchedAgo(time.Minute)
 	p.s.SandboxedAt = func(string) time.Time { return launched.Add(time.Second) }
@@ -135,4 +152,35 @@ func TestTurningTheSandboxOffWaitsForAPromptTheHooksMissedAndForTheShipToStart(t
 	p.s.SandboxedAt = func(string) time.Time { return launched.Add(-time.Second) }
 	refused("to a ship whose only sandboxed call is from before this launch")
 	p.holdSent("")
+}
+
+func TestTurningTheSandboxOffNeverPressesEnterOnAPromptThatJustOpened(t *testing.T) {
+	t.Parallel()
+	t.Run("that only the screen shows", func(t *testing.T) {
+		t.Parallel()
+		p := newCopilotPane(t, true)
+		p.needsYou("stop")
+		if code, body := p.sandboxOff(); code != http.StatusBadGateway {
+			t.Errorf("POST sandbox-off = %d %s, want 502", code, body)
+		}
+		p.holdSent(strings.TrimSuffix(command, "\r"))
+	})
+	t.Run("while the command was typed", func(t *testing.T) {
+		t.Parallel()
+		p := newCopilotPane(t, false)
+		p.needsYou("stop")
+		checks := 0
+		p.s.CopilotPromptOpen = func(string) bool { checks++; return checks == 2 }
+		if code, body := p.sandboxOff(); code != http.StatusConflict {
+			t.Errorf("POST sandbox-off = %d %s, want 409", code, body)
+		}
+		p.holdSent(strings.TrimSuffix(command, "\r"))
+		// The command is still typed, so a second try only presses Enter.
+		if code, body := p.sandboxOff(); code != http.StatusOK {
+			t.Errorf("POST sandbox-off again = %d %s, want 200", code, body)
+		}
+		if got := p.sentWith(command); got != command {
+			t.Errorf("the pane read %q, want %q", got, command)
+		}
+	})
 }
