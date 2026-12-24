@@ -60,6 +60,7 @@ type Upgrader struct {
 	Go         func(func())                                           // runs a job off the request; nil is a goroutine
 	Restart    func(path string)
 	MergeGuard func(http.Handler) http.Handler
+	StationOf  func(*http.Request) string
 
 	mu         sync.Mutex
 	status     Status
@@ -68,19 +69,25 @@ type Upgrader struct {
 
 // Routes registers the upgrade and restart routes. A nil MergeGuard refuses both POSTs.
 func (u *Upgrader) Routes(mux *http.ServeMux) {
-	guard := u.MergeGuard
-	if guard == nil {
-		guard = func(http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				writeJSON(w, http.StatusForbidden, map[string]string{"error": "This request needs the page's token."})
-			})
-		}
-	}
 	mux.HandleFunc("GET /api/update/upgrade", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, u.snapshot())
 	})
-	mux.Handle("POST /api/update/upgrade", guard(http.HandlerFunc(u.start)))
-	mux.Handle("POST /api/update/restart", guard(http.HandlerFunc(u.restart)))
+	mux.Handle("POST /api/update/upgrade", u.guarded(u.start))
+	mux.Handle("POST /api/update/restart", u.guarded(u.restart))
+}
+
+// A paired station applied its own merge guard before forwarding, so it passes; everyone else needs this page's.
+func (u *Upgrader) guarded(h http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case u.MergeGuard == nil:
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "This request needs the page's token."})
+		case u.StationOf != nil && u.StationOf(r) != "":
+			h(w, r)
+		default:
+			u.MergeGuard(h).ServeHTTP(w, r)
+		}
+	})
 }
 
 func (u *Upgrader) snapshot() Status {

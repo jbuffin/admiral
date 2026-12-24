@@ -176,6 +176,12 @@ func TestAnActorIsRefusedEverythingOffTheList(t *testing.T) {
 			{"POST", "/chat/personal/restart"},
 			{"POST", "/fleets/personal/risk-acceptance/codex/darwin"},
 			{"DELETE", "/fleets/personal/risk-acceptance/codex/darwin"},
+			{"GET", "/stations/station-b/update"},
+			{"GET", "/stations/station-b/update/upgrade"},
+			{"POST", "/stations/station-b/update/upgrade"},
+			{"POST", "/stations/station-b/update/restart"},
+			{"POST", "/update/upgrade"},
+			{"POST", "/update/restart"},
 		} {
 			r := newRig(t)
 			if code := r.do(c.method, prefix+c.path, "{}", "tok-personal", local).Code; code != 403 || r.reached != 0 {

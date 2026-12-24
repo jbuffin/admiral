@@ -21,7 +21,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 `platform` is the Go `GOOS` of the machine the server runs on (`darwin`, `linux`, `windows`). The UI uses it to say "this Mac", "this PC" or "this computer".
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS, Linux or Windows build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-chat-bridge` means it serves `GET /ws/v1/chat/<fleet>/bridge` and relays `GET /ws/v1/stations/<id>/chat/<fleet>/bridge` (a fleet's AdmiralBot terminal); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary; `merge-method` means it serves `PUT /api/ships/<session>/merge-method` and the `merge_methods` and `merge_method_default` fields of a moored ship.
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS, Linux or Windows build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-chat-bridge` means it serves `GET /ws/v1/chat/<fleet>/bridge` and relays `GET /ws/v1/stations/<id>/chat/<fleet>/bridge` (a fleet's AdmiralBot terminal); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary; `merge-method` means it serves `PUT /api/ships/<session>/merge-method` and the `merge_methods` and `merge_method_default` fields of a moored ship; `station-update` means a paired station may start its [upgrade and restart](#get-apiupdateupgrade-post-apiupdateupgrade-and-post-apiupdaterestart-also-under-apiv1), and that it [relays them to other stations](#another-stations-update-apiv1stationsidupdate).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the computer's name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral". On a Mac the name is the computer name, and on Linux it is the pretty hostname, from `hostnamectl --pretty` or `/etc/machine-info`. On Windows it is the PC's DNS host name, and a name Windows generated (`DESKTOP-` or `LAPTOP-` followed by uppercase letters and digits, at least one a digit) gives "PC".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -1740,7 +1740,7 @@ POST /api/v1/stations/<id>/ships/saltpaw/crew/lookout/messages   {"text": "ahoy"
 
 For a paired station, this Admiral calls it with that station's token and answers its status and body, always as `application/json` with `X-Content-Type-Options: nosniff`; the station's `Cache-Control` is passed through. A redirect is not followed: its status is the answer, with no `Location`. For this station's own `<id>`, the local route answers, with its own limits.
 
-The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [four fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and a fleet launch and a marked launch with `auto_merge`, and nowhere else.
+The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The token is not forwarded: the owning station lets a paired station past its merge guard on those five ship routes, [four fleet routes](#a-fleets-routes-on-another-station-apiv1stationsidroute), a fleet launch and a marked launch with `auto_merge`, and the two [update `POST`s](#another-stations-update-apiv1stationsidupdate), and nowhere else.
 
 | Status | When |
 | --- | --- |
@@ -1901,6 +1901,29 @@ A `fleet-launch` for a paired station with `auto_merge: true`, in any letter cas
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
 | 504 | No answer in time. A launch may still have run there |
 
+### Another station's update: `/api/v1/stations/<id>/update`
+
+A client reads and starts the [update](#update-check) of station `<id>` through the station it opened ([ADR 0082](adr/0082-a-paired-station-can-start-another-stations-update.md)). These four routes are the only ones:
+
+| Method | Route | Guard on this station | Answer cap |
+| --- | --- | --- | --- |
+| `GET` | `update` | none beyond the usual access control | 64 KiB |
+| `GET` | `update/upgrade` | none beyond the usual access control | 1 MiB |
+| `POST` | `update/upgrade` | the merge guard | 64 KiB |
+| `POST` | `update/restart` | the merge guard | 1 MiB |
+
+For a paired station, this Admiral calls its `/api/v1/<route>` with that station's token and answers its status and body as `application/json`. No body and no query string is sent, and the page's token is not forwarded. For this station's own `<id>`, the local route answers. Each call has 20 seconds. This Admiral does not check the station's capabilities first: a client reads `station-update` from the station's `missing` list.
+
+| Status | When |
+| --- | --- |
+| 403 | A paired station called, reads included; or a `POST` failed the merge check |
+| 404 | `<id>` is neither this station nor a paired one; or the path is not listed (405 when only the method is not) |
+| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the cap. A `POST` the station answered with its own merge-guard 403 says `<name> needs an update for this` |
+| 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
+| 504 | No answer in time. A `POST` may still have been taken there |
+
+A station too old to have a route answers for itself: a `GET` may be 404.
+
 ### `GET /api/v1/devices`
 
 Answers `{"devices":[{"id","name","login"?,"pairedAt","lastSeen","current","notifications","thisMac"?,"forwarding","lastFollowed"}]}`. `login` is set for a device paired over the tailnet. `current` is true for the device making the request; on the Local route it is true for This Mac. `notifications` is true when the device holds at least one push subscription. `thisMac` is true on the This Mac row only, so a page can tell the Mac from a paired device. `forwarding` is `"on"`, `"stopped"` or null: null for a device that has never followed push events (or sent `push_unfollow` since), `on` while a follower socket of the device is open and for 5 minutes after the last one closed, `stopped` after that. The 5 minutes count from the later of the close and Admiral's start, so a restart never shows `stopped` early; a device Admiral lost while it followed counts from the start alone. `lastFollowed` is when its last follower socket closed (RFC 3339), null until one has. The subscription's keys are never listed.
@@ -2020,7 +2043,7 @@ Homebrew installs only: the update sheet's **Update** and **Restart Admiral** bu
 - `POST /api/update/upgrade` starts `brew update` and then `brew upgrade admiral` in the background (fixed commands, no request input; 30 minutes at most) and answers 202 with the status. When the upgrade exits 0 but `<stable path> --version` is no newer than the running version, the job is `failed` with `not_newer`. A second start while one runs is 202 with the running status, and a start while Admiral restarts is 409 `restarting`. An install that is not Homebrew is 409 `not_homebrew` and the state stays `idle`.
 - `POST /api/update/restart` is 409 `no_upgrade` unless this Admiral's job is `succeeded`. It then probes `<stable path> --version`, answers 202 and then re-executes Admiral from the stable `brew --prefix` path with the same arguments and process ID. A probe failure is 500 `restart_failed` and the old Admiral keeps serving, with the state still `succeeded`, so the sheet can offer Restart again. While an upgrade runs it is 409 `restart_failed`.
 - `kind` is `brew_missing` (no Homebrew on the Mac), `upgrade_failed` (`brew update` or `brew upgrade` failed), `not_newer`, `not_homebrew`, `restart_failed`, `no_upgrade` or `restarting`.
-- Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403.
+- Both `POST`s need the shell's merge token in `X-Admiral-Merge-Token`, as the other shell-only writes do; without it they are 403. A paired station's request needs none: it checked its own page's token before [relaying](#another-stations-update-apiv1stationsidupdate) ([ADR 0082](adr/0082-a-paired-station-can-start-another-stations-update.md)).
 - AdmiralBot may not call any of them.
 
 ## AdmiralBot's requests

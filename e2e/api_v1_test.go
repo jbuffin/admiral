@@ -122,6 +122,9 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	if !slices.Contains(v.Capabilities, "fleet-chat-bridge") {
 		t.Errorf("capabilities = %v, want fleet-chat-bridge, which says a station token may open a fleet's chat bridge socket", v.Capabilities)
 	}
+	if !slices.Contains(v.Capabilities, "station-update") {
+		t.Errorf("capabilities = %v, want station-update, which says a paired station may start an upgrade and a restart here", v.Capabilities)
+	}
 	for _, c := range v.Capabilities {
 		if c == "" {
 			t.Errorf("capabilities %v holds an empty name", v.Capabilities)

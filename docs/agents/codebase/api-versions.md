@@ -22,6 +22,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `fleet-links`: linked fleets: `links` in `GET /api/stations`, `POST /api/stations/links`, `PATCH` and `DELETE /api/stations/links/<id>`, and the `station-links` change (see `docs/api.md`).
   - `fleet-relay`: relaying a fleet's routes and launches to the station that has the fleet (see `docs/api.md`).
   - `fleet-chat-bridge`: a fleet's AdmiralBot terminal on `GET /ws/v1/chat/<fleet>/bridge` and its relay under a station. An older peer answers 401 on it (see `docs/bridge-protocol.md`).
+  - `station-update`: a paired station may `POST /api/update/upgrade` and `/api/update/restart` here, and this station relays `/api/stations/<id>/update` (see `docs/api.md`).
   - `campaigns`: following, creating and launching from campaigns (`/api/campaigns`; see `docs/api.md`).
   - `usage`: `GET /api/usage` and `GET /api/ships/<session>/usage` (see `docs/api.md`).
   - `merge-method`: `PUT /api/ships/<session>/merge-method`, and a moored ship's `merge_methods` and `merge_method_default` (see `docs/api.md`).

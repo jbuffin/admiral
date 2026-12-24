@@ -144,7 +144,7 @@ func TestAnOwnersRefusedMergeNamesTheStationThatMayNeedAnUpdate(t *testing.T) {
 
 func TestAnyOtherRefusalOfAGuardedCallIsStillTheTokenRefusal(t *testing.T) {
 	t.Parallel()
-	for _, c := range guardedCalls {
+	for _, c := range append([]guardedCall{{updateStarts[0], ""}, {updateStarts[1], ""}}, guardedCalls...) {
 		for name, a := range map[string]struct {
 			status int
 			msg    string
