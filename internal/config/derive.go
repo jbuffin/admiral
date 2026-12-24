@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/childenv"
-	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/pathid"
 )
 
