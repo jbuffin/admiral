@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date('2026-12-03T12:00:00Z'));
   list();
   vi.mocked(api.fetchStations).mockImplementation(async () => ({ ok: true, data: { self, stations: [listed], links: [], recent: [] } }));
-  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://studio.tailnet.ts.net/', serveOff: '', listenExplicit: false, checks: [] } });
+  vi.mocked(api.fetchRemote).mockResolvedValue({ ok: true, data: { tailscale: true, allowedLogins: [], url: 'https://studio.tailnet.ts.net/', serveOff: '', listenExplicit: false, lanOpen: false, checks: [] } });
   routes = {
     'GET /update': ok(upToDate),
     'GET /update/upgrade': ok({ state: 'idle' }),
