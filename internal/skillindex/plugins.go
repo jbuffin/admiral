@@ -11,6 +11,7 @@ import (
 
 	toml "github.com/pelletier/go-toml/v2"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/savefile"
 )
 
@@ -153,21 +154,20 @@ func DropLeadingComments(data []byte) []byte {
 	}
 }
 
-// within says path is below base once symlinks are followed.
+// within says path exists and is below base, however either is spelled.
 func within(base, path string) bool {
 	if !filepath.IsAbs(path) {
 		return false
 	}
-	realBase, err := filepath.EvalSymlinks(base)
-	if err != nil {
+	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	realPath, err := filepath.EvalSymlinks(path)
-	if err != nil {
+	in, err := pathid.Inside(path, base)
+	if err != nil || !in {
 		return false
 	}
-	rel, err := filepath.Rel(realBase, realPath)
-	return err == nil && rel != "." && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	same, err := pathid.Same(path, base)
+	return err == nil && !same
 }
 
 // pluginAt reads the plugin whose manifest is under root and tags its skills with the registry key.

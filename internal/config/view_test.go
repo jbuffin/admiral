@@ -274,6 +274,35 @@ func TestSharedIdentityWarnsOnBothDocks(t *testing.T) {
 	}
 }
 
+func TestSharedIdentityIsJudgedByFolderNotSpelling(t *testing.T) {
+	userHome := t.TempDir()
+	if err := os.Mkdir(filepath.Join(userHome, "real"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, target := range map[string]string{"linked": filepath.Join(userHome, "real"), "dangling": filepath.Join(userHome, "gone")} {
+		if err := os.Symlink(target, filepath.Join(userHome, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name, a, b string
+		shared     bool
+	}{
+		{"through a symlink", "~/real", "~/linked", true},
+		{"a folder not made yet under a symlinked parent", "~/real/new", "~/linked/new", true},
+		{"a dangling link elsewhere", "~/dangling", "~/real", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			testexe.SetHome(t, userHome)
+			m, _ := openView(t, withFleets(fmt.Sprintf(
+				`"work":{"name":"Work","claude":{"env":{"CLAUDE_CONFIG_DIR":%q}}},"home":{"name":"Home","claude":{"env":{"CLAUDE_CONFIG_DIR":%q}}}`, c.a, c.b)))
+			if w := dockOf(fleetOf(m.View(), "work"), "claude").Warnings; (len(w) != 0) != c.shared {
+				t.Errorf("warnings = %q, want shared %v", w, c.shared)
+			}
+		})
+	}
+}
+
 func TestOnlyAFleetWithSearchRootsCanLaunch(t *testing.T) {
 	m, _ := openView(t, withFleets(`
 	  "empty":  {"name":"Empty","search_roots":[],"claude":{},"codex":{}},

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -38,13 +39,13 @@ func ResolveFor(harness, configDir, p string) (root, rel string, err error) {
 		return "", "", ErrRefused
 	}
 	p = filepath.Clean(p)
-	root, err = filepath.EvalSymlinks(filepath.Join(configDir, rootDir(harness)))
+	root, err = existing(filepath.Join(configDir, rootDir(harness)))
 	if err != nil {
 		return "", "", err
 	}
 	parts := []string{filepath.Base(p)}
 	for cur := filepath.Dir(p); ; cur = filepath.Dir(cur) {
-		if real, err := filepath.EvalSymlinks(cur); err == nil && real == root {
+		if same, err := pathid.Same(cur, root); err == nil && same {
 			break
 		}
 		if filepath.Dir(cur) == cur {
@@ -144,12 +145,24 @@ func CodexThreadID(p string) (string, bool) {
 	return m[1], true
 }
 
+// existing is the real spelling of p, which must exist.
+func existing(p string) (string, error) {
+	real, err := pathid.Resolve(p)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(real); err != nil {
+		return "", err
+	}
+	return real, nil
+}
+
 // Find searches the directories in projects/ for a session stored under a name other than the computed one. ErrRefused means the entry holding the file was refused.
 func Find(configDir, id string) (string, error) {
 	if !sessionFile.MatchString(id) {
 		return "", ErrRefused
 	}
-	root, err := filepath.EvalSymlinks(filepath.Join(configDir, "projects"))
+	root, err := existing(filepath.Join(configDir, "projects"))
 	if err != nil {
 		return "", err
 	}

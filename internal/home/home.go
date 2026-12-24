@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // Path is where the Admiral home is, whether or not it has been made.
@@ -38,7 +40,7 @@ func ID(dir string) string {
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}
-	if real, err := filepath.EvalSymlinks(dir); err == nil {
+	if real, err := pathid.Resolve(dir); err == nil {
 		dir = real
 	}
 	sum := sha256.Sum256([]byte(filepath.Clean(dir)))

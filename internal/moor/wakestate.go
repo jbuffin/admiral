@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/savefile"
 )
 
@@ -20,7 +21,7 @@ func refuseLink(path string) error {
 	if err != nil {
 		return err
 	}
-	if fi.Mode()&os.ModeSymlink != 0 {
+	if fsguard.IsLink(fi) {
 		return errors.New("moor: " + path + " is a symlink")
 	}
 	return nil

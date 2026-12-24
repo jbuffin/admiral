@@ -4,6 +4,7 @@ package pathid
 
 import (
 	"strings"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -45,7 +46,37 @@ func stripVerbatim(p string) string {
 	return p
 }
 
-func samePlace(a, b string) bool { return strings.EqualFold(a, b) }
+func samePlace(a, b string) bool {
+	ai, okA := identityOf(a)
+	bi, okB := identityOf(b)
+	if okA && okB {
+		return ai == bi
+	}
+	// A path that does not exist, or whose identity can't be read, is left to the resolved spelling.
+	return strings.EqualFold(a, b)
+}
+
+// fileIDInfo is FILE_ID_INFO: the volume serial number and the 128-bit file ID.
+type fileIDInfo struct {
+	volume uint64
+	id     [16]byte
+}
+
+func identityOf(p string) (fileIDInfo, bool) {
+	var info fileIDInfo
+	name, err := windows.UTF16PtrFromString(p)
+	if err != nil {
+		return info, false
+	}
+	h, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS, 0)
+	if err != nil {
+		return info, false
+	}
+	defer windows.CloseHandle(h)
+	err = windows.GetFileInformationByHandleEx(h, windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	return info, err == nil
+}
 
 // identityInside has nothing to add: the final path already settled the spelling.
 func identityInside(p, root string) bool { return false }

@@ -13,6 +13,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // Under launchd the setup terminal sees a minimal PATH, so detection also
@@ -47,20 +49,31 @@ type Detection struct {
 
 var harnessNames = []string{"claude", "codex", "copilot"}
 
+func linksElsewhere(e fs.DirEntry) bool {
+	fi, err := e.Info()
+	return err == nil && fsguard.IsLink(fi)
+}
+
 func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 	d := Detection{Home: userHome, Harness: map[string]string{}, Refused: map[string]string{}, goos: runtime.GOOS}
 	// The names first, so the scan below skips the detected identity directories too.
 	if entries, err := os.ReadDir(userHome); err == nil {
 		for _, e := range entries {
-			if hasHarnessPrefix(strings.TrimPrefix(e.Name(), ".")) && strings.HasPrefix(e.Name(), ".") && (e.IsDir() || e.Type()&os.ModeSymlink != 0) {
+			if hasHarnessPrefix(strings.TrimPrefix(e.Name(), ".")) && strings.HasPrefix(e.Name(), ".") && (e.IsDir() || linksElsewhere(e)) {
 				d.Identity = append(d.Identity, filepath.Join(userHome, e.Name()))
 			}
 		}
 	}
 	skip = append(append([]string{}, skip...), d.Identity...)
+	// An identity folder that can't be resolved would otherwise count every folder as inside it.
+	skip = slices.DeleteFunc(skip, func(id string) bool {
+		_, err := pathid.Resolve(id)
+		return err != nil
+	})
 	inside := func(p string) bool {
 		for _, id := range skip {
-			if p == id || strings.HasPrefix(p, id+string(filepath.Separator)) {
+			// A folder that can't be resolved is skipped too.
+			if in, err := pathid.Inside(p, id); err != nil || in {
 				return true
 			}
 		}
@@ -178,7 +191,7 @@ func suggestRoots(userHome, admiralHome string, skip func(string) bool) []string
 				continue
 			}
 			child := filepath.Join(dir, name)
-			if child == admiralHome || skip(child) {
+			if own, _ := pathid.Same(child, admiralHome); own || skip(child) {
 				continue
 			}
 			if _, err := os.Lstat(filepath.Join(child, ".git")); err == nil {

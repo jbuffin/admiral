@@ -22,6 +22,7 @@ import (
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -531,28 +532,26 @@ func (s *Service) readRef(name string, e *handEntry) (ref, why string) {
 
 // checkRefPath resolves a path ref and answers the resolved path, which is what Commodore is given.
 func checkRefPath(checkout, shipDir, path string) (string, string) {
-	real, err := filepath.EvalSymlinks(path)
+	real, err := pathid.Resolve(path)
 	if err != nil {
 		return "", "the ref names a file that does not exist"
 	}
 	info, err := os.Stat(real)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", "the ref names a file that does not exist"
+	}
 	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
 		return "", "the ref names something that is not a non-empty file"
 	}
-	if realShip, err := filepath.EvalSymlinks(shipDir); err == nil && real == filepath.Join(realShip, handRefFile) {
+	if same, err := pathid.Same(real, filepath.Join(shipDir, handRefFile)); err != nil || same {
 		return "", "the ref names the ref file itself"
 	}
 	for _, root := range []string{checkout, shipDir} {
-		if r, err := filepath.EvalSymlinks(root); err == nil && within(r, real) {
+		if in, err := pathid.Inside(real, root); err == nil && in {
 			return real, ""
 		}
 	}
 	return "", "the ref names a file outside the ship's checkout and its ref directory"
-}
-
-func within(root, path string) bool {
-	rel, err := filepath.Rel(root, path)
-	return err == nil && filepath.IsLocal(rel)
 }
 
 func (s *Service) removeHandRef(name string) {

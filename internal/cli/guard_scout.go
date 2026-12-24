@@ -10,10 +10,12 @@ import (
 	"slices"
 	"strings"
 
+	"mvdan.cc/sh/v3/syntax"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/probes"
-	"mvdan.cc/sh/v3/syntax"
 )
 
 // One reason for every scout rule, so a refusal never repeats text the ship wrote.
@@ -32,14 +34,14 @@ const (
 
 func isScoutRule(rule string) bool { return strings.HasPrefix(rule, "scout_") }
 
-// scoutRoot is the checkout the ship may not change: absolute, clean, not /, and
+// scoutRoot is the checkout the ship may not change: absolute, clean, not a root, and
 // resolved through symlinks so a path under /var and one under /private/var compare equal.
 func scoutRoot(env string) (string, bool) {
-	if env == "" || !filepath.IsAbs(env) || filepath.Clean(env) != env || env == "/" {
+	if env == "" || !filepath.IsAbs(env) || filepath.Clean(env) != env || filepath.Dir(env) == env {
 		return "", false
 	}
 	root, ok := resolvePath(env)
-	return root, ok && root != "/"
+	return root, ok && filepath.Dir(root) != root
 }
 
 // resolvePath follows symlinks component by component, so a ".." after a link climbs
@@ -48,8 +50,9 @@ func resolvePath(p string) (string, bool) {
 	if !filepath.IsAbs(p) {
 		return "", false
 	}
-	queue := strings.Split(p, "/")
-	cur, links := "/", 0
+	vol := filepath.VolumeName(p)
+	queue := strings.Split(filepath.ToSlash(p[len(vol):]), "/")
+	cur, links := vol+string(filepath.Separator), 0
 	for len(queue) > 0 {
 		comp := queue[0]
 		queue = queue[1:]
@@ -67,18 +70,27 @@ func resolvePath(p string) (string, bool) {
 			cur = next
 		case err != nil:
 			return "", false
-		case fi.Mode()&fs.ModeSymlink != 0:
+		case fsguard.IsLink(fi):
 			if links++; links > 40 {
 				return "", false
 			}
 			dest, err := os.Readlink(next)
 			if err != nil {
+				// A reparse point that is no link (a cloud placeholder) is the folder or file itself.
+				if fi.Mode()&fs.ModeSymlink == 0 {
+					cur = next
+					continue
+				}
 				return "", false
 			}
-			if filepath.IsAbs(dest) {
-				cur = "/"
+			v := filepath.VolumeName(dest)
+			switch {
+			case filepath.IsAbs(dest):
+				cur, dest = v+string(filepath.Separator), dest[len(v):]
+			case dest != "" && os.IsPathSeparator(dest[0]):
+				cur = filepath.VolumeName(cur) + string(filepath.Separator)
 			}
-			queue = append(strings.Split(dest, "/"), queue...)
+			queue = append(strings.Split(filepath.ToSlash(dest), "/"), queue...)
 		default:
 			cur = next
 		}
@@ -308,11 +320,17 @@ func (c scoutCheck) writes(path string) bool {
 	if path == "" || strings.ContainsAny(path, placeholder+splitMark+"*?[{~") {
 		return true
 	}
+	path, ok := shellPath(path)
+	if !ok {
+		return true
+	}
 	if !filepath.IsAbs(path) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return true
 		}
-		path = filepath.Join(c.cwd, path)
+		if path, ok = shellJoin(c.cwd, path); !ok {
+			return true
+		}
 	}
 	res, ok := resolvePath(path)
 	return !ok || inside(res, c.root)
@@ -716,10 +734,11 @@ func patchTargets(args []string, cwd string) []string {
 
 // patchFile is a file patch is told to patch, which -d puts under its directory.
 func patchFile(base, name string) string {
-	if filepath.IsAbs(name) {
-		return name
+	p, ok := shellJoin(base, name)
+	if !ok {
+		return "" // a write to no known file, which is refused
 	}
-	return filepath.Join(base, name)
+	return p
 }
 
 func (c scoutCheck) find(args []string, redirs []*syntax.Redirect, depth int) string {
@@ -821,13 +840,19 @@ func (c scoutCheck) scriptFile(name string, depth int) string {
 	if hasPlaceholder(name) {
 		return ruleScoutWrite
 	}
+	name, ok := shellPath(name)
+	if !ok {
+		return ruleScoutWrite
+	}
 	// readFile resolves ~/ and refuses a rooted path on Windows; joined onto cwd, either would name another file.
 	asWritten := unmappable(hostGOOS, name) || hostGOOS == "windows" && strings.HasPrefix(name, "~/")
 	if !asWritten && !filepath.IsAbs(name) {
 		if c.st.moved || !filepath.IsAbs(c.cwd) {
 			return ruleScoutWrite
 		}
-		name = filepath.Join(c.cwd, name)
+		if name, ok = shellJoin(c.cwd, name); !ok {
+			return ruleScoutWrite
+		}
 	}
 	text, ok := guardCheck{cwd: c.cwd, st: &guardState{}}.readFile(name)
 	if !ok {
@@ -907,10 +932,12 @@ func (c scoutCheck) git(args []string, viaXargs bool) string {
 			i++
 			if i >= len(args) || hasPlaceholder(args[i]) {
 				dir = ""
-			} else if filepath.IsAbs(args[i]) {
-				dir = args[i]
+			} else if next, ok := shellPath(args[i]); !ok {
+				dir = ""
+			} else if filepath.IsAbs(next) {
+				dir = next
 			} else if dir != "" {
-				dir = filepath.Join(dir, args[i])
+				dir, _ = shellJoin(dir, next)
 			}
 		case a == "-c":
 			i++
@@ -1041,12 +1068,17 @@ func (c scoutCheck) gitClone(args []string, dir string) string {
 		}
 		return c.cloneInto(dir)
 	}
-	dest := pos[1]
+	dest, ok := shellPath(pos[1])
+	if !ok {
+		return ruleScoutGit
+	}
 	if !filepath.IsAbs(dest) {
 		if dir == "" || c.st.moved {
 			return ruleScoutGit
 		}
-		dest = filepath.Join(dir, dest)
+		if dest, ok = shellJoin(dir, dest); !ok {
+			return ruleScoutGit
+		}
 	}
 	return c.cloneInto(dest)
 }

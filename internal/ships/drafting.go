@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/campaigns"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
@@ -209,7 +210,7 @@ func (s *Service) captureDraftEnd(sess sessionhost.Session) *draftEnd {
 		if d.harness == "codex" {
 			e.item.Thread, e.item.Dir = id, CheckoutOf(s.placed(sess))
 			// The worktree may be removed later, and a link into it then resolves to nothing.
-			if real, err := filepath.EvalSymlinks(e.item.Dir); err == nil {
+			if real, err := pathid.Resolve(e.item.Dir); err == nil {
 				e.item.Dir = real
 			}
 		}

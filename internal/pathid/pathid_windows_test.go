@@ -1,6 +1,7 @@
 package pathid_test
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -130,5 +131,24 @@ func TestWindowsInsideNeverCallsAStreamNameOutside(t *testing.T) {
 	got, err := pathid.Inside(root+`\f.txt::$DATA`, root)
 	if err == nil && !got {
 		t.Errorf(`Inside(root\f.txt::$DATA, root) = false, nil; want an error or true`)
+	}
+}
+
+func TestWindowsSameIsTrueThroughAHardLink(t *testing.T) {
+	root := t.TempDir()
+	file, other, apart := filepath.Join(root, "f.txt"), filepath.Join(root, "g.txt"), filepath.Join(root, "h.txt")
+	for _, f := range []string{file, apart} {
+		if err := os.WriteFile(f, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(file, other); err != nil {
+		t.Fatal(err)
+	}
+	if same, err := pathid.Same(file, other); err != nil || !same {
+		t.Errorf("Same(file, hard link) = %v, %v, want true", same, err)
+	}
+	if same, err := pathid.Same(file, apart); err != nil || same {
+		t.Errorf("Same(two files with equal content) = %v, %v, want false", same, err)
 	}
 }

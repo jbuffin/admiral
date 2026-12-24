@@ -545,10 +545,11 @@ func (s *Store) SetLastDir(fleet, harness, dir string) {
 	s.changed()
 }
 
-func (s *Store) DirUsed(dir string) time.Time {
+// DirsUsed is when each directory was last launched into, under the spelling it was launched with.
+func (s *Store) DirsUsed() map[string]time.Time {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.data.DirsUsed[dir]
+	return maps.Clone(s.data.DirsUsed)
 }
 
 // Every change pushes the write back, so a burst makes one.

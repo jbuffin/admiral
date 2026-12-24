@@ -132,7 +132,7 @@ func SyncCodexRules(home string, cfg *config.Config, only string) error {
 			continue
 		}
 		dir := config.IdentityDir("codex", dock.Env)
-		if only != "" && dir != only {
+		if only != "" && !config.SameIdentityDir(dir, only) {
 			continue
 		}
 		rules, err := store.For(f.Key, "codex", "")
@@ -140,7 +140,10 @@ func SyncCodexRules(home string, cfg *config.Config, only string) error {
 			errs = append(errs, err)
 			continue
 		}
-		if _, seen := byDir[dir]; !seen {
+		// Grouped by folder, so two spellings of one don't overwrite each other's file.
+		if i := slices.IndexFunc(dirs, func(d string) bool { return config.SameIdentityDir(d, dir) }); i >= 0 {
+			dir = dirs[i]
+		} else {
 			dirs = append(dirs, dir)
 		}
 		byDir[dir] = append(byDir[dir], rules...)

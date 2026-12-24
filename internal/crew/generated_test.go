@@ -237,6 +237,22 @@ func TestAdHocDirectoryUnderCommodoreIsRefused(t *testing.T) {
 	}
 }
 
+func TestACapitalizedCommodoreDirectoryIsOnlyCommodoresWhereCaseIsIgnored(t *testing.T) {
+	repo := layerDir(t, "repo", map[string]any{"base.md": memberText("base", "scribe", "", "Body.")})
+	adHoc := filepath.Join(t.TempDir(), ".Commodore", "ad-hoc")
+	put(t, filepath.Join(adHoc, "mine.md"), adHocText("mine", "scribe", "run-1"))
+	got := resolveJSON(t, Input{Layers: map[string]string{"repo": repo, "ad-hoc": adHoc}, Run: "run-1"})
+	wantExit(t, got, 0)
+	if runtime.GOOS == "linux" {
+		wantDiags(t, got, "warnings", []diag{})
+		if !reflect.DeepEqual(members(t, got), []string{"base", "mine"}) {
+			t.Errorf("members = %v", members(t, got))
+		}
+		return
+	}
+	wantDiags(t, got, "warnings", []diag{d("ad-hoc", nil, "ad-hoc-dir-refused", nil)})
+}
+
 func TestAdHocDirectoryReachedThroughACommodoreSymlinkIsRefused(t *testing.T) {
 	repo := layerDir(t, "repo", map[string]any{"base.md": memberText("base", "scribe", "", "Body.")})
 	root := t.TempDir()

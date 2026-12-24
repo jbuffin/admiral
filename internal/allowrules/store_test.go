@@ -93,3 +93,15 @@ func TestCodexRulesQuoteEachToken(t *testing.T) {
 		t.Errorf("CodexRules =\n%s\nwant\n%s", got, want)
 	}
 }
+
+func TestARuleWithNoRepoMatchesNoRepo(t *testing.T) {
+	home := t.TempDir()
+	raw := `{"fleets":{"work":{"rules":[{"harness":"claude","repo":"","rule":"Bash(make check)"}]}}}`
+	if err := os.WriteFile(filepath.Join(home, FileName), []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Open(home).For("work", "claude", "")
+	if err != nil || len(got) != 0 {
+		t.Errorf("a checkout with no repo key gets %v (%v), want no rules", got, err)
+	}
+}

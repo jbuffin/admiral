@@ -49,6 +49,12 @@ func refuseLink(f *os.File, err error, name string) (*os.File, error) {
 	return f, nil
 }
 
+// IsLink reports whether fi, from an Lstat, is any reparse point: a junction has no ModeSymlink.
+func IsLink(fi os.FileInfo) bool {
+	d, ok := fi.Sys().(*syscall.Win32FileAttributeData)
+	return fi.Mode()&os.ModeSymlink != 0 || ok && d.FileAttributes&syscall.FILE_ATTRIBUTE_REPARSE_POINT != 0
+}
+
 // lookupOwner reads the owner of path; a var so tests can name another user.
 var lookupOwner = func(path string) (*windows.SID, error) {
 	name, err := windows.UTF16PtrFromString(path)

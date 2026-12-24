@@ -84,7 +84,7 @@ func refuseShared(cfg *config.Config, touched []string) error {
 				if b.Key == a.Key {
 					continue
 				}
-				if hb, ok := b.Harness(ha.Name); ok && config.IdentityDir(ha.Name, hb.Env) == dirA {
+				if hb, ok := b.Harness(ha.Name); ok && config.SameIdentityDir(config.IdentityDir(ha.Name, hb.Env), dirA) {
 					return fmt.Errorf("fleets %s and %s would both run %s with the identity directory %s; give each fleet its own",
 						a.Key, b.Key, ha.Name, dirA)
 				}

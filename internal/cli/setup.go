@@ -170,6 +170,17 @@ func identityInUse(cfg *config.Config) map[string]string {
 	return used
 }
 
+// takenByOther reports whether a fleet other than key uses the folder dir for harness.
+func takenByOther(taken map[string]string, harness, dir, key string) bool {
+	for k, owner := range taken {
+		h, used, _ := strings.Cut(k, "\x00")
+		if h == harness && owner != key && config.SameIdentityDir(used, dir) {
+			return true
+		}
+	}
+	return false
+}
+
 type session struct {
 	io      IO
 	det     Detection
@@ -680,9 +691,9 @@ func (s *session) askFleet(in *bufio.Reader, key string, taken map[string]string
 		suggest := def
 		if have.dir[h] != "" {
 			suggest = have.dir[h]
-		} else if owner, used := taken[h+"\x00"+expandTilde(def+"-"+key, s.det.Home)]; s.det.hasIdentity(expandTilde(def+"-"+key, s.det.Home)) && (!used || owner == key) {
+		} else if s.det.hasIdentity(expandTilde(def+"-"+key, s.det.Home)) && !takenByOther(taken, h, expandTilde(def+"-"+key, s.det.Home), key) {
 			suggest = def + "-" + key // the detected ~/.<harness>-<key> made for this fleet
-		} else if owner, used := taken[h+"\x00"+expandTilde(def, s.det.Home)]; used && owner != key {
+		} else if takenByOther(taken, h, expandTilde(def, s.det.Home), key) {
 			suggest = def + "-" + key
 		}
 		dirAnswer, err := prompt(in, w, "Identity directory for "+h, suggest)

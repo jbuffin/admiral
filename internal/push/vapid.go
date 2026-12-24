@@ -13,6 +13,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
 const (
@@ -42,7 +44,7 @@ func LoadKey(home string) (*Key, error) {
 			return nil, fmt.Errorf("vapid key: %w", err)
 		}
 		// A dangling symlink reads as missing but cannot be linked over: that is an unreadable key, never a new one.
-		if fi, lerr := os.Lstat(path); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if fi, lerr := os.Lstat(path); lerr == nil && fsguard.IsLink(fi) {
 			return nil, fmt.Errorf("vapid key: %s is unreadable", keyFile)
 		}
 		priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

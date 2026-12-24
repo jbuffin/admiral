@@ -23,6 +23,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/transcriptfs"
 )
 
@@ -391,7 +392,7 @@ func dialTarget(cfg Config) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("socket directory: %w", err)
 	}
-	if filepath.Dir(target) != dir {
+	if same, err := pathid.Same(filepath.Dir(target), dir); err != nil || !same {
 		return "", errors.New("the socket is not in Codex's socket directory")
 	}
 	fi, err := os.Lstat(target)

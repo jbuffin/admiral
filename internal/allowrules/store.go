@@ -125,7 +125,7 @@ func (s *Store) For(fleet, harness, repo string) ([]Rule, error) {
 	fl, err := s.List(fleet)
 	var out []Rule
 	for _, r := range fl.Rules {
-		if r.Harness == harness && (harness == "codex" || r.Repo == repo) {
+		if r.Harness == harness && (harness == "codex" || repo != "" && r.Repo == repo) {
 			out = append(out, r)
 		}
 	}

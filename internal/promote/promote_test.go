@@ -178,6 +178,33 @@ func TestChangedAlternatesAreRefusedAndTheUntouchedFileIsNot(t *testing.T) {
 	}
 }
 
+// A relative line would be checked against this process's directory, while git reads it against the clone's.
+func TestARelativeAlternatesLineIsRefused(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	commit(t, w.clone, "c.txt", "c\n")
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wd, err = filepath.EvalSymlinks(wd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	objects, err := filepath.EvalSymlinks(filepath.Join(w.dir, ".git", "objects"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rel, err := filepath.Rel(wd, objects)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(w.clone, ".git", "objects", "info", "alternates"), rel+"\n")
+	if _, err := w.read(t); !errors.Is(err, promote.ErrAlternates) {
+		t.Errorf("err = %v, want ErrAlternates for a relative line", err)
+	}
+}
+
 // plant puts a marker-writing script behind every way git runs code on its own.
 func plant(t *testing.T, repo, markers string) {
 	t.Helper()

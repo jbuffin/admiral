@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
@@ -147,17 +149,20 @@ func (s Switch) plan(names []string, backup string) ([]move, *SwitchResult) {
 	}
 	var moves, blocked []move
 	var fleets []string
-	seen := map[string]bool{}
+	var seen []string
 	for _, d := range skillindex.LooseDirs(s.Dock.Name, s.Dock.Environ()) {
 		key := resolved(d.Dir)
-		if seen[key] {
+		if slices.ContainsFunc(seen, func(k string) bool {
+			same, err := pathid.Same(k, key)
+			return k == key || err == nil && same
+		}) {
 			continue
 		}
-		seen[key] = true
+		seen = append(seen, key)
 		var here []move
 		for _, name := range names {
 			from := filepath.Join(d.Dir, name)
-			if fi, err := os.Lstat(from); err != nil || !(fi.IsDir() || fi.Mode()&fs.ModeSymlink != 0) {
+			if fi, err := os.Lstat(from); err != nil || !(fi.IsDir() || fsguard.IsLink(fi)) {
 				continue
 			}
 			here = append(here, move{from, filepath.Join(backup, d.Label, name), d})
@@ -263,12 +268,22 @@ type reach struct{ fleet, path string }
 func readersOf(others []reach, folder string) []string {
 	var fleets []string
 	for _, r := range others {
-		in := r.path == folder || strings.HasPrefix(r.path, folder+string(filepath.Separator))
-		if in && !slices.Contains(fleets, r.fleet) {
+		if reaches(r.path, folder) && !slices.Contains(fleets, r.fleet) {
 			fleets = append(fleets, r.fleet)
 		}
 	}
 	return fleets
+}
+
+// reaches says whether path is folder or an entry in it, a link included. A folder that can't be resolved counts as
+// reached, so nothing is moved from under it.
+func reaches(path, folder string) bool {
+	if same, err := pathid.Same(path, folder); err == nil && same {
+		return true
+	}
+	// The parent, so that a link which lives in the folder is not followed out of it.
+	in, err := pathid.Inside(filepath.Dir(path), folder)
+	return err != nil || in
 }
 
 // linkedPaths lists every path a link passes through to its target, since moving any of them breaks it.
@@ -291,7 +306,7 @@ func linkedPaths(path string) []string {
 
 // resolved is a folder's path with its links followed, so two ways to one folder compare equal.
 func resolved(dir string) string {
-	if p, err := filepath.EvalSymlinks(dir); err == nil {
+	if p, err := pathid.Resolve(dir); err == nil {
 		return p
 	}
 	return filepath.Clean(dir)

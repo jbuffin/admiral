@@ -1,8 +1,6 @@
 package launcher
 
 import (
-	"errors"
-	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -13,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // ArgsContext is the machine and fleet a boat's --add-dir is checked against.
@@ -98,7 +97,7 @@ func (c ArgsContext) mayAdd(harness, dir string) bool {
 	ok := true
 	both := func(paths ...string) (out [][]string) {
 		for _, p := range paths {
-			resolved, err := resolveExisting(p)
+			resolved, err := pathid.Resolve(p)
 			if !rooted(p) || err != nil {
 				ok = false
 				return nil
@@ -148,27 +147,6 @@ func plainPath(p string) bool {
 	return !slices.ContainsFunc(strings.Split(s, "/")[1:], func(name string) bool {
 		return strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") || strings.Contains(name, ":")
 	})
-}
-
-// resolveExisting resolves the symlinks of p's longest existing prefix.
-func resolveExisting(p string) (string, error) {
-	var rest []string
-	for cur := filepath.Clean(p); ; {
-		resolved, err := filepath.EvalSymlinks(cur)
-		if err == nil {
-			return filepath.Join(append([]string{resolved}, rest...)...), nil
-		}
-		// A dangling link is there but resolves nowhere.
-		if _, lerr := os.Lstat(cur); !errors.Is(lerr, fs.ErrNotExist) {
-			return "", err
-		}
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			return filepath.Clean(p), nil
-		}
-		rest = append([]string{filepath.Base(cur)}, rest...)
-		cur = parent
-	}
 }
 
 func segments(p string) []string {

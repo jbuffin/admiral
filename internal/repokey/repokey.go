@@ -10,6 +10,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/crew"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 const gitTimeout = 10 * time.Second
@@ -31,19 +32,24 @@ func OriginSlug(dir string) (string, bool) {
 
 // Key is the repo an allow rule names: the origin's owner/repo (GitHub forms only), else the path of
 // the checkout. A linked worktree names its main checkout, which is where launch looks rules up.
+// A path that can't be resolved has the empty key, which names no repo.
 func Key(dir string) string {
 	if slug, _ := OriginSlug(dir); slug != "" {
 		return slug
 	}
-	path := filepath.Clean(dir)
+	if dir == "" {
+		return ""
+	}
+	path := dir
 	if main := mainCheckout(dir); main != "" {
 		path = main
 	}
 	// Git reports real paths, so a linked worktree and its checkout agree only when both are resolved.
-	if real, err := filepath.EvalSymlinks(path); err == nil {
-		return real
+	real, err := pathid.Resolve(path)
+	if err != nil {
+		return ""
 	}
-	return path
+	return real
 }
 
 func mainCheckout(dir string) string {

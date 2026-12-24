@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/jbuffin/admiral/internal/computer"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,6 +14,8 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/commodore"
+	"github.com/jbuffin/admiral/internal/computer"
+	"github.com/jbuffin/admiral/internal/pathid"
 )
 
 // Job states and error kinds the upgrade routes report.
@@ -314,8 +315,8 @@ func StablePath(exe string, prefix func(args ...string) (string, error), fixed s
 }
 
 func resolvesTo(path, exe string) bool {
-	r, err := filepath.EvalSymlinks(path)
-	return err == nil && r == exe
+	same, err := pathid.Same(path, exe)
+	return err == nil && same
 }
 
 // Exists is whether a file is there, for FindBrew.
