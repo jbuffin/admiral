@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"testing"
 
@@ -38,6 +39,24 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		fmt.Fprintln(os.Stderr, "ready")
+		for s := bufio.NewScanner(os.Stdin); s.Scan(); {
+			fmt.Fprintln(os.Stderr, "pong")
+		}
+		os.Exit(0)
+	// Not in init: Go holds a console break until package init is done.
+	case "breakable", "ignores-break":
+		broke := make(chan os.Signal, 8)
+		signal.Notify(broke, os.Interrupt)
+		if err := os.WriteFile(os.Getenv("PIDFILE"), []byte(strconv.Itoa(os.Getpid())), 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "ready")
+		if role == "breakable" {
+			<-broke
+			fmt.Fprintln(os.Stderr, "broke")
+			os.Exit(0)
+		}
 		for s := bufio.NewScanner(os.Stdin); s.Scan(); {
 			fmt.Fprintln(os.Stderr, "pong")
 		}

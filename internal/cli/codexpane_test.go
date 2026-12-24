@@ -3,6 +3,7 @@ package cli
 import (
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 )
@@ -20,5 +21,13 @@ func TestCodexPaneNeedsTheCommandAfterDashDash(t *testing.T) {
 		if !errors.As(err, &u) {
 			t.Errorf("CodexPane(%q) = %v, want a usage error", args, err)
 		}
+	}
+}
+
+func TestCodexPaneTakesAnEmptySocket(t *testing.T) {
+	io0 := IO{In: strings.NewReader(""), Out: io.Discard, Err: io.Discard}
+	// The test binary listing no tests stands in for codex.
+	if err := CodexPane([]string{"--socket", "", "--", os.Args[0], "-test.list=^$"}, io0); err != nil {
+		t.Errorf("CodexPane with an empty socket = %v, want the plain run", err)
 	}
 }

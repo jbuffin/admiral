@@ -49,8 +49,36 @@ func refuseLink(f *os.File, err error, name string) (*os.File, error) {
 	return f, nil
 }
 
-// OwnedBy is false: the owner check on Windows is not built yet.
-func OwnedBy(os.FileInfo, int) bool { return false }
+// lookupOwner reads the owner of path; a var so tests can name another user.
+var lookupOwner = func(path string) (*windows.SID, error) {
+	name, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return nil, err
+	}
+	// The reparse point itself: an AF_UNIX socket cannot be opened through its own.
+	h, err := windows.CreateFile(name, windows.READ_CONTROL, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer windows.CloseHandle(h)
+	sd, err := windows.GetSecurityInfo(h, windows.SE_FILE_OBJECT, windows.OWNER_SECURITY_INFORMATION)
+	if err != nil {
+		return nil, err
+	}
+	owner, _, err := sd.Owner()
+	return owner, err
+}
+
+// OwnedByCurrentUser is whether path exists and belongs to the user this process runs as. A link is judged, not followed.
+func OwnedByCurrentUser(path string) bool {
+	owner, err := lookupOwner(path)
+	if err != nil || owner == nil {
+		return false
+	}
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	return err == nil && owner.Equals(user.User.Sid)
+}
 
 // Lock holds f exclusively against other processes until unlock or f is closed.
 func Lock(f *os.File) (unlock func(), err error) {

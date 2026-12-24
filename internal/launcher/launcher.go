@@ -531,13 +531,20 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	return Checked{Req: req, Fleet: fleet, Dock: dock, Skill: skill, Opts: opts, Exe: exe, Pins: pins, MemberArgs: memberArgs, MemberPrompt: memberPrompt, Warnings: warnings}, nil
 }
 
+var codexSocketPath = codexpane.SocketPath
+
 // wrapCodex runs a Codex argv behind its own app-server, and gives the pane option that names the socket.
 func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
-	sock, err := codexpane.SocketPath(os.Getuid())
-	if err != nil {
+	sock, err := codexSocketPath(os.Getuid())
+	// With no socket the pane runs the plain TUI and says why.
+	if err != nil && !errors.Is(err, codexpane.ErrNoLocalAppData) {
 		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
 	}
-	wrapper := []string{filepath.Join(l.Home, "bin", "admiral"), "codex-pane", "--socket", sock, "--"}
+	name := "admiral"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	wrapper := []string{filepath.Join(l.Home, "bin", name), "codex-pane", "--socket", sock, "--"}
 	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
 }
 

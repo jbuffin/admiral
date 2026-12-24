@@ -148,6 +148,10 @@ func TestAPeerOutsideThePaneReadsButCannotReply(t *testing.T) {
 		"the pane's process is unknown": func(cfg codexlive.Config) codexlive.Config {
 			return cfg
 		},
+		"the peer's pid is unknown": func(cfg codexlive.Config) codexlive.Config {
+			cfg.PanePID = os.Getppid()
+			return codexlive.WithPeerPID(cfg, peerIs(0, nil))
+		},
 		"the server's ancestry cannot be read": func(cfg codexlive.Config) codexlive.Config {
 			cfg.PanePID = os.Getppid()
 			return codexlive.WithPeerPID(cfg, peerIs(999999999, nil))

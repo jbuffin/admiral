@@ -47,6 +47,12 @@ jobs:
       - run: go test -count=1 -v -run '^TestOnlyAConsoleIsATerminal$' ./internal/cli/
       # The FIFO tests must report SKIP here.
       - run: go test -count=1 -v -run '^(TestDetectVersionTimeoutKillsDescendants|TestAFileThatIsASymlinkOrAPipeIsNotKeptAndKeepReturns|TestAFindingsFileThatIsAPipeDoesNotHangAdmiralAndTheShipStillSailsOff|TestAnUnsafeRefIsNotReadAndTheNextValidOneIs)$/FIFO' ./internal/capabilities/ ./internal/findings/ ./internal/ships/
+      # -v lists what ran: a name that matches nothing passes.
+      - run: go test -count=1 -v -run '^(TestSocketPathByPlatform|TestWindowsRefusesASocketPathOver108BytesAndSaysItsLength|TestWindowsShipRunsBehindAServerInTheCxFolder|TestWindowsStopBreaksTheServerAndEndsItsChildren|TestWindowsAdmiralNeverRewritesTheCxFoldersSecurity|TestWindowsSocketPathOver108BytesRunsPlainCodexAndNamesTheLength)$' ./internal/codexpane/
+      - run: go test -count=1 -v -run '^(TestAWindowsStartCommandKeepsThePathsBackslashes|TestWindowsConnectsToASocketAndMayAnswerAServerInThePane|TestWindowsPeerPIDOfARealSocketPairIsOurOwn|TestAPeerOutsideThePaneReadsButCannotReply)$' ./internal/codexlive/
+      - run: go test -count=1 -v -run '^(TestALinkCountsOnlyWhenTheParentIsOlder|TestWindowsReadsThisProcessesParent)$' ./internal/proctree/
+      - run: go test -count=1 -v -run '^(TestStopBreaksATreeInItsOwnProcessGroup|TestKillStillEndsATreeThatIgnoresTheBreak|TestStopIsUnsupported)$' ./internal/childproc/
+      - run: go test -count=1 -v -run '^(TestWindowsCodexWrapperRunsAdmiralExeWithASocketInTheCxFolder|TestACodexLaunchWithNoLocalAppDataIsStillWrappedToRunPlain)$' ./internal/launcher/
       - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
       - run: go test -count=1 -v ./packaging/
 

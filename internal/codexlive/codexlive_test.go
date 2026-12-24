@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -35,10 +36,18 @@ type fakeServer struct {
 	gone      chan struct{} // a connection's messages are all read
 }
 
+// shortBase is where a socket path stays short; "" is the user's temp directory.
+func shortBase() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
+	return "/tmp"
+}
+
 func newFake(t *testing.T, loaded ...string) *fakeServer {
 	t.Helper()
 	// Short: macOS caps a socket path at 104 bytes.
-	dir, err := os.MkdirTemp("/tmp", "cxl")
+	dir, err := os.MkdirTemp(shortBase(), "cxl")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -276,7 +285,7 @@ func TestEveryFailureReturnsWithinTheTimeout(t *testing.T) {
 }
 
 func TestAServerThatDoesNotSpeakWebSocketFailsWithinTheTimeout(t *testing.T) {
-	short, err := os.MkdirTemp("/tmp", "cxl")
+	short, err := os.MkdirTemp(shortBase(), "cxl")
 	if err != nil {
 		t.Fatal(err)
 	}

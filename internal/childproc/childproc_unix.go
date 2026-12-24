@@ -10,7 +10,7 @@ import (
 // handle is the process group's id; 0 until the command starts.
 type handle struct{ pgid int }
 
-func sysProcAttr() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+func sysProcAttr(bool) *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
 
 func (t *Tree) adopt() error {
 	t.handle.pgid = t.cmd.Process.Pid

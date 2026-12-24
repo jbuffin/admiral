@@ -8,8 +8,9 @@ import (
 
 // Tree is a command and the processes it starts.
 type Tree struct {
-	cmd  *exec.Cmd
-	keep bool
+	cmd   *exec.Cmd
+	keep  bool
+	group bool
 
 	mu     sync.Mutex
 	closed bool
@@ -21,13 +22,16 @@ type Option func(*Tree)
 // KeepOnClose leaves what the command left behind running after Close; Kill and a canceled context still end it.
 func KeepOnClose() Option { return func(t *Tree) { t.keep = true } }
 
+// NewProcessGroup lets Stop reach the command's tree on Windows without reaching this process; Unix always does.
+func NewProcessGroup() Option { return func(t *Tree) { t.group = true } }
+
 // New prepares cmd, which must then start through the Tree: on Windows it is born suspended.
 func New(cmd *exec.Cmd, opts ...Option) *Tree {
 	t := &Tree{cmd: cmd}
 	for _, o := range opts {
 		o(t)
 	}
-	cmd.SysProcAttr = sysProcAttr()
+	cmd.SysProcAttr = sysProcAttr(t.group)
 	if cmd.Cancel != nil {
 		cmd.Cancel = t.Kill
 	}
