@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -17,8 +18,7 @@ import (
 )
 
 func TestSetupPrintsTheAdvisorOncePerFleetAsTheGateComputesIt(t *testing.T) {
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	fleet := config.Fleet{Key: "work", Name: "Work", Harnesses: []config.Harness{
 		{Name: "claude", Executable: exe, Found: true},
 	}}
@@ -72,9 +72,12 @@ func TestSetupProbePrintsTheAdvisorOnceAfterEveryHarnessOfTheFleet(t *testing.T)
 }
 
 func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the login hint is written as a POSIX shell command")
+	}
 	pinLoginGOOS(t, "darwin")
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	signedOut := []probes.Line{{Label: "Pre-tool guard hook", Status: capabilities.Failed, Detail: "claude failed: Not logged in · Please run /login"}}
 
@@ -98,7 +101,7 @@ func TestSetupNamesTheLoginCommandWhenAClaudeProbeFindsItSignedOut(t *testing.T)
 func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.T) {
 	pinLoginGOOS(t, "darwin")
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
 
@@ -109,7 +112,7 @@ func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.
 
 	t.Setenv("CLAUDE_CONFIG_DIR", filepath.Join(home, ".claude"))
 	got = loginHint(config.Harness{Name: "claude"}, signedOut)
-	if !strings.Contains(got, "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
+	if !strings.Contains(filepath.ToSlash(got), "CLAUDE_CONFIG_DIR=~/.claude claude") || !strings.Contains(got, "apart from the one claude uses when the variable is unset") {
 		t.Errorf("hint with ~/.claude set in Admiral's own env = %q, want the explicit login and the note", got)
 	}
 	got = loginHint(config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": ""}}, signedOut)
@@ -120,7 +123,7 @@ func TestSetupNamesAPlainClaudeLoginForASignedOutDockWithNoConfigDir(t *testing.
 
 func TestSetupSpellsOutADocksOwnHomeInTheLoginCommand(t *testing.T) {
 	pinLoginGOOS(t, "darwin")
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	dockHome := t.TempDir()
 	signedOut := []probes.Line{{Label: "No tools", Status: capabilities.Failed, Detail: "claude error: Not logged in · Please run /login"}}
@@ -144,7 +147,7 @@ exit 1
 `
 
 func TestSetupProbePrintsTheLoginHintForASignedOutClaudeDock(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	dir := t.TempDir()
 	exe := filepath.Join(t.TempDir(), "claude")
@@ -176,7 +179,7 @@ func pinLoginGOOS(t *testing.T, goos string) {
 
 func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	signedOut := []probes.Line{{Status: capabilities.Failed, Detail: "Not logged in"}}
 	h := config.Harness{Name: "claude", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(home, ".claude")}}
 	for goos, wantNote := range map[string]bool{"darwin": true, "linux": false} {
@@ -191,7 +194,7 @@ func TestLoginHintDropsTheKeychainNoteOnLinux(t *testing.T) {
 }
 
 func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	// The real layout: <root>/bin/copilot links to a program outside the root.
 	snapRoot, outside := realDir(t), t.TempDir()
 	target := filepath.Join(outside, "snap")
@@ -226,7 +229,7 @@ func TestSetupNotesACopilotThatIsASnapBeforeItsProbeResults(t *testing.T) {
 }
 
 func TestSetupNotesAClaudeSandboxThatCannotStartOnceBeforeTheProbeResults(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	exe := filepath.Join(t.TempDir(), "claude")
 	testexe.Write(t, exe, signedOutClaude)
 	pg, pl, pr := hostGOOS, doctorLookPath, hostRun

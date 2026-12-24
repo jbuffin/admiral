@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -26,8 +27,7 @@ func (o *paneOps) StartPane(ctx context.Context, session string, spec sessionhos
 func newPaneRig(t *testing.T) (*gateRig, *paneOps) {
 	t.Helper()
 	r := newGateRig(t, "claude")
-	exe := filepath.Join(t.TempDir(), "harness")
-	testexe.Write(t, exe, "#!/bin/sh\n")
+	exe := testexe.Program()
 	docks := r.l.Config().Fleets[0].Harnesses
 	for i := range docks {
 		docks[i].Executable = exe
@@ -51,6 +51,9 @@ func TestACrewLaunchRecordsTheDocksFlagsThenTheCallers(t *testing.T) {
 		{"a Codex caller's sandbox", "codex", []string{"--model", "gpt"}, []string{"-s", "read-only"}, "readonly-sandbox"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && slices.ContainsFunc(c.args, func(a string) bool { return strings.Contains(a, "{dir}") }) {
+				t.Skip("Claude permission rules aren't read with Windows paths yet")
+			}
 			r, ops := newPaneRig(t)
 			for i, d := range r.l.Config().Fleets[0].Harnesses {
 				if d.Name == c.harness {

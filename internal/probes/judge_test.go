@@ -414,6 +414,7 @@ func TestAHungJudgeCallGetsOnlyItsShareAndTheOtherProbesStillAnswer(t *testing.T
 
 func realFake(t *testing.T, name string) string {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	p, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", name))
 	if err != nil {
 		t.Fatal(err)

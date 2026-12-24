@@ -1,6 +1,13 @@
 package cli
 
-import "os"
+import (
+	"os"
 
-// No console is detected here, so nothing prompts.
-func isTerminal(*os.File) bool { return false }
+	"golang.org/x/sys/windows"
+)
+
+// isTerminal is false for NUL and pipes, which scheduled tasks and tests have.
+func isTerminal(f *os.File) bool {
+	var mode uint32
+	return windows.GetConsoleMode(windows.Handle(f.Fd()), &mode) == nil
+}

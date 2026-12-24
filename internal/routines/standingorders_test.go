@@ -23,6 +23,7 @@ import (
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/routines"
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type soRig struct {
@@ -38,14 +39,10 @@ type soRig struct {
 	reply func(judge.Call) (judge.Reply, error)
 }
 
-// newSO serves the routes over a real config with fleets work (judge proven) and play (not proven), both on the fake claude.
+// newSO serves the routes over a real config with fleets work (judge proven) and play (not proven), neither run, as the judge is injected.
 func newSO(t *testing.T) *soRig {
 	t.Helper()
-	fake, err := filepath.Abs(filepath.Join("..", "..", "e2e", "fakeharness", "claude"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	exe, _ := json.Marshal(fake)
+	exe, _ := json.Marshal(testexe.Program())
 	home, _ := filepath.EvalSymlinks(t.TempDir())
 	cfgJSON := `{"version":1,"fleets":{"work":{"name":"Work","claude":{"executable":` + string(exe) + `}},"play":{"name":"Play","claude":{"executable":` + string(exe) + `}}}}`
 	if err := os.WriteFile(filepath.Join(home, config.FileName), []byte(cfgJSON), 0o600); err != nil {

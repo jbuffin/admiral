@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/moor"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // upstream is a local repository standing in for the PR's GitHub repository, fetched by file URL.
@@ -153,7 +154,7 @@ func TestACheckIgnoresTheGitConfigOfTheEnvironmentItRunsIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("GIT_CONFIG_GLOBAL", cfg)
-	t.Setenv("HOME", filepath.Dir(cfg))
+	testexe.SetHome(t, filepath.Dir(cfg))
 
 	got, err := u.checker(t).Conflicts(context.Background(), check("main", 8, top))
 

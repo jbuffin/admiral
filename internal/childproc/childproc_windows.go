@@ -17,8 +17,13 @@ import (
 type handle struct{ job windows.Handle }
 
 // Suspended, so the process can't start a child before it is in the job object.
-func sysProcAttr() *syscall.SysProcAttr {
-	return &syscall.SysProcAttr{CreationFlags: windows.CREATE_SUSPENDED}
+// A group of its own also turns Ctrl-C off for the child, so only a caller that asks gets one.
+func sysProcAttr(group bool) *syscall.SysProcAttr {
+	flags := uint32(windows.CREATE_SUSPENDED)
+	if group {
+		flags |= windows.CREATE_NEW_PROCESS_GROUP
+	}
+	return &syscall.SysProcAttr{CreationFlags: flags}
 }
 
 // adopt puts the suspended process into a new job object and lets it run.
@@ -122,8 +127,18 @@ func (t *Tree) release() error {
 	return windows.CloseHandle(job)
 }
 
-// Stop has no graceful step here yet, so a caller goes straight to Kill.
-func (t *Tree) Stop() error { return errors.ErrUnsupported }
+// Stop sends a console break to a tree with a group of its own; any other has no graceful step, so a caller goes straight to Kill.
+func (t *Tree) Stop() error {
+	if !t.group {
+		return errors.ErrUnsupported
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.closed || t.handle.job == 0 {
+		return nil
+	}
+	return windows.GenerateConsoleCtrlEvent(windows.CTRL_BREAK_EVENT, uint32(t.cmd.Process.Pid))
+}
 
 // Alive reports whether a process we may open has this pid and is still running.
 func Alive(pid int) bool {

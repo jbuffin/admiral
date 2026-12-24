@@ -2,7 +2,6 @@
 package conformance
 
 import (
-	"os/exec"
 	"slices"
 	"testing"
 	"time"
@@ -23,6 +22,8 @@ type Subject struct {
 	Missing func(live sessionhost.PaneID) sessionhost.PaneID
 	// NoProgram says why a pane runs no program that reads and prints, "" if it does.
 	NoProgram string
+	// Typed is what has been typed at a pane, for a host that runs no program to read it.
+	Typed func(pane sessionhost.PaneID) string
 
 	// The rest is for a host with more than one server: a case skips when what it needs is nil.
 
@@ -51,6 +52,8 @@ type Subject struct {
 	DropViewers func(t *testing.T, pane sessionhost.PaneID)
 	// NoFocusReports says why the backend cannot tell which panes want focus reports, "" if it can.
 	NoFocusReports string
+	// NoTerminal says why a pane has no terminal, "" if it has one; its program then speaks over plain pipes.
+	NoTerminal string
 }
 
 // Factory makes a Subject for one test and cleans it up with t.Cleanup.
@@ -58,17 +61,6 @@ type Factory func(t *testing.T) Subject
 
 // deadline is the one clock of a test: every wait ends by it.
 const deadline = 30 * time.Second
-
-// needTmux skips under -short and without tmux, like the copy in the sessionhost tests; PR CI runs -short and has no tmux.
-func needTmux(t *testing.T) {
-	t.Helper()
-	if testing.Short() {
-		t.Skip("needs tmux: skipped under -short")
-	}
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Fatal("tmux is required:", err)
-	}
-}
 
 type tier struct {
 	name string
@@ -79,7 +71,6 @@ var modelTiers = []tier{{"options", options}, {"events", events}, {"lifecycle", 
 
 // Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {
-	needTmux(t)
 	runTiers(t, factory, buildPaneBot(t), append(slices.Clone(modelTiers), tier{"terminal", terminal}))
 }
 
@@ -87,6 +78,12 @@ func Run(t *testing.T, factory Factory) {
 func RunModel(t *testing.T, factory Factory) {
 	// The path is only data to such a host, which ends a pane through Subject.End.
 	runTiers(t, factory, "panebot", modelTiers)
+}
+
+// PaneBot builds the pane program for a case outside the tiers.
+func PaneBot(t *testing.T) string {
+	t.Helper()
+	return buildPaneBot(t)
 }
 
 func runTiers(t *testing.T, factory Factory, bot string, tiers []tier) {

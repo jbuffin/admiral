@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -613,7 +614,7 @@ func TestTheGuardIsWhatLetsAPostThrough(t *testing.T) {
 }
 
 func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing.T) {
-	t.Setenv("HOME", "/home/sam")
+	testexe.SetHome(t, "/home/sam")
 	opt, usr := "/opt/homebrew/bin/brew", "/usr/local/bin/brew"
 	linux, own := "/home/linuxbrew/.linuxbrew/bin/brew", "/home/sam/.linuxbrew/bin/brew"
 	cases := []struct {
@@ -645,6 +646,9 @@ func TestFindBrewTriesThePathThenOptHomebrewThenUsrLocalThenLinuxbrew(t *testing
 					}
 				}
 				return false
+			}
+			if runtime.GOOS == "windows" && strings.Contains(c.want, "/home/sam/") {
+				t.Skip("Homebrew isn't looked for under a Windows home")
 			}
 			got, ok := FindBrew(look, exists)
 			if got != c.want || ok != c.wantOkay {
@@ -750,7 +754,9 @@ func TestStablePathIsNotFoundOutsideACellar(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	testexe.Write(t, exe, "")
+	if err := os.WriteFile(exe, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if got, ok := StablePath(exe, prefixIs(dir), ""); ok {
 		t.Fatalf("StablePath = %q, want none for a binary that is not a Homebrew keg's", got)
 	}

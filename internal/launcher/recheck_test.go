@@ -4,8 +4,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/config"
 )
@@ -32,7 +35,7 @@ func TestLaunchRefusesADirectoryNotInTheFleetsList(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
-		Harnesses: []config.Harness{{Name: "claude", Executable: "/bin/sh", Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "id")}}}}}}
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program(), Env: map[string]string{"CLAUDE_CONFIG_DIR": filepath.Join(root, "id")}}}}}}
 	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: "tmux"}
 
 	for name, dir := range map[string]string{
@@ -84,6 +87,9 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 		}},
 	} {
 		t.Run(c.harness, func(t *testing.T) {
+			if c.harness == "copilot" && runtime.GOOS == "windows" {
+				t.Skip("Commodore isn't detected for Copilot on Windows yet")
+			}
 			root, _ := filepath.EvalSymlinks(t.TempDir())
 			work, id := filepath.Join(root, "work"), filepath.Join(root, "id")
 			repo := filepath.Join(work, "a")
@@ -92,7 +98,7 @@ func TestAFleetWithCommodoreAsAHarnessPluginLaunchesItByTheHarnessMark(t *testin
 			}
 			c.install(id)
 			cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
-				Harnesses: []config.Harness{{Name: c.harness, Executable: "/bin/sh", Env: map[string]string{c.idVar: id, "HOME": filepath.Join(root, "home")}}}}}}
+				Harnesses: []config.Harness{{Name: c.harness, Executable: testexe.Program(), Env: map[string]string{c.idVar: id, "HOME": filepath.Join(root, "home")}}}}}}
 
 			got, err := CheckSpec(cfg, t.TempDir(), Request{Fleet: "work", Harness: c.harness, Dir: repo, Skill: Skill{Kind: "commodore"}})
 			if err != nil {

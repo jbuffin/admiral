@@ -11,13 +11,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
 // Holds an unknown key, so a rewrite that drops what the route should not
 // touch shows as a different document. Every Admiral write re-indents the file.
-const fleetsFixture = `{
+var fleetsFixture = testexe.Abs(`{
 	"version": 1,
 	"x_note": "kept",
 	"fleets": {
@@ -28,12 +30,12 @@ const fleetsFixture = `{
 			"owners": ["acme"],
 			"clone_root": "/srv/work/clones",
 			"env": {"FOO": "decoy-secret-0a1b2c"},
-			"claude": {"executable": "/bin/echo", "args": ["--flag"]}
+			"claude": {"executable": "`) + testexe.Program() + testexe.Abs(`", "args": ["--flag"]}
 		},
 		"home": {"name": "Home", "search_roots": ["/srv/home"], "claude": {}}
 	}
 }
-`
+`)
 
 type fleetFixture struct {
 	t    *testing.T
@@ -135,9 +137,9 @@ func (f *fleetFixture) fleet(key string) (out struct {
 func TestFleetSave_EachFieldShowsInTheConfigViewRightAway(t *testing.T) {
 	f := newFleetFixture(t, fleetsFixture)
 	code, body := f.do(http.MethodPut, "/api/fleets/work", map[string]any{
-		"search_roots": []string{"~/code", "/srv/other"},
+		"search_roots": []string{"~/code", testexe.Abs("/srv/other")},
 		"owners":       []string{"acme", "octo"},
-		"clone_root":   "/srv/clones",
+		"clone_root":   testexe.Abs("/srv/clones"),
 		"color":        "#AABBCC",
 	})
 	if code != http.StatusOK {
@@ -150,11 +152,11 @@ func TestFleetSave_EachFieldShowsInTheConfigViewRightAway(t *testing.T) {
 	if got := strings.Join(w.Owners, ","); got != "acme,octo" {
 		t.Errorf("owners = %v, want [acme octo]", w.Owners)
 	}
-	if w.CloneRoot == nil || *w.CloneRoot != "/srv/clones" {
-		t.Errorf("clone_root = %v, want /srv/clones", w.CloneRoot)
+	if w.CloneRoot == nil || *w.CloneRoot != testexe.Abs("/srv/clones") {
+		t.Errorf(testexe.Abs("clone_root = %v, want /srv/clones"), w.CloneRoot)
 	}
-	if len(w.SearchRoots) != 2 || w.SearchRoots[1] != "/srv/other" || !strings.HasSuffix(w.SearchRoots[0], "/code") {
-		t.Errorf("search_roots = %v, want [<home>/code /srv/other]", w.SearchRoots)
+	if len(w.SearchRoots) != 2 || w.SearchRoots[1] != testexe.Abs("/srv/other") || !strings.HasSuffix(filepath.ToSlash(w.SearchRoots[0]), "/code") {
+		t.Errorf(testexe.Abs("search_roots = %v, want [<home>/code /srv/other]"), w.SearchRoots)
 	}
 	if !strings.Contains(f.file(), `"~/code"`) {
 		t.Errorf("config.json does not hold the search root as received (~/code):\n%s", f.file())
@@ -164,7 +166,7 @@ func TestFleetSave_EachFieldShowsInTheConfigViewRightAway(t *testing.T) {
 func TestFleetSave_AnswersUnderV1(t *testing.T) {
 	f := newFleetFixture(t, fleetsFixture)
 	code, body := f.do(http.MethodPut, "/api/v1/fleets/home", map[string]any{
-		"search_roots": []string{"/srv/home"}, "owners": []string{"me"}, "clone_root": "", "color": "#010203",
+		"search_roots": []string{testexe.Abs("/srv/home")}, "owners": []string{"me"}, "clone_root": "", "color": "#010203",
 	})
 	if code != http.StatusOK {
 		t.Fatalf("PUT /api/v1/fleets/home = %d %s, want 200", code, body)
@@ -177,17 +179,17 @@ func TestFleetSave_AnswersUnderV1(t *testing.T) {
 func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 	f := newFleetFixture(t, fleetsFixture)
 	code, body := f.do(http.MethodPut, "/api/fleets/work", map[string]any{
-		"search_roots": []string{"/srv/new"}, "owners": []string{"acme"}, "clone_root": "/srv/new/clones", "color": "#112233",
+		"search_roots": []string{testexe.Abs("/srv/new")}, "owners": []string{"acme"}, "clone_root": testexe.Abs("/srv/new/clones"), "color": "#112233",
 		"name": "Renamed", "key": "other", "env": map[string]string{"FOO": "x"},
-		"claude": map[string]any{"executable": "/bin/false"},
+		"claude": map[string]any{"executable": testexe.Abs("/srv/other/claude")},
 	})
 	if code != http.StatusOK {
 		t.Fatalf("PUT = %d %s, want 200", code, body)
 	}
-	want := strings.ReplaceAll(fleetsFixture, `"/srv/work"`, `"/srv/new"`)
-	want = strings.ReplaceAll(want, `"/srv/work/clones"`, `"/srv/new/clones"`)
+	want := strings.ReplaceAll(fleetsFixture, testexe.Abs(`"/srv/work"`), testexe.Abs(`"/srv/new"`))
+	want = strings.ReplaceAll(want, testexe.Abs(`"/srv/work/clones"`), testexe.Abs(`"/srv/new/clones"`))
 	var got, exp any
-	if err := json.Unmarshal([]byte(f.file()), &got); err != nil {
+	if err := json.Unmarshal([]byte(strings.ReplaceAll(f.file(), `\\`, "/")), &got); err != nil {
 		t.Fatalf("config.json is not JSON after the save: %v", err)
 	}
 	_ = json.Unmarshal([]byte(want), &exp)
@@ -198,8 +200,8 @@ func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 		t.Errorf("unknown keys must survive the save:\n%s", f.file())
 	}
 	w := f.fleet("work")
-	if w.Name != "Work" || len(w.Docks) != 1 || w.Docks[0].Executable != "/bin/echo" {
-		t.Errorf("fleet after the save = %+v, want name Work and the claude dock /bin/echo", w)
+	if w.Name != "Work" || len(w.Docks) != 1 || w.Docks[0].Executable != testexe.Program() {
+		t.Errorf("fleet after the save = %+v, want name Work and the claude dock still %s", w, testexe.Program())
 	}
 	if code, _ := f.do(http.MethodGet, "/api/config", nil); code != http.StatusOK || f.fleet("home").Name != "Home" {
 		t.Error("the other fleet changed")
@@ -209,7 +211,7 @@ func TestFleetSave_LeavesDocksEnvNameAndTheRestOfTheFileAlone(t *testing.T) {
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
 
 func TestFleetSave_RefusesWithoutWritingTheFile(t *testing.T) {
-	valid := map[string]any{"search_roots": []string{"/srv/ok"}, "owners": []string{"acme"}, "clone_root": "", "color": "#445566"}
+	valid := map[string]any{"search_roots": []string{testexe.Abs("/srv/ok")}, "owners": []string{"acme"}, "clone_root": "", "color": "#445566"}
 	with := func(k string, v any) map[string]any {
 		out := map[string]any{}
 		for a, b := range valid {
@@ -253,7 +255,7 @@ func TestFleetSave_AnInvalidConfigFileAnswers409(t *testing.T) {
 	f := newFleetFixture(t, `{"version":1,"fleets":{"work":{"name":"Work","color":"nope","claude":{}}}}`)
 	before := f.file()
 	code, body := f.do(http.MethodPut, "/api/fleets/work", map[string]any{
-		"search_roots": []string{"/srv/ok"}, "owners": []string{}, "clone_root": "", "color": "#445566",
+		"search_roots": []string{testexe.Abs("/srv/ok")}, "owners": []string{}, "clone_root": "", "color": "#445566",
 	})
 	if code != http.StatusConflict {
 		t.Errorf("PUT on an invalid config file = %d %s, want 409", code, body)
@@ -269,8 +271,8 @@ func TestConfigView_FleetsCarryOwnersAndTheStoredCloneRoot(t *testing.T) {
 	if got := strings.Join(w.Owners, ","); got != "acme" {
 		t.Errorf("work owners = %v, want [acme]", w.Owners)
 	}
-	if w.CloneRoot == nil || *w.CloneRoot != "/srv/work/clones" {
-		t.Errorf("work clone_root = %v, want /srv/work/clones", w.CloneRoot)
+	if w.CloneRoot == nil || filepath.ToSlash(*w.CloneRoot) != filepath.ToSlash(testexe.Abs("/srv/work/clones")) {
+		t.Errorf(testexe.Abs("work clone_root = %v, want /srv/work/clones"), w.CloneRoot)
 	}
 	h := f.fleet("home")
 	if h.CloneRoot == nil || *h.CloneRoot != "" {
@@ -325,8 +327,8 @@ func TestFleetSave_AFieldLeftOutStaysAsStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := cfg.Fleets["work"]
-	if strings.Join(w.Owners, ",") != "x" || strings.Join(w.SearchRoots, ",") != "/srv/work" ||
-		w.Color != "#112233" || w.CloneRoot != "/srv/work/clones" {
+	if strings.Join(w.Owners, ",") != "x" || filepath.ToSlash(strings.Join(w.SearchRoots, ",")) != filepath.ToSlash(testexe.Abs("/srv/work")) ||
+		w.Color != "#112233" || filepath.ToSlash(w.CloneRoot) != filepath.ToSlash(testexe.Abs("/srv/work/clones")) {
 		t.Errorf("work in config.json = %+v, want only owners changed", w)
 	}
 }

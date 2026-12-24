@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/crew"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func (f *fixture) create(body map[string]any) (int, string) {
@@ -96,7 +97,7 @@ func TestCreateOfATakenNameIs409OnTheNameFieldAndKeepsTheFile(t *testing.T) {
 	builtIn := commodoreAt(t)
 	builtInMember(t, builtIn, "scout", "scribe", "Built-in scout.")
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testexe.SetHome(t, home)
 	t.Setenv("CODEX_HOME", filepath.Join(home, ".codex"))
 	codexCommodore := filepath.Join(home, ".agents", "skills", "commodore")
 	writeFile(t, filepath.Join(codexCommodore, "SKILL.md"), "---\nname: commodore\n---\n")

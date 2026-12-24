@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/standing"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func scopedSkip(t *testing.T, r *soRig, routine string) {
@@ -70,6 +71,7 @@ func skipSentence(t *testing.T, r *soRig) string {
 }
 
 func TestAScopedSkipKeepsItsRoutineIDWhenTheRoutineListCannotBeRead(t *testing.T) {
+	testexe.NeedFileModes(t)
 	r, rt := muteRig(t)
 	scopedSkip(t, r, rt.ID)
 	_ = filepath.WalkDir(r.home, func(p string, d fs.DirEntry, _ error) error {

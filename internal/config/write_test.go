@@ -8,10 +8,12 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
-const richConfig = `{
+var richConfig = testexe.Abs(`{
   "version": 1,
   "future_setting": {"a": [1, 2, {"b": null}], "c": "kept"},
   "favorite_skills": ["old"],
@@ -30,7 +32,7 @@ const richConfig = `{
     }
   }
 }
-`
+`)
 
 func writeFile(t *testing.T, dir, content string) string {
 	t.Helper()

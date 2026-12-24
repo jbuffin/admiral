@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -48,6 +49,9 @@ func TestAHomebrewInstallUpgradesWithBrew(t *testing.T) {
 }
 
 func TestAScriptInstallRerunsTheInstallScriptWithTheSamePrefix(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Mac or Linux install's commands are built with this system's path separators")
+	}
 	in := InstallForOS("darwin", "0.9.1", "/Users/sam/.local/bin/admiral")
 	if in.Method != "script" {
 		t.Fatalf("method %q, want script", in.Method)
@@ -60,6 +64,9 @@ func TestAScriptInstallRerunsTheInstallScriptWithTheSamePrefix(t *testing.T) {
 }
 
 func TestADevBuildInACheckoutPullsAndRebuilds(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Mac or Linux install's commands are built with this system's path separators")
+	}
 	in := InstallForOS("darwin", "dev", "/Users/sam/src/admiral/bin/admiral")
 	if in.Method != "source" {
 		t.Fatalf("method %q, want source", in.Method)
@@ -78,6 +85,9 @@ func TestAGitDescribeVersionIsASourceInstall(t *testing.T) {
 }
 
 func TestAReleaseVersionInsideAGitCheckoutIsASourceInstall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Mac or Linux install's commands are built with this system's path separators")
+	}
 	dir := t.TempDir()
 	// A worktree's .git is a file, which counts.
 	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: elsewhere\n"), 0o600); err != nil {
@@ -107,6 +117,9 @@ func TestAScriptInstallOutsideABinDirectoryDoesNotGuessAPrefix(t *testing.T) {
 }
 
 func TestAPathThatNeedsQuotingIsSingleQuotedInEveryCommand(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a Mac or Linux install's commands are built with this system's path separators")
+	}
 	for _, c := range []struct{ name, exe, quoted string }{
 		{"space", "/Users/sam/my apps/bin/admiral", "'/Users/sam/my apps'"},
 		{"apostrophe", "/Users/o'neil/bin/admiral", `'/Users/o'\''neil'`},

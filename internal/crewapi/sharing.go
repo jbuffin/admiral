@@ -126,7 +126,7 @@ func (s *Service) serveMakeMine(w http.ResponseWriter, r *http.Request) {
 	}
 	// A non-recursive remove takes a file, a link (never its target) or an empty directory.
 	if err := os.Remove(filepath.Join(dir, sidecarFile(name))); err != nil {
-		if errors.Is(err, syscall.ENOTEMPTY) || errors.Is(err, syscall.EEXIST) {
+		if errors.Is(err, os.ErrExist) { // what a directory that isn't empty answers
 			writeError(w, http.StatusConflict, sidecarFile(name)+" is a directory with files in it; Admiral doesn't delete those")
 			return
 		}

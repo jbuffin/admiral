@@ -17,10 +17,14 @@ func OpenNoFollowIn(root *os.Root, name string, flag int, perm os.FileMode) (*os
 	return root.OpenFile(name, flag|syscall.O_NOFOLLOW, perm)
 }
 
-// OwnedBy is whether the file belongs to the user.
-func OwnedBy(fi os.FileInfo, uid int) bool {
+// OwnedByCurrentUser is whether path exists and belongs to the user this process runs as. A link is judged, not followed.
+func OwnedByCurrentUser(path string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil {
+		return false
+	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
-	return ok && int(st.Uid) == uid
+	return ok && int(st.Uid) == os.Getuid()
 }
 
 // IsLink reports whether fi, from an Lstat, is a link.

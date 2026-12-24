@@ -137,7 +137,7 @@ func runCodex(t *testing.T, p probes.Probe, mode string, o codexOpts) codexRun {
 	testexe.Write(t, exe, codexHarness)
 	c := codexRun{home: home(t), engineer: t.TempDir(), log: t.TempDir()}
 	// Neither the process nor the dock may fall back to the real ~/.codex.
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CODEX_HOME", c.engineer)
 	if !o.noLogin {
 		if err := os.WriteFile(filepath.Join(c.engineer, "auth.json"), []byte("fake-codex-login"), 0o600); err != nil {

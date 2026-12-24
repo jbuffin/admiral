@@ -254,7 +254,7 @@ func TestALaunchReadDoesNotUseTheSlowTimeout(t *testing.T) {
 	for name, c := range launchReads() {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.AnswerTimeout = time.Nanosecond })
+			bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.AnswerTimeout, r.Deadline = time.Nanosecond, pastAtOnce })
 			if rec := bd.send(t, c.method, c.at(bID), c.body); rec.Code != http.StatusOK {
 				t.Errorf("answered %d %.200s, want the station's 200", rec.Code, rec.Body)
 			}

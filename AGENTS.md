@@ -46,6 +46,7 @@ Read these when the task touches the area:
 - [`docs/agents/testing.md`](docs/agents/testing.md): what to test and at which layer, the test seams and `$ADMIRAL_HOME` isolation. Read it before writing or changing a test.
 - [`docs/agents/testing/fakes.md`](docs/agents/testing/fakes.md): the fake harnesses and their cue language, the test sources, fake `tailscale` and the faked LAN (the fake `gh` is in `docs/agents/testing/fake-gh.md`). Read it before writing a test that launches a ship or needs one of them.
 - [`docs/bridge-protocol.md`](docs/bridge-protocol.md): the bridge WebSocket messages. Read it before changing the bridge or `web/src/bridgeLink.ts`.
+- [`docs/session-host-protocol.md`](docs/session-host-protocol.md): the frames and messages between the session host and its clients. Read it before changing `internal/conptyhost/` or the pipe client.
 - [`docs/api.md`](docs/api.md): the HTTP and WebSocket shapes a client reads, starting with a ship's conversation. Read it before changing `internal/shipconv/` or a client of it.
 - [`docs/cli.md`](docs/cli.md): every `admiral` command and the setup answers file. Read it before changing `internal/cli/`.
 - [`docs/crew-sharing.md`](docs/crew-sharing.md): publishing crew members to a share repo, public or private, and importing them, with the sidecar, the privacy checks and the update check. Read it before changing crew sharing or the files a fleet's crew directory may hold.
@@ -58,13 +59,13 @@ A pull request's checks are the gate: every one is green on its head commit befo
 
 | Check | What it runs |
 | --- | --- |
-| `ubuntu` | `make check`: build, lint, and the unit tests that need neither tmux nor macOS |
+| `ubuntu` | `make check`: build, lint, the unit tests that need neither tmux nor macOS, and `make check-windows` (build and vet for `windows/amd64` and `windows/arm64`, with the `e2e` and `packaging` tags too) |
 | `linux-e2e` | `make test` and `make e2e-go` on `ubuntu-24.04` with tmux: every unit test, the Go e2e and the packaging checks |
 | `linux-package` | `packaging/smoke-linux.sh` on `ubuntu-24.04`: the built tarball installed with `install.sh` and Homebrew, and the real systemd service through stop, start, restart, a crash and uninstall |
 | `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
 | `macos-test` | build, lint and every unit test |
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
-| `windows` | `go build ./...`, the `internal/fsguard` tests and the reserved-name tests of `internal/crew` on `windows-2025`: a first step toward Windows PR CI, not all of it |
+| `windows` | `go test -short` of every package but `e2e/`, without `-race`, on `windows-2025` as a standard user ([the Windows runner](docs/agents/testing.md#the-windows-runner)) |
 
 Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 

@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 type diag map[string]any
@@ -55,9 +57,7 @@ func put(t *testing.T, path string, content any) {
 
 func lock(t *testing.T, path string) {
 	t.Helper()
-	if os.Geteuid() == 0 {
-		t.Skip("root reads files whatever their mode")
-	}
+	testexe.NeedFileModes(t)
 	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
@@ -161,6 +161,9 @@ func TestOnlyLowercaseMDFilesAreMembers(t *testing.T) {
 }
 
 func TestNonUTF8FileNameIsSkippedSilently(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names are UTF-16, so none is invalid UTF-8")
+	}
 	dir := layerDir(t, "repo", map[string]any{"keep.md": memberText("keep", "scribe", "", "Body.")})
 	if err := os.WriteFile(filepath.Join(dir, "bad\xff.md"), []byte("garbage\n"), 0o644); err != nil {
 		t.Skipf("file system refuses non-UTF-8 names: %v", err)

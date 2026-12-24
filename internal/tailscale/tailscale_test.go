@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const (
@@ -111,6 +113,7 @@ func TestEvaluateFunnelSurvivesAStatusFailure(t *testing.T) {
 // fakeOnPath puts the e2e fake tailscale first on PATH and returns its state dir.
 func fakeOnPath(t *testing.T) string {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	fake, err := filepath.Abs(filepath.Join("..", "..", "e2e", "testdata", "faketailscale"))
 	if err != nil {
 		t.Fatal(err)

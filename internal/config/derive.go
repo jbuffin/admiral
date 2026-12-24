@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/pathid"
 )
 
@@ -112,7 +113,7 @@ func expandEnvValue(key, v string) string {
 // resolveExecutable looks a bare name up on the fleet's PATH if it sets one, else on Admiral's.
 func resolveExecutable(exe string, env map[string]string) (string, bool) {
 	if filepath.IsAbs(exe) {
-		return exe, isExecutable(exe)
+		return childproc.Executable(exe)
 	}
 	if strings.ContainsRune(exe, filepath.Separator) {
 		return exe, false
@@ -125,16 +126,11 @@ func resolveExecutable(exe string, env map[string]string) (string, bool) {
 		if !filepath.IsAbs(dir) { // a relative entry would resolve against whatever the cwd is
 			continue
 		}
-		if p := filepath.Join(dir, exe); isExecutable(p) {
+		if p, ok := childproc.Executable(filepath.Join(dir, exe)); ok {
 			return p, true
 		}
 	}
 	return exe, false
-}
-
-func isExecutable(p string) bool {
-	st, err := os.Stat(p)
-	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0
 }
 
 var identityVars = map[string]struct{ env, dir string }{

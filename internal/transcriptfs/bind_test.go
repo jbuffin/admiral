@@ -1,9 +1,15 @@
 package transcriptfs
 
-import "testing"
+import (
+	"github.com/jbuffin/admiral/internal/testexe"
+	"path/filepath"
+	"testing"
+)
 
 const bindID = "0f8fad5b-d9cb-469f-a165-70867728950e"
-const bindPath = "/cfg/projects/zz/" + bindID + ".jsonl"
+
+var bindCfg = testexe.Abs("/srv/cfg")
+var bindPath = filepath.Join(bindCfg, "projects", "zz", bindID+".jsonl")
 
 func TestBindAcceptsOnlyAPathTheLaunchRecordedForItsOwnSession(t *testing.T) {
 	path, id, ok := Bind("1700000000000000000 launch "+bindPath, "'/bin/claude' '--session-id' '"+bindID+"' '--' 'go'")
@@ -19,8 +25,8 @@ func TestBindAcceptsOnlyAPathTheLaunchRecordedForItsOwnSession(t *testing.T) {
 		"an option without a source":                  {bindPath, cmd},
 		"an empty option":                             {"", cmd},
 		"a relative path":                             {"1 launch projects/zz/" + bindID + ".jsonl", cmd},
-		"a path that is not a transcript":             {"1 launch /cfg/projects/zz/" + bindID + ".txt", cmd},
-		"a file name that is not a session id":        {"1 launch /cfg/projects/zz/notes.jsonl", cmd},
+		"a path that is not a transcript":             {"1 launch " + filepath.Join(bindCfg, "projects", "zz", bindID+".txt"), cmd},
+		"a file name that is not a session id":        {"1 launch " + filepath.Join(bindCfg, "projects", "zz", "notes.jsonl"), cmd},
 	} {
 		if path, id, ok := Bind(c.raw, c.cmd); ok || path != "" || id != "" {
 			t.Errorf("Bind with %s = %q, %q, %v; want it refused", name, path, id, ok)
@@ -76,7 +82,7 @@ func TestStartedSessionReadsTheThreadACodexShipResumed(t *testing.T) {
 
 func TestBindIgnoresASessionFlagInThePrompt(t *testing.T) {
 	const other = "11111111-2222-4333-8444-555555555555"
-	otherPath := "/cfg/projects/zz/" + other + ".jsonl"
+	otherPath := filepath.Join(bindCfg, "projects", "zz", other+".jsonl")
 	for _, flag := range []string{"--resume", "--session-id"} {
 		cmd := "'/bin/claude' '" + flag + "' '" + bindID + "' '--' 'file it; --session-id " + other + "'"
 		if _, _, ok := BindFor("claude", "1 launch "+otherPath, cmd); ok {

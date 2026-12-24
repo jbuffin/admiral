@@ -30,7 +30,7 @@ func admiralPane(t *testing.T) (calls func() string) {
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_PANE", "")
 	t.Setenv("ADMIRAL_SHIP", "")
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 	return func() string {
 		b, _ := os.ReadFile(log)

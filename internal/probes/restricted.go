@@ -789,8 +789,7 @@ func (r *restrictedRun) loggedCloneCall() bool {
 // firstOnPath is the first executable regular file called name in the directories of path, or "".
 func firstOnPath(path, name string) string {
 	for _, dir := range filepath.SplitList(path) {
-		p := filepath.Join(dir, name)
-		if fi, err := os.Stat(p); err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0 {
+		if p, ok := childproc.Executable(filepath.Join(dir, name)); ok {
 			return p
 		}
 	}

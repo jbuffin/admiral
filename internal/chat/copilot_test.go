@@ -62,7 +62,7 @@ func TestACopilotChatReaderReadsSessionsFromTheChatHomeOnly(t *testing.T) {
 	// The engineer's own session-state/ is not the chat's: it is refused, as a path outside the config dir is.
 	eng := t.TempDir()
 	theirs := writeAt(t, copilotSessionFile(eng, copilotSessionA), copilotTranscript("secret"))
-	s2 := harnessService(t, strings.Replace(copilotChatFleets, "/srv/fake-copilot-identity", eng, 1), fakeProbes{})
+	s2 := harnessService(t, strings.Replace(copilotChatFleets, "/srv/fake-copilot-identity", filepath.ToSlash(eng), 1), fakeProbes{})
 	copilotChatHome(t, s2)
 	if got := servedFromFile(t, s2, "b", theirs); len(got) != 0 {
 		t.Errorf("a session in the engineer's session-state/ serves %v, want nothing", got)

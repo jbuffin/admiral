@@ -25,6 +25,7 @@ type fakeGH struct {
 
 func newFakeGH(t *testing.T) *fakeGH {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	bin, err := filepath.Abs("../../e2e/testdata/fakegh")
 	if err != nil {
 		t.Fatal(err)

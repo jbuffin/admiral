@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -380,7 +381,7 @@ func (c *Conn) Close() {
 // dialTarget is the socket to dial, after the checks that stand between the pane's options and a connect: the
 // start command names the same socket, and what it resolves to is a socket of this user's in Codex's own directory.
 func dialTarget(cfg Config) (string, error) {
-	if cfg.Socket == "" || !namesSocket(cfg.StartCmd, cfg.Socket) {
+	if cfg.Socket == "" || !namesSocket(runtime.GOOS, cfg.StartCmd, cfg.Socket) {
 		return "", errors.New("the pane's start command does not name the recorded socket")
 	}
 	target, err := filepath.EvalSymlinks(cfg.Socket)
@@ -394,11 +395,11 @@ func dialTarget(cfg Config) (string, error) {
 	if same, err := pathid.Same(filepath.Dir(target), dir); err != nil || !same {
 		return "", errors.New("the socket is not in Codex's socket directory")
 	}
-	fi, err := os.Stat(target)
+	fi, err := os.Lstat(target)
 	if err != nil {
 		return "", err
 	}
-	if fi.Mode()&os.ModeSocket == 0 || !fsguard.OwnedBy(fi, os.Getuid()) {
+	if fi.Mode()&os.ModeSocket == 0 || !fsguard.OwnedByCurrentUser(target) {
 		return "", errors.New("the socket is not a socket of this user's")
 	}
 	return target, nil
@@ -406,8 +407,8 @@ func dialTarget(cfg Config) (string, error) {
 
 // namesSocket is whether the start command's argument after --socket is sock; the launcher single-quotes each
 // argument.
-func namesSocket(startCmd, sock string) bool {
-	words := shellWords(startCmd)
+func namesSocket(goos, startCmd, sock string) bool {
+	words := shellWords(goos, startCmd)
 	for i := 0; i+1 < len(words); i++ {
 		if words[i] == "--" {
 			return false // what follows is the harness's own command line
@@ -419,8 +420,9 @@ func namesSocket(startCmd, sock string) bool {
 	return false
 }
 
-// shellWords splits on spaces, reading single and double quotes as the shell does.
-func shellWords(s string) []string {
+// shellWords splits on spaces, reading single and double quotes as the shell does. On Windows a backslash is part of a path.
+func shellWords(goos, s string) []string {
+	escapes := goos != "windows"
 	var words []string
 	var cur strings.Builder
 	in, quote := false, byte(0)
@@ -430,7 +432,7 @@ func shellWords(s string) []string {
 		case quote != 0:
 			if c == quote {
 				quote = 0
-			} else if c == '\\' && quote == '"' && i+1 < len(s) {
+			} else if escapes && c == '\\' && quote == '"' && i+1 < len(s) {
 				i++
 				cur.WriteByte(s[i])
 			} else {
@@ -438,7 +440,7 @@ func shellWords(s string) []string {
 			}
 		case c == '\'' || c == '"':
 			quote, in = c, true
-		case c == '\\' && i+1 < len(s):
+		case escapes && c == '\\' && i+1 < len(s):
 			i++
 			cur.WriteByte(s[i])
 			in = true

@@ -7,6 +7,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 var t0 = time.Date(2026, 11, 11, 9, 0, 0, 0, time.UTC)
@@ -238,7 +240,7 @@ func TestFileIsPrivateAndLeavesNoTempFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0o600 {
+	if testexe.ModeBits() && info.Mode().Perm() != 0o600 {
 		t.Errorf("mode = %v, want 0600", info.Mode().Perm())
 	}
 	entries, _ := os.ReadDir(home)

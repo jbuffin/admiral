@@ -5,15 +5,17 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
-const chatFleetsFixture = `{
+var chatFleetsFixture = testexe.Abs(`{
 	"version": 1,
 	"fleets": {
 		"work": {"name": "Work", "search_roots": ["/srv/work"], "claude": {}, "codex": {}},
 		"home": {"name": "Home", "search_roots": ["/srv/home"], "claude": {}}
 	}
-}`
+}`)
 
 func (f *fleetFixture) chatOf(key string) (out struct {
 	Harness          string `json:"harness"`

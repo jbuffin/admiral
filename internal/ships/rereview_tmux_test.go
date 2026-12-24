@@ -61,7 +61,7 @@ type rereviewRig struct {
 func newRereviewRig(t *testing.T, spec rereviewSpec) *rereviewRig {
 	t.Helper()
 	r := newWakeRig(t, spec.maxShips)
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	dir := filepath.Join(r.checkout, ".claude", "skills", "commodore")
 	if err := os.MkdirAll(dir, 0o755); err != nil {

@@ -20,19 +20,19 @@ func listenTCP(addr string) (net.Listener, error) {
 	lanPort := os.Getenv("ADMIRAL_E2E_LAN_PORT")
 	host, _, _ := net.SplitHostPort(addr)
 	if lanPort == "" || (host != "" && !net.ParseIP(host).IsUnspecified()) {
-		return net.Listen("tcp", addr)
+		return netListen(addr)
 	}
 	lanMu.Lock()
 	if lanPort == "0" && lanDrawn != "" {
 		lanPort = lanDrawn
 	}
 	// The LAN port first: a refusal here must not follow a wildcard bind, which on Linux overlaps a loopback listener on the same port and makes Admiral retire it.
-	lan, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", lanPort))
+	lan, err := netListen(net.JoinHostPort("127.0.0.1", lanPort))
 	if err != nil {
 		lanMu.Unlock()
 		return nil, err
 	}
-	wild, err := net.Listen("tcp", addr)
+	wild, err := netListen(addr)
 	if err != nil {
 		lan.Close()
 		lanMu.Unlock()
@@ -113,3 +113,6 @@ type lanConn struct {
 
 func (c lanConn) LocalAddr() net.Addr  { return c.local }
 func (c lanConn) RemoteAddr() net.Addr { return c.remote }
+func (c lanConn) SetLinger(sec int) error {
+	return c.Conn.(*net.TCPConn).SetLinger(sec)
+}

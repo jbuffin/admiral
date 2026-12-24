@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -41,13 +42,11 @@ func guardedHome(t *testing.T) string {
 	return home
 }
 
-// fakeClaude is a claude executable that does nothing, resolved the way a loaded config resolves one, so the
+// fakeClaude is a claude executable that is never run, resolved the way a loaded config resolves one, so the
 // judge harness is found without the test's PATH.
 func fakeClaude(t *testing.T) string {
 	t.Helper()
-	exe := filepath.Join(t.TempDir(), "claude")
-	testexe.Write(t, exe, "#!/bin/sh\n")
-	return exe
+	return testexe.Program()
 }
 
 // claudeEnv points a claude harness at a config directory of its own, holding a Commodore skill, so a launch
@@ -99,7 +98,7 @@ func TestLaunchAPIRefusesWhatAutopilotModeMayNotClaim(t *testing.T) {
 		},
 	}
 	dir := t.TempDir()
-	base := `"fleet":"work","harness":"claude","dir":"` + dir + `","skill":{"kind":"none"}`
+	base := `"fleet":"work","harness":"claude","dir":` + strconv.Quote(dir) + `,"skill":{"kind":"none"}`
 
 	if rec := launchPost(t, s, `{`+base+`,"autopilot":true,"resources":["nope"]}`); rec.Code != http.StatusBadRequest {
 		t.Errorf("an unknown resource = %d %s, want 400", rec.Code, rec.Body)
@@ -134,7 +133,7 @@ func TestAutopilotLaunchOverTheCapIsRefusedButAHandLaunchIsNot(t *testing.T) {
 		Launcher:     &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 1} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)
-	base := `"fleet":"work","harness":"claude","dir":"` + t.TempDir() + `","skill":{"kind":"none"}`
+	base := `"fleet":"work","harness":"claude","dir":` + strconv.Quote(t.TempDir()) + `,"skill":{"kind":"none"}`
 
 	if rec := launchPost(t, s, `{`+base+`,"autopilot":true}`); rec.Code != http.StatusConflict {
 		t.Errorf("an autopilot launch over the cap = %d %s, want 409", rec.Code, rec.Body)
@@ -158,7 +157,7 @@ func TestAutopilotLaunchWithoutAProvenGuardIsRefusedAndNoticed(t *testing.T) {
 	}
 	dir := t.TempDir()
 	body := func(fleet, harness string) string {
-		return `{"fleet":"` + fleet + `","harness":"` + harness + `","dir":"` + dir + `","skill":{"kind":"none"},"autopilot":true}`
+		return `{"fleet":"` + fleet + `","harness":"` + harness + `","dir":` + strconv.Quote(dir) + `,"skill":{"kind":"none"},"autopilot":true}`
 	}
 	notices := func() []string {
 		names, _ := filepath.Glob(filepath.Join(home, "inbox", "_admiral", "notice-*.json"))
@@ -211,7 +210,7 @@ func TestAutopilotLaunchOnAnUnknownFleetOrDockIs404AndPostsNoNotice(t *testing.T
 	}
 	dir := t.TempDir()
 	for _, tc := range []struct{ fleet, harness string }{{"wrok", "claude"}, {"home", "codex"}} {
-		body := `{"fleet":"` + tc.fleet + `","harness":"` + tc.harness + `","dir":"` + dir + `","skill":{"kind":"none"},"autopilot":true}`
+		body := `{"fleet":"` + tc.fleet + `","harness":"` + tc.harness + `","dir":` + strconv.Quote(dir) + `,"skill":{"kind":"none"},"autopilot":true}`
 		if rec := launchPost(t, s, body); rec.Code != http.StatusNotFound {
 			t.Errorf("autopilot on %s in %s = %d %s, want 404", tc.harness, tc.fleet, rec.Code, rec.Body)
 		}
@@ -231,7 +230,7 @@ func TestAnAdmiralBotInstructionLaunchIsNeverBlockedByTheCapButStillCounts(t *te
 		Launcher:     &launcher.Launcher{Home: guardedHome(t), Config: func() *config.Config { return &config.Config{Fleets: fl, MaxShips: 2} }},
 	}
 	s.holdUnlisted(OrderKey{"s", "o1"}, "ship-1", "p", nil)
-	body := `{"fleet":"work","harness":"claude","dir":"` + t.TempDir() + `","skill":{"kind":"none"},"autopilot":true}`
+	body := `{"fleet":"work","harness":"claude","dir":` + strconv.Quote(t.TempDir()) + `,"skill":{"kind":"none"},"autopilot":true}`
 	viaBody := strings.Replace(body, `"autopilot":true`, `"autopilot":true,"via":"admiralbot","by":"proposal"`, 1)
 
 	post := func(b string, bot bool) *httptest.ResponseRecorder {

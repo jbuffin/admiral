@@ -143,7 +143,21 @@ func keys(m map[string]any) []string {
 func (p *peer) detached(cancel func()) {
 	p.t.Helper()
 	cancel()
-	p.next("session.detach")
+	// Nothing is answered: the client has closed, and a reply would reset the connection, which on
+	// Windows drops the detach still unread.
+	for {
+		m := p.read(failAfter)
+		if m == nil {
+			p.t.Fatal("the client never sent session.detach")
+		}
+		method, _ := m["method"].(string)
+		if method == "session.detach" {
+			return
+		}
+		if _, recovery := emptyRecovery[method]; !recovery {
+			p.t.Fatalf("the client sent %v, want session.detach", m)
+		}
+	}
 }
 
 func observeOwned(t *testing.T, port int, r *conversation.ServerReader) (done <-chan error, cancel func()) {

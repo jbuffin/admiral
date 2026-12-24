@@ -201,6 +201,7 @@ func TestReadySeenHoldsWhileGitHubHasNotSaidWhetherTheStackMerges(t *testing.T) 
 }
 
 func TestReadySeenStaysAsStoredWhenItCannotBeCleared(t *testing.T) {
+	testexe.NeedFileModes(t)
 	t.Parallel()
 	f, g, _ := seenReadyShip(t)
 	if err := testexe.ChmodDir(f.home, 0o500); err != nil {

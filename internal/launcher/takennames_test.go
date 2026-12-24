@@ -16,6 +16,9 @@ import (
 
 // takenRig is a launcher whose host snapshot leaves out a session tmux still lists, as it does one with only crew panes left.
 func takenRig(t *testing.T, session string, snapshot func() ([]sessionhost.Session, error)) *Launcher {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
 	t.Helper()
 	tmux, err := exec.LookPath("tmux")
 	if err != nil {
@@ -63,6 +66,9 @@ func TestPickingANameSkipsASessionTheSnapshotLeavesOut(t *testing.T) {
 }
 
 func TestOnlyAHostNotConnectedYetIsPassedOverWhenNaming(t *testing.T) {
+	if testing.Short() {
+		t.Skip("needs tmux")
+	}
 	missing := filepath.Join(t.TempDir(), "none.sock")
 	for _, c := range []struct {
 		what    string

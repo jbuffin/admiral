@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -14,13 +13,6 @@ import (
 )
 
 const gitGuardMessage = "fatal: admiral: "
-
-func needShell(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("the git guard is a /bin/sh script")
-	}
-}
 
 // runGuard runs the installed git guard in dir and returns its exit code and stderr.
 func runGuard(t *testing.T, guard, dir string, env []string, args ...string) (int, string, string) {
@@ -41,7 +33,7 @@ func runGuard(t *testing.T, guard, dir string, env []string, args ...string) (in
 }
 
 func TestTheGitGuardIsInstalledExecutableUnderItsOwnDirOfTheHome(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	home := t.TempDir()
 	dir, err := InstallGitGuard(home)
@@ -61,7 +53,7 @@ func TestTheGitGuardIsInstalledExecutableUnderItsOwnDirOfTheHome(t *testing.T) {
 }
 
 func TestTheGitGuardRefusesEveryCallWithOneFixedLineAndExit128(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	dir, err := InstallGitGuard(t.TempDir())
 	if err != nil {
@@ -89,7 +81,7 @@ func TestTheGitGuardRefusesEveryCallWithOneFixedLineAndExit128(t *testing.T) {
 }
 
 func TestTheGitGuardLogsItsCwdAndArgvOnlyWhenTheLogVariableNamesAFile(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	dir, err := InstallGitGuard(t.TempDir())
 	if err != nil {
@@ -129,7 +121,7 @@ func TestTheGitGuardLogsItsCwdAndArgvOnlyWhenTheLogVariableNamesAFile(t *testing
 }
 
 func TestTheGitGuardIsRewrittenToItsFixedContentAndLeavesNoTempFileBehind(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	home := t.TempDir()
 	dir, err := InstallGitGuard(home)
@@ -172,7 +164,7 @@ func TestTheGitGuardFailsToInstallWhereItsDirCannotBeMade(t *testing.T) {
 }
 
 func TestTheSessionSweepsLeaveTheGitGuardAlone(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	home := t.TempDir()
 	dir, err := InstallGitGuard(home)
@@ -199,7 +191,7 @@ func (p *pinRig) pathOfRestrictedLaunch(t *testing.T, goos string) []string {
 }
 
 func TestARestrictedLaunchOnLinuxPutsTheGitGuardFirstOnPathAheadOfHomeBin(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	p := newPinRig(t, nil)
 	path := p.pathOfRestrictedLaunch(t, "linux")
@@ -234,7 +226,7 @@ func TestInstallGitGuardWithARelativeHomeReturnsAnAbsoluteDirWhereTheGuardIsInst
 }
 
 func TestARestrictedLaunchOnLinuxNeverSetsTheGitGuardLogVariable(t *testing.T) {
-	needShell(t)
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	p := newPinRig(t, map[string]string{"ADMIRAL_GIT_GUARD_LOG": "/tmp/fleet-set-this"})
 	p.l.GOOS = "linux"

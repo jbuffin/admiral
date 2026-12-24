@@ -78,7 +78,8 @@ func TestWindowsAnOrdinaryCommandWordIsStillProposed(t *testing.T) {
 		"mytool ./data:/data",
 		"mytool --url=https://example.com/a",
 		"mytool C:/PROGRA~1/Git/x",
-		"mytool C:/Users/RUNNER~1/x",
+		// No real account: one whose profile this user can't open is refused.
+		"mytool C:/Users/NOBODY~1/x",
 	} {
 		if got, refused := Candidates([]Prompt{claude("a", "1", "Bash", cmd)}, nil, adm); len(got) != 1 {
 			t.Errorf("%s: candidates %v, refusals %+v, want it proposed", cmd, got, refused)

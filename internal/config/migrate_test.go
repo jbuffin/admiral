@@ -9,10 +9,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 )
 
-const oldConfig = `{
+var oldConfig = testexe.Abs(`{
   "version": 1,
   "x_future": {"keep": [1, 2, {"deep": true}]},
   "favorite_skills": ["tdd"],
@@ -27,7 +29,7 @@ const oldConfig = `{
   },
   "autopilot": {"max_ships": 2, "resume_source": {"source": "notes", "panel": "orders"}}
 }
-`
+`)
 
 func migrateDir(t *testing.T, cfg string) string {
 	t.Helper()
@@ -158,9 +160,9 @@ const migrateVersion = "9.9.9-test"
 // builtinEntries is the four built-in views as a migrated config stores them.
 const builtinEntries = `{"id":"for-you","hidden":false},{"id":"assigned-to-me","hidden":false},{"id":"review-requested","hidden":false},{"id":"my-prs","hidden":false}`
 
-const ghFleets = `"fleets":{
+var ghFleets = testexe.Abs(`"fleets":{
   "a":{"name":"Alpha","search_roots":["/srv/a"],"claude":{}},
-  "b":{"name":"Bravo","search_roots":["/srv/b"],"claude":{}}}`
+  "b":{"name":"Bravo","search_roots":["/srv/b"],"claude":{}}}`)
 
 // oldGitHub is a plugin source that already has a fleet but no views.
 const oldGitHub = `"github":{"plugin":"github","name":"GitHub","fleet":"a",

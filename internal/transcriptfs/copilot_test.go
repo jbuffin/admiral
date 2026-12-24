@@ -4,9 +4,9 @@ package transcriptfs_test
 
 import (
 	"errors"
+	"github.com/jbuffin/admiral/internal/testexe"
 	"os"
 	"path/filepath"
-	"syscall"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/transcriptfs"
@@ -139,7 +139,9 @@ func TestCopilotRefusals(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		if err := syscall.Mkfifo(p, 0o600); err != nil {
+		if err := mkfifo(p, 0o600); errors.Is(err, errors.ErrUnsupported) {
+			t.Skip("no fifo here:", err)
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		if _, _, err := transcriptfs.OpenFor("copilot", home, p); !errors.Is(err, transcriptfs.ErrRefused) {
@@ -149,7 +151,7 @@ func TestCopilotRefusals(t *testing.T) {
 }
 
 func TestAResumedCopilotShipBindsOnlyTheConversationItResumed(t *testing.T) {
-	path := "/cfg/session-state/" + copilotID + "/events.jsonl"
+	path := filepath.Join(testexe.Abs("/srv/cfg"), "session-state", copilotID, "events.jsonl")
 	resumed := "'/bin/copilot' '--resume' '" + copilotID + "' '--' 'fix --resume 11111111-2222-4333-8444-555555555555'"
 	if got, id, ok := transcriptfs.BindFor("copilot", "1 launch "+path, resumed); !ok || got != path || id != copilotID {
 		t.Errorf("BindFor(copilot) = %q, %q, %v; want %q, %q, true", got, id, ok, path, copilotID)

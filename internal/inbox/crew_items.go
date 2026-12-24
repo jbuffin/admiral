@@ -457,6 +457,9 @@ func readAdHocDefinition(home, fleetKey, member string) (text, runID string, ok 
 		return "", "", false
 	}
 	defer f.Close()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return "", "", false
+	}
 	b, err := io.ReadAll(io.LimitReader(f, 65536+1))
 	if err != nil || len(b) > 65536 || !utf8.Valid(b) {
 		return "", "", false

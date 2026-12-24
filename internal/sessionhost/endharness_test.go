@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -107,7 +106,7 @@ func childPID(t *testing.T, file string) int {
 	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
 		if b, err := os.ReadFile(file); err == nil {
 			if pid, err = strconv.Atoi(strings.TrimSpace(string(b))); err == nil {
-				t.Cleanup(func() { syscall.Kill(pid, syscall.SIGKILL) })
+				t.Cleanup(func() { killPID(pid) })
 				return pid
 			}
 		}
@@ -119,7 +118,7 @@ func childPID(t *testing.T, file string) int {
 func waitGone(t *testing.T, pid int) {
 	t.Helper()
 	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
+		if pidGone(pid) {
 			return
 		}
 	}

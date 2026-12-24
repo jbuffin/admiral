@@ -2,10 +2,10 @@ package transcriptfs_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -141,7 +141,9 @@ func TestCodexRefusesARolloutThatIsNotTheShips(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				w.t.Fatal(err)
 			}
-			if err := syscall.Mkfifo(p, 0o600); err != nil {
+			if err := mkfifo(p, 0o600); errors.Is(err, errors.ErrUnsupported) {
+				w.t.Skip("no fifo here:", err)
+			} else if err != nil {
 				w.t.Fatal(err)
 			}
 			return p

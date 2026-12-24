@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
@@ -712,7 +713,7 @@ func TestTokenIsHashedAtRestAndFilesAreOwnerOnly(t *testing.T) {
 			return err
 		}
 		files++
-		if info.Mode().Perm()&0o077 != 0 {
+		if testexe.ModeBits() && info.Mode().Perm()&0o077 != 0 {
 			t.Errorf("%s has mode %v, want owner-only", p, info.Mode().Perm())
 		}
 		b, _ := os.ReadFile(p)
@@ -818,6 +819,7 @@ func TestRevokeClosesThatDevicesWebSockets(t *testing.T) {
 }
 
 func TestRevokeAnswers500AndKeepsTheDeviceWhenTheStoreCannotBeWritten(t *testing.T) {
+	testexe.NeedFileModes(t)
 	g := newRig(t)
 	tok := g.pairLAN()
 	g.pairLAN()

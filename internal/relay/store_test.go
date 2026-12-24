@@ -11,7 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/coder/websocket"
+
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 )
@@ -248,7 +251,7 @@ func TestTheStoreIsOnePrivateFileHoldingShipsAsTheyWereSent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := info.Mode().Perm(); got != 0o600 {
+	if got := info.Mode().Perm(); testexe.ModeBits() && got != 0o600 {
 		t.Errorf("mode %o, want 600", got)
 	}
 	if files, err := os.ReadDir(filepath.Dir(path)); err != nil || len(files) != 1 {

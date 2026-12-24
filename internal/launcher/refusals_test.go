@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/standing"
 )
@@ -23,8 +25,8 @@ func TestLaunchRefusals(t *testing.T) {
 		return []config.Harness{{Name: "claude", Executable: exe, Found: true}}
 	}
 	cfg := &config.Config{Fleets: []config.Fleet{
-		{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: claude("/bin/sh")},
-		{Key: "nosearch", Name: "No Search", Harnesses: claude("/bin/sh")},
+		{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: claude(testexe.Program())},
+		{Key: "nosearch", Name: "No Search", Harnesses: claude(testexe.Program())},
 		{Key: "vanish", Name: "Vanish", SearchRoots: []string{work}, Harnesses: claude(gone)},
 	}}
 	l := &Launcher{Config: func() *config.Config { return cfg }, Home: t.TempDir(), Tmux: "tmux"}
@@ -53,20 +55,20 @@ func TestLaunchRefusesAConversationToResumeItCannotKeep(t *testing.T) {
 	const id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 	cfg := &config.Config{Fleets: []config.Fleet{
 		{Key: "work", Name: "Work", SearchRoots: []string{work}, Harnesses: []config.Harness{
-			{Name: "claude", Executable: "/bin/sh", Found: true},
-			{Name: "copilot", Executable: "/bin/sh", Found: true},
+			{Name: "claude", Executable: testexe.Program(), Found: true},
+			{Name: "copilot", Executable: testexe.Program(), Found: true},
 		}},
 		{Key: "continued", Name: "Continued", SearchRoots: []string{work}, Harnesses: []config.Harness{
-			{Name: "claude", Executable: "/bin/sh", Found: true, Args: []string{"--continue"}},
-			{Name: "copilot", Executable: "/bin/sh", Found: true, Args: []string{"--continue"}},
+			{Name: "claude", Executable: testexe.Program(), Found: true, Args: []string{"--continue"}},
+			{Name: "copilot", Executable: testexe.Program(), Found: true, Args: []string{"--continue"}},
 		}},
 		{Key: "relative", Name: "Relative", SearchRoots: []string{work}, Harnesses: []config.Harness{
-			{Name: "claude", Executable: "/bin/sh", Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": "relative/claude"}},
-			{Name: "copilot", Executable: "/bin/sh", Found: true, Env: map[string]string{"COPILOT_HOME": "relative/copilot"}},
+			{Name: "claude", Executable: testexe.Program(), Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": "relative/claude"}},
+			{Name: "copilot", Executable: testexe.Program(), Found: true, Env: map[string]string{"COPILOT_HOME": "relative/copilot"}},
 		}},
 		{Key: "forked", Name: "Forked", SearchRoots: []string{work}, Harnesses: []config.Harness{
-			{Name: "claude", Executable: "/bin/sh", Found: true, Args: []string{"--fork-session"}},
-			{Name: "copilot", Executable: "/bin/sh", Found: true, Args: []string{"--fork-session"}},
+			{Name: "claude", Executable: testexe.Program(), Found: true, Args: []string{"--fork-session"}},
+			{Name: "copilot", Executable: testexe.Program(), Found: true, Args: []string{"--fork-session"}},
 		}},
 	}}
 	home := t.TempDir()

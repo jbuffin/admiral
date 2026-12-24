@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,7 +45,11 @@ type liveFake struct {
 
 func newLiveFake(t *testing.T) *liveFake {
 	t.Helper()
-	dir, err := os.MkdirTemp("/tmp", "cxs") // short: a socket path is capped at 104 bytes
+	base := "/tmp" // short: a socket path is capped at 104 bytes
+	if runtime.GOOS == "windows" {
+		base = ""
+	}
+	dir, err := os.MkdirTemp(base, "cxs")
 	if err != nil {
 		t.Fatal(err)
 	}

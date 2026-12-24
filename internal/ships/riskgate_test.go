@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func (r *riskRig) items(t *testing.T) []string {
 }
 
 func (r *riskRig) launch(harness string, bot bool) *httptest.ResponseRecorder {
-	body := `{"fleet":"work","harness":"` + harness + `","dir":"` + r.home + `","skill":{"kind":"none"}}`
+	body := `{"fleet":"work","harness":"` + harness + `","dir":` + strconv.Quote(r.home) + `,"skill":{"kind":"none"}}`
 	req := httptest.NewRequest("POST", "/api/ships", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if bot {
@@ -335,8 +336,8 @@ func TestAnUnknownFleetOrDockIsNotAskedAboutAndPostsNoItem(t *testing.T) {
 	t.Parallel()
 	r := riskFixture(t, "darwin")
 	for _, body := range []string{
-		`{"fleet":"nowhere","harness":"copilot","dir":"` + r.home + `","skill":{"kind":"none"}}`,
-		`{"fleet":"work","harness":"/../../victim","dir":"` + r.home + `","skill":{"kind":"none"}}`,
+		`{"fleet":"nowhere","harness":"copilot","dir":` + strconv.Quote(r.home) + `,"skill":{"kind":"none"}}`,
+		`{"fleet":"work","harness":"/../../victim","dir":` + strconv.Quote(r.home) + `,"skill":{"kind":"none"}}`,
 	} {
 		req := httptest.NewRequest("POST", "/api/ships", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/json")

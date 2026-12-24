@@ -4,15 +4,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -84,8 +85,11 @@ func TestMain(m *testing.M) {
 	if _, err := os.Stat(shell); err != nil {
 		shell = "/bin/sh"
 	}
-	if err := testexe.WriteFile(ghPath, "#!"+shell+"\n"+ghScript); err != nil {
-		log.Fatal(err)
+	// Windows has no shell for it: the tests that would run it skip.
+	if runtime.GOOS != "windows" {
+		if err := testexe.WriteFile(ghPath, "#!"+shell+"\n"+ghScript); err != nil {
+			log.Fatal(err)
+		}
 	}
 	code := m.Run()
 	_ = os.RemoveAll(dir)
@@ -166,6 +170,7 @@ type fakeGH struct {
 
 func newFakeGH(t *testing.T, root iss) *fakeGH {
 	t.Helper()
+	testexe.NeedPOSIXShell(t)
 	dir := t.TempDir()
 	for _, sub := range []string{"resp", "calls"} {
 		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
@@ -325,7 +330,9 @@ func (g *fakeGH) hold(key string) *gate {
 	// read and write, so that neither this open nor the script's waits for another end
 	fifo := func(suffix string) *os.File {
 		t.Helper()
-		if err := syscall.Mkfifo(base+suffix, 0o600); err != nil {
+		if err := mkfifo(base+suffix, 0o600); errors.Is(err, errors.ErrUnsupported) {
+			t.Skip("no fifo here:", err)
+		} else if err != nil {
 			t.Fatal(err)
 		}
 		f, err := os.OpenFile(base+suffix, os.O_RDWR, 0)

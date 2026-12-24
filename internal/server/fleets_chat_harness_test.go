@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/testexe"
+
 	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/server"
@@ -17,13 +19,13 @@ import (
 
 // The fleet view and a fleet save offer AdmiralBot only the harnesses whose probes the store shows passed.
 
-const harnessFleetsFixture = `{
+var harnessFleetsFixture = testexe.Abs(`{
 	"version": 1,
 	"fleets": {
 		"work": {"name": "Work", "search_roots": ["/srv/work"], "claude": {}, "codex": {}},
 		"cop": {"name": "Cop", "search_roots": ["/srv/cop"], "claude": {}, "copilot": {}}
 	}
-}`
+}`)
 
 type probedFixture struct {
 	*fleetFixture

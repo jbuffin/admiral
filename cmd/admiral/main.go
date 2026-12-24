@@ -1025,6 +1025,10 @@ func serve(args []string) error {
 		shipService.Run(shipsCtx)
 		run.Wait()
 	}()
+	lis.narrowed = func() {
+		lis.DropOffLoopback()
+		guard.CutLAN()
+	}
 	configChanges, unsubscribe := cfg.Subscribe()
 	go func() {
 		defer unsubscribe()
@@ -1129,6 +1133,7 @@ func serve(args []string) error {
 	go func() {
 		defer close(drained)
 		<-ctx.Done()
+		lis.Stop()
 		shutdown, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		if srv.Shutdown(shutdown) != nil {
@@ -1157,7 +1162,7 @@ func moveListener(lis *listener, cfg *config.Manager, hub *server.Hub, guard *au
 	c := cfg.Current()
 	want := listenAddr("", c, false)
 	switch {
-	case lis.explicit || cfg.View().Error != nil || want == lis.Attempted():
+	case lis.explicit || cfg.View().Error != nil || lis.Retarget(want) || want == lis.Attempted():
 		guard.EnforceRemote()
 		return
 	case want == lis.Addr(): // back to where it is bound, after a move that failed
@@ -1178,10 +1183,6 @@ func moveListener(lis *listener, cfg *config.Manager, hub *server.Hub, guard *au
 	hub.SendPaths(paths, map[string]string{"type": "move", "url": url}, 2*time.Second)
 	guard.EnforceRemote()
 	lis.Move(want)
-	if c.Remote.Tailscale && lis.Err() == nil {
-		lis.DropOffLoopback()
-		guard.CutLAN()
-	}
 }
 
 // fleetRepos lists the owner/name of every remote of the checkouts a fleet's search roots find; a host keeps only its remotes.

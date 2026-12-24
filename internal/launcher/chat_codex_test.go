@@ -12,6 +12,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // The Codex chat: its own CODEX_HOME holding only the login link, the fence as -c/--disable flags,
@@ -53,7 +54,7 @@ func newCodexChatRun(t *testing.T) *codexChat {
 	c := newChatRun(t)
 	engineer := t.TempDir()
 	// Neither the process nor the dock may fall back to the real ~/.codex.
-	t.Setenv("HOME", t.TempDir())
+	testexe.SetHome(t, t.TempDir())
 	t.Setenv("CODEX_HOME", engineer)
 	for rel, body := range map[string]string{
 		"auth.json":                   codexAuthText,

@@ -1,0 +1,2 @@
+# Every file checks out byte for byte: fixtures are compared exactly, and Windows would add CRs.
+* -text

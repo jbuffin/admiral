@@ -1,11 +1,14 @@
 package findings
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 // What the store keeps of a ship's findings after it sailed off.
@@ -137,31 +140,40 @@ func TestAFileThatIsASymlinkOrAPipeIsNotKeptAndKeepReturns(t *testing.T) {
 	r := newRig(t)
 	r.mustKeep("control", first1, "work", "a regular file is kept\n")
 	secret := r.file("the engineer's secret\n")
-	link := filepath.Join(r.home, "reports", "link.md")
-	if err := os.Symlink(secret, link); err != nil {
-		t.Fatal(err)
-	}
-	fifo := filepath.Join(r.home, "reports", "pipe.md")
-	if err := mkfifo(fifo, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for name, path := range map[string]string{"symlink": link, "FIFO": fifo} {
-		done := make(chan bool, 1)
-		go func() {
-			kept, err := r.store.Keep("dory-"+name, first1, "work", path)
-			done <- kept && err == nil
-		}()
-		select {
-		case kept := <-done:
-			if kept {
-				t.Errorf("a %s was kept", name)
+	for name, plant := range map[string]func(t *testing.T, path string){
+		"symlink": func(t *testing.T, path string) {
+			if err := os.Symlink(secret, path); err != nil {
+				t.Fatal(err)
 			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("Keep blocked on a %s", name)
-		}
-		if _, ok := r.store.Voyage("dory-"+name, first1); ok {
-			t.Errorf("the store holds findings read through a %s", name)
-		}
+		},
+		"FIFO": func(t *testing.T, path string) {
+			if err := mkfifo(path, 0o600); errors.Is(err, errors.ErrUnsupported) {
+				t.Skip("no fifo here:", err)
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(r.home, "reports", name+".md")
+			plant(t, path)
+			done := make(chan bool, 1)
+			go func() {
+				kept, err := r.store.Keep("dory-"+name, first1, "work", path)
+				done <- kept && err == nil
+			}()
+			select {
+			case kept := <-done:
+				if kept {
+					t.Errorf("a %s was kept", name)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("Keep blocked on a %s", name)
+			}
+			if _, ok := r.store.Voyage("dory-"+name, first1); ok {
+				t.Errorf("the store holds findings read through a %s", name)
+			}
+		})
 	}
 }
 
@@ -225,9 +237,9 @@ func TestTheStoreKeepsFilesPrivateLikeTheOtherHomeStores(t *testing.T) {
 			return err
 		}
 		switch {
-		case d.IsDir() && fi.Mode().Perm() != 0o700:
+		case testexe.ModeBits() && d.IsDir() && fi.Mode().Perm() != 0o700:
 			t.Errorf("directory %s has mode %v, want 0700", p, fi.Mode().Perm())
-		case !d.IsDir() && fi.Mode().Perm() != 0o600:
+		case testexe.ModeBits() && !d.IsDir() && fi.Mode().Perm() != 0o600:
 			t.Errorf("file %s has mode %v, want 0600", p, fi.Mode().Perm())
 		}
 		if !d.IsDir() {

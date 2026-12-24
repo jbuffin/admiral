@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestWriteOrderPutsTheTextInTheCheckoutKeepsItOutOfCommitsAndReplacesAnEarlierOne(t *testing.T) {
@@ -22,7 +24,7 @@ func TestWriteOrderPutsTheTextInTheCheckoutKeepsItOutOfCommitsAndReplacesAnEarli
 			t.Errorf("order.md = %q, want %q", b, text)
 		}
 	}
-	if fi, err := os.Stat(want); err != nil || fi.Mode().Perm() != 0o600 {
+	if fi, err := os.Stat(want); err != nil || (testexe.ModeBits() && fi.Mode().Perm() != 0o600) {
 		t.Errorf("order.md mode = %v (%v), want 0600", fi, err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(checkout, ".admiral", ".gitignore")); strings.TrimSpace(string(b)) != "*" {

@@ -2,7 +2,7 @@ name: CI
 
 # The Ubuntu and Windows halves of a pull request's gate: make check (build,
 # lint, and the unit tests that need neither tmux nor macOS), every Playwright
-# journey, and the Windows build with the fsguard tests. linux.yml runs every
+# journey, and the Windows build and unit tests. linux.yml runs every
 # unit test and the Go e2e on Linux with tmux, and macos.yml everything that
 # needs macOS. See AGENTS.md.
 on:
@@ -35,17 +35,32 @@ jobs:
   windows:
     # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      # Outside the admin's profile, so the tests' standard user can read it.
+      GOMODCACHE: C:\gomodcache
     steps:
+      # The tracked symlinks must check out as symlinks.
+      - run: git config --global core.symlinks true
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
       - run: go build ./...
-      - run: go test -count=1 -v ./internal/elevation/
-      - run: go test -count=1 -v -run Elevated ./cmd/admiral/
-      - run: go test -count=1 -v ./internal/fsguard/
-      - run: go test -count=1 -run '^TestReservedName' ./internal/crew/
+      # go test -short over every package but e2e/, as a standard user.
+      - run: ./scripts/windows-tests.ps1
+        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-test-logs
+          path: C:\admiral-tests\out
+          if-no-files-found: ignore
+      # These two need the runner's admin: an elevated shell is refused, and the real integrity level is read.
       - run: go test -count=1 -v ./packaging/
+      - run: go test -count=1 -v ./internal/elevation/
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.

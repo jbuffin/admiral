@@ -81,6 +81,19 @@ Most flakes are one of a few shapes. Lint catches the ones it can see; the rest 
 
 `eslint` lints `web/e2e` with `eslint-plugin-playwright` (`web/eslint.config.js`): it fails an unawaited action or assertion, a one-shot read where a web-first assertion waits, element handles, fixed waits, `networkidle` and `force`. A deliberate exception goes in `web/eslint-suppressions.json` with `npx eslint --suppress-rule <rule>`, and the PR says why; `force` is right only for tapping a control that is `aria-disabled` on purpose.
 
+## The Windows runner
+
+The `windows` job in `ci.yml` builds every package's test binary except `e2e/`'s, then `scripts/windows-tests.ps1` runs them on `windows-2025` as a new standard user, so they run as on an engineer's PC, not elevated. It passes `-test.short` and no `-race`, and also builds `cmd/admiral` with `-tags e2e`. Every package runs even when one fails, and the job ends with the pass, fail and skip counts, each skip reason and the failed packages' logs. Each binary has 3 minutes, after which it panics with every goroutine's stack.
+
+A test skips on Windows only through a reason that says what is missing. `internal/testexe` has the helpers:
+
+- `NeedPOSIXShell(t)` for a test that runs an `sh` script or a fake written in `sh`. `Write` calls it itself.
+- `NeedFileModes(t)` for a test that takes permission away with mode bits, and `ModeBits()` to leave out just an assertion on them.
+- `SetHome(t, dir)` in place of `t.Setenv("HOME", dir)`: Windows reads `USERPROFILE`, and a test that sets only `HOME` reads the real profile there.
+- `Program()` for a program that exists everywhere, and `Abs(path)` for a made-up absolute path, which Windows takes only with a drive.
+
+Git on the runner converts line endings, so `.gitattributes` turns that off for the checkout. A ConPTY opened in a runner has no console window, so what the job proves about terminals does not stand in for a person's Windows Terminal.
+
 ## How the tests are set up
 
 Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test starts the binary with a fresh temporary one on a free port, so tests never touch yours. The e2e env builders (`world.baseEnv`, `hermeticEnv`, `cleanEnv`) pass a child no `ADMIRAL_*` variable of the host, only the ones they set themselves.
