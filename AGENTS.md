@@ -63,7 +63,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 | `linux-e2e` | `make test` and `make e2e-go` on `ubuntu-24.04` with tmux: every unit test, the Go e2e and the packaging checks |
 | `linux-package` | `packaging/smoke-linux.sh` on `ubuntu-24.04`: the built tarball installed with `install.sh` and Homebrew, and the real systemd service through stop, start, restart, a crash and uninstall |
 | `playwright-1`, `playwright-2`, `playwright-3` | every Playwright journey, in three shards |
-| `macos-test` | build, lint and every unit test |
+| `macos-test` | `make build`, `make vet` and `make test-go`: build, `go vet` and every Go unit test; Vitest and the rest of `make lint` run on Ubuntu only |
 | `macos-e2e` | `make e2e-critical`: the Go e2e, the packaging checks and the `@critical` journeys |
 | `windows` | `go test -short` of every package but `e2e/`, without `-race`, on `windows-2025` as a standard user ([the Windows runner](docs/agents/testing.md#the-windows-runner)) |
 

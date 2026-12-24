@@ -1,8 +1,9 @@
 name: macOS
 
-# Everything that needs macOS, in two parallel jobs: build, lint and every unit
-# test, and the e2e suites (Go e2e with the packaging checks, and the @critical
-# browser journeys). It runs on every pull request and push to main; the release
+# Everything that needs macOS, in two parallel jobs: build, go vet and every Go
+# unit test, and the e2e suites (Go e2e with the packaging checks, and the
+# @critical browser journeys). Vitest and the rest of make lint run on Ubuntu
+# only (ci.yml). It runs on every pull request and push to main; the release
 # calls it before building, and it can be started from the Actions tab.
 on:
   # A pull request runs this only when a label is added, so a push to one starts nothing; no job may
@@ -34,8 +35,8 @@ jobs:
       - run: npm ci
         working-directory: web
       - run: make build
-      - run: make lint
-      - run: make test
+      - run: make vet
+      - run: make test-go
 
   macos-e2e:
     runs-on: macos-latest

@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   # What macos-test and macos-e2e run, minus the browser journeys (the playwright
-  # shards run those): every unit test with tmux, the Go e2e and the packaging checks.
+  # shards run those), plus Vitest: every unit test with tmux, the Go e2e and the packaging checks.
   linux-e2e:
     # Pinned: a new runner image is its own PR, proven green here (docs/agents/testing.md).
     runs-on: ubuntu-24.04

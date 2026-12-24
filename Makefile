@@ -1,4 +1,4 @@
-.PHONY: build test test-short lint lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release check-windows
+.PHONY: build test test-go test-short lint vet lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release check-windows
 
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 BIN ?= bin/admiral
@@ -8,10 +8,13 @@ build:
 	npm --prefix web run build
 	go build -tags e2e -trimpath -ldflags "-X main.commit=$(COMMIT)" -o $(BIN) ./cmd/admiral
 
-# -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
-test:
-	go test -race -count=1 $$(go list ./... | grep -v /e2e)
+test: test-go
 	npm --prefix web test
+
+# The Go half of make test, which CI's macos-test job runs without Vitest.
+# -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
+test-go:
+	go test -race -count=1 $$(go list ./... | grep -v /e2e)
 
 # The unit tests minus the ones that need tmux or macOS (they skip under
 # -short). CI's ubuntu job runs this.
@@ -33,11 +36,15 @@ check-windows:
 	GOOS=windows GOARCH=arm64 go vet ./...
 	GOOS=windows GOARCH=arm64 go vet -tags "e2e packaging" ./...
 
-lint: lint-docs lint-comments lint-web
+lint: lint-docs lint-comments lint-web vet
+	npm --prefix web run typecheck
+
+# The part of make lint that depends on the OS: vet on Linux skips the macOS-only
+# files, so CI's macos-test job runs it too.
+vet:
 	go vet ./...
 	go vet -tags packaging ./e2e/
 	go vet -tags e2e ./cmd/admiral
-	npm --prefix web run typecheck
 
 lint-comments:
 	sh scripts/lint-comments.sh

@@ -124,7 +124,7 @@ bin/admiral --listen 127.0.0.1:7420
 
 For UI work, keep that server running and start Vite with `npm --prefix web run dev`.
 
-A pull request's checks build, lint and test it on Ubuntu and macOS, including the server and browser tests, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
+A pull request's checks build and test it on Ubuntu and macOS, including the server and browser tests, and lint it on Ubuntu, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
 
 The macOS checks don't start on a push to a pull request: add the `run-macos` label when the pull request is ready to merge ([how](AGENTS.md#the-merge-gate)).
 
