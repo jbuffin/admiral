@@ -130,6 +130,8 @@ type Ship struct {
 	Handing bool `json:"handing,omitempty"`
 	// HandRefusal is why the ship cannot be handed, when its own options say so.
 	HandRefusal string `json:"hand_refusal,omitempty"`
+	// CommodoreReason is why this computer can't run the Commodore the ship leads or would resume.
+	CommodoreReason string `json:"commodore_reason,omitempty"`
 	// Round is the voyage's round: 0 for the first launch, above 0 for a feedback round, a wake or a hand relaunch.
 	Round int `json:"-"`
 	// Scout is set on a scout: an autopilot ship that changes nothing and ends by itself.
@@ -461,6 +463,11 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
 		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
 	}
+	var skill string
+	if sh.Skill != nil {
+		skill = *sh.Skill
+	}
+	sh.CommodoreReason = s.commodoreReason(sh.Fleet, sh.Harness, sh.Dir, sh.SkillKind, skill, "")
 	sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 	s.showDrafting(&sh)
 	if sh.Status == StatusNeedsYou {

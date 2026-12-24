@@ -42,7 +42,7 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
       ) : null}
       <Actions class="launch-foot">
         <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} onClick={run} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} reason={ship.commodore_reason} onClick={run} />
       </Actions>
     </Sheet>
     {gate.sheet}
@@ -52,5 +52,5 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
 
 /** The Fix PR / Fix stack button of a ship with a fix on offer; its sheet lives in the PR tab, so the button can move between bars without closing it. */
 export function FixButton({ ship, locked, onAsk }: { ship: Ship; locked: boolean; onAsk: () => void }) {
-  return <Button label={fixLabel(ship)} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={locked} onClick={onAsk} />;
+  return <Button label={fixLabel(ship)} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={locked} reason={ship.commodore_reason} onClick={onAsk} />;
 }

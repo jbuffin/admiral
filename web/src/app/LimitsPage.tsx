@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { fetchRoutines, saveFleet, type Fleet } from './api';
 import { fleetAddress } from './fleetAddress';
+import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { Actions, Button } from './Button';
 import { adoptFleets, reloadFleets } from './fleets';
 import { errorTarget, fieldMessage } from './fleetSettings';
@@ -107,11 +108,11 @@ function Row({ id, label, hint, sentence, overridden, reset, onReset, error, chi
   );
 }
 
-function LevelSelect({ id, label, value, levels, disabled, onChange }: { id?: string; label: string; value: Level; levels: Level[]; disabled: boolean; onChange: (l: Level) => void }) {
+function LevelSelect({ id, label, value, levels, noRestricted, disabled, onChange }: { id?: string; label: string; value: Level; levels: Level[]; noRestricted: boolean; disabled: boolean; onChange: (l: Level) => void }) {
   return (
     <select id={id} aria-label={label} value={value} disabled={disabled} onChange={(e) => onChange(target(e).value as Level)}>
       {levels.map((l) => (
-        <option key={l} value={l}>
+        <option key={l} value={l} disabled={noRestricted && l === 'A3'}>
           {LEVEL_NAME[l]}
         </option>
       ))}
@@ -128,7 +129,7 @@ function RestrictedSelect({ label, value, disabled, onChange }: { label: string;
   );
 }
 
-function CeilingControl({ id, tier, label, value, disabled, onChange }: { id: string; tier: string; label: string; value: Ceiling; disabled: boolean; onChange: (c: Ceiling) => void }) {
+function CeilingControl({ id, tier, label, value, noRestricted, disabled, onChange }: { id: string; tier: string; label: string; value: Ceiling; noRestricted: boolean; disabled: boolean; onChange: (c: Ceiling) => void }) {
   const levels = tier === 't3' ? LEVELS.filter((l) => l === 'A0' || l === 'A1') : LEVELS;
   const withLevel = (level: Level): Ceiling => {
     const { restricted: _r, ...rest } = value;
@@ -136,7 +137,7 @@ function CeilingControl({ id, tier, label, value, disabled, onChange }: { id: st
   };
   return (
     <>
-      <LevelSelect id={id} label={`${label} ceiling`} value={value.level} levels={levels} disabled={disabled} onChange={(l) => onChange(withLevel(l))} />
+      <LevelSelect id={id} label={`${label} ceiling`} value={value.level} levels={levels} noRestricted={noRestricted} disabled={disabled} onChange={(l) => onChange(withLevel(l))} />
       {value.level === 'A3' ? <RestrictedSelect label={`${label} restricted ship`} value={value.restricted ?? 'investigate'} disabled={disabled} onChange={(r) => onChange({ ...value, restricted: r })} /> : null}
       {tier === 't1' ? (
         <span class="inline-switch">
@@ -215,6 +216,7 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
   const { key: fleetKey, station } = fleetAddress(fleet);
   useEffect(() => {
     let live = true;
+    void loadCapabilities(station);
     void fetchRoutines<{ routines: Routine[] | null }>({ key: fleetKey, station }).then((r) => {
       if (live && r.ok) setRoutineNames(new Map((r.data.routines ?? []).map((x) => [x.id, x.name])));
     });
@@ -288,9 +290,11 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
     setStale(false);
   };
 
+  // Only a station that says why can't: an older one sends no reason, and an unproven probe is no platform limit.
+  const restrictedGap = capabilitiesOf(fleetAddress(fleet))?.restricted_reason;
   const ceiling = (tier: (typeof TIERS)[number]) => {
     const id = `ceilings.${tier.id}`;
-    return row(id, tier.label, tier.hint, <CeilingControl id={id} tier={tier.id} label={tier.label} value={edited.ceilings[tier.id]} disabled={busy || isReset(id)} onChange={(c) => change({ ...edited, ceilings: { ...edited.ceilings, [tier.id]: c } })} />);
+    return row(id, tier.label, tier.hint, <CeilingControl id={id} tier={tier.id} label={tier.label} value={edited.ceilings[tier.id]} noRestricted={!!restrictedGap} disabled={busy || isReset(id)} onChange={(c) => change({ ...edited, ceilings: { ...edited.ceilings, [tier.id]: c } })} />);
   };
   const num = (n: Num) =>
     row(n.id, n.label, n.hint, (
@@ -375,6 +379,7 @@ export function LimitsPage({ fleet }: { fleet: Fleet }) {
       <h2 class="section-title">Trust ceilings</h2>
       <div class="box">
         <p class="hint">Each event gets a tier from who sent it. Its ceiling is the most Admiral will do for it.</p>
+        {restrictedGap ? <p class="note warning">A3 Restricted ship is not available. {restrictedGap}</p> : null}
         {TIERS.map(ceiling)}
       </div>
 
