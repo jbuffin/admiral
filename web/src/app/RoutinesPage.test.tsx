@@ -575,3 +575,21 @@ test("another station's fleet shows its own Hold fire state", async () => {
   const toggle = await screen.findByRole('switch', { name: 'Hold fire' });
   expect(toggle.getAttribute('aria-checked')).toBe('true');
 });
+
+const a3 = { ...fleet, limits: { ceilings: { t1: { level: 'A3', restricted: 'draft_fix' }, t2: { level: 'A1' }, t3: { level: 'A0' }, fleet: { level: 'A3' } } } } as unknown as Fleet;
+
+test("on a station that can never run restricted ships, an A3 fleet's Draft fix routines show as reduced to Propose with that station's reason", async () => {
+  const reason = 'Claude Code has no sandbox on Windows, so this station runs no restricted ships.';
+  const answer = fetch;
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) =>
+      path.endsWith('/harness-capabilities') ? json({ fleets: [{ ...proven[0], restricted: false, restricted_reason: reason }] }) : answer(path, init),
+    ),
+  );
+  render(<RoutinesPage fleet={a3} id={null} creating={false} title phone={false} />);
+
+  const note = await screen.findByText(/Draft fix routines run as propose only/i);
+  expect(note.textContent).toContain(reason);
+  expect(note.textContent).not.toMatch(/probe/i);
+});

@@ -868,6 +868,8 @@ export interface FleetCapabilities {
   judge?: JudgeHarness;
   /** True when a harness in the fleet has proven both restricted-ship capabilities, the guard and the fleet has an advisor. */
   restricted?: boolean;
+  /** Why this station can never run a restricted ship; absent when nothing says it can't. */
+  restricted_reason?: string;
 }
 export type CheckAnswer = HarnessCapabilities & { judge?: JudgeHarness };
 

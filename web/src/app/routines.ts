@@ -329,7 +329,7 @@ export function proposeOnlyNote(caps: FleetCapabilities | undefined, limits: Lim
   if (!caps || !limits || caps.restricted !== false) return '';
   const { t1, t2, t3 } = limits.ceilings;
   if (![t1, t2, t3].some((c) => c.level === 'A3')) return '';
-  return 'Draft fix routines run as propose only: no harness in this fleet has passed the restricted-ship probe.';
+  return `Draft fix routines run as propose only: ${caps.restricted_reason ?? 'no harness in this fleet has passed the restricted-ship probe.'}`;
 }
 
 /** The Stop all worker-launched button: its label with the count, and whether there is nothing to stop. */
