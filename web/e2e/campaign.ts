@@ -45,7 +45,7 @@ export function fakeGhTrees(a: Admiral) {
   mkdirSync(search, { recursive: true });
   writeFileSync(join(dir, 'token'), 'fake-token-default-1\n');
   writeFileSync(join(search, 'partof.match'), 'Part of');
-  writeFileSync(join(search, 'partof.json'), JSON.stringify({ data: { search: { nodes: [], pageInfo: page1 } } }));
+  writeFileSync(join(search, 'partof.json'), JSON.stringify({ data: { s0: { nodes: [], pageInfo: page1 }, s1: { nodes: [], pageInfo: page1 } } }));
   return {
     /** The canned issue searches: the parent query (needle `has:sub-issue`) and the plain one (`is:issue (`, which the parent query lacks), the parent key sorting first so the plain needle can't catch it. */
     search(parents: Tree[], plain: Tree[]) {

@@ -53,7 +53,7 @@ func TestFollowingAnUnfollowedCampaignAgainClearsItsEndAndResumesRereads(t *test
 		t.Errorf("ended=false lists %s, ended=true lists %s; want the campaign only under active", active, ended)
 	}
 
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	reads = r.gh.rootReads()
 	r.svc.Tick()
 	r.reaches("a reread of the followed-again campaign", func() bool { return r.gh.rootReads() > reads })
@@ -87,7 +87,7 @@ func TestFollowingACampaignWhoseTreeClosedLeavesItEnded(t *testing.T) {
 	if got := r.get(c.ID); !got.Ended || got.EndReason != "ended" {
 		t.Errorf("campaign = %+v; want still ended", got)
 	}
-	r.clock.Advance(10 * time.Minute)
+	r.clock.Advance(31 * time.Minute)
 	r.svc.Tick()
 	r.holds("a tree-closed campaign was reread", func() bool { return r.gh.rootReads() > reads })
 }

@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -51,7 +53,7 @@ const (
 
 // nodeFields is what every issue answers, a sub-issue or a search hit alike; each list is read up to
 // 100 long and paged when GitHub says there is more.
-const nodeFields = `__typename ... on Issue { number title url state body authorAssociation repository { nameWithOwner }
+const nodeFields = `__typename ... on Issue { number title url state updatedAt body authorAssociation repository { nameWithOwner }
 	labels(first: 100) { nodes { name } pageInfo { hasNextPage endCursor } }
 	assignees(first: 20) { nodes { login } }
 	blockedBy(first: 100) { nodes { url title state } pageInfo { hasNextPage endCursor } }
@@ -59,10 +61,16 @@ const nodeFields = `__typename ... on Issue { number title url state body author
 
 const pageInfo = "pageInfo { hasNextPage endCursor }"
 
+// hitFields is what a Part of search answers: only what decides whether a hit is a child, and whether it changed.
+const hitFields = `__typename ... on Issue { number url updatedAt state body authorAssociation repository { nameWithOwner } }`
+
+// hydrateBatch is how many accepted hits one query reads.
+const hydrateBatch = 50
+
 var (
 	issueQuery = `query($owner: String!, $repo: String!, $number: Int!, $after: String) {
 	repository(owner: $owner, name: $repo) { issueOrPullRequest(number: $number) { __typename
-	... on Issue { number title url state body repository { nameWithOwner }
+	... on Issue { number title url state updatedAt body repository { nameWithOwner }
 	labels(first: 100) { nodes { name } ` + pageInfo + ` }
 	assignees(first: 20) { nodes { login } }
 	blockedBy(first: 100) { nodes { url title state } ` + pageInfo + ` }
@@ -81,12 +89,27 @@ var (
 	__typename ... on Issue { url title state } ... on PullRequest { url title state } } } }`
 
 	partOfQuery = `query($q: String!, $after: String) {
-	search(query: $q, type: ISSUE_ADVANCED, first: 100, after: $after) { nodes { ` + nodeFields + ` } ` + pageInfo + ` } }`
+	search(query: $q, type: ISSUE_ADVANCED, first: 100, after: $after) { nodes { ` + hitFields + ` } ` + pageInfo + ` } }`
+
+	partOfBothQuery = `query($q0: String!, $q1: String!) {
+	s0: search(query: $q0, type: ISSUE_ADVANCED, first: 100) { nodes { ` + hitFields + ` } ` + pageInfo + ` }
+	s1: search(query: $q1, type: ISSUE_ADVANCED, first: 100) { nodes { ` + hitFields + ` } ` + pageInfo + ` } }`
 )
 
 type pageInfoJSON struct {
 	HasNextPage bool   `json:"hasNextPage"`
 	EndCursor   string `json:"endCursor"`
+}
+
+type searchPage struct {
+	Nodes    []gqlNode    `json:"nodes"`
+	PageInfo pageInfoJSON `json:"pageInfo"`
+}
+
+type gqlError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+	Path    []any  `json:"path"`
 }
 
 type gqlNode struct {
@@ -95,6 +118,7 @@ type gqlNode struct {
 	Title      string `json:"title"`
 	URL        string `json:"url"`
 	State      string `json:"state"`
+	UpdatedAt  string `json:"updatedAt"`
 	Body       string `json:"body"`
 	Author     string `json:"authorAssociation"`
 	Repository struct {
@@ -136,11 +160,17 @@ func (g *gqlNode) treeNode() *TreeNode {
 // Tree reads the issue owner/repo#number and everything under it. It never writes.
 // Its errors read as the message to show, with the token redacted.
 func (c *Client) Tree(ctx context.Context, token, owner, repo string, number int) (*TreeNode, error) {
+	root, _, err := c.TreeBaseline(ctx, token, owner, repo, number)
+	return root, err
+}
+
+// TreeBaseline is Tree, with what the read saw for a later CheckChanges.
+func (c *Client) TreeBaseline(ctx context.Context, token, owner, repo string, number int) (*TreeNode, *Baseline, error) {
 	r := &treeReader{c: c, ctx: ctx, token: token, seen: map[string]bool{}, placed: map[string]bool{},
-		looked: map[string]*TreeNode{}, urlRefs: urlRefs(c.host)}
+		looked: map[string]*TreeNode{}, urlRefs: urlRefs(c.host), base: &Baseline{}, read: map[string]int{}}
 	root, err := r.issue(owner, repo, number, 0)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	index := map[string]*TreeNode{}
 	var walk func(n *TreeNode)
@@ -153,10 +183,10 @@ func (c *Client) Tree(ctx context.Context, token, owner, repo string, number int
 	walk(root)
 	for _, n := range r.pending {
 		if err := r.bodyBlockers(n, index); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return root, nil
+	return root, r.base, nil
 }
 
 type treeReader struct {
@@ -169,6 +199,8 @@ type treeReader struct {
 	looked  map[string]*TreeNode // blockers read outside the tree, by repo#number
 	lookups int
 	urlRefs *regexp.Regexp
+	base    *Baseline
+	read    map[string]int // index into base.Issues, by URL
 }
 
 func refKey(repo string, number int) string {
@@ -250,7 +282,14 @@ func (r *treeReader) issue(owner, repo string, number, depth int) (*TreeNode, er
 		node.Children = append(node.Children, child)
 	}
 	node.Unreadable = max(0, first.SubIssues.TotalCount-got)
-	if err := r.partOf(node, depth); err != nil {
+	children := []string(nil)
+	for i := range subs {
+		children = append(children, subs[i].URL)
+	}
+	// Recorded before the hits are read, which add to base.Issues.
+	at := r.read[first.URL]
+	r.base.Issues[at].Parent = &BaselineParent{Children: children}
+	if err := r.partOf(node, at, depth); err != nil {
 		return nil, err
 	}
 	return node, nil
@@ -269,6 +308,13 @@ func (r *treeReader) child(g *gqlNode, depth int) (*TreeNode, error) {
 // A node with sub-issues it didn't read, at the depth limit, is a parent with unreadable children.
 func (r *treeReader) finish(g *gqlNode) (*TreeNode, error) {
 	n := g.treeNode()
+	at := len(r.base.Issues)
+	r.read[g.URL] = at
+	r.base.Issues = append(r.base.Issues, BaselineIssue{URL: g.URL, Repo: g.Repository.NameWithOwner, Number: g.Number,
+		UpdatedAt: g.UpdatedAt, State: g.State, Subs: g.SubIssues.TotalCount})
+	for _, b := range g.BlockedBy.Nodes {
+		r.base.Issues[at].Blockers = append(r.base.Issues[at].Blockers, blockerFact(b.URL, b.State))
+	}
 	n.Parent = g.SubIssues.TotalCount > 0
 	n.Unreadable = g.SubIssues.TotalCount
 	o, rp, _ := strings.Cut(g.Repository.NameWithOwner, "/")
@@ -293,6 +339,7 @@ func (r *treeReader) finish(g *gqlNode) (*TreeNode, error) {
 		}
 		for _, b := range d.BlockedBy.Nodes {
 			n.BlockedBy = append(n.BlockedBy, Blocker{URL: b.URL, Title: b.Title, Closed: b.State == "CLOSED"})
+			r.base.Issues[at].Blockers = append(r.base.Issues[at].Blockers, blockerFact(b.URL, b.State))
 		}
 		pi = d.BlockedBy.PageInfo
 	}
@@ -321,65 +368,132 @@ func (r *treeReader) extra(query, owner, repo string, number int, after string) 
 // write access add a sub-issue, but anyone can open an issue that says "Part of".
 var trusted = map[string]bool{"OWNER": true, "MEMBER": true, "COLLABORATOR": true}
 
-// partOf adds the children, not already in the tree, whose body says "Part of" this parent. GitHub
-// caps sub-issues at 100, so a long campaign has these. A second search finds the ones filed in another
-// repo of the parent's owner, which write the parent's owner/repo#n.
-func (r *treeReader) partOf(parent *TreeNode, depth int) error {
-	if parent.Repo == "" || parent.Number == 0 {
-		return nil
-	}
+// partOfSearches finds the issues that may name parent: in its own repo, and elsewhere under its owner.
+func partOfSearches(parent *TreeNode) []string {
 	owner, _, _ := strings.Cut(parent.Repo, "/")
-	qs := []string{
+	return []string{
 		fmt.Sprintf(`repo:%s is:issue sort:created-asc "Part of #%d"`, parent.Repo, parent.Number),
 		fmt.Sprintf(`user:%s is:issue sort:created-asc "Part of %s#%d"`, owner, parent.Repo, parent.Number),
 	}
-	same, other := partOfLine(parent, true), partOfLine(parent, false)
-	for _, q := range qs {
+}
+
+// partOfHit reports whether a search hit is a child of parent by its "Part of" line.
+func partOfHit(parent *TreeNode, g *gqlNode) bool {
+	bare := strings.EqualFold(g.Repository.NameWithOwner, parent.Repo)
+	return g.Typename == "Issue" && readable(g) && trusted[g.Author] && partOfLine(parent, bare).MatchString(g.Body)
+}
+
+// partOf adds the children, not already in the tree, whose body says "Part of" this parent. GitHub
+// caps sub-issues at 100, so a long campaign has these. A second search finds the ones filed in another
+// repo of the parent's owner, which write the parent's owner/repo#n.
+func (r *treeReader) partOf(parent *TreeNode, at, depth int) error {
+	if parent.Repo == "" || parent.Number == 0 {
+		return nil
+	}
+	qs := partOfSearches(parent)
+	var first struct {
+		S0, S1 *searchPage
+	}
+	if err := r.search(parent.Repo, &first, partOfBothQuery, "q0="+qs[0], "q1="+qs[1]); err != nil {
+		return err
+	}
+	var found []gqlNode
+	listed := map[string]bool{}
+	for i, page := range []*searchPage{first.S0, first.S1} {
 		prev := ""
-		for after := ""; ; {
-			args := []string{"-f", "query=" + partOfQuery, "-f", "q=" + q}
-			if after != "" {
-				args = append(args, "-f", "after="+after)
-			}
-			data, err := r.c.graphql(r.ctx, r.token, parent.Repo, args)
-			if err != nil {
-				return err
-			}
-			var d struct {
-				Search *struct {
-					Nodes    []gqlNode    `json:"nodes"`
-					PageInfo pageInfoJSON `json:"pageInfo"`
-				} `json:"search"`
-			}
-			if json.Unmarshal(data, &d) != nil || d.Search == nil {
+		for {
+			if page == nil {
 				return errors.New("Tree read failed: GitHub's answer was not understood")
 			}
-			for i := range d.Search.Nodes {
-				g := &d.Search.Nodes[i]
-				line := other
-				if strings.EqualFold(g.Repository.NameWithOwner, parent.Repo) {
-					line = same
-				}
-				if g.Typename != "Issue" || !readable(g) || r.placed[refKey(g.Repository.NameWithOwner, g.Number)] ||
-					!trusted[g.Author] || !line.MatchString(g.Body) {
+			for j := range page.Nodes {
+				g := &page.Nodes[j]
+				if !partOfHit(parent, g) {
 					continue
 				}
-				r.placed[refKey(g.Repository.NameWithOwner, g.Number)] = true
-				n, err := r.child(g, depth)
-				if err != nil {
-					return err
+				r.base.Issues[at].Parent.Hits[i] = append(r.base.Issues[at].Parent.Hits[i], hitFact(g))
+				key := refKey(g.Repository.NameWithOwner, g.Number)
+				if !r.placed[key] && !listed[key] {
+					listed[key] = true
+					found = append(found, *g)
 				}
-				r.pending = append(r.pending, n)
-				parent.Children = append(parent.Children, n)
 			}
-			pi := d.Search.PageInfo
+			pi := page.PageInfo
 			if !pi.HasNextPage || pi.EndCursor == "" || pi.EndCursor == prev {
 				break
 			}
-			prev, after = pi.EndCursor, pi.EndCursor
+			prev = pi.EndCursor
+			var next struct{ Search *searchPage }
+			if err := r.search(parent.Repo, &next, partOfQuery, "q="+qs[i], "after="+pi.EndCursor); err != nil {
+				return err
+			}
+			page = next.Search
+		}
+	}
+	for batch := range slices.Chunk(found, hydrateBatch) {
+		nodes, err := r.hydrate(parent.Repo, batch)
+		if err != nil {
+			return err
+		}
+		for _, g := range nodes {
+			// A hit read before this one may have put it in the tree.
+			key := refKey(g.Repository.NameWithOwner, g.Number)
+			if !readable(g) || r.placed[key] {
+				continue
+			}
+			r.placed[key] = true
+			n, err := r.child(g, depth)
+			if err != nil {
+				return err
+			}
+			r.pending = append(r.pending, n)
+			parent.Children = append(parent.Children, n)
 		}
 	}
 	return nil
+}
+
+func (r *treeReader) search(ref string, into any, query string, vars ...string) error {
+	args := []string{"-f", "query=" + query}
+	for _, v := range vars {
+		args = append(args, "-f", v)
+	}
+	data, err := r.c.graphql(r.ctx, r.token, ref, args)
+	if err != nil {
+		return err
+	}
+	if json.Unmarshal(data, into) != nil {
+		return errors.New("Tree read failed: GitHub's answer was not understood")
+	}
+	return nil
+}
+
+// hydrate reads in full, in one query, the hits that joined the tree.
+func (r *treeReader) hydrate(ref string, hits []gqlNode) ([]*gqlNode, error) {
+	var decls, roots, args []string
+	for i, g := range hits {
+		o, rp, _ := strings.Cut(g.Repository.NameWithOwner, "/")
+		decls = append(decls, fmt.Sprintf("$o%d: String!, $r%d: String!", i, i))
+		roots = append(roots, fmt.Sprintf("h%d: repository(owner: $o%d, name: $r%d) { issueOrPullRequest(number: %d) { %s } }", i, i, i, g.Number, nodeFields))
+		args = append(args, "-f", fmt.Sprintf("o%d=%s", i, o), "-f", fmt.Sprintf("r%d=%s", i, rp))
+	}
+	query := "query(" + strings.Join(decls, ", ") + ") {\n" + strings.Join(roots, "\n") + "\n}"
+	data, err := r.c.graphql(r.ctx, r.token, ref, append([]string{"-f", "query=" + query}, args...))
+	if err != nil {
+		return nil, err
+	}
+	var d map[string]struct {
+		Issue *gqlNode `json:"issueOrPullRequest"`
+	}
+	if json.Unmarshal(data, &d) != nil {
+		return nil, errors.New("Tree read failed: GitHub's answer was not understood")
+	}
+	var out []*gqlNode
+	for i := range hits {
+		if g := d[fmt.Sprintf("h%d", i)].Issue; g != nil {
+			out = append(out, g)
+		}
+	}
+	return out, nil
 }
 
 // partOfLine matches a body line that names the parent: owner/repo#n or its URL, and #n where the
@@ -454,29 +568,31 @@ func (r *treeReader) blocker(repo string, number int, in map[string]*TreeNode) (
 		return n, nil
 	}
 	unreadable := &TreeNode{Number: number, Repo: repo, URL: fmt.Sprintf("https://%s/%s/issues/%d", r.c.host, repo, number)}
-	if r.lookups >= maxLookups {
+	// A number past a GraphQL Int names no issue and would fail any query that held it.
+	if r.lookups >= maxLookups || number > math.MaxInt32 {
 		r.looked[key] = unreadable
 		return unreadable, nil
 	}
 	r.lookups++
 	o, rp, _ := strings.Cut(repo, "/")
-	n, err := r.light(o, rp, number)
+	n, state, err := r.light(o, rp, number)
 	switch {
-	case err != nil && r.ctx.Err() != nil:
+	case err != nil && (r.ctx.Err() != nil || GraphQLRateLimited(err)):
 		return nil, err
 	case err != nil:
 		n = unreadable
 	}
+	r.base.Outside = append(r.base.Outside, BaselineBlocker{Repo: repo, Number: number, State: state})
 	r.looked[key] = n
 	return n, nil
 }
 
-func (r *treeReader) light(owner, repo string, number int) (*TreeNode, error) {
+func (r *treeReader) light(owner, repo string, number int) (*TreeNode, string, error) {
 	ref := fmt.Sprintf("%s/%s#%d", owner, repo, number)
 	data, err := r.c.graphql(r.ctx, r.token, ref, []string{"-f", "query=" + blockerQuery, "-f", "owner=" + owner,
 		"-f", "repo=" + repo, "-F", "number=" + strconv.Itoa(number)})
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var d struct {
 		Repository *struct {
@@ -484,10 +600,10 @@ func (r *treeReader) light(owner, repo string, number int) (*TreeNode, error) {
 		} `json:"repository"`
 	}
 	if json.Unmarshal(data, &d) != nil || d.Repository == nil || d.Repository.Issue == nil || d.Repository.Issue.URL == "" {
-		return nil, r.c.notFound(ref)
+		return nil, "", r.c.notFound(ref)
 	}
 	g := d.Repository.Issue
-	return &TreeNode{Number: number, Repo: repo, Title: g.Title, URL: g.URL, Closed: g.State != "OPEN"}, nil
+	return &TreeNode{Number: number, Repo: repo, Title: g.Title, URL: g.URL, Closed: g.State != "OPEN"}, g.State, nil
 }
 
 // graphql runs one query and returns its data object. ref names the issue for the messages.
@@ -500,6 +616,12 @@ func (c *Client) graphql(ctx context.Context, token, ref string, vars []string) 
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, errTimeout) {
 		return nil, c.callFailed(err)
 	}
+	var body struct {
+		Data   json.RawMessage `json:"data"`
+		Errors []gqlError      `json:"errors"`
+	}
+	decoded := json.Unmarshal([]byte(out), &body) == nil
+	limited := slices.ContainsFunc(body.Errors, func(e gqlError) bool { return rateLimitType(e.Type) })
 	if err != nil {
 		msg := redact(strings.TrimSpace(stderr), token)
 		if msg = strings.TrimPrefix(msg, "gh: "); msg == "" {
@@ -508,17 +630,16 @@ func (c *Client) graphql(ctx context.Context, token, ref string, vars []string) 
 				msg = fmt.Sprintf("gh exited with status %d", ee.ExitCode())
 			}
 		}
+		if limited {
+			return nil, &rateLimitError{fmt.Errorf("Tree read failed: %s", msg)}
+		}
 		return nil, c.treeError(ref, msg)
 	}
-	var body struct {
-		Data   json.RawMessage `json:"data"`
-		Errors []struct {
-			Type    string `json:"type"`
-			Message string `json:"message"`
-		} `json:"errors"`
-	}
-	if json.Unmarshal([]byte(out), &body) != nil {
+	if !decoded {
 		return nil, errors.New("Tree read failed: GitHub's answer was not JSON")
+	}
+	if limited {
+		return nil, &rateLimitError{fmt.Errorf("Tree read failed: %s", redact(body.Errors[0].Message, token))}
 	}
 	// Errors beside data, such as a blocker in a repo the token can't see, leave the rest readable.
 	if len(body.Data) == 0 || string(body.Data) == "null" {

@@ -30,9 +30,12 @@ type Followed struct {
 	EndedAt    time.Time // zero while the campaign is followed
 	EndReason  string    // endUnfollowed or endEnded; empty on a record written before it was kept
 	Tree       *github.TreeNode
-	ReadAt     time.Time // of the last good read
-	TriedAt    time.Time // of the last attempt, good or bad
-	ReadError  string    // of the last failed read, empty after a good one
+	ReadAt     time.Time        // of the last good read
+	TriedAt    time.Time        // of the last attempt, good or bad
+	ReadError  string           // of the last failed read or change check, empty after a good one
+	Baseline   *github.Baseline `json:",omitempty"` // what the last full read saw; nil asks for a full read
+	CheckedAt  time.Time        // of the last change check that found the tree current
+	CheckTried time.Time        // of the last change check, good or bad, or of a sweep that didn't reach it
 }
 
 func (f Followed) Ended() bool { return !f.EndedAt.IsZero() }
@@ -249,7 +252,7 @@ func (s *Store) endFor(id string, at time.Time, reason string) error {
 }
 
 // Resume follows an unfollowed campaign again on the tree just read; it reports false and changes nothing when the campaign is no longer in that state.
-func (s *Store) Resume(id string, tree *github.TreeNode, at time.Time) (bool, error) {
+func (s *Store) Resume(id string, tree *github.TreeNode, base *github.Baseline, at time.Time) (bool, error) {
 	applied := false
 	err := s.update(id, func(f *Followed) {
 		if !f.Ended() || f.endState() != endUnfollowed {
@@ -257,7 +260,7 @@ func (s *Store) Resume(id string, tree *github.TreeNode, at time.Time) (bool, er
 		}
 		applied = true
 		f.EndedAt, f.EndReason = time.Time{}, ""
-		f.Tree, f.ReadAt, f.TriedAt, f.ReadError = tree, at, at, ""
+		f.Tree, f.Baseline, f.ReadAt, f.TriedAt, f.ReadError = tree, base, at, at, ""
 	})
 	return applied && err == nil, err
 }
@@ -286,12 +289,27 @@ func (s *Store) SetMaxShips(id string, n *int) error {
 }
 
 // SetRead records a read; a nil tree keeps the last good one and notes the error.
-func (s *Store) SetRead(id string, tree *github.TreeNode, at time.Time, readErr string) error {
+func (s *Store) SetRead(id string, tree *github.TreeNode, base *github.Baseline, at time.Time, readErr string) error {
 	return s.update(id, func(f *Followed) {
 		if tree != nil {
 			f.Tree, f.ReadAt = tree, at
 		}
+		f.Baseline = base
 		f.TriedAt = at
 		f.ReadError = readErr
+	})
+}
+
+// SetChecked records a change check of seen, keeping the tree and baseline; current says it found nothing new.
+// It does nothing when the campaign was read or ended since seen was taken.
+func (s *Store) SetChecked(seen Followed, at time.Time, current bool, checkErr string) error {
+	return s.update(seen.ID, func(f *Followed) {
+		if f.Ended() || !f.ReadAt.Equal(seen.ReadAt) || !f.TriedAt.Equal(seen.TriedAt) {
+			return
+		}
+		f.CheckTried, f.ReadError = at, checkErr
+		if current {
+			f.CheckedAt = at
+		}
 	})
 }

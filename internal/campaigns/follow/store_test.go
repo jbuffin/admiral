@@ -42,7 +42,7 @@ func TestStoreKeepsFollowedCampaignsAcrossRestarts(t *testing.T) {
 	for _, err := range []error{
 		s.SetOverride(f.ID, "https://github.com/acme/widgets/issues/21", override),
 		s.SetWorkRepo(f.ID, "github.com/acme/work"),
-		s.SetRead(f.ID, tree, readAt, ""),
+		s.SetRead(f.ID, tree, nil, readAt, ""),
 	} {
 		if err != nil {
 			t.Fatal(err)
@@ -176,13 +176,13 @@ func TestResumeLeavesACampaignThatIsNotUnfollowedAsItIs(t *testing.T) {
 	s := openStore(t, t.TempDir())
 	f := followed(t, s)
 	tree := &github.TreeNode{}
-	if applied, err := s.Resume(f.ID, tree, time.Unix(4000, 0).UTC()); err != nil || applied {
+	if applied, err := s.Resume(f.ID, tree, nil, time.Unix(4000, 0).UTC()); err != nil || applied {
 		t.Fatalf("Resume of a followed campaign = %v, %v; want it left alone", applied, err)
 	}
 	if err := s.End(f.ID, time.Unix(3000, 0).UTC()); err != nil {
 		t.Fatal(err)
 	}
-	if applied, err := s.Resume(f.ID, tree, time.Unix(4000, 0).UTC()); err != nil || applied {
+	if applied, err := s.Resume(f.ID, tree, nil, time.Unix(4000, 0).UTC()); err != nil || applied {
 		t.Fatalf("Resume of a campaign whose tree closed = %v, %v; want it left ended", applied, err)
 	}
 	if got, _ := s.Get(f.ID); !got.Ended() || got.Tree != nil {

@@ -49,7 +49,7 @@ func mooredCampaignChild(t *testing.T, message string, extra map[string]any) (*w
 	g.cannTree(20, campNode(20, child))
 	g.cannTree(21, child)
 	g.search("partof", "Part of")
-	g.write("search/partof.json", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
+	g.write("search/partof.json", `{"data":{"s0":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"s1":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
 	pendingPR(g)
 	w.writeCue("record", "bracketedpaste", sessionStartCue(filepath.Join(c.cfgDir, "projects", "p", "campaign.jsonl"), "startup"), "mcp work", "wait go", "exit 0")
 	w.start()

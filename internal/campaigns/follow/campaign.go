@@ -58,14 +58,14 @@ func (s *Service) Follow(ctx context.Context, reference string) (Followed, bool,
 	if fleet == "" {
 		return Followed{}, false, orderError(http.StatusUnprocessableEntity, fmt.Sprintf("No fleet owns %s/%s, so Admiral can't read it", ref.Owner, ref.Repo))
 	}
-	tree, err := s.readTree(ctx, fleet, url)
+	tree, base, err := s.readTree(ctx, fleet, url)
 	if err != nil {
 		return Followed{}, false, orderError(http.StatusUnprocessableEntity, err.Error())
 	}
 	if tree.URL != "" {
 		url = tree.URL
 	}
-	got, created, err := s.Store.Follow(Followed{URL: url, Fleet: fleet, FollowedAt: s.now(), Tree: tree, ReadAt: s.now()})
+	got, created, err := s.Store.Follow(Followed{URL: url, Fleet: fleet, FollowedAt: s.now(), Tree: tree, Baseline: base, ReadAt: s.now()})
 	if err != nil {
 		return Followed{}, false, orderError(http.StatusInternalServerError, err.Error())
 	}
@@ -83,11 +83,11 @@ func (s *Service) FollowAgain(ctx context.Context, reference string) (Followed, 
 	if lerr != nil || created || !got.Ended() || got.endState() != endUnfollowed {
 		return got, created, lerr
 	}
-	tree, err := s.readTree(ctx, got.Fleet, got.URL)
+	tree, base, err := s.readTree(ctx, got.Fleet, got.URL)
 	if err != nil {
 		return Followed{}, false, orderError(http.StatusUnprocessableEntity, err.Error())
 	}
-	applied, err := s.Store.Resume(got.ID, tree, s.now())
+	applied, err := s.Store.Resume(got.ID, tree, base, s.now())
 	if err != nil {
 		return Followed{}, false, orderError(http.StatusInternalServerError, err.Error())
 	}

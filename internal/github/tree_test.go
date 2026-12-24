@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -26,21 +27,8 @@ mkdir -p "$d/calls"
 n=$(ls "$d/calls" | grep -c argv)
 printf '%s\0' "$@" > "$d/calls/$n.argv"
 printf '%s\n' "$GH_TOKEN" > "$d/calls/$n.token"
-owner= repo= number= after= q=
-for a in "$@"; do
-	case "$a" in
-	owner=*) owner=${a#owner=} ;;
-	repo=*) repo=${a#repo=} ;;
-	number=*) number=${a#number=} ;;
-	after=*) after=${a#after=} ;;
-	q=*) q=1 ;;
-	esac
-done
-if [ -n "$q" ]; then key=search; else key=${owner}_${repo}_${number}; fi
-[ -n "$after" ] && key=${key}_${after}
-if [ -e "$d/resp/$key.fail" ]; then cat "$d/resp/$key.fail" >&2; exit 1; fi
-if [ -e "$d/resp/$key.json" ]; then cat "$d/resp/$key.json"; exit 0; fi
-echo "no canned answer for $key" >&2
+[ "$1" = api ] && [ "$2" = graphql ] && exec "$FAKEGH_GRAPHQL" "$d" "$@"
+echo "unexpected gh call: $*" >&2
 exit 1
 `
 
@@ -57,7 +45,7 @@ func newTreeGH(t *testing.T, resp map[string]string) *treeGH {
 			t.Fatal(err)
 		}
 	}
-	return &treeGH{dir: dir, gh: gh, env: append(os.Environ(), "FAKEGH_TREE="+dir)}
+	return &treeGH{dir: dir, gh: gh, env: append(os.Environ(), "FAKEGH_TREE="+dir, "FAKEGH_GRAPHQL="+testexe.Build(t, "github.com/jbuffin/admiral/internal/github/fakegraphql"))}
 }
 
 func (g *treeGH) client(host string) *Client {
@@ -207,9 +195,6 @@ func TestTreeRequest(t *testing.T) {
 				if strings.Contains(strings.ToLower(q), "mutation") {
 					t.Errorf("call %d sends a mutation: %s", i, q)
 				}
-				if strings.Contains(strings.Join(argv, "\x00"), "\x00q=") && !strings.Contains(q, "authorAssociation") {
-					t.Errorf("call %d searches without asking for authorAssociation, so no Part of hit would be trusted", i)
-				}
 				if strings.Contains(q, "acme") || strings.Contains(q, "campaign") {
 					t.Errorf("call %d splices the repo into the query text: %s", i, q)
 				}
@@ -220,6 +205,11 @@ func TestTreeRequest(t *testing.T) {
 			t.Errorf("call %d token env = %q", i, tok)
 		}
 	}
+	for _, search := range g.searches(t) {
+		if !slices.Contains(search.paths, "nodes.authorAssociation") {
+			t.Errorf("a search does not ask for authorAssociation, so no Part of hit would be trusted: %q", search.query)
+		}
+	}
 }
 
 func TestTreeFallbackSearchPagesAndFilters(t *testing.T) {
@@ -227,28 +217,14 @@ func TestTreeFallbackSearchPagesAndFilters(t *testing.T) {
 	if _, err := g.client("github.com").Tree(context.Background(), "fake-token-work-2", "acme", "campaign", 1); err != nil {
 		t.Fatal(err)
 	}
-	var searches [][]string
-	for _, argv := range g.argvs(t) {
-		for _, a := range argv {
-			if strings.HasPrefix(a, "q=") && strings.Contains(a, "repo:acme/campaign") && strings.Contains(a, `"Part of #1"`) {
-				searches = append(searches, argv)
-			}
+	var after []string
+	for _, s := range g.searches(t) {
+		if strings.Contains(s.query, "repo:acme/campaign") && strings.Contains(s.query, `"Part of #1"`) {
+			after = append(after, s.after)
 		}
 	}
-	if len(searches) != 2 {
-		t.Fatalf("want the root's Part of search and its second page, got %d searches", len(searches))
-	}
-	var q string
-	for _, a := range searches[0] {
-		if v, ok := strings.CutPrefix(a, "q="); ok {
-			q = v
-		}
-	}
-	if !strings.Contains(q, "repo:acme/campaign") || !strings.Contains(q, "Part of #1") {
-		t.Errorf("search text %q names neither the parent's repo nor the Part of line", q)
-	}
-	if !strings.Contains(strings.Join(searches[1], "\x00"), "after=S1") {
-		t.Errorf("second page does not pass the cursor: %q", searches[1])
+	if !slices.Equal(after, []string{"", "S1"}) {
+		t.Errorf("the root's Part of search asked for the pages after %q, want the first and the one after S1", after)
 	}
 }
 

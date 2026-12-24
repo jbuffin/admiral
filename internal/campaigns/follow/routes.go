@@ -155,9 +155,9 @@ func (s *Service) jsonOf(f Followed, group map[string]ships.Holder) campaignView
 		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root),
 		MaxShips: f.MaxShips, MaxShipsDefault: s.maxShipsDefault()}
 	if !f.ReadAt.IsZero() {
-		out.LastRead = f.ReadAt.UTC().Format(time.RFC3339)
+		out.LastRead = latest(f.ReadAt, f.CheckedAt).UTC().Format(time.RFC3339)
 	}
-	if t := s.lastTried(f); !t.IsZero() {
+	if t := latest(s.lastTried(f), f.CheckTried); !t.IsZero() {
 		out.LastTried = t.UTC().Format(time.RFC3339)
 	}
 	if s.Commitment != nil {

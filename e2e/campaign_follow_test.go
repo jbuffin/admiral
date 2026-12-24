@@ -94,7 +94,7 @@ func TestCampaignFollowJourney(t *testing.T) {
 	g.cannTree(21, campNode(21))
 	g.cannTree(22, campNode(22))
 	g.search("partof", "Part of") // the tree read runs two Part of searches, with and without the repo
-	g.write("search/partof.json", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
+	g.write("search/partof.json", `{"data":{"s0":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"s1":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
 	g.search("assigned", "assignee:@me", ghNode("github.com", "acme/widgets", 21, false, "Issue 21"))
 	w.writeCue("wait go", "exit 0")
 	writeConfig(t, w.home, ghConfig([]string{"alpha", w.ghFleet("Alpha", []string{w.work}, nil, nil)},
@@ -235,7 +235,7 @@ func TestAdmiralBot_WorkOnACampaignLaunchesItsWithoutYouChildrenAndEndsWithIt(t 
 	}
 	build(false)
 	g.search("partof", "Part of")
-	g.write("search/partof.json", `{"data":{"search":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
+	g.write("search/partof.json", `{"data":{"s0":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}},"s1":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}`)
 	w.writeCue("mcp work", "wait go", "exit 0")
 	w.extra = append(w.extra, "ADMIRAL_CAMPAIGN_PAGE_FLOOR=200ms")
 	w.start()
