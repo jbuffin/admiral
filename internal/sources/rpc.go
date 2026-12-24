@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/childproc"
 	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/delay"
@@ -146,7 +147,7 @@ func pluginCommand(goos, dir string, m Manifest) (string, []string, error) {
 }
 
 // resolveCommand finds the executable: a command that is a path is relative to
-// the plugin's folder, a bare name is looked up on Admiral's PATH.
+// the plugin's folder, a bare name is looked up by childenv.LookPath.
 func resolveCommand(goos, dir, command string) (string, error) {
 	// Such a path starts in that drive's current directory, and LookPath would skip PATH for it.
 	if goos == "windows" && len(command) > 1 && command[1] == ':' && (len(command) == 2 || !strings.ContainsRune(`\/`, rune(command[2]))) {
@@ -158,7 +159,7 @@ func resolveCommand(goos, dir, command string) (string, error) {
 		}
 		return command, nil
 	}
-	exe, err := exec.LookPath(command)
+	exe, err := childenv.LookPath(command)
 	if err != nil {
 		return "", fmt.Errorf("command %q not found on PATH", command)
 	}

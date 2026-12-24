@@ -6,6 +6,7 @@ lines=$(git grep -nE '\.Rename\(' -- '*.go' ':!*_test.go' ':!internal/savefile' 
 	':!internal/chatlog/log.go' \
 	':!internal/crewapi/members.go' \
 	':!internal/crewapi/sharing.go' \
+	':!internal/launcher/linkbinary.go' \
 	':!internal/launcher/rename_other.go' \
 	':!internal/sessionhost/conformance/internal/panebot' \
 	':!internal/testexe/build.go')

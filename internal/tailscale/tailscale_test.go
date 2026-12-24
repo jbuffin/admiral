@@ -149,7 +149,10 @@ func TestInspectCLIFailures(t *testing.T) {
 			t.Cleanup(func() { timeout = old })
 			put(t, d, "sleep", "60")
 		}, "timed out"},
-		{"missing binary", func(t *testing.T, d string) { t.Setenv("PATH", t.TempDir()) }, "not installed"},
+		{"missing binary", func(t *testing.T, d string) {
+			t.Setenv("PATH", t.TempDir())
+			t.Setenv("ProgramFiles", t.TempDir())
+		}, "not installed"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/commodore"
 )
 
@@ -242,12 +243,16 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 // RunCommand runs name with args and returns its combined output.
 func RunCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.Env = childenv.Base()
+	return cmd.CombinedOutput()
 }
 
 // ProbeVersion runs `<path> --version` and returns the version in its `admiral <version> (<commit>)` line.
 func ProbeVersion(ctx context.Context, path string) (string, error) {
-	out, err := exec.CommandContext(ctx, path, "--version").CombinedOutput()
+	cmd := exec.CommandContext(ctx, path, "--version")
+	cmd.Env = childenv.Base()
+	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", fmt.Errorf("%s --version: %w (%s)", path, err, strings.TrimSpace(commodore.LastLines(string(out), 3)))
 	}

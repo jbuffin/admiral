@@ -6,8 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/netip"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/proctree"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/fakehost"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -251,8 +252,8 @@ func TestCopilotBoatIsObservedOnlyWhenItsPaneBindsItsSessionAndPort(t *testing.T
 }
 
 func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
-		t.Skip("no lsof")
+	if runtime.GOOS == "windows" {
+		t.Skip("the fake host's panes are not real processes, so Windows can't tell who owns the server and dials it either way; TestCopilotBoatUIServerThatChangesHandsAfterTheDialGetsNoSession covers which pane a boat is checked against")
 	}
 	for _, c := range []struct {
 		name             string
@@ -296,8 +297,8 @@ func TestCopilotBoatUIServerMustListenUnderTheBoatsOwnPane(t *testing.T) {
 }
 
 func TestCopilotShipUIServerIsStillCheckedAgainstTheShipsPane(t *testing.T) {
-	if _, err := exec.LookPath("lsof"); err != nil && runtime.GOOS != "linux" {
-		t.Skip("no lsof")
+	if runtime.GOOS == "windows" {
+		t.Skip("without a creation time Windows dials either way; TestWindowsAnswersAShipOnlyWithThePanesCreationTime covers it")
 	}
 	f := newFixture(t)
 	f.svc.owns = nil
@@ -321,11 +322,14 @@ func TestCopilotBoatUIServerThatChangesHandsAfterTheDialGetsNoSession(t *testing
 	pane := f.copilotBoat(h, "mate", path, path, boatArgv(boatSid, srv.port())...)
 	var mu sync.Mutex
 	var checked []string
-	f.svc.owns = func(of string, _ int) bool {
+	f.svc.owns = func(of string, _ int, _ netip.AddrPort) proctree.Owner {
 		mu.Lock()
 		defer mu.Unlock()
 		checked = append(checked, of)
-		return len(checked) == 1
+		if len(checked) == 1 {
+			return proctree.OwnerPane
+		}
+		return proctree.OwnerOther
 	}
 	sub := dial(t, serve(t, f))
 

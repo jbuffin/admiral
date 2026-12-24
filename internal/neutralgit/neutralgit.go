@@ -9,6 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 const (
@@ -25,7 +27,7 @@ type Git struct {
 // New builds the safe invocation: the checkout's .git/config and .gitattributes are the ship's to write,
 // so no program they name may run, and nothing from Admiral's own environment reaches git.
 func New(ctx context.Context, dir string) (*Git, error) {
-	bin, err := exec.LookPath("git")
+	bin, err := childenv.LookPath("git")
 	if err != nil {
 		return nil, err
 	}

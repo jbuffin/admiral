@@ -1,7 +1,9 @@
 package launcher
 
 import (
-	"path/filepath"
+	"cmp"
+	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"unicode"
@@ -26,11 +28,7 @@ func CrewAccess(ctx ArgsContext, harness, dir string, dock, args []string) strin
 	flags := boatFlags(append(slices.Clip(dock), admiralFlags), args)
 	switch harness {
 	case "claude":
-		home, set := ctx.DockEnv["HOME"]
-		if !set {
-			home = ctx.Home
-		}
-		return claudeAccess(flags, dir, home)
+		return claudeAccess(flags, ctx.claudePath(dir), ctx.claudePath(ctx.claudeHome()))
 	case "codex":
 		// An unreadable config.toml comes back as a profile.
 		file, _ := ctx.codexFileArgs()
@@ -39,6 +37,33 @@ func CrewAccess(ctx ArgsContext, harness, dir string, dock, args []string) strin
 		return copilotAccess(flags)
 	}
 	return sessionhost.AccessUnknown
+}
+
+// claudeHome is the directory Claude Code reads "~" as, in a boat of c.
+func (c ArgsContext) claudeHome() string {
+	name := "HOME"
+	if c.windows() {
+		name = "USERPROFILE"
+	}
+	for k, v := range c.DockEnv {
+		if k == name || c.windows() && strings.EqualFold(k, name) {
+			return v
+		}
+	}
+	return c.Home
+}
+
+func (c ArgsContext) windows() bool { return cmp.Or(c.GOOS, runtime.GOOS) == "windows" }
+
+// claudePath is p as a permission rule spells it, "" when that is unsure: Claude Code reads C:\x as /c/x.
+func (c ArgsContext) claudePath(p string) string {
+	if !c.windows() {
+		return p
+	}
+	if len(p) < 3 || p[1] != ':' || p[2] != '\\' && p[2] != '/' {
+		return ""
+	}
+	return path.Clean("/" + strings.ToLower(p[:1]) + strings.ReplaceAll(p[2:], `\`, "/"))
 }
 
 func codexAccess(flags []string) string {
@@ -117,7 +142,7 @@ func patternCovers(pattern, dir, home string) bool {
 	if after, ok := strings.CutPrefix(pattern, "//"); ok {
 		root, rest = "/", after
 	} else if after, ok := strings.CutPrefix(pattern, "~/"); ok {
-		if !filepath.IsAbs(home) {
+		if !path.IsAbs(home) {
 			return false
 		}
 		root, rest = home, after
@@ -136,13 +161,13 @@ func patternCovers(pattern, dir, home string) bool {
 				return false
 			}
 		}
-		root = filepath.Join(root, rest)
+		root = path.Join(root, rest)
 	}
-	if !filepath.IsAbs(root) || !filepath.IsAbs(dir) {
+	if !path.IsAbs(root) || !path.IsAbs(dir) {
 		return false
 	}
-	rel, err := filepath.Rel(root, dir)
-	return err == nil && filepath.IsLocal(rel)
+	root, dir = path.Clean(root), path.Clean(dir)
+	return root == "/" || dir == root || strings.HasPrefix(dir, root+"/")
 }
 
 // valuesOf is every value the flag takes: after "=", or the args up to the next that starts with "-".

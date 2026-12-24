@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/delay"
 )
 
@@ -118,7 +119,7 @@ func runCLI(ctx context.Context, limit time.Duration, verbose bool, args ...stri
 	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "tailscale", args...)
+	cmd := childenv.Command(ctx, "tailscale", args...)
 	var out, errOut bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	cmd.WaitDelay = time.Second
@@ -204,6 +205,9 @@ func Evaluate(statusOut []byte, statusErr error, serveOut []byte, serveErr error
 	switch {
 	case !statusOK:
 		rep.add(CheckRunning, false, statusWhy)
+	// The Windows tray app owns the connection, so quitting it stops Tailscale unless Run Unattended is on.
+	case computer.GOOS() == "windows" && (st.BackendState == "Stopped" || st.BackendState == "NoState" || st.BackendState == ""):
+		rep.add(CheckRunning, false, "Tailscale isn't running: open the Tailscale app, or turn on Run Unattended in Tailscale so remote access survives quitting it.")
 	case st.BackendState != "Running":
 		rep.add(CheckRunning, false, fmt.Sprintf("tailscale is %s; start it and log in", describeState(st.BackendState)))
 	case name == "":

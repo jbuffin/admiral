@@ -6,7 +6,7 @@ import { qrMatrix } from './qr';
 import { checkLogin, removingOwnLogin } from './remoteTailscale';
 import { CopyCommand } from './CopyCommand';
 import { expiryState, formatCode, routeOf, signedOutLine, thisDeviceMark } from './remoteAccess';
-import { platformNoun, thisOne } from './platform';
+import { isWindows, platformNoun, thisOne } from './platform';
 
 const stamp = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'never');
 
@@ -22,6 +22,8 @@ function Qr({ url }: { url: string }) {
     </svg>
   );
 }
+
+const loopbackLink = (url: string) => /^(localhost|\[::1\]|127(\.\d+){3})$/.test(new URL(url).hostname);
 
 function Pairing({ onResult }: { onResult: (r: Result<unknown>) => void }) {
   const [code, setCode] = useState<PairingCode | null>(null);
@@ -61,6 +63,9 @@ function Pairing({ onResult }: { onResult: (r: Result<unknown>) => void }) {
               <code class="pair-url">{code.url}</code>{' '}
               <code class="pair-code">{formatCode(code.code)}</code>{' '}
               <span class="note">Expires in {state.remaining}. The code works one time.</span>
+              {isWindows() && loopbackLink(code.url) && (
+                <p class="note">No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on.</p>
+              )}
             </div>
           </>
         ) : code ? (
@@ -192,6 +197,8 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
   };
 
   const on = view?.tailscale ?? false;
+  // Windows listens on loopback by default, so only Mac and Linux go back onto the network.
+  const loopbackDefault = isWindows();
   return (
     <>
       <section role="group" aria-labelledby="tailscale-title" class="tailscale">
@@ -220,7 +227,10 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
           </>
         ) : (
           <>
-            <p class="line">Tailscale mode is off. Admiral stays on this network only.</p>
+            <p class="line">
+              Tailscale mode is off.
+              {!loopbackDefault ? ' Admiral stays on this network only.' : view.listenExplicit ? null : ` Admiral answers only on ${thisOne()}.`}
+            </p>
             {stopServe ? (
               <p class="note">
                 Admiral still serves over Tailscale until you run <code>{stopServe}</code>
@@ -244,7 +254,7 @@ function Tailscale({ view, local, remote, reload, onResult }: { view: RemoteView
       {askingOff ? (
         <div class="confirm" role="group" aria-label="Turn off Tailscale mode">
           <span>
-            Turn off stops Admiral from answering tailnet devices{view?.listenExplicit ? '' : ' and moves it back onto this network'}. Allowed logins and tailscale serve stay as they are.
+            Turn off stops Admiral from answering tailnet devices{view?.listenExplicit || loopbackDefault ? '' : ' and moves it back onto this network'}. Allowed logins and tailscale serve stay as they are.
           </span>
           <Actions class="confirm-actions">
             <Button label="Turn off Tailscale mode" variant="danger" pending={['tailscale', 'turn-off']} onClick={turnOff} />

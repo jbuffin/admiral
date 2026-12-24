@@ -39,7 +39,7 @@ export function AnswerReviewSheet({ ship, pr, stack, onClose, onBusy }: { ship: 
       ) : null}
       <Actions class="launch-foot">
         <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'answer-review', key]} disabled={busy} onClick={run} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'answer-review', key]} disabled={busy} reason={ship.commodore_reason} onClick={run} />
       </Actions>
     </Sheet>
     {gate.sheet}

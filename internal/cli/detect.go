@@ -1,13 +1,18 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/childproc"
+	"github.com/jbuffin/admiral/internal/config"
 )
 
 // Under launchd the setup terminal sees a minimal PATH, so detection also
@@ -30,16 +35,20 @@ type Detection struct {
 	Home string
 	Dirs []string // where executables are looked for: PATH, then the probes
 
-	Harness   map[string]string // claude, codex, copilot → absolute path found
-	Wrappers  []string
-	Identity  []string // ~/.claude*, ~/.codex*, ~/.copilot* entries
-	Suggested []string // folders under ~ that hold git checkouts
+	Harness  map[string]string // claude, codex, copilot → absolute path found
+	Wrappers []string
+	Refused  map[string]string // harness → why the one found cannot be launched
+	// BatchWrappers are reported and never offered, as Admiral does not start a batch file.
+	BatchWrappers []string
+	Identity      []string // ~/.claude*, ~/.codex*, ~/.copilot* entries
+	Suggested     []string // folders under ~ that hold git checkouts
+	goos          string   // whose file-name rules the wrappers follow
 }
 
 var harnessNames = []string{"claude", "codex", "copilot"}
 
 func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
-	d := Detection{Home: userHome, Harness: map[string]string{}}
+	d := Detection{Home: userHome, Harness: map[string]string{}, Refused: map[string]string{}, goos: runtime.GOOS}
 	// The names first, so the scan below skips the detected identity directories too.
 	if entries, err := os.ReadDir(userHome); err == nil {
 		for _, e := range entries {
@@ -79,8 +88,12 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 	}
 
 	for _, h := range harnessNames {
-		if p, ok := d.Lookup(h); ok {
+		p, err := config.FindIn(h, d.Dirs)
+		switch {
+		case err == nil:
 			d.Harness[h] = p
+		case d.goos == "windows" && !errors.Is(err, fs.ErrNotExist):
+			d.Refused[h] = err.Error()
 		}
 	}
 	wrapper := map[string]bool{}
@@ -90,14 +103,22 @@ func Detect(userHome, pathEnv, admiralHome string, skip []string) Detection {
 			continue
 		}
 		for _, e := range entries {
-			name := e.Name()
-			if _, plain := d.Harness[name]; plain || !hasHarnessPrefix(name) {
+			stem := d.stem(e.Name())
+			if slices.Contains(harnessNames, stem) || !hasHarnessPrefix(stem) {
 				continue
 			}
-			p := filepath.Join(dir, name)
+			// Executable would answer for a sibling with one of PATHEXT's extensions.
+			if d.goos == "windows" && !childproc.IsProgramName(e.Name()) {
+				continue
+			}
+			p := filepath.Join(dir, e.Name())
 			if _, ok := childproc.Executable(p); ok && !wrapper[p] {
 				wrapper[p] = true
-				d.Wrappers = append(d.Wrappers, p)
+				if d.goos == "windows" && config.BatchError(p) != nil {
+					d.BatchWrappers = append(d.BatchWrappers, p)
+				} else {
+					d.Wrappers = append(d.Wrappers, p)
+				}
 			}
 		}
 	}
@@ -126,12 +147,19 @@ func (d Detection) hasIdentity(dir string) bool {
 
 // Lookup does not follow a symlink.
 func (d Detection) Lookup(name string) (string, bool) {
-	for _, dir := range d.Dirs {
-		if p, ok := childproc.Executable(filepath.Join(dir, name)); ok {
-			return p, true
-		}
+	p, err := config.FindIn(name, d.Dirs)
+	if err != nil {
+		return "", false
 	}
-	return "", false
+	return p, true
+}
+
+// stem is a command's name as typed: on Windows without its extension, in lower case.
+func (d Detection) stem(name string) string {
+	if d.goos != "windows" {
+		return name
+	}
+	return strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))
 }
 
 // suggestRoots skips every dot-directory, so identity directories are never entered.
@@ -173,12 +201,17 @@ func (d Detection) Report(w io.Writer) {
 	for _, h := range harnessNames {
 		if p, ok := d.Harness[h]; ok {
 			fmt.Fprintf(w, "Harness %s: %s\n", h, p)
+		} else if why, ok := d.Refused[h]; ok {
+			fmt.Fprintf(w, "Harness %s: unusable: %s\n", h, why)
 		} else {
 			fmt.Fprintf(w, "Harness %s: not found on PATH or in %s\n", h, strings.Join(probeDirs, ", "))
 		}
 	}
 	for _, p := range d.Wrappers {
 		fmt.Fprintf(w, "Wrapper: %s\n", p)
+	}
+	for _, p := range d.BatchWrappers {
+		fmt.Fprintf(w, "Wrapper: %s (unusable: %v)\n", p, config.BatchError(p))
 	}
 	for _, p := range d.Identity {
 		fmt.Fprintf(w, "Identity directory: %s\n", p)
@@ -191,7 +224,7 @@ func (d Detection) Report(w io.Writer) {
 func (d Detection) WrappersOf(harness string) []string {
 	var out []string
 	for _, w := range d.Wrappers {
-		if strings.HasPrefix(filepath.Base(w), harness+"-") {
+		if stem := d.stem(filepath.Base(w)); strings.HasPrefix(stem, harness+"-") {
 			out = append(out, w)
 		}
 	}
@@ -200,7 +233,8 @@ func (d Detection) WrappersOf(harness string) []string {
 
 func (d Detection) WrapperFor(harness, key string) (string, bool) {
 	for _, w := range d.WrappersOf(harness) {
-		if filepath.Base(w) == harness+"-"+key {
+		stem := d.stem(filepath.Base(w))
+		if stem == harness+"-"+key || d.goos == "windows" && strings.EqualFold(stem, harness+"-"+key) {
 			return w, true
 		}
 	}

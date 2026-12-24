@@ -2,11 +2,13 @@ package chat
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"strings"
 	"time"
 
@@ -211,6 +213,9 @@ func (s *Service) checkLaunch(cfg *config.Config, f config.Fleet, raw json.RawMe
 		if lerr.Status >= 500 || lerr.Status < 400 {
 			lerr.Status = http.StatusUnprocessableEntity
 		}
+		return nil, lerr
+	}
+	if lerr := launcher.CheckGitBash(chk.Dock, cmp.Or(s.goos, runtime.GOOS), s.isFile); lerr != nil {
 		return nil, lerr
 	}
 	// Check would post an Inbox notice; a refusal at record time only answers the chat.

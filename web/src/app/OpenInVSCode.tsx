@@ -29,9 +29,13 @@ export function useEditors(ask = true): Editors | null {
 const folder = (ship: Ship) => ship.open_dir || ship.worktree || ship.dir;
 
 // VS Code's folder form is vscode://file/<absolute path>/; each segment is encoded so a space or # survives.
+// A Windows path starts with its drive, whose colon stays bare, and may use either slash.
 export function vscodeUrl(path: string): string | null {
-  if (!path.startsWith('/')) return null;
-  return `vscode://file${path.split('/').map(encodeURIComponent).join('/').replace(/\/+$/, '')}/`;
+  const drive = /^[A-Za-z]:(?=[\\/])/.exec(path)?.[0];
+  if (!drive && !path.startsWith('/')) return null;
+  const parts = drive ? path.slice(drive.length).replaceAll('\\', '/') : path;
+  const encoded = parts.split('/').map(encodeURIComponent).join('/').replace(/\/+$/, '');
+  return `vscode://file${drive ? `/${drive}` : ''}${encoded}/`;
 }
 
 // The control and its note are separate so the note can sit under the header's actions; the header asks once with useEditors and gives both the answer.

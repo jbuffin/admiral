@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/standing"
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -37,6 +38,8 @@ type Config struct {
 	UpdateCheck bool
 	// ChatProbe reads the capability store for the AdmiralBot gate; nil reads as not checked everywhere.
 	ChatProbe ChatProbe
+	// DeveloperMode gates the Codex chat on Windows; nil means the platform needs no such setting.
+	DeveloperMode DeveloperMode
 	// HarnessModels reads the lists each dock's harness gave; nil reads as unlisted everywhere.
 	HarnessModels HarnessModels
 }
@@ -133,22 +136,7 @@ func (h Harness) Environ() []string { return overlayEnv(h.Env) }
 
 func (f Fleet) Environ() []string { return overlayEnv(f.Env) }
 
-func overlayEnv(own map[string]string) []string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok {
-			env[k] = v
-		}
-	}
-	for k, v := range own {
-		env[k] = v
-	}
-	out := make([]string, 0, len(env))
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	return out
-}
+func overlayEnv(own map[string]string) []string { return mergeEnv(runtime.GOOS, childenv.Base(), own) }
 
 // dockOrder is the prototype's order, whatever the file's.
 var dockOrder = []string{"claude", "copilot", "codex"}
@@ -580,7 +568,15 @@ func envMap(path string, raw json.RawMessage) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		env[m.key] = expandEnvValue(m.key, v)
+		key := m.key
+		if name := envName(runtime.GOOS, key); name != key {
+			// One variable in any spelling; the usual one wins over the others.
+			if _, set := env[name]; set {
+				continue
+			}
+			key = name
+		}
+		env[key] = expandEnvValue(key, v)
 	}
 	return env, nil
 }

@@ -20,7 +20,7 @@ const (
 
 func nestedProfile(t *testing.T, level standing.Restricted) (denyWrite, permAllow, permDeny []string) {
 	t.Helper()
-	got := restrictedSettings(level, nestCheckout, "/home/x/admiral", nestTemp, nil)
+	got := restrictedSettings("darwin", level, nestCheckout, "/home/x/admiral", nestTemp, nil)
 	perms := sub(t, got, "permissions")
 	return strs(t, sub(t, got, "sandbox", "filesystem")["denyWrite"]), strs(t, perms["allow"]), strs(t, perms["deny"])
 }

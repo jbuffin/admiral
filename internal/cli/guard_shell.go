@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -98,7 +97,7 @@ func (g guardCheck) command(text string, depth int) string {
 	defer func() { g.st.fed = outerFed }()
 	execFed := false
 	visit := func(n syntax.Node) bool {
-		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, p.Param.Value) && rule == "" {
+		if p, ok := n.(*syntax.ParamExp); ok && p.Param != nil && slices.Contains(tokenNames, varName(hostGOOS, p.Param.Value)) && rule == "" {
 			rule = ruleTokenRead
 		}
 		if b, ok := n.(*syntax.BinaryCmd); ok && (b.Op == syntax.Pipe || b.Op == syntax.PipeAll) {
@@ -119,12 +118,15 @@ func (g guardCheck) command(text string, depth int) string {
 		if s, ok := n.(*syntax.Stmt); ok && rule == "" {
 			switch cmd := s.Cmd.(type) {
 			case *syntax.CallExpr:
+				g.st.unmapped = "" // an earlier statement's file is not why this one is refused
 				g.st.stdin, g.st.stdinOK = g.stdinOf(s)
+				// a file on stdin is blamed only if something reads stdin
+				g.st.stdinUnmapped, g.st.unmapped = g.st.unmapped, ""
 				g.st.fed = outerFed || execFed || g.st.fedStmts[s]
 				rule = g.call(cmd, s.Redirs, line, depth)
 			case *syntax.DeclClause:
 				for _, a := range cmd.Args {
-					if a.Name != nil && slices.Contains(startupNames, a.Name.Value) {
+					if a.Name != nil && slices.Contains(startupNames, varName(hostGOOS, a.Name.Value)) {
 						g.st.startup = true
 					}
 				}
@@ -188,7 +190,7 @@ func textRule(text string) string {
 	if r := mergeTextRule(text); r != "" {
 		return r
 	}
-	if tokenExpansion.MatchString(text) {
+	if tokenExpansion.MatchString(varName(hostGOOS, text)) {
 		return ruleTokenRead
 	}
 	if reviewEventText(text) || strings.Contains(strings.ToLower(text), "review") && shortFlag.MatchString(text) {
@@ -274,7 +276,7 @@ func (g guardCheck) call(c *syntax.CallExpr, redirs []*syntax.Redirect, line *li
 		if slices.Contains(aliasTables, a.Name.Value) {
 			return ruleShellAlias
 		}
-		if slices.Contains(startupNames, a.Name.Value) {
+		if slices.Contains(startupNames, varName(hostGOOS, a.Name.Value)) {
 			g.st.startup = true
 		}
 	}
@@ -285,6 +287,20 @@ func (g guardCheck) callWords(c *syntax.CallExpr, words []string, redirs []*synt
 	return g.runWords(c, words, redirs, line, depth, false)
 }
 
+// expandedProgram checks a call whose program word holds an expansion.
+func (g guardCheck) expandedProgram(c *syntax.CallExpr, words []string, line *lineText) string {
+	if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
+		return g.gh(words[1:], line)
+	}
+	if r := line.span(c); r != "" || !onlyExpansion(words[0]) {
+		return r
+	}
+	if r := line.wholeRule(); r != "" {
+		return r
+	}
+	return ruleShellScript // a command held in a variable: the guard cannot see what it is
+}
+
 func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*syntax.Redirect, line *lineText, depth int, viaXargs bool) string {
 	outer, outerAppends := g.st.repl, g.st.appends
 	defer func() { g.st.repl, g.st.appends = outer, outerAppends }()
@@ -293,18 +309,17 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 			return ruleShellScript // stdin names the program
 		}
 		if hasPlaceholder(words[0]) {
-			if sub := ghSubcommand(words[1:]); len(sub) >= 1 && slices.Contains([]string{"api", "alias", "extension", "ext", "auth"}, sub[0]) || len(sub) >= 2 && sub[0] == "pr" && (ghPrChecked(sub[1]) || hasPlaceholder(sub[1])) {
-				return g.gh(words[1:], line)
-			}
-			if r := line.span(c); r != "" || !onlyExpansion(words[0]) {
+			if r := g.expandedProgram(c, words, line); r != "" || !hiddenShell(hostGOOS, words[0]) {
 				return r
 			}
-			if r := line.wholeRule(); r != "" {
-				return r
-			}
-			return ruleShellScript // a command held in a variable: the guard cannot see what it is
+			g.st.otherShell = true
+			return ruleShellScript
 		}
-		w, args := strings.TrimPrefix(filepath.Base(words[0]), "="), words[1:] // =gh is zsh's path lookup
+		w, args := strings.TrimPrefix(programName(hostGOOS, words[0]), "="), words[1:] // =gh is zsh's path lookup
+		if otherShell(hostGOOS, w) {
+			g.st.otherShell = true
+			return ruleShellScript
+		}
 		h := handed{g, c, redirs, line, depth + 1, viaXargs}
 		if readings, ok := wrapperReadings(w, args); !ok {
 			return ruleShellScript
@@ -369,7 +384,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 				return ruleGitAlias
 			}
 		case w == "printenv":
-			if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tokenNames, a) }) {
+			if len(args) == 0 || slices.ContainsFunc(args, func(a string) bool { return slices.Contains(tokenNames, varName(hostGOOS, a)) }) {
 				return ruleTokenRead
 			}
 		case w == "security":
@@ -412,7 +427,7 @@ func (g guardCheck) runWords(c *syntax.CallExpr, words []string, redirs []*synta
 var startupNames = []string{"BASH_ENV", "ENV", "ZDOTDIR"}
 
 func startupAssign(word string) bool {
-	return slices.ContainsFunc(startupNames, func(n string) bool { return strings.HasPrefix(word, n+"=") })
+	return slices.ContainsFunc(startupNames, func(n string) bool { return strings.HasPrefix(varName(hostGOOS, word), n+"=") })
 }
 
 // A git alias whose value starts with ! runs a shell the guard cannot see.

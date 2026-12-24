@@ -8,14 +8,22 @@ import (
 	"path/filepath"
 )
 
+// Path is where the Admiral home is, whether or not it has been made.
+func Path() (string, error) {
+	if dir := os.Getenv("ADMIRAL_HOME"); dir != "" {
+		return dir, nil
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(user, ".admiral"), nil
+}
+
 func Resolve() (string, error) {
-	dir := os.Getenv("ADMIRAL_HOME")
-	if dir == "" {
-		user, err := os.UserHomeDir()
-		if err != nil {
-			return "", fmt.Errorf("find home directory: %w", err)
-		}
-		dir = filepath.Join(user, ".admiral")
+	dir, err := Path()
+	if err != nil {
+		return "", err
 	}
 	if err := prepare(dir); err != nil {
 		return "", err

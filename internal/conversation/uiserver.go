@@ -9,10 +9,13 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 // ServerReader builds a conversation from the events a Copilot --ui-server pushes. It holds what the
@@ -24,6 +27,7 @@ type ServerReader struct {
 	live map[string]*liveText // messageId -> the reply's text so far
 
 	conn        *uiConn                 // set only while a connection that passed its ownership check is up
+	unjudged    bool                    // nobody can tell whose the latest connection is, so its prompts stay hidden
 	handles     map[string]AnswerHandle // by requestId
 	dialogs     map[string]bool         // prompts with no handle, by request id; false once closed
 	handleCalls map[string]string       // toolCallId -> requestId
@@ -111,6 +115,10 @@ func (r *ServerReader) feed(session string, msg []byte) {
 		// Text that never got its final message is not held; the tab keeps what it showed.
 		clear(r.live)
 	}
+	// Nobody can judge the server, so it adds only the assistant's words: cards, turn bounds and the rest come from the file.
+	if r.unjudged && ev.Type != "assistant.message" {
+		return
+	}
 	line, err := json.Marshal(copilotLine{Type: ev.Type, ID: ev.ID, Timestamp: ev.Timestamp, Data: ev.Data})
 	if err != nil {
 		return
@@ -149,14 +157,14 @@ func ObserveUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	return ObserveUIServerChecked(ctx, port, sessionID, r, nil)
 }
 
-// ObserveUIServerChecked is ObserveUIServer with verify run once connect has succeeded and before the session id
-// is sent. If it says no, the connection is dropped and the error is returned. If it says yes, r.Answer sends
-// over this connection when, and only when, it is called.
-func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func() bool) error {
+// ObserveUIServerChecked is ObserveUIServer with verify run on the connection's own end once connect has succeeded and
+// before the session id is sent. On OwnerPane r.Answer sends over this connection when, and only when, it is called; on
+// OwnerUnknown the session is read and never answered; otherwise the connection is dropped and an error returned.
+func ObserveUIServerChecked(ctx context.Context, port int, sessionID string, r *ServerReader, verify func(client netip.AddrPort) proctree.Owner) error {
 	return observeUIServer(ctx, port, sessionID, r, verify, handshakeWait)
 }
 
-func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerReader, verify func() bool, wait time.Duration) error {
+func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerReader, verify func(client netip.AddrPort) proctree.Owner, wait time.Duration) error {
 	d := net.Dialer{Timeout: wait}
 	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
@@ -169,12 +177,19 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 
 	_ = conn.SetDeadline(time.Now().Add(wait))
 	// The server accepts connect with no token and ignores a wrong one, so none is sent.
-	if err := c.call(br, "connect", map[string]any{}, r, wait); err != nil {
+	// Nothing the server says is kept until the check has judged it.
+	if err := c.call(br, "connect", map[string]any{}, nil, wait); err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	if verify != nil && !verify() {
+	owner := proctree.OwnerPane
+	if verify != nil {
+		owner = verify(conn.LocalAddr().(*net.TCPAddr).AddrPort())
+	}
+	if owner != proctree.OwnerPane && owner != proctree.OwnerUnknown {
 		return errors.New("the listener is not the ship's own")
 	}
+	// Set before session.resume: prompts can arrive ahead of its reply.
+	r.judge(owner == proctree.OwnerUnknown)
 	// disableResume keeps the server from recording a resume of a session the engineer is in.
 	if err := c.call(br, "session.resume", map[string]any{"sessionId": sessionID, "disableResume": true}, r, wait); err != nil {
 		return fmt.Errorf("session.resume: %w", err)
@@ -190,7 +205,7 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 			return fmt.Errorf("%s: %w", method, err)
 		}
 	}
-	if verify != nil {
+	if verify != nil && owner == proctree.OwnerPane {
 		r.attach(c)
 	}
 
@@ -225,6 +240,12 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 		}
 		r.frameApplied()
 	}
+}
+
+func (r *ServerReader) judge(unjudged bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.unjudged = unjudged
 }
 
 func (r *ServerReader) attach(c *uiConn) {
@@ -330,7 +351,7 @@ func (c *uiConn) send(id int, method string, params map[string]any, within time.
 }
 
 // call sends one request and reads until its response, feeding the events that arrive meanwhile. It is for
-// the handshake, before the read loop runs.
+// the handshake, before the read loop runs. A nil r discards those events.
 func (c *uiConn) call(br *bufio.Reader, method string, params map[string]any, r *ServerReader, wait time.Duration) error {
 	id := c.id()
 	if err := c.send(id, method, params, wait); err != nil {
@@ -351,8 +372,10 @@ func (c *uiConn) call(br *bufio.Reader, method string, params map[string]any, r 
 			}
 			return nil
 		}
-		r.feed(c.session, body)
-		r.frameApplied()
+		if r != nil {
+			r.feed(c.session, body)
+			r.frameApplied()
+		}
 	}
 }
 

@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/computer"
 )
 
 func clock(s string) string {
@@ -52,7 +55,19 @@ func Pair(args []string, std IO) error {
 	}
 	fmt.Fprintf(std.Out, "Open this on the device:\n%s\nOr enter the code:\n%s\n", printable(c.URL), printable(c.Code))
 	fmt.Fprintln(std.Out, c.expiryLine())
+	if computer.GOOS() == "windows" && loopbackLink(c.URL) {
+		fmt.Fprintln(std.Out, "No other device reaches Admiral yet: turn on Tailscale mode, or finish setting it up if it is already on.")
+	}
 	return nil
+}
+
+func loopbackLink(link string) bool {
+	u, err := url.Parse(link)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(u.Hostname())
+	return u.Hostname() == "localhost" || ip != nil && ip.IsLoopback()
 }
 
 type pairingCode struct {

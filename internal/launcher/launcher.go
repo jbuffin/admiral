@@ -22,7 +22,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
+	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
@@ -336,7 +338,8 @@ type Launcher struct {
 	Worktrees Worktrees
 	// Fleets starts a launch on its fleet's own tmux server; nil starts it on Socket.
 	Fleets Fleets
-	GOOS   string // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	GOOS   string            // the host the sandbox placeholders are written for; empty is this host, and a test sets it
+	isFile func(string) bool // whether the host has a file; nil asks the disk, and a test sets it
 
 	// EnsureTimeout bounds the wait for that server; zero is ten seconds.
 	EnsureTimeout time.Duration
@@ -505,6 +508,12 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 			memberArgs, memberPrompt, warnings = got.ModelArgs, &got.Prompt, got.Warnings
 		}
 	}
+	// Outside the block above, so a clone launch is refused before anything is cloned.
+	if commodore.Leads(req.Skill.Kind, skill, openingText(req, skill, memberPrompt)) {
+		if reason := commodore.RefusalFor(dock, req.Dir); reason != "" {
+			return Checked{}, refuse(http.StatusBadRequest, "%s", reason)
+		}
+	}
 	// opts was built before the directory was cleaned and Commodore resolved.
 	for i := range opts {
 		switch opts[i][0] {
@@ -516,7 +525,7 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)
+		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", req.Harness, dock.Executable, fleet.Name, dock.Refusal())
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {
@@ -540,11 +549,7 @@ func (l *Launcher) wrapCodex(argv []string) ([]string, [2]string, error) {
 	if err != nil && !errors.Is(err, codexpane.ErrNoLocalAppData) {
 		return nil, [2]string{}, fmt.Errorf("could not name the Codex socket: %w", err)
 	}
-	name := "admiral"
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	wrapper := []string{filepath.Join(l.Home, "bin", name), "codex-pane", "--socket", sock, "--"}
+	wrapper := []string{AdmiralBinary(runtime.GOOS, l.Home), "codex-pane", "--socket", sock, "--"}
 	return append(wrapper, argv...), [2]string{"codex-socket", sock}, nil
 }
 
@@ -569,6 +574,14 @@ func CommodoreInvocation(dock config.Harness, dir string) (string, bool) {
 	return name, ok && skillindex.SafeInvocation(name)
 }
 
+// CheckGitBash refuses a Claude launch a Windows host has no shell for; a caller runs it before it makes or records anything.
+func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *Error {
+	if _, err := dock.GitBash(goos, isFile); err != nil {
+		return refuse(http.StatusBadRequest, "%v", err)
+	}
+	return nil
+}
+
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if l.Tmux == "" {
@@ -581,6 +594,9 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	req, fleet, dock, skill, opts := chk.Req, chk.Fleet, chk.Dock, chk.Skill, chk.Opts
 	mflags, _ := modelFlags(req.Harness, req.Model, req.Effort)
 	pins, memberArgs, memberPrompt, exe := chk.Pins, chk.MemberArgs, chk.MemberPrompt, chk.Exe
+	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
+		return nil, lerr
+	}
 	l.warn(chk.Warnings)
 	argv := append([]string{exe}, dock.Args...)
 	argv = append(argv, mflags...)
@@ -601,13 +617,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		// Only a session Admiral named is observed, so the server rides with the session id.
 		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
 	}
-	prompt := promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
-	if memberPrompt != nil {
-		prompt = *memberPrompt
-	}
-	if req.Prompt != "" || req.Bare {
-		prompt = req.Prompt
-	}
+	prompt := askedPrompt(req, skill, memberPrompt)
 	prompt = l.withGuidance(req, prompt)
 	prompt = withScoutContract(req, prompt)
 	prompt = withMessageLines(req, prompt)
@@ -807,21 +817,12 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if err != nil {
 		return nil, err
 	}
-	var unset []string
-	for k, v := range ours {
-		env[k] = v
-	}
-	for _, k := range ownedEnv {
-		if _, ok := ours[k]; !ok {
-			delete(env, k)
-			unset = append(unset, k)
-		}
-	}
+	unset := ownEnv(env, ours)
 	if restricted {
 		unset = append(unset, ScrubRestrictedEnv(env)...)
 		SetRestrictedGitConfig(env, req.Dir)
 		for k, v := range RestrictedTempEnv(tempLink) {
-			env[k] = v
+			childenv.Set(env, k, v)
 		}
 		if l.hostOS() == "linux" {
 			dir, err := InstallGitGuard(l.Home)
@@ -835,9 +836,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.
 	if req.Skill.Kind == "commodore" && req.Harness == "claude" {
-		if _, set := dock.Env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"]; !set {
-			env["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "200000"
-		}
+		defaultCompactWindow(env, dock.Env)
 	}
 
 	// Before the session starts, so its first prompt already has the launch it belongs to.
@@ -1183,6 +1182,28 @@ func skillName(s Skill) (string, error) {
 	return "", refuse(http.StatusBadRequest, "skill kind %q is not commodore, skill or none", s.Kind)
 }
 
+// askedPrompt is the prompt the request asks for, before Launch adds Admiral's own sections.
+func askedPrompt(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Prompt != "" || req.Bare:
+		return req.Prompt
+	case memberPrompt != nil:
+		return *memberPrompt
+	}
+	return promptFor(req.Harness, skill, req.Skill.Kind, req.Note, req.Text)
+}
+
+// openingText is what the harness reads first: an event's ship gets the event's ask in place of the asked prompt.
+func openingText(req Request, skill string, memberPrompt *string) string {
+	switch {
+	case req.Restricted != "":
+		return EventAsk(req.EventURL, req.Template)
+	case req.eventShip():
+		return promptFor(req.Harness, skill, req.Skill.Kind, "", EventAsk(req.EventURL, req.Template))
+	}
+	return askedPrompt(req, skill, memberPrompt)
+}
+
 // promptFor builds the prompt argument: /skill text (Claude Code, Copilot) or
 // $skill text (Codex), the text trimmed; Just launch sends the text as written,
 // after the note and a blank line when there is one.
@@ -1204,13 +1225,20 @@ func promptFor(harness, skill, kind, note, text string) string {
 	return mark + skill + " " + text
 }
 
+// defaultCompactWindow sets the Commodore's window unless the dock's own env has one.
+func defaultCompactWindow(env, dock map[string]string) {
+	if !childenv.Has(dock, "CLAUDE_CODE_AUTO_COMPACT_WINDOW") {
+		childenv.Set(env, "CLAUDE_CODE_AUTO_COMPACT_WINDOW", "200000")
+	}
+}
+
 // shipEnv is the fleet's environment over Admiral's, minus the tmux variables
 // the pane gets from its own tmux, with $ADMIRAL_HOME/bin first on PATH (hooks
 // run `admiral`) and the tmux directory last.
 func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	env := map[string]string{}
 	for _, kv := range dock.Environ() {
-		if k, v, ok := strings.Cut(kv, "="); ok && k != "TMUX" && k != "TMUX_PANE" {
+		if k, v, ok := strings.Cut(kv, "="); ok && !childenv.Listed([]string{"TMUX", "TMUX_PANE"}, k) {
 			env[k] = v
 		}
 	}
@@ -1219,6 +1247,10 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 		path += string(os.PathListSeparator) + p
 	}
 	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// Every launch has refused a dock without one before it gets here.
+	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
+		env[config.GitBashEnv] = bash
+	}
 	return env
 }
 
@@ -1312,17 +1344,30 @@ func (l *Launcher) shipContract(env map[string]string, session, fleetKey string)
 			return refuse(http.StatusInternalServerError, "could not create %s: %v", d, err)
 		}
 	}
-	env["ADMIRAL_CREW_DIR"] = crewDir
-	env["ADMIRAL_MISSIONS_DIR"] = missionsDir
-	env["ADMIRAL_SHIP"] = session
-	env["ADMIRAL_REPORT"] = report
-	env["ADMIRAL_FINDINGS"] = findings
-	env["ADMIRAL_INBOX"] = inbox + string(os.PathSeparator)
+	for name, value := range map[string]string{"ADMIRAL_CREW_DIR": crewDir, "ADMIRAL_MISSIONS_DIR": missionsDir,
+		"ADMIRAL_SHIP": session, "ADMIRAL_REPORT": report, "ADMIRAL_FINDINGS": findings,
+		"ADMIRAL_INBOX": inbox + string(os.PathSeparator)} {
+		childenv.Set(env, name, value)
+	}
 	return nil
 }
 
 // ownedEnv is every name a launch owns: it sets the ones it needs and unsets the rest.
 var ownedEnv = []string{"ADMIRAL_AUTOPILOT", "ADMIRAL_LOW_STAKES", "ADMIRAL_AUTO_MERGE", "ADMIRAL_PORT", "ADMIRAL_CHAT_FLEET", "ADMIRAL_CHAT_HARNESS", "ADMIRAL_PROBE_NONCE", "ADMIRAL_PROBE_DIR", "ADMIRAL_RUN_CREW", "ADMIRAL_CONTEXT", ScoutEnv, EventShipEnv, SearchRootsEnv, CloneRootEnv}
+
+// ownEnv sets the owned names a launch needs, drops every other spelling of all of them, and returns those to unset.
+func ownEnv(env, ours map[string]string) (unset []string) {
+	for _, k := range ownedEnv {
+		childenv.Delete(env, k)
+		if _, ok := ours[k]; !ok {
+			unset = append(unset, k)
+		}
+	}
+	for k, v := range ours {
+		env[k] = v
+	}
+	return unset
+}
 
 // ownedEnvFor is the owned names this launch sets, with their values.
 func ownedEnvFor(req Request, runCrew string, env map[string]string) (map[string]string, error) {
