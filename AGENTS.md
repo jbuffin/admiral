@@ -69,7 +69,7 @@ A pull request's checks are the gate: every one is green on its head commit befo
 
 Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 
-A PR merges only when its branch holds the newest `main` ([ADR 0083](docs/adr/0083-a-pull-request-merges-only-up-to-date-with-main.md)). `gh api 'repos/{owner}/{repo}/compare/main...<branch>' --jq .behind_by` prints 0 when it does; don't rely on `mergeStateStatus` to say `BEHIND`. Otherwise merge `main` into the branch and push. In a stack, ask about the bottom branch and rebase the whole stack with `gh stack sync`; Admiral's Update branch is for single PRs.
+A PR merges only when its branch holds the newest `main` ([ADR 0083](docs/adr/0083-a-pull-request-merges-only-up-to-date-with-main.md)). `gh api 'repos/{owner}/{repo}/compare/main...<branch>' --jq .behind_by` prints 0 when it does. `mergeStateStatus` `BEHIND` means it doesn't, but a PR also missing its macOS checks may show `BLOCKED`. Otherwise merge `main` into the branch and push. In a stack, every layer's branch must print 0; if one doesn't, rebase the whole stack with `gh stack sync`. Admiral's Update branch is for single PRs.
 
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
