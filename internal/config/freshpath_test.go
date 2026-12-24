@@ -30,3 +30,14 @@ func TestIdentityDirFindsTheFleetsHomeWhateverItsSpellingOnWindows(t *testing.T)
 		t.Errorf("IdentityDir = %s, want %s", got, want)
 	}
 }
+
+func TestGitBashInstalledSinceTheServerStartedIsFound(t *testing.T) {
+	t.Cleanup(childenv.SetGOOS("windows"))
+	t.Setenv("ProgramFiles", "")
+	t.Cleanup(childenv.Use(func() []string { return []string{`ProgramFiles=C:\Fresh`} }))
+	want := `C:\Fresh\Git\bin\bash.exe`
+	got, err := Harness{Name: "claude"}.GitBash("windows", func(p string) bool { return p == want })
+	if err != nil || got != want {
+		t.Errorf("GitBash = %q, %v; want %s", got, err, want)
+	}
+}

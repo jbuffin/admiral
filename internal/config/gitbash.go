@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // GitBashEnv names the variable Claude Code reads its Git Bash from.
@@ -27,13 +29,13 @@ func FindGitBash(goos string, getenv func(string) string, isFile func(string) bo
 	}
 	var candidates []string
 	for _, root := range [][]string{{"ProgramFiles"}, {"ProgramFiles(x86)"}, {"LOCALAPPDATA", "Programs"}} {
-		if dir := getenv(root[0]); windowsAbs(dir) {
+		if dir := getenv(root[0]); childenv.WindowsAbs(dir) {
 			candidates = append(candidates, under(dir, append(root[1:], "Git", "bin", "bash.exe")...))
 		}
 	}
 	// bash.exe itself is never searched for on PATH, where WSL's answers to the name.
-	for _, dir := range splitWindowsPath(getenv("PATH")) {
-		if !windowsAbs(dir) || !isFile(under(dir, "git.exe")) {
+	for _, dir := range childenv.SplitWindowsPath(getenv("PATH")) {
+		if !childenv.WindowsAbs(dir) || !isFile(under(dir, "git.exe")) {
 			continue
 		}
 		dir = strings.TrimRight(dir, `\/`)
@@ -59,7 +61,7 @@ func FindGitBash(goos string, getenv func(string) string, isFile func(string) bo
 func isGitBash(p string, isFile func(string) bool) bool {
 	f := strings.ToLower(strings.ReplaceAll(p, "/", `\`))
 	wsl := strings.HasSuffix(f, `\system32\bash.exe`) || strings.HasSuffix(f, `\windowsapps\bash.exe`)
-	return windowsAbs(p) && strings.HasSuffix(f, `\bash.exe`) && !wsl && isFile(p)
+	return childenv.WindowsAbs(p) && strings.HasSuffix(f, `\bash.exe`) && !wsl && isFile(p)
 }
 
 // GitBash is the Git Bash h's Claude launches run in on goos, "" where none is needed; a nil isFile reads the disk.
@@ -85,11 +87,13 @@ func (h Harness) GitBash(goos string, isFile func(string) bool) (string, error) 
 		}
 		return p, nil
 	}
+	base := childenv.Base()
 	getenv := func(name string) string {
 		if v := own(name); v != "" {
 			return v
 		}
-		return os.Getenv(name)
+		v, _ := childenv.Lookup(base, name)
+		return v
 	}
 	if p, ok := FindGitBash(goos, getenv, isFile); ok {
 		return p, nil
