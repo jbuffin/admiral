@@ -17,6 +17,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -228,7 +229,7 @@ func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
 	r.fillScope("bosun", "", fullScope(30))
 	was, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "one more than thirty"))
 	before := snap(t, itemFile(r.home, id))
-	reader, err := os.Open(itemFile(r.home, id))
+	reader, err := savefile.Open(itemFile(r.home, id))
 	if err != nil {
 		t.Fatal(err)
 	}
