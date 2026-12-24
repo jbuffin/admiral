@@ -319,6 +319,7 @@ func (h oneUnreadFleet) ReadFor(fleet string) bool                        { retu
 func (oneUnreadFleet) ReadAll() bool                                      { return false }
 
 func TestLostFixAnUnreadFleetIsNotAskedAndHoldsNoOtherFleet(t *testing.T) {
+	testexe.NeedPOSIXShell(t)
 	t.Parallel()
 	f := mooredService(t, nil)
 	dir, err := os.MkdirTemp("/tmp", "ur") // a fleet's socket path must fit in a unix socket's 103 bytes

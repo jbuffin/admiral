@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestALaunchRecordIsAPrivateFileUnderTheShipsSession(t *testing.T) {
@@ -34,7 +36,7 @@ func TestALaunchRecordIsAPrivateFileUnderTheShipsSession(t *testing.T) {
 		t.Fatalf("files named for the session = %v, want one", files)
 	}
 	for path, mode := range map[string]fs.FileMode{files[0]: 0o600, filepath.Dir(files[0]): 0o700} {
-		if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != mode {
+		if fi, err := os.Stat(path); err != nil || testexe.ModeBits() && fi.Mode().Perm() != mode {
 			t.Errorf("%s is not mode %o (%v)", path, mode, err)
 		}
 	}
