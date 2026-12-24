@@ -1,10 +1,8 @@
 #!/bin/sh
 # Cancels a pull request's superseded CI runs: every unfinished run of a commit other
-# than the one the newest CI or Linux run is for. A push doesn't start a macOS run, so
-# macOS can't say which commit that is: a label added as a push lands can start the old
-# commit's macOS run last. One stack push can start two runs of a workflow for the same
-# commit, and both must finish: a canceled one stays in the commit's check rollup and
-# turns it red, although the other run passed.
+# than the one the newest CI or Linux run is for. One stack push can start two runs of
+# a workflow for the same commit, and both must finish: a canceled one stays in the
+# commit's check rollup and turns it red, although the other run passed.
 #
 # Usage: scripts/cancel-superseded-runs.sh <PR number> <head branch>
 # Reads GITHUB_REPOSITORY from Actions and GH_TOKEN for gh.
