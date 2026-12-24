@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -225,9 +224,6 @@ func withoutLabels(t *testing.T, it map[string]any) map[string]any {
 }
 
 func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("saving over a file a reader has open fails on Windows")
-	}
 	r := newCrewRig(t)
 	r.fillScope("bosun", "", fullScope(30))
 	was, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "one more than thirty"))

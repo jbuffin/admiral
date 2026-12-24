@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -100,9 +99,6 @@ func TestCurrentDoesNotShareTheLoginList(t *testing.T) {
 
 // The watcher's reload of an earlier write must not land after SetRemote's own, or the next edit builds on stale logins.
 func TestEditsBuiltOnCurrentKeepEveryLogin(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("saving over a file a reader has open fails on Windows")
-	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, FileName), []byte(`{`+remoteFleets+`}`), 0o600); err != nil {
 		t.Fatal(err)
