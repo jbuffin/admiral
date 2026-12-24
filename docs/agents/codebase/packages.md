@@ -10,9 +10,9 @@ The Go packages and what each owns, and the top-level directories. Read it to fi
     - `childenv.Find` is the same search on an environment the caller gives, such as a dock's. All three may return a `.cmd` or `.bat`, which a plugin needs, but never for `git`, `gh` or `tailscale`; harness lookups refuse them too.
     - `guard_test.go` also refuses `exec.LookPath`, a bare literal name given to `exec.Command` and a read of the process's `PATH`.
     - The Windows extension rules live here, forwarded by `childproc`, which imports this package.
-  - `internal/home` finds `$ADMIRAL_HOME`.
+  - `internal/home` finds `$ADMIRAL_HOME`, makes it if missing and keeps it to its owner: mode 0700 on a Mac or Linux, and on Windows a protected access list (see [the CLI](../../cli.md)). `Resolve` does both on every call.
   - `internal/elevation` refuses elevated Windows runs and root runs on a Mac; `run()` in `cmd/admiral` calls it before any command, so a new command is refused unless exempted there.
-  - `internal/fsnotify` is an in-repo copy of fsnotify v1.9.0 with a kqueue remove-before-close fix; drop it once upstream releases the fix.
+  - `internal/fsnotify` is an in-repo copy of fsnotify v1.9.0 with kqueue race fixes (remove before close; one lock from reading a watch to registering it; a stale removal event keeps the live watch; `Add` of a replaced path opens what is there now); drop it once upstream releases them.
   - `internal/station` is this computer's station: its fixed ID, kept in `$ADMIRAL_HOME/station.json`, and short name. The default name is computed on each start and never written there; only a `name` already in the file wins over it. On Windows, a generated `DESKTOP-…` or `LAPTOP-…` computer name becomes PC. A damaged file stops start-up, because a new ID would orphan paired stations. A `-tags e2e` build takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST` instead of the computer.
   - `internal/crew` resolves crew members and their notes from layer directories it is handed (read-only; it reads no environment variable).
   - `internal/pathid` answers "same place" and "inside" for paths: `Resolve` follows links (on Windows through the open handle's final path), keeps what does not exist yet below its deepest existing parent, and returns an error rather than a spelling when it cannot resolve.
