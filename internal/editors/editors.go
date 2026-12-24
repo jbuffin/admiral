@@ -50,10 +50,14 @@ const bundleID = "com.microsoft.VSCode"
 const lookupTimeout = 2 * time.Second
 
 // VSCodeInstalled looks for VS Code on this machine without launching or revealing anything. On a Mac: Spotlight by
-// bundle id, then the two folders an app is usually dragged into. On Linux: the code command, then the package folders.
+// bundle id, then the two folders an app is usually dragged into. On Linux and Windows: the code command, then the
+// folders it installs into.
 func VSCodeInstalled() bool {
 	if runtime.GOOS == "linux" {
 		return installedOnLinux(realDetector())
+	}
+	if runtime.GOOS == "windows" {
+		return installedOnWindows(realDetector())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 	defer cancel()
@@ -72,11 +76,12 @@ func VSCodeInstalled() bool {
 	return false
 }
 
-// detector is what the Linux lookup reads, so a test can stand in for the machine.
+// detector is what the Linux and Windows lookups read, so a test can stand in for the machine.
 type detector struct {
 	lookPath func(string) (string, error)
 	isDir    func(string) bool
 	home     string
+	getenv   func(string) string
 }
 
 func realDetector() detector {
@@ -85,6 +90,7 @@ func realDetector() detector {
 		lookPath: exec.LookPath,
 		isDir:    func(p string) bool { fi, err := os.Stat(p); return err == nil && fi.IsDir() },
 		home:     home,
+		getenv:   os.Getenv,
 	}
 }
 
@@ -100,6 +106,20 @@ func installedOnLinux(d detector) bool {
 	}
 	for _, dir := range dirs {
 		if d.isDir(dir) {
+			return true
+		}
+	}
+	return false
+}
+
+// installedOnWindows covers the user and system installers. code is a batch file there, looked up and never started.
+func installedOnWindows(d detector) bool {
+	if _, err := d.lookPath("code"); err == nil {
+		return true
+	}
+	for _, root := range [][]string{{"LOCALAPPDATA", "Programs"}, {"ProgramFiles"}, {"ProgramFiles(x86)"}} {
+		// An unset variable would leave a path relative to the working folder.
+		if dir := d.getenv(root[0]); dir != "" && d.isDir(filepath.Join(dir, filepath.Join(root[1:]...), "Microsoft VS Code")) {
 			return true
 		}
 	}

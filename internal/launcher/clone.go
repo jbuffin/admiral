@@ -106,6 +106,10 @@ func (l *Launcher) Clone(ctx context.Context, req Request, repo, text string) (s
 		return "", lerr
 	}
 	fleet, hint, target := chk.Fleet, chk.Hint, chk.Target
+	dock, _ := fleet.Harness(req.Harness)
+	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
+		return "", lerr
+	}
 	root := filepath.Dir(target)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", refuse(http.StatusInternalServerError, "could not create %s: %v", root, err)

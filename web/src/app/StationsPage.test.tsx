@@ -126,6 +126,14 @@ test('This Mac comes first, marked, with its tailnet name, version, ship count a
   expect(text(row('Dock'))).not.toContain('This Mac');
 });
 
+test('on a Windows PC its own row is This PC', async () => {
+  setPlatform('windows');
+  render(<Stations />);
+  const me = await findRow('Studio');
+  expect(text(me)).toContain('This PC');
+  expect(text(me)).not.toContain('This Mac');
+});
+
 test('This Mac shows no tailnet name while Tailscale mode is off', async () => {
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
   render(<Stations />);
@@ -191,7 +199,7 @@ test('the Needs update badge names a station missing the AdmiralBot terminal', a
   expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe('Needs update: AdmiralBot terminal');
 });
 
-test('the Needs update badge leaves out station-load, which a Windows station lacks for good', async () => {
+test('the Needs update badge leaves out station-load, which a build that reads no load lacks for good', async () => {
   vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-load', 'fleet-relay'] })]));
   render(<Stations />);
   const badge = (await findRow('Dock')).querySelector('.station-update')?.textContent;

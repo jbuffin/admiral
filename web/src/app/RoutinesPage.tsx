@@ -232,7 +232,7 @@ function RoutineEditor({ fleet, zone, routine, initial, caps, problem: drafted, 
       if (!live || !r.ok) return;
       setSkills(r.data);
       // A new routine that asked for Commodore on a dock without it falls back to just launching.
-      if (!routine) setForm((f) => (f.launch.skill.kind === 'commodore' && !r.data.commodore.found ? { ...f, launch: { ...f.launch, skill: { kind: 'none' } } } : f));
+      if (!routine) setForm((f) => (f.launch.skill.kind === 'commodore' && (!r.data.commodore.found || r.data.commodore.reason) ? { ...f, launch: { ...f.launch, skill: { kind: 'none' } } } : f));
     });
     return () => {
       live = false;

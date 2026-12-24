@@ -167,7 +167,7 @@ function FeedbackBar({ ship, pr, locked, onBusy }: { ship: Ship; pr: MooredPR; l
   return (
     <div class="feedback-bar">
       <span class="fb-text">{feedbackBarText(pr)}</span>
-      <Button label="Answer review" variant="primary" pending={['ship', shipKey(ship), 'answer-review', pr.url]} disabled={locked || busy} onClick={() => setAsking(true)} />
+      <Button label="Answer review" variant="primary" pending={['ship', shipKey(ship), 'answer-review', pr.url]} disabled={locked || busy} reason={ship.commodore_reason} onClick={() => setAsking(true)} />
       {asking ? (
         <AnswerReviewSheet
           ship={ship}
@@ -211,6 +211,7 @@ export function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: S
         variant="primary"
         pending={['ship', shipKey(ship), 'answer-review', stackUrl]}
         disabled={locked || sent}
+        reason={ship.commodore_reason}
         onClick={() => {
           setError('');
           setAsking(true);
@@ -227,7 +228,7 @@ export function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: S
           ) : null}
           <Actions class="launch-foot">
             <Button label="Cancel" onClick={() => setAsking(false)} />
-            <Button label="Answer all reviews" variant="primary" pending={['ship', shipKey(ship), 'answer-review', stackUrl]} onClick={run} />
+            <Button label="Answer all reviews" variant="primary" pending={['ship', shipKey(ship), 'answer-review', stackUrl]} reason={ship.commodore_reason} onClick={run} />
           </Actions>
         </Sheet>
       ) : null}
@@ -423,7 +424,7 @@ export function PRTab({ ship }: { ship: Ship }) {
             {line.rest}
           </span>
           {reviewBar && place?.place === 'stack' ? (
-            <Button label="Re-review stack" variant="primary" onClick={() => setReReview('')} />
+            <Button label="Re-review stack" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview('')} />
           ) : fixInBar ? (
             <>
               <span class="fix-line">{fixText}</span>
@@ -501,7 +502,7 @@ export function PRTab({ ship }: { ship: Ship }) {
           <div class="feedback-bar">
             <span class="fb-text">{current.author ? `@${current.author}` : 'The author'} responded since your review.</span>
             {place?.place === 'stack' ? null : (
-              <Button label="Re-review" variant="primary" onClick={() => setReReview(current.url)} />
+              <Button label="Re-review" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview(current.url)} />
             )}
           </div>
         ) : null}

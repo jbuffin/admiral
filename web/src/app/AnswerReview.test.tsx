@@ -65,3 +65,20 @@ test('a round the server refuses shows its message, keeps the sheet open and fre
   expect(onBusy.mock.calls).toEqual([[true], [false]]);
   await waitFor(() => expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(false));
 });
+
+const NO_WINDOWS = "This Commodore doesn't run on Windows yet";
+
+test("Answer review is disabled with the reason where Commodore can't run, and Cancel still closes", () => {
+  const calls = stub();
+  const onClose = vi.fn();
+  const one = pr(7, 'resume feedback round 1 on https://github.com/acme/api/pull/7');
+  render(<AnswerReviewSheet ship={{ ...ship('answer-windows', [one]), commodore_reason: NO_WINDOWS }} pr={one} onClose={onClose} onBusy={() => undefined} />);
+
+  const confirm = screen.getByRole('button', { name: 'Answer review' });
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(confirm);
+  expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
+  expect(calls).toEqual([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  expect(onClose).toHaveBeenCalledTimes(1);
+});

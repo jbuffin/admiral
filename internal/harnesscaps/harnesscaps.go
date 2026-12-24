@@ -12,10 +12,12 @@ import (
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/capabilities"
+	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/probes"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/standing"
 )
 
 // Service serves GET /api/harness-capabilities and POST /api/harness-capabilities/check.
@@ -62,6 +64,8 @@ type fleetJSON struct {
 	Judge     judgeJSON     `json:"judge"`
 	// Restricted is whether a harness of the fleet can run a restricted ship; without one an A3 routine runs as propose only.
 	Restricted bool `json:"restricted"`
+	// RestrictedReason is why this station's platform can never run one; absent where it can.
+	RestrictedReason string `json:"restricted_reason,omitempty"`
 }
 
 // judgeJSON is the fleet's judge harness, or why it has none.
@@ -158,7 +162,7 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request) {
 	store := capabilities.Open(s.Home)
 	out := []fleetJSON{}
 	for _, f := range s.Config().Fleets {
-		fj := fleetJSON{Key: f.Key, Name: f.Name, Harnesses: []harnessJSON{}, Judge: judgeOf(store, f), Restricted: autopilotgate.RestrictedCapable(s.Home, f)}
+		fj := fleetJSON{Key: f.Key, Name: f.Name, Harnesses: []harnessJSON{}, Judge: judgeOf(store, f), Restricted: autopilotgate.RestrictedCapable(s.Home, f), RestrictedReason: standing.RestrictedGap(computer.GOOS())}
 		for _, h := range f.Harnesses {
 			fj.Harnesses = append(fj.Harnesses, s.harness(store, f, h.Name, nil))
 		}
