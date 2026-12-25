@@ -66,10 +66,7 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		if runtime.GOOS == "windows" {
-			return Outcome{Detail: capabilities.HarnessFailure(runtime.GOOS, "codex", h.ResolveError())}
-		}
-		return Outcome{Detail: "codex was not found"}
+		return Outcome{Detail: h.NotStarted("codex was not found")}
 	}
 	auth := launcher.CodexLoginPath(h)
 	if _, err := os.Stat(auth); err != nil {
