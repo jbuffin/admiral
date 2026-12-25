@@ -94,6 +94,14 @@ func launch(ctx context.Context, exe, dir string) error {
 
 var peekNamedPipe = windows.NewLazySystemDLL("kernel32.dll").NewProc("PeekNamedPipe")
 
+// unlessClosed is err, or ErrNoHost if the server end of the pipe has closed.
+func unlessClosed(pipe windows.Handle, err error) error {
+	if ok, _, closed := peekNamedPipe.Call(uintptr(pipe), 0, 0, 0, 0, 0); ok == 0 {
+		return fmt.Errorf("%w: its pipe closed: %w", sessionhost.ErrNoHost, closed)
+	}
+	return err
+}
+
 type serverProcess struct{ handle windows.Handle }
 
 // serverOf asks Windows which process serves conn, which the host's own hello could get wrong.
@@ -104,16 +112,16 @@ func serverOf(conn net.Conn) (Process, error) {
 	}
 	var pid uint32
 	if err := windows.GetNamedPipeServerProcessId(pipe, &pid); err != nil {
-		return nil, fmt.Errorf("ask which process serves the pipe: %w", err)
+		return nil, unlessClosed(pipe, fmt.Errorf("ask which process serves the pipe: %w", err))
 	}
 	const access = windows.SYNCHRONIZE | windows.PROCESS_TERMINATE | windows.PROCESS_QUERY_LIMITED_INFORMATION
 	h, err := windows.OpenProcess(access, false, pid)
 	if err != nil {
-		return nil, fmt.Errorf("open process %d: %w", pid, err)
+		return nil, unlessClosed(pipe, fmt.Errorf("open process %d: %w", pid, err))
 	}
 	// The id could have passed to another process before it was opened; an open server end says it did not.
-	if ok, _, err := peekNamedPipe.Call(uintptr(pipe), 0, 0, 0, 0, 0); ok == 0 {
-		return nil, errors.Join(fmt.Errorf("%w: its pipe closed: %w", sessionhost.ErrNoHost, err), windows.CloseHandle(h))
+	if err := unlessClosed(pipe, nil); err != nil {
+		return nil, errors.Join(err, windows.CloseHandle(h))
 	}
 	return serverProcess{handle: h}, nil
 }

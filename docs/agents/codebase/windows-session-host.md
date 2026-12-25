@@ -9,7 +9,7 @@ Rules that a change has to keep:
 
 - Only `DialOrStart` starts a host. Everything else, a watcher that redials included, takes `Dial`.
 - Only `ErrNoHost` means no host. `ErrNotOurHost` and any other failure mean it cannot be told.
-- `Retire` and `Restart` allow 10 seconds, the dial included, and fail with `ErrHostStayed`.
+- `Retire` and `Restart` allow 10 seconds, the dial included. `Retire` then fails with `ErrHostStayed`; `Restart` terminates the host.
 - `Restart` can end a host that lets no new connection in only by the process the client kept from an earlier dial. A client that never reached that host fails with `ErrHostUnreached`, and the host has to be ended by hand.
 - `<home>\host` holds what gets run, so `Prepare` closes it with `home.Private`. A removed copy is made again before a start, unless the installed executable has since changed.
 - The host is not started through the child-process helper, whose job would end it with the server.

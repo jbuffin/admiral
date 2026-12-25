@@ -429,7 +429,7 @@ func TestRestartTerminatesAHostThatStopsAnswering(t *testing.T) {
 func TestRestartSaysWhenItCannotReachTheHost(t *testing.T) {
 	m := newMachine(t)
 	m.host("x")
-	if err := m.restartFrozen(New(m.system(), "c", "v")); !errors.Is(err, sessionhost.ErrHostUnreached) || m.killed != 0 {
+	if err := m.restartFrozen(New(m.system(), "c", "v")); !errors.Is(err, sessionhost.ErrHostUnreached) || errors.Is(err, context.Canceled) || m.killed != 0 {
 		t.Errorf("Restart = %v with %d terminations, want ErrHostUnreached and none", err, m.killed)
 	}
 }
@@ -441,7 +441,7 @@ func TestRestartDoesNotTakeAnEarlierHostForTheOneNotAnswering(t *testing.T) {
 	reached(t, c)
 	exit()
 	m.host("x")
-	if err := m.restartFrozen(c); !errors.Is(err, sessionhost.ErrHostUnreached) || m.killed != 0 {
+	if err := m.restartFrozen(c); !errors.Is(err, sessionhost.ErrHostUnreached) || errors.Is(err, context.Canceled) || m.killed != 0 {
 		t.Errorf("Restart = %v with %d terminations, want ErrHostUnreached and none", err, m.killed)
 	}
 }

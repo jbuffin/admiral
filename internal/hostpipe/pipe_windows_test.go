@@ -279,6 +279,32 @@ func TestAHostFolderThatTakesFromAboveIsClosed(t *testing.T) {
 	}
 }
 
+func TestAHostThatHasExitedIsNoHost(t *testing.T) {
+	dir := testHome(t)
+	conn, err := New(windowsSystem(dir), self(t), "test").DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	host, err := serverOf(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer host.Close()
+	if err := host.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := host.Wait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if gone, err := serverOf(conn); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("serverOf = %v, want ErrNoHost", err)
+		if gone != nil {
+			_ = gone.Close()
+		}
+	}
+}
+
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func inJob(t *testing.T, process, job windows.Handle) bool {

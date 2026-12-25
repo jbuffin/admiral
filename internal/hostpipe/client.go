@@ -82,6 +82,17 @@ func (c *Client) hold(host Process) {
 	}
 }
 
+// giveBack keeps a host that could not be ended, unless a later dial has reached another.
+func (c *Client) giveBack(host Process) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.held != nil {
+		_ = host.Close()
+		return
+	}
+	c.held = host
+}
+
 // take removes the held process, so that no later dial closes it while it is in use.
 func (c *Client) take() Process {
 	c.mu.Lock()
@@ -191,15 +202,18 @@ func (c *Client) endUnreached(ctx, bounded context.Context, cause error) error {
 	}
 	host := c.take()
 	if host == nil {
-		return fmt.Errorf("%w: %w", sessionhost.ErrHostUnreached, cause)
+		return sessionhost.ErrHostUnreached
 	}
 	// One that has gone was an earlier host, not the one that is not answering.
 	if host.Wait(bounded) == nil {
 		_ = host.Close()
-		return fmt.Errorf("%w: %w", sessionhost.ErrHostUnreached, cause)
+		return sessionhost.ErrHostUnreached
 	}
-	defer c.hold(host)
-	return c.terminate(ctx, host)
+	if err := c.terminate(ctx, host); err != nil {
+		c.giveBack(host)
+		return err
+	}
+	return host.Close()
 }
 
 func (c *Client) terminate(ctx context.Context, host Process) error {
