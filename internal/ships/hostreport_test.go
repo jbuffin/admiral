@@ -93,3 +93,42 @@ func TestTheHostsStateVersionAndShipsAreReportedAndPushed(t *testing.T) {
 		t.Errorf("GET /api/session-host = %s (%v), want %+v", rec.Body, err, outdated)
 	}
 }
+
+func TestAServerStartedOnAnOutdatedHostReportsItAndTheShipsARestartWouldEnd(t *testing.T) {
+	p := newPipeShips(t)
+	p.pipe.Outdate("0.9.0")
+	p.record(t, "alpha", firstConversation, time.Time{})
+	p.record(t, "beta", secondConversation, time.Time{})
+	p.record(t, "gone", "1b4e28ba-2fa1-41d2-883f-0016d3cca427", time.Now())
+	report := &HostReport{Ships: p.s, Hub: p.s.Hub}
+	done := make(chan struct{}, 2)
+	ctx, stop := context.WithCancel(t.Context())
+	go func() { p.s.Run(ctx); done <- struct{}{} }()
+	go func() { report.Run(ctx); done <- struct{}{} }()
+	t.Cleanup(func() { stop(); <-done; <-done })
+	for {
+		status, changed, _ := sessionhost.StatusOf(p.host)
+		if status.State == sessionhost.HostOutdated {
+			break
+		}
+		<-changed
+	}
+
+	want := hostReport{sessionhost.HostStatus{State: sessionhost.HostOutdated, Version: "0.9.0"}, 2}
+	if got := report.body()["host"]; got != want {
+		t.Errorf("the report = %+v, want %+v", got, want)
+	}
+	if _, ended := p.lost(t, "alpha"); ended != 0 {
+		t.Errorf("alpha has %d ended lines, want none", ended)
+	}
+
+	p.pipe.Update()
+	// The dial anything asking for the host makes, so the test does not wait out the next one.
+	if err := sessionhost.Outdated(t.Context(), p.host); err != nil {
+		t.Fatalf("after the update: %v", err)
+	}
+	<-p.s.Started()
+	if got := report.body()["host"].(hostReport); got.State != sessionhost.HostOK {
+		t.Errorf("after the update the report = %+v, want ok", got)
+	}
+}

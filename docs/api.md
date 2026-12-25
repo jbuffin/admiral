@@ -396,7 +396,7 @@ Only a Windows server has these; on macOS and Linux the route and the message ar
 
 `GET /api/session-host` answers `{"type": "session_host", "host": {"state", "version", "ships"}}`, and the same object is sent over the WebSocket on connect and whenever it changes. `state` is `ok`, `outdated` (the running host is from a version of Admiral too old to use) or `down` (no host runs, or the server cannot reach it; none runs before the first launch). `version` is the version the host gave, absent when `down`. `ships` counts the ships a restart of the host would end, from the launch records, since an outdated host cannot be asked.
 
-While the host is `outdated`, a launch, resume, wake, hand-over, chat start, crew boat, setup terminal and Inbox proposal launch answer `409` with `{"error", "cause": "host_outdated"}` and write nothing. `error` says to restart the session host. Launches nobody clicked wait and are tried again. The host's ships stay listed as they were, and Admiral starts no second host.
+While the host is `outdated`, a launch, resume, wake, hand-over, chat start, setup terminal and Inbox proposal launch answer `409` with `{"error", "cause": "host_outdated"}` and write nothing. `error` says to restart the session host, and `admiral crew` prints the same. Launches nobody clicked wait and are tried again. The host's ships are never marked lost, and Admiral starts no second host. A server that started against an outdated host has never read its ships, so the ship list leaves them out; `ships` still counts them.
 
 ## Sending to a ship
 
