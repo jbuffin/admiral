@@ -38,6 +38,8 @@ type peer struct {
 	gone    chan struct{}
 	once    sync.Once
 	running sync.WaitGroup
+	// leaving is set once this connection's shutdown is agreed to; the read loop's alone.
+	leaving bool
 
 	// unanswered counts the calls with their own goroutine, so a peer that reads no answer cannot pile them up.
 	unanswered atomic.Int32
@@ -183,7 +185,7 @@ func (p *peer) write() {
 	for {
 		select {
 		case body := <-p.replies:
-			if p.send(body) != nil {
+			if !p.deliver(body) {
 				return
 			}
 			continue
@@ -201,7 +203,7 @@ func (p *peer) write() {
 		}
 		select {
 		case body := <-p.replies:
-			if p.send(body) != nil {
+			if !p.deliver(body) {
 				return
 			}
 		case <-p.wake:
@@ -209,6 +211,15 @@ func (p *peer) write() {
 			return
 		}
 	}
+}
+
+// deliver writes one queued reply; nil stands for a shutdown's answer being out.
+func (p *peer) deliver(body []byte) bool {
+	if body == nil {
+		p.host.askShutdown()
+		return true
+	}
+	return p.send(body) == nil
 }
 
 // send writes one message, in parts when it is over a frame; replies are never that big.
@@ -256,6 +267,8 @@ func (p *peer) handle(msg map[string]json.RawMessage) {
 		p.reply(refusal(nil, pipeproto.CodeBadRequest, "a request needs a numeric id"))
 	case op == "" || op == pipeproto.OpHello:
 		p.reply(refusal(id, pipeproto.CodeBadRequest, "a request needs an operation, and hello comes once"))
+	case op == pipeproto.OpShutdown:
+		p.shutdown(*id, msg)
 	case op == pipeproto.OpSubscribe:
 		p.host.mu.Lock()
 		p.subscribe(*id)

@@ -163,7 +163,7 @@ var errClosing = errors.New("sessionhost: the host is closing")
 
 // newPane starts a program in a pane no session holds yet. The caller holds mu, which is let go while the program starts.
 func (h *Host) newPane(session, dir string, argv []string, env map[string]string) (*pane, error) {
-	if h.closed {
+	if h.closed || h.ending {
 		return nil, errClosing
 	}
 	if h.spawn == nil {
