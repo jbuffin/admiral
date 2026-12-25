@@ -2,8 +2,10 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,8 +21,13 @@ func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ln.Close() })
 	cfg, err := json.Marshal(map[string]any{"version": 1, "fleets": map[string]any{"harbor": map[string]any{"name": "Harbor",
-		"claude": map[string]any{"executable": exe, "env": map[string]string{paneStandIn: "1"}}}}})
+		"claude": map[string]any{"executable": exe, "env": map[string]string{paneStandIn: "1", paneStandInReport: ln.Addr().String()}}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +56,46 @@ func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
 		}
 		return got
 	}
-	crew("launch", "--name", "mate", "--dir", home, "--", "hello")
-	if got := names(); len(got) != 1 || got[0] != "mate" {
-		t.Fatalf("crew = %v, want mate", got)
+	// typed is what each boat's program is given, by the prompt it was launched with.
+	typed := map[string]*bufio.Reader{}
+	launch := func(name string) {
+		t.Helper()
+		crew("launch", "--name", name, "--dir", home, "--", "i am "+name)
+		conn, err := ln.Accept()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		r := bufio.NewReader(conn)
+		prompt, err := r.ReadString('\n')
+		if err != nil {
+			t.Fatal(err)
+		}
+		typed[strings.TrimSpace(prompt)] = r
+	}
+	entered := func(name string) string {
+		t.Helper()
+		line, err := typed["i am "+name].ReadString('\r')
+		if err != nil {
+			t.Fatal(err)
+		}
+		return line
+	}
+	launch("mate")
+	launch("other")
+	if got := names(); len(got) != 2 {
+		t.Fatalf("crew = %v, want mate and other", got)
 	}
 	crew("send", "mate", "over here")
+	if got := entered("mate"); got != "\x1b[200~over here\x1b[201~\r" {
+		t.Errorf("mate was typed %q", got)
+	}
+	// What other is typed first is its own message, so nothing of mate's went to it.
+	crew("send", "other", "and you")
+	if got := entered("other"); got != "\x1b[200~and you\x1b[201~\r" {
+		t.Errorf("other was typed %q", got)
+	}
+	crew("close", "other")
 
 	// A terminal of the engineer's own has no locator, and reaches the home's host by name.
 	t.Setenv("ADMIRAL_SESSION_HOST", "")
