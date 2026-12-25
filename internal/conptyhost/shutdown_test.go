@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -146,5 +148,31 @@ func TestTheHostGoesOnlyOnceItsAnswerIsOut(t *testing.T) {
 			then(t, w.conn)
 			<-h.ShutdownAsked()
 		})
+	}
+}
+
+func TestAPaneIsToldWhichHostItRunsOn(t *testing.T) {
+	envs := make(chan map[string]string, 1)
+	h := New("v")
+	h.SetPipe(`\\.\pipe\admiral-100%:x`)
+	h.spawn = func(c Command) (Process, error) {
+		envs <- c.Env
+		return newStub(), nil
+	}
+	t.Cleanup(h.Close)
+	w := attach(t, h)
+	w.send(`{"id":1,"op":"start_session","spec":{"name":"a","argv":["stub"],"anchor":true,"env":{"Admiral_Session_Host":"tmux:/x:/y"}}}`)
+	if a := w.next(); a.Error != nil {
+		t.Fatalf("start_session: %s", a.Error.Message)
+	}
+	env := <-envs
+	var named []string
+	for k, v := range env {
+		if strings.EqualFold(k, sessionhost.SessionHostEnv) {
+			named = append(named, v)
+		}
+	}
+	if want := []string{`pipe:\\.\pipe\admiral-100%25%3Ax`}; !slices.Equal(named, want) {
+		t.Errorf("the pane's locators = %q, want %q", named, want)
 	}
 }

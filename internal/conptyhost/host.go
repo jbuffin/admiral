@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
@@ -17,6 +18,7 @@ type Host struct {
 	// after times the host's waits, so a test can hold and end them.
 	after   func(time.Duration) <-chan time.Time
 	version string
+	locator string // a pane's ADMIRAL_SESSION_HOST; empty leaves it as asked
 	spawn   Spawner
 
 	mu     sync.Mutex
@@ -46,6 +48,9 @@ func NewPlain(version string) *Host {
 	h.spawn = spawnPlain
 	return h
 }
+
+// SetPipe names the pipe the host is served on, which each pane is told. Call it before serving.
+func (h *Host) SetPipe(pipe string) { h.locator = sessionhost.PipeLocator(pipe) }
 
 // Close hangs up every connection, ends every pane's program and waits for them.
 func (h *Host) Close() {
