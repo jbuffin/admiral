@@ -20,7 +20,7 @@ func Run(ctx context.Context, version string, ready uintptr) error {
 	if err != nil {
 		return fmt.Errorf("serve the session host's pipe, which another host may hold: %w", err)
 	}
-	h := conptyhost.New(version)
+	h := conptyhost.NewConPTY(version)
 	h.SetPipe(PipeName(dir))
 	if ready != 0 {
 		f := os.NewFile(ready, "ready")

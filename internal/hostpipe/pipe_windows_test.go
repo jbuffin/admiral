@@ -265,7 +265,7 @@ func TestTheHostAndItsPanesOutliveAKilledStarter(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := client.StartSession(t.Context(), sessionhost.SessionSpec{Name: "ship", Dir: dir, Argv: []string{self(t), "pane"}, Anchor: true}); err != nil {
+			if _, err := client.StartSession(t.Context(), sessionhost.SessionSpec{Name: "ship", Dir: dir, Argv: []string{self(t), "pane"}, Env: map[string]string{"SystemRoot": os.Getenv("SystemRoot")}, Anchor: true}); err != nil {
 				t.Fatal(err)
 			}
 
