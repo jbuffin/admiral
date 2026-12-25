@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -17,11 +18,26 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
-// readyHand is alpha's hand with its ref written, ready to finish.
-func readyHand(t *testing.T) (*pipeShips, sessionhost.Session, *handEntry) {
+// handShips is alpha's ship with its hand ready to finish.
+type handShips struct {
+	*pipeShips
+	// onConfig runs as the config is read, once a test stores it.
+	onConfig atomic.Pointer[func()]
+}
+
+// readyHand is alpha's hand with its ref written. Nothing follows the host: a pass would take the hand a test
+// finishes itself for one Admiral lost track of.
+func readyHand(t *testing.T) (*handShips, sessionhost.Session, *handEntry) {
 	t.Helper()
-	p := newPipeShips(t)
-	p.run(t)
+	p := &handShips{pipeShips: newPipeShips(t)}
+	// Wrapped before the first launch, which can leave a goroutine reading the config.
+	cfg := p.s.Launcher.Config
+	p.s.Launcher.Config = func() *config.Config {
+		if f := p.onConfig.Load(); f != nil {
+			(*f)()
+		}
+		return cfg()
+	}
 	if _, lerr := p.s.LaunchOrder(launcher.Request{Fleet: "work", Harness: "claude", Dir: p.work, Session: "alpha", Name: "Alpha",
 		Skill: launcher.Skill{Kind: "none"}}); lerr != nil {
 		t.Fatalf("LaunchOrder = %v", lerr)
@@ -61,23 +77,22 @@ func readyHand(t *testing.T) (*pipeShips, sessionhost.Session, *handEntry) {
 
 // handOnAClosingHost finishes alpha's hand with the host closing as the relaunch is admitted, and returns once
 // the relaunch has been turned away, with the hand still waiting. prepare changes things before it is finished.
-func handOnAClosingHost(t *testing.T, prepare func(*pipeShips, *handEntry)) (p *pipeShips, done chan struct{}) {
+func handOnAClosingHost(t *testing.T, prepare func(*handShips, *handEntry)) (p *handShips, done chan struct{}) {
 	t.Helper()
 	p, sess, e := readyHand(t)
 
-	// The config is read as the relaunch is admitted, the one step between the stop and the start.
-	cfg, closed := p.s.Launcher.Config, false
-	p.s.Launcher.Config = func() *config.Config {
-		if _, listed := p.s.find("alpha"); !listed && !closed {
-			closed = true
-			p.pipe.Closing()
-			statusGone(t, p.host)
-		}
-		return cfg()
-	}
 	if prepare != nil {
 		prepare(p, e)
 	}
+	// The config is read as the relaunch is admitted, the one step between the stop and the start.
+	var closed atomic.Bool
+	closeAtAdmission := func() {
+		if _, listed := p.s.find("alpha"); !listed && closed.CompareAndSwap(false, true) {
+			p.pipe.Closing()
+			statusGone(t, p.host)
+		}
+	}
+	p.onConfig.Store(&closeAtAdmission)
 	done = make(chan struct{})
 	go func() {
 		defer close(done)
@@ -92,7 +107,7 @@ func handOnAClosingHost(t *testing.T, prepare func(*pipeShips, *handEntry)) (p *
 }
 
 // exitAndFinish lets the closing host go and waits for the hand to end.
-func exitAndFinish(p *pipeShips, done <-chan struct{}) {
+func exitAndFinish(p *handShips, done <-chan struct{}) {
 	p.pipe.Exit()
 	<-done
 }
@@ -126,7 +141,7 @@ func TestAHandWhoseHostIsClosingRelaunchesOnceItHasGone(t *testing.T) {
 }
 
 func TestAHandThatStillCannotRelaunchLeavesTheShipLost(t *testing.T) {
-	p, done := handOnAClosingHost(t, func(_ *pipeShips, e *handEntry) {
+	p, done := handOnAClosingHost(t, func(_ *handShips, e *handEntry) {
 		e.req.Before = func(string) error { return errors.New("no room") }
 	})
 	exitAndFinish(p, done)
@@ -141,7 +156,7 @@ func TestAHandThatStillCannotRelaunchLeavesTheShipLost(t *testing.T) {
 
 func TestAHandWhoseHostNeverGoesLeavesTheShipLost(t *testing.T) {
 	ctx, ranOut := context.WithCancel(t.Context())
-	p, done := handOnAClosingHost(t, func(p *pipeShips, _ *handEntry) {
+	p, done := handOnAClosingHost(t, func(p *handShips, _ *handEntry) {
 		p.s.hostGone = func() (context.Context, context.CancelFunc) { return ctx, func() {} }
 	})
 	ranOut()
@@ -168,6 +183,7 @@ func TestAHandWhoseHostDiesAsItRelaunchesLeavesTheShipLost(t *testing.T) {
 	p.pipe.DieOn(pipeproto.OpStartSession)
 
 	p.s.finishHand(sess, e)
+	p.run(t)
 	p.pass()
 
 	if lostAt, _ := p.lost(t, "alpha"); lostAt.IsZero() {
@@ -183,6 +199,7 @@ func TestAHandWhoseRelaunchAnswerIsLostLeavesTheRunningShipAlone(t *testing.T) {
 	p.pipe.CutReplyTo(pipeproto.OpStartSession)
 
 	p.s.finishHand(sess, e)
+	p.run(t)
 	p.pass()
 
 	if _, ok := p.s.find("alpha"); !ok {
