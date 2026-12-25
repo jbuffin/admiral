@@ -16,6 +16,12 @@ import (
 	"github.com/jbuffin/admiral/internal/winservice"
 )
 
+// startWait bounds how long Task Scheduler has to bring admiralw up, looked for every startPoll.
+const (
+	startWait = 10 * time.Second
+	startPoll = 100 * time.Millisecond
+)
+
 // stopWait outlasts the server's own limit on a drain.
 const stopWait = 15 * time.Second
 
@@ -26,6 +32,8 @@ var (
 	winSID                             = winservice.CurrentSID
 	winElevated                        = winservice.Elevated
 	winExecutable                      = os.Executable
+	winNow                             = time.Now
+	winSleep                           = time.Sleep
 )
 
 // runSchtasks answers the exit code; err is only for a schtasks that didn't run.
@@ -162,13 +170,60 @@ func windowsService(verb string, std IO) error {
 		}
 	}
 	if verb != "stop" {
-		// A running task ignores this.
-		if err := schtasks("/Run", "/TN", task.name); err != nil {
+		if err := runTask(task, func() (string, error) { return taskHome(task) }); err != nil {
 			return err
 		}
 	}
 	fmt.Fprintf(std.Out, "Admiral: %s done.\n", verb)
 	return nil
+}
+
+// runTask runs the task, which a running one ignores, and waits for its admiralw: schtasks answers before that.
+func runTask(task winTask, home func() (string, error)) error {
+	if err := schtasks("/Run", "/TN", task.name); err != nil {
+		return err
+	}
+	for end := winNow().Add(startWait); ; winSleep(startPoll) {
+		supervisors, err := winProcesses.Supervisors(task.sid)
+		if err != nil {
+			return fmt.Errorf("find admiralw: %w", err)
+		}
+		for _, p := range supervisors {
+			p.Close()
+		}
+		if len(supervisors) > 0 {
+			return nil
+		}
+		if !winNow().Before(end) {
+			break
+		}
+	}
+	err := fmt.Errorf("admiralw didn't start within %s", startWait)
+	dir, homeErr := home()
+	if homeErr != nil {
+		return errors.Join(err, homeErr)
+	}
+	return fmt.Errorf("%w. See %s, under Admiral's data folder %s", err, filepath.Join(dir, "logs", "admiral.log"), dir)
+}
+
+// taskHome is the data folder the task's admiralw uses, which the caller's ADMIRAL_HOME says nothing about.
+func taskHome(task winTask) (string, error) {
+	d, err := definition(task.name)
+	if err != nil {
+		return "", err
+	}
+	if home := d.Home(); home != "" {
+		return home, nil
+	}
+	sid, err := winSID()
+	if err != nil {
+		return "", err
+	}
+	if task.sid != sid {
+		return `%USERPROFILE%\.admiral of that account`, nil
+	}
+	user, err := os.UserHomeDir()
+	return filepath.Join(user, ".admiral"), err
 }
 
 // windowsStop ends sid's tasks, which kills only admiralw, and waits for the server that leaves to drain. It also
@@ -281,7 +336,8 @@ func windowsInstall(std IO) error {
 		return err
 	}
 	// A running task keeps the old admiralw until it is ended.
-	if _, err := windowsStop(sid, old, std); err != nil {
+	running, err := windowsStop(sid, old, std)
+	if err != nil {
 		return err
 	}
 	name := winservice.Name(sid)
@@ -289,6 +345,10 @@ func windowsInstall(std IO) error {
 		// Some accounts may not create a folder.
 		root := winservice.RootName(sid)
 		if schtasks("/Create", "/TN", root, "/XML", file, "/F") != nil {
+			// The service that worked before this was run goes on working.
+			if running && len(old) > 0 {
+				err = errors.Join(err, schtasks("/Run", "/TN", old[0].name))
+			}
 			return err
 		}
 		name = root
@@ -300,7 +360,7 @@ func windowsInstall(std IO) error {
 			}
 		}
 	}
-	if err := schtasks("/Run", "/TN", name); err != nil {
+	if err := runTask(winTask{name, sid}, func() (string, error) { return dir, nil }); err != nil {
 		return err
 	}
 	fmt.Fprintf(std.Out, "Admiral will start at logon and restart if it crashes. Logs: %s\n", filepath.Join(logDir, "admiral.log"))

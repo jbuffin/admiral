@@ -31,6 +31,9 @@ type windowsMachine struct {
 	running  map[string]bool   // SIDs with a supervisor
 	serving  map[string]bool   // SIDs with a supervised server
 	lingers  bool              // the supervisor outlives its task
+	dud      bool              // a run task brings no supervisor up
+	slept    time.Duration     // on the clock the test moves
+	starting int               // sleeps until the run task's supervisor is up
 	stubborn bool              // the server outlives the wait
 	respawns bool              // the supervisor starts another server just before it ends
 	ended    bool              // whether a supervisor has been waited for
@@ -48,6 +51,18 @@ func newWindowsMachine(t *testing.T) *windowsMachine {
 	m.file(filepath.Join(install, "admiralw.exe"))
 	prevOS, prevRun, prevProcs, prevSID, prevElevated, prevExe := serviceOS, winSchtasks, winProcesses, winSID, winElevated, winExecutable
 	serviceOS = "windows"
+	prevNow, prevSleep := winNow, winSleep
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	winNow = func() time.Time { return at.Add(m.slept) }
+	winSleep = func(d time.Duration) {
+		m.slept += d
+		if m.starting > 0 {
+			if m.starting--; m.starting == 0 {
+				m.up(mySID)
+			}
+		}
+	}
+	t.Cleanup(func() { winNow, winSleep = prevNow, prevSleep })
 	winSchtasks = m.schtasks
 	winProcesses = m
 	winSID = func() (string, error) { return mySID, nil }
@@ -120,7 +135,9 @@ func (m *windowsMachine) schtasks(args ...string) (int, string, error) {
 	case "/Delete":
 		delete(m.tasks, name)
 	case "/Run":
-		m.up(sidOf(name))
+		if !m.dud && m.starting == 0 {
+			m.up(sidOf(name))
+		}
 	}
 	return 0, "", nil
 }
@@ -461,6 +478,76 @@ func TestServiceOnWindowsAFailedQueryIsNotAMissingService(t *testing.T) {
 		}
 		m.want()
 	}
+}
+
+func TestServiceOnWindowsWaitsForAdmiralwToComeUp(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.register(mySID)
+	m.starting = 3
+	if out := m.mustRun("start"); !strings.Contains(out, "start done") || m.slept == 0 || m.slept >= 10*time.Second {
+		t.Errorf("output = %q after %s", out, m.slept)
+	}
+}
+
+func TestServiceOnWindowsSaysWhereToLookWhenAdmiralwNeverComesUp(t *testing.T) {
+	for _, verb := range []string{"install", "start", "restart"} {
+		m := newWindowsMachine(t)
+		home := t.TempDir()
+		m.dud = true
+		if verb != "install" {
+			m.tasks[mine] = string(winservice.Task{SID: mySID, Program: `C:\a.exe`, Home: home}.XML())
+		} else {
+			home = m.home
+		}
+		out, err := m.run(verb)
+		if err == nil || !strings.Contains(err.Error(), filepath.Join(home, "logs", "admiral.log")) || !strings.Contains(err.Error(), "data folder "+home) {
+			t.Errorf("%s: err = %v, output = %q", verb, err, out)
+		}
+		if strings.Contains(out, "done") || strings.Contains(out, "start at logon") || m.slept != 10*time.Second {
+			t.Errorf("%s: output = %q after %s", verb, out, m.slept)
+		}
+	}
+}
+
+func TestServiceOnWindowsNamesTheDefaultFolderOfATaskThatPassesNone(t *testing.T) {
+	m := newWindowsMachine(t)
+	user := t.TempDir()
+	t.Setenv("HOME", user)
+	t.Setenv("USERPROFILE", user)
+	m.register(mySID)
+	m.dud = true
+	if _, err := m.run("start"); err == nil || !strings.Contains(err.Error(), "data folder "+filepath.Join(user, ".admiral")) {
+		t.Errorf("own task: err = %v", err)
+	}
+	m = newWindowsMachine(t)
+	m.elevated, m.dud = true, true
+	m.register(otherSID)
+	if _, err := m.run("start"); err == nil || !strings.Contains(err.Error(), `%USERPROFILE%\.admiral of that account`) {
+		t.Errorf("another account's: err = %v", err)
+	}
+}
+
+func TestServiceOnWindowsRunsTheOldTaskAgainWhenTheNewOneIsRefused(t *testing.T) {
+	root := winservice.RootName(mySID)
+	m := newWindowsMachine(t)
+	m.tasks[mine] = "old"
+	m.up(mySID)
+	m.refuse["/Create "+mine], m.refuse["/Create "+root] = true, true
+	_, err := m.run("install")
+	if err == nil || !strings.Contains(err.Error(), "schtasks /Create") {
+		t.Errorf("err = %v", err)
+	}
+	m.want(append(slices.Clone(ended), "/Create "+mine, "/Create "+root, "/Run "+mine)...)
+
+	m.up(mySID)
+	m.refuse["/Run "+mine] = true
+	if _, err := m.run("install"); err == nil || !strings.Contains(err.Error(), "schtasks /Create") || !strings.Contains(err.Error(), "schtasks /Run") {
+		t.Errorf("err = %v", err)
+	}
+
+	m.running[mySID], m.serving[mySID], m.refuse["/Run "+mine] = false, false, false
+	_, _ = m.run("install")
+	m.want("/End "+mine, "/Create "+mine, "/Create "+root)
 }
 
 func TestServiceOnWindowsUninstallStopsThenDeletesOnlyTheUsersTask(t *testing.T) {
