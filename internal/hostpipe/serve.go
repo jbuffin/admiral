@@ -15,8 +15,8 @@ import (
 const acceptPause = time.Second
 
 // Serve answers l's connections with h until a shutdown is agreed to or ctx ends, then stops listening and
-// closes h. An accept that fails is
-// tried again, since ending the host ends every ship: the only error is a listener closed by another.
+// closes h. An accept that fails is tried again, since ending the host ends every ship: the only error is
+// a listener closed by another.
 func Serve(ctx context.Context, l net.Listener, h *conptyhost.Host, after func(time.Duration) <-chan time.Time) error {
 	stop, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
