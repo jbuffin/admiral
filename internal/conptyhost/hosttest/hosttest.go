@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ type Host struct {
 	starts int
 	wg     sync.WaitGroup
 	dieOn  string
+	cutOn  string
 	fail   error
 	// old is the version of a host too old to use that serves the pipe, "" for none.
 	old string
@@ -68,7 +70,7 @@ func (h *Host) Dial(context.Context) (net.Conn, error) {
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
-		host.ServeConn(context.Background(), dyingConn{server, h})
+		host.ServeConn(context.Background(), dyingConn{server, h, new(atomic.Bool)})
 	}()
 	return client, nil
 }
@@ -214,9 +216,35 @@ func (h *Host) DieOn(op string) {
 	h.dieOn = op
 }
 
+// CutReplyTo serves the next op and cuts its connection before the answer, so the caller never hears of it.
+func (h *Host) CutReplyTo(op string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cutOn = op
+}
+
+func (h *Host) cuts(sent []byte) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.cutOn == "" || !bytes.Contains(sent, []byte(`"`+h.cutOn+`"`)) {
+		return false
+	}
+	h.cutOn = ""
+	return true
+}
+
 type dyingConn struct {
 	net.Conn
-	h *Host
+	h   *Host
+	cut *atomic.Bool
+}
+
+func (c dyingConn) Write(b []byte) (int, error) {
+	if c.cut.Load() {
+		_ = c.Conn.Close()
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(b)
 }
 
 func (c dyingConn) Read(b []byte) (int, error) {
@@ -224,6 +252,9 @@ func (c dyingConn) Read(b []byte) (int, error) {
 	if c.h.dies(b[:n]) {
 		_ = c.Conn.Close()
 		return 0, net.ErrClosed
+	}
+	if c.h.cuts(b[:n]) {
+		c.cut.Store(true)
 	}
 	return n, err
 }

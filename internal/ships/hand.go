@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -430,21 +431,26 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		return
 	}
 	req.AutoMerge = s.State.AutoMerge(name) // read last: the engineer may switch it while the ship stops
+	// Over a pipe the stop ended the session, so a ship not running again has to be left lost.
+	strand := s.Launcher.Pipe && recorded
+	kept.Conversation = e.id
 	release, lerr := s.admit(req)
 	if lerr != nil {
+		if strand {
+			s.loseStopped(kept)
+		}
 		s.recordHandFailure(name, e.id, "the relaunch was refused: "+lerr.Msg)
 		return
 	}
 	got, lerr := s.LaunchOrder(req)
 	if lerr != nil && lerr.Wait == launcher.WaitHostClosing {
 		got, lerr = s.launchOnceHostGone(req)
-		if lerr != nil && recorded {
-			kept.Conversation = e.id
-			s.loseStopped(kept)
-		}
 	}
 	if lerr != nil {
 		release()
+		if strand {
+			s.loseUnlessRunning(kept, lerr.Wait == launcher.WaitHostClosing)
+		}
 		s.recordHandFailure(name, e.id, "the relaunch failed: "+lerr.Msg)
 		return
 	}
@@ -454,15 +460,38 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	s.broadcast()
 }
 
+// loseUnlessRunning leaves a ship whose relaunch failed lost, unless its session started after all. A closing
+// host runs none.
+func (s *Service) loseUnlessRunning(r moor.LaunchRecord, closing bool) {
+	if !closing {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if running, err := s.Launcher.OpsOn(r.Socket).HasSession(ctx, r.Session); running || err != nil {
+			// Kept unmarked, for a later pass to lose it once the host says it is not there.
+			s.recordsMu.Lock()
+			_ = s.saveLaunch(r)
+			s.recordsMu.Unlock()
+			return
+		}
+	}
+	s.loseStopped(r)
+}
+
 // hostGoneWithin bounds the wait for a closing host, which a client gives ten seconds before ending it.
 const hostGoneWithin = 30 * time.Second
 
 // launchOnceHostGone is LaunchOrder once the host that is closing has gone, which the first read after it shows.
 func (s *Service) launchOnceHostGone(req launcher.Request) (Ship, *launcher.Error) {
-	ctx, cancel := context.WithTimeout(context.Background(), hostGoneWithin)
+	bound := s.hostGone
+	if bound == nil {
+		bound = func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), hostGoneWithin)
+		}
+	}
+	ctx, cancel := bound()
 	defer cancel()
 	if err := s.Host.AwaitRead(ctx, req.Fleet); err != nil {
-		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error()}
+		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: launcher.WaitHostClosing}
 	}
 	return s.LaunchOrder(req)
 }
