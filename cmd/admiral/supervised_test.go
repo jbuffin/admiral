@@ -20,6 +20,32 @@ func (u unread) Read([]byte) (int, error) {
 	return 0, io.EOF
 }
 
+// On Windows a pending read holds up any other call on the pipe, so only the drain reader may have it.
+func TestOnlyASupervisedServerTakesStdinFromEveryoneElse(t *testing.T) {
+	for marker, taken := range map[string]bool{"": false, "1": true} {
+		t.Setenv(winservice.SupervisedEnv, marker)
+		pipe, other, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = pipe.Close(); _ = other.Close() })
+		std := pipe
+		if got := takeStdin(&std); got != pipe {
+			t.Errorf("marked %q: the reader is not the pipe", marker)
+		}
+		if (std != pipe) != taken {
+			t.Errorf("marked %q: stdin taken %v, want %v", marker, std != pipe, taken)
+		}
+		// Reading the pipe itself would block.
+		if taken && std != pipe {
+			t.Cleanup(func() { _ = std.Close() })
+			if n, err := std.Read(make([]byte, 1)); n != 0 || err != io.EOF {
+				t.Errorf("the stdin left behind read %d, %v, want nothing", n, err)
+			}
+		}
+	}
+}
+
 func TestAServerNobodySupervisesIgnoresItsStdin(t *testing.T) {
 	t.Setenv(winservice.SupervisedEnv, "")
 	ctx := supervised(unread{t}, func(time.Duration, func()) { t.Error("armed a limit") }, func(int) {})
