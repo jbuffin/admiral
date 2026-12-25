@@ -13,7 +13,7 @@ import (
 func TestALaunchOnAHarnessWindowsRefusedDoesNotSayNotFound(t *testing.T) {
 	r := newGateRig(t, "claude")
 	script := filepath.Join(t.TempDir(), "claude.cmd")
-	if err := os.WriteFile(script, []byte("@echo off\r\n"), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte("@echo off\r\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r.l.Config().Fleets[0].Chat = config.ChatSettings{Harness: "claude", Model: "opus"}
