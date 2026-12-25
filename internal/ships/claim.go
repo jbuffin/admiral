@@ -596,7 +596,7 @@ func checkScout(req launcher.Request) *launcher.Error {
 func (s *Service) AwaitHost(ctx context.Context) *launcher.Error { return s.awaitRead(ctx, "") }
 
 func (s *Service) awaitRead(ctx context.Context, fleet string) *launcher.Error {
-	if s.Launcher.Tmux == "" {
+	if !s.Launcher.HasHost() {
 		return nil
 	}
 	if err := s.Host.AwaitRead(ctx, fleet); err != nil {

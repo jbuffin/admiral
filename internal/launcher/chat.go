@@ -241,7 +241,7 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 // The caller has checked that the fleet has no chat session. Unlike a ship's, the session has no
 // remain-on-exit, so it ends with Claude, and none of a ship's variables.
 func (l *Launcher) StartChat(key string) error {
-	if !l.hasHost() {
+	if !l.HasHost() {
 		return refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so the chat cannot run")
 	}
 	cfg := l.Config()

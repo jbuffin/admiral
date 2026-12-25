@@ -87,7 +87,7 @@ func (s *Service) queueUsage(sess sessionhost.Session, end *endState) {
 
 // readPanes is nil when there is no tmux to ask. A failed read leaves its strings empty, which gives null figures.
 func (s *Service) readPanes(sess sessionhost.Session) *paneFacts {
-	if s.Launcher == nil || s.Launcher.Tmux == "" {
+	if s.Launcher == nil || !s.Launcher.HasHost() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), paneReadLimit)

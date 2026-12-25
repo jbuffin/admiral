@@ -44,7 +44,7 @@ var boatKeeps = []string{"PATH", "ADMIRAL_CREW_DIR", "ADMIRAL_MISSIONS_DIR", "AD
 // LaunchCrew keeps the ship as the current and first window. Unlike Launch, it never touches
 // the ship's report or inbox, and the directory is any existing one.
 func (l *Launcher) LaunchCrew(req CrewRequest) error {
-	if !l.hasHost() {
+	if !l.HasHost() {
 		return errors.New("tmux not found on PATH, so crew cannot be launched")
 	}
 	if !sessionhost.CrewName.MatchString(req.Name) {

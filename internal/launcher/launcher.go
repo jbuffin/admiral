@@ -630,7 +630,7 @@ func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *E
 
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
-	if !l.hasHost() {
+	if !l.HasHost() {
 		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
 	}
 	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
@@ -956,10 +956,10 @@ func roundOption(round int) string {
 	return strconv.Itoa(round)
 }
 
-func (l *Launcher) hasHost() bool { return l.Pipe || l.Tmux != "" }
+func (l *Launcher) HasHost() bool { return l.Pipe || l.Tmux != "" }
 
-// opsOn reaches the server on sock.
-func (l *Launcher) opsOn(sock string) sessionhost.Ops {
+// OpsOn reaches the server on sock.
+func (l *Launcher) OpsOn(sock string) sessionhost.Ops {
 	if l.Pipe {
 		return l.Ops
 	}
@@ -1037,7 +1037,7 @@ func (l *Launcher) dropDead(session string) {
 	st.mu.Unlock()
 	for s, h := range made {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := l.opsOn(h.sock).HasSession(ctx, s)
+		has, err := l.OpsOn(h.sock).HasSession(ctx, s)
 		cancel()
 		if has || err != nil { // no answer in time is not gone
 			continue
@@ -1093,7 +1093,7 @@ func (l *Launcher) serversRunning(session, own string) ([]string, error) {
 	var unanswered error
 	for _, sock := range asked {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := l.opsOn(sock).HasSession(ctx, session)
+		has, err := l.OpsOn(sock).HasSession(ctx, session)
 		cancel()
 		switch {
 		case err != nil:
@@ -1665,7 +1665,7 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 	// The host routes a start by its fleet; without one, as in the CLI, the server on sock is reached directly.
 	ops := l.Ops
 	if ops == nil {
-		ops = l.opsOn(sock)
+		ops = l.OpsOn(sock)
 	} else if l.Fleets != nil {
 		spec.Fleet = fleet
 	}
