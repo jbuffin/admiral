@@ -199,7 +199,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if req.Harness == "copilot" {
 		// A Request of the boat's own harness and args, so a ship's rules decide what Admiral adds.
 		own := Request{Harness: req.Harness, Dir: dir, ExtraArgs: req.Args}
-		boat, err := copilotBoatDock(ctx, ops, req.Session, dock, clear)
+		boat, err := copilotBoatDock(ctx, ops, req.Session, dock, clear, l.hostOS())
 		if err != nil {
 			return err
 		}
@@ -282,7 +282,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 
 // copilotBoatDock is dock with the Copilot home the boat's window will have: a launch runs in the
 // caller's process, whose environment the boat never gets.
-func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, dock config.Harness, cleared []string) (config.Harness, error) {
+func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, dock config.Harness, cleared []string, goos string) (config.Harness, error) {
 	env := map[string]string{}
 	maps.Copy(env, dock.Env)
 	for _, k := range []string{"HOME", "COPILOT_HOME"} {
@@ -295,14 +295,21 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 		}
 		env[k] = v
 	}
-	// Windows names the home in USERPROFILE and leaves HOME unset.
-	if home, _ := childenv.Get(env, "HOME"); home == "" && !childenv.Has(dock.Env, "HOME") {
-		profile, err := ops.ReadSessionEnv(ctx, session, "USERPROFILE")
-		if err != nil {
-			return dock, err
-		}
-		if profile != "" {
-			childenv.Set(env, "HOME", profile)
+	// Windows names the home in USERPROFILE and leaves HOME unset, and Copilot reads it there over a session's HOME.
+	if !childenv.Has(dock.Env, "HOME") {
+		home, _ := childenv.Get(env, "HOME")
+		own, _ := childenv.Get(dock.Env, "USERPROFILE")
+		switch {
+		case goos == "windows" && own != "":
+			childenv.Set(env, "HOME", own)
+		case home == "" && own == "" && !childenv.Listed(cleared, "USERPROFILE"):
+			profile, err := ops.ReadSessionEnv(ctx, session, "USERPROFILE")
+			if err != nil {
+				return dock, err
+			}
+			if profile != "" {
+				childenv.Set(env, "HOME", profile)
+			}
 		}
 	}
 	// config.IdentityDir takes an empty value from what a child of this process starts with.
