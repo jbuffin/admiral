@@ -99,6 +99,13 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 		if err := launcher.WriteBundle(admiral); err != nil {
 			return Outcome{Detail: "could not write Admiral's plugin: " + err.Error()}
 		}
+		self, err := os.Executable()
+		if err != nil {
+			return Outcome{Detail: "could not find the admiral binary: " + err.Error()}
+		}
+		if err := launcher.LinkBinary(admiral, self); err != nil {
+			return Outcome{Detail: "could not link the admiral binary: " + err.Error()}
+		}
 		if err := os.WriteFile(filepath.Join(home, "copilot-instructions.md"), []byte(launcher.CopilotChatInstructions()), 0o600); err != nil {
 			return Outcome{Detail: "could not write the chat's instructions: " + err.Error()}
 		}
