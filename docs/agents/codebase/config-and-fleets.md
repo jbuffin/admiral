@@ -55,4 +55,4 @@ Fleet-owned sources and the startup migration, fleet fields over HTTP, a fleet's
 - Harness lookup (`internal/config/lookup.go`), shared by a fleet's `executable` and by setup's detection (`config.FindIn`).
   - `lookHarness` takes `goos`, so a Mac test checks the Windows rules.
   - Windows tries `childenv.WindowsNames` (the path itself when it ends in `.com`, `.exe`, `.bat` or `.cmd`, else the extensions `PATHEXT` allows) and never picks a `.cmd` or `.bat`, which `cmd.exe` would read Admiral's arguments from again. `github.FindGh` refuses them too; `childproc.Executable` and `childenv.Find` still accept them for the other programs Admiral runs.
-  - `Harness.Resolve` says whether it was found; `ResolveError` and `Refusal` say why not.
+  - `Harness.Resolve` says whether it was found; `ResolveError` says why not. A caller's refusal goes through `NotStarted`, which keeps the caller's "not found" text unless `config.Refused` has Windows's reason.
