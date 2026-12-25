@@ -260,13 +260,14 @@ func TestRetireKeepsTheHostOfThisBuild(t *testing.T) {
 func TestRetireKeepsAnotherBuildsHostThatHasWork(t *testing.T) {
 	ours, other := files(t)
 	m := newMachine(t)
-	old := olderHost{protocol: 1, reply: map[string]any{"error": map[string]any{"code": "not_empty", "message": "busy"}}}
+	asked := make(chan map[string]json.RawMessage, 1)
+	old := olderHost{protocol: 1, asked: asked, reply: map[string]any{"error": map[string]any{"code": "not_empty", "message": "busy"}}}
 	m.run(other, old.serve)
 	if err := New(m.system(), ours, "v").Retire(t.Context()); err != nil {
 		t.Fatalf("Retire = %v, want the host kept without complaint", err)
 	}
-	if m.killed != 0 {
-		t.Error("a host with work was terminated")
+	if req := <-asked; string(req["op"]) != `"`+pipeproto.OpShutdown+`"` || string(req["only_if_empty"]) != "true" {
+		t.Errorf("asked %s, want a shutdown only if the host is empty", req)
 	}
 }
 
@@ -366,6 +367,8 @@ type olderHost struct {
 	protocol int
 	reply    map[string]any
 	then     func()
+	// asked, if set, is given the request.
+	asked chan map[string]json.RawMessage
 }
 
 func (o olderHost) serve(conn net.Conn) {
@@ -380,6 +383,9 @@ func (o olderHost) serve(conn net.Conn) {
 	req, err := pipeproto.ReadMessage(conn)
 	if err != nil {
 		return
+	}
+	if o.asked != nil {
+		o.asked <- req
 	}
 	reply := map[string]any{"id": req["id"]}
 	for k, v := range o.reply {
