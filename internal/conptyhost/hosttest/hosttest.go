@@ -22,6 +22,8 @@ type Host struct {
 // New is a pipe with no host on it; the test's end stops whatever was started.
 func New(t testing.TB) *Host {
 	h := &Host{}
+	// A test's folders share one cleanup, registered by the first: made here, they are removed after the programs end, as Windows needs.
+	t.TempDir()
 	t.Cleanup(func() {
 		h.Exit()
 		h.wg.Wait()
