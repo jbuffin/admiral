@@ -53,21 +53,40 @@ type pipeHost struct {
 	ended bool
 	ready chan struct{}
 	subs  map[chan Event]*pipeSubscriber
+	start func(context.Context) (net.Conn, error)
+	// absent is set while the dial says no host runs: the sessions are known to be none.
+	absent bool
+	// changed is closed and replaced when what is known changes.
+	changed chan struct{}
+	// wake ends Run's wait before the next dial.
+	wake chan struct{}
 }
 
 type pipeSubscriber struct{ lagged bool }
 
+// PipeHostOption changes how a pipe host behaves.
+type PipeHostOption func(*pipeHost)
+
+// StartsHost is how EnsureFleet starts a host when none runs; without it, it only reads.
+func StartsHost(start func(context.Context) (net.Conn, error)) PipeHostOption {
+	return func(h *pipeHost) { h.start = start }
+}
+
 // NewPipeHost is the SessionHost over the session host pipe, reached through dial.
-func NewPipeHost(dial func(context.Context) (net.Conn, error), version string) (SessionHost, error) {
+func NewPipeHost(dial func(context.Context) (net.Conn, error), version string, opts ...PipeHostOption) (SessionHost, error) {
 	if dial == nil {
 		return nil, errors.New("sessionhost: the pipe host needs a way to reach the host")
 	}
-	return &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
+	h := &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
-		ready: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
+		ready: make(chan struct{}), changed: make(chan struct{}), wake: make(chan struct{}, 1), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
 		bound: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(parent, d)
-		}}, nil
+		}}
+	for _, o := range opts {
+		o(h)
+	}
+	return h, nil
 }
 
 // limit is the caller's context when it has a deadline of its own, else one under bound.
@@ -143,14 +162,21 @@ func errPipeHostEnded() error { return unavailable(errors.New("the pipe host has
 func (h *pipeHost) Run(ctx context.Context) {
 	wait := time.Duration(0)
 	for ctx.Err() == nil {
-		if c, err := h.connection(ctx, ctx); err == nil && h.watch(ctx, c) {
-			wait = 0
-			continue
+		c, err := h.connection(ctx, ctx)
+		if err == nil {
+			if h.watch(ctx, c) {
+				wait = 0
+				continue
+			}
+		} else if ctx.Err() == nil {
+			h.missed(err)
 		}
 		wait = min(max(2*wait, firstRedial), lastRedial)
 		select {
 		case <-ctx.Done():
 		case <-h.after(wait):
+		case <-h.wake:
+			wait = 0
 		}
 	}
 	h.mu.Lock()
@@ -159,6 +185,45 @@ func (h *pipeHost) Run(ctx context.Context) {
 	if h.conn != nil {
 		h.conn.close()
 	}
+}
+
+// missed records a failed dial: only ErrNoHost proves there is no host, so only it makes the sessions known.
+func (h *pipeHost) missed(err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !errors.Is(err, ErrNoHost) {
+		if h.absent {
+			h.absent = false
+			h.lose()
+		}
+		return
+	}
+	if h.absent {
+		return
+	}
+	h.absent = true
+	var events []Event
+	if h.isLost {
+		h.isLost = false
+		events = []Event{{Kind: Resumed}}
+	}
+	h.publish(nil, events...)
+	h.known()
+}
+
+// known tells waiters the sessions have been read, or are known to be none; the caller holds mu.
+func (h *pipeHost) known() {
+	if !h.isReady {
+		h.isReady = true
+		close(h.ready)
+	}
+	h.tell()
+}
+
+// tell wakes everyone waiting on a change of state; the caller holds mu.
+func (h *pipeHost) tell() {
+	close(h.changed)
+	h.changed = make(chan struct{})
 }
 
 // watch follows one connection to its end; true if it gave a whole snapshot, so the next dial need not wait.
@@ -194,6 +259,7 @@ func (h *pipeHost) watch(ctx context.Context, c *pipeClient) bool {
 // lose forgets the sessions of a host that cannot be read; it closed no ship, so there is one Reset and no removals. The caller holds mu.
 func (h *pipeHost) lose() {
 	h.isLost = true
+	defer h.tell()
 	had := len(h.listed) > 0
 	h.mirror, h.listed = map[string]pipeproto.Session{}, map[string]Session{}
 	if had {
@@ -236,17 +302,14 @@ func (h *pipeHost) receive(msg map[string]json.RawMessage) bool {
 		names := slices.Concat(slices.Collect(maps.Keys(h.listed)), slices.Collect(maps.Keys(h.incoming)))
 		h.mirror, h.incoming = h.incoming, nil
 		// Set before anyone can learn of the snapshot, so Sync works from then on.
-		h.watched = h.source
+		h.watched, h.absent = h.source, false
 		var first []Event
 		if h.isLost {
 			h.isLost = false
 			first = []Event{{Kind: Resumed}}
 		}
 		h.publish(names, first...)
-		if !h.isReady {
-			h.isReady = true
-			close(h.ready)
-		}
+		h.known()
 		return true
 	case pipeproto.EventChange:
 		var change pipeproto.Change
@@ -386,20 +449,59 @@ func (h *pipeHost) TakeLate(string) bool { return false }
 func (h *pipeHost) Unreadable() []string { return []string{} }
 
 func (h *pipeHost) AwaitRead(ctx context.Context, _ string) error {
-	select {
-	case <-h.ready:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
+	return h.await(ctx, func() bool { return h.isReady && !h.isLost })
+}
+
+// await returns once is holds, which it asks holding mu.
+func (h *pipeHost) await(ctx context.Context, is func() bool) error {
+	for {
+		h.mu.Lock()
+		done, changed := is(), h.changed
+		h.mu.Unlock()
+		if done {
+			return nil
+		}
+		select {
+		case <-changed:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
-func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error { return h.Sync(ctx) }
+// EnsureFleet starts a host if this one may and none is being watched, and returns once it has been read.
+func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error {
+	h.mu.Lock()
+	watched := h.watched != nil
+	h.mu.Unlock()
+	if watched || h.start == nil {
+		return h.Sync(ctx)
+	}
+	err := h.bounded(ctx, answerWithin, func(ctx context.Context) error {
+		conn, err := h.start(ctx)
+		if err != nil {
+			return unavailable(err)
+		}
+		_ = conn.Close()
+		select {
+		case h.wake <- struct{}{}:
+		default:
+		}
+		return h.await(ctx, func() bool { return h.watched != nil })
+	})
+	if err != nil {
+		return err
+	}
+	return h.Sync(ctx)
+}
 
 func (h *pipeHost) Sync(ctx context.Context) error {
 	h.mu.Lock()
-	c := h.watched
+	c, absent := h.watched, h.absent
 	h.mu.Unlock()
+	if absent {
+		return nil
+	}
 	if c == nil {
 		return unavailable(errors.New("the host is not being watched"))
 	}

@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -161,6 +162,9 @@ func (h *pipeHost) ReadSession(ctx context.Context, name string) (Session, error
 
 func (h *pipeHost) ReadSessions(ctx context.Context) ([]Session, error) {
 	reply, err := h.op(ctx, pipeproto.OpReadSessions, pipeproto.Request{})
+	if errors.Is(err, ErrNoHost) {
+		return []Session{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +209,9 @@ func (h *pipeHost) KillPane(ctx context.Context, pane PaneID) error {
 
 func (h *pipeHost) HasSession(ctx context.Context, name string) (bool, error) {
 	reply, err := h.op(ctx, pipeproto.OpHasSession, pipeproto.Request{Session: name})
+	if errors.Is(err, ErrNoHost) {
+		return false, nil
+	}
 	return reply.Found, err
 }
 
