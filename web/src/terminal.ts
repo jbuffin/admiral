@@ -4,13 +4,15 @@ import { Terminal } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { joinSequence, type JoinMsg } from './bridgeReplay';
 import { NEWLINE } from './keys';
+import { typedInput } from './typedInput';
 
 // Loaded when the first bridge opens, so the dashboard doesn't carry the terminal until then.
 
 export interface Term {
   join(j: JoinMsg): void;
   write(bytes: Uint8Array): void;
-  onData(fn: (data: string) => void): void;
+  /** `binary` marks data that holds one byte in each character. */
+  onData(fn: (data: string, binary?: boolean) => void): void;
   setStdin(on: boolean): void;
   /** Fits the terminal to its box and returns the grid, for the browser that sizes the pane. */
   fit(): { cols: number; rows: number } | undefined;
@@ -75,14 +77,16 @@ export async function createTerminal(host: HTMLElement): Promise<Term> {
     box.style.transform = `scale(${Number.isFinite(s) && s > 0 ? s : 1})`;
   };
 
+  let hostAnswers = false;
   const t: Term = {
     join(j) {
+      hostAnswers = !!j.answers_queries;
       term.reset();
       if (term.cols !== j.size.cols || term.rows !== j.size.rows) term.resize(j.size.cols, j.size.rows);
       term.write(joinSequence(j), scale);
     },
     write: (bytes) => term.write(bytes),
-    onData: (fn) => void term.onData(fn),
+    onData: (fn) => typedInput(term, () => hostAnswers, fn),
     setStdin(on) {
       term.options.disableStdin = !on;
       // A terminal that takes no keys has no text box for assistive technology to offer.

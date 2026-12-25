@@ -1,5 +1,6 @@
 // Which keys the web terminal sends to the pane and which it leaves to the browser, by the browser's platform.
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import type { JoinMsg } from './bridgeReplay';
 import type { Term } from './terminal';
 
 const BROWSERS = {
@@ -23,6 +24,18 @@ const BROWSERS = {
 let term: Term | undefined;
 let host: HTMLDivElement;
 let sent: string[];
+let binary: string[];
+let opened: import('@xterm/xterm').Terminal;
+
+// The parts of xterm.js 6.0.0 that hold the size of a cell.
+interface Size {
+  width: number;
+  height: number;
+}
+interface Core {
+  _renderService: { dimensions: { css: { cell: Size; canvas: Size } } };
+  _charSizeService: Size;
+}
 
 beforeEach(() => {
   // happy-dom has no FontFaceSet.
@@ -48,11 +61,18 @@ async function openOn(browser: keyof typeof BROWSERS) {
   vi.resetModules();
   (await import('./app/platform')).setPlatform(browser === 'windows' ? 'darwin' : 'windows');
   const { createTerminal } = await import('./terminal');
+  const { Terminal } = await import('@xterm/xterm');
+  const open = Terminal.prototype.open;
+  vi.spyOn(Terminal.prototype, 'open').mockImplementation(function (this: typeof opened, at: HTMLElement) {
+    opened = this;
+    open.call(this, at);
+  });
   host = document.createElement('div');
   document.body.append(host);
   term = await createTerminal(host);
   sent = [];
-  term.onData((data) => sent.push(data));
+  binary = [];
+  term.onData((data: string, isBinary?: boolean) => (isBinary ? binary : sent).push(data));
 }
 
 function press(key: string, keyCode: number, mods: { ctrlKey?: boolean; shiftKey?: boolean }) {
@@ -107,5 +127,114 @@ describe('a Linux browser', () => {
     await openOn('linux');
     ctrlV();
     expect(sent).toEqual(['\x16']);
+  });
+});
+
+// A session host that keeps its own terminal state has already answered the program's queries.
+describe('what the terminal sends', () => {
+  const join = (answers?: true): JoinMsg => ({
+    type: 'join',
+    screen: '',
+    scrollback: '',
+    cursor: { x: 0, y: 0, visible: true },
+    modes: { alternate: false, application_cursor: false, bracketed_paste: false, mouse: false },
+    size: { cols: 80, rows: 24 },
+    ship: { status: 'running', exit_code: null, exit_signal: null },
+    ...(answers && { answers_queries: answers }),
+  });
+
+  async function joined(answers?: true) {
+    // happy-dom has no WebGL, and xterm.js is left without a renderer when the addon fails to load.
+    vi.doMock('@xterm/addon-webgl', () => ({ WebglAddon: class { activate() {} dispose() {} onContextLoss() {} } }));
+    await openOn('mac');
+    vi.useFakeTimers();
+    term!.join(join(answers));
+    vi.runAllTimers();
+  }
+
+  // What the program in the pane writes.
+  function output(text: string) {
+    term!.write(new TextEncoder().encode(text));
+    vi.runAllTimers();
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.doUnmock('@xterm/addon-webgl');
+  });
+
+  const textarea = () => host.querySelector('textarea')!;
+
+  function paste(text: string) {
+    const e = new Event('paste', { bubbles: true, cancelable: true });
+    Object.defineProperty(e, 'clipboardData', { value: { getData: () => text } });
+    textarea().dispatchEvent(e);
+    vi.runAllTimers();
+  }
+
+  // happy-dom lays nothing out, so the cell under the pointer is worked out from a cell size given here.
+  function click({ clientY = 45, ...mods }: { altKey?: boolean; clientY?: number } = {}) {
+    const core = (opened as unknown as { _core: Core })._core;
+    Object.assign(core._renderService.dimensions.css.cell, { width: 10, height: 20 });
+    Object.assign(core._renderService.dimensions.css.canvas, { width: 800, height: 480 });
+    core._charSizeService.width = 10;
+    core._charSizeService.height = 20;
+    const screen = host.querySelector<HTMLElement>('.xterm-screen')!;
+    // happy-dom computes no padding, which xterm.js's cell arithmetic reads as not a number.
+    for (const at of host.querySelectorAll<HTMLElement>('.xterm, .xterm div')) at.style.padding = '0px';
+    for (const [type, buttons] of [['mousedown', 1], ['mouseup', 0]] as const) {
+      screen.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: 55, clientY, ...mods }));
+    }
+    vi.runAllTimers();
+  }
+
+  const DEVICE_QUERY = '\x1b[c';
+
+  test("drops xterm.js's answer to a query", async () => {
+    await joined(true);
+    output(DEVICE_QUERY);
+    expect(sent).toEqual([]);
+  });
+
+  test('drops a focus report', async () => {
+    await joined(true);
+    output('\x1b[?1004h');
+    textarea().focus();
+    textarea().blur();
+    expect(sent).toEqual([]);
+  });
+
+  test('sends typing and a paste', async () => {
+    await joined(true);
+    press('c', 67, { ctrlKey: true });
+    paste('ahoy');
+    expect(sent).toEqual(['\x03', 'ahoy']);
+  });
+
+  test('sends an SGR mouse report', async () => {
+    await joined(true);
+    output('\x1b[?1000h\x1b[?1006h');
+    click();
+    expect(sent).toEqual(['\x1b[<0;6;3M', '\x1b[<0;6;3m']);
+  });
+
+  test('sends a mouse report in the old encoding as bytes', async () => {
+    await joined(true);
+    output('\x1b[?1000h');
+    click();
+    expect(binary).toEqual(['\x1b[M &#', '\x1b[M#&#']);
+  });
+
+  test('sends the cursor keys of an alt-click', async () => {
+    await joined(true);
+    // Alt-click moves along the cursor's own line.
+    click({ altKey: true, clientY: 5 });
+    expect(sent.join('')).toContain('\x1b[C');
+  });
+
+  test("sends xterm.js's answers when the host does not answer them", async () => {
+    await joined();
+    output(DEVICE_QUERY);
+    expect(sent).toEqual(['\x1b[?1;2c']);
   });
 });

@@ -320,10 +320,12 @@ type joinMsg struct {
 		Rows int `json:"rows"`
 	} `json:"size"`
 	Ship shipMsg `json:"ship"`
+	// Tells the browser to drop its terminal's own replies.
+	AnswersQueries bool `json:"answers_queries,omitempty"`
 }
 
 func joinPayload(s sessionhost.PaneSnapshot, ship shipMsg) joinMsg {
-	j := joinMsg{Type: "join", Screen: s.Screen, Scrollback: s.Scrollback, Ship: ship}
+	j := joinMsg{Type: "join", Screen: s.Screen, Scrollback: s.Scrollback, Ship: ship, AnswersQueries: s.AnswersQueries}
 	j.Cursor.X, j.Cursor.Y, j.Cursor.Visible = s.Cursor.X, s.Cursor.Y, s.Cursor.Visible
 	m := s.Modes
 	j.Modes.Alternate, j.Modes.ApplicationCursor, j.Modes.BracketedPaste, j.Modes.Mouse, j.Modes.Focus = m.Alternate, m.ApplicationCursor, m.BracketedPaste, m.Mouse, m.Focus

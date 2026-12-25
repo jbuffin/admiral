@@ -42,6 +42,12 @@ func TestAJoinSkipsAnUnknownFrameBeforeTheScreen(t *testing.T) {
 	}
 }
 
+func TestAPipeViewSaysItsHostAnswersQueries(t *testing.T) {
+	if !joined(t, screen).Snapshot().AnswersQueries {
+		t.Error("the snapshot does not say the host answers queries")
+	}
+}
+
 func TestAnOpenViewSkipsAnUnknownFrame(t *testing.T) {
 	v := joined(t, func(host net.Conn) {
 		screen(host)
