@@ -1,0 +1,158 @@
+name: Windows release
+
+# Run by hand, after the Release workflow made the tag's release (docs/agents/releasing.md).
+# A dry run builds the tag's code and keeps the files; a real run attaches a dry run's files.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing v<x.y.z> tag that has the Windows port
+        required: true
+        type: string
+      dry_run:
+        description: Only build and smoke-check; attach nothing
+        required: true
+        type: boolean
+        default: true
+      dry_run_id:
+        description: For a real run, the run ID of the dry run whose files to attach
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      commit: ${{ steps.check.outputs.commit }}
+    steps:
+      - name: Refuse a branch other than main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::The Windows release runs on main only, not on $GITHUB_REF."
+          exit 1
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        run: sh packaging/windowsrelease/check.sh "$TAG" "$DRY_RUN" "$DRY_RUN_ID" >> "$GITHUB_OUTPUT"
+        env:
+          TAG: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+
+  build:
+    needs: check
+    if: inputs.dry_run
+    # Pinned, like the windows CI job that runs the same build.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      TAG: ${{ inputs.tag }}
+      VERSION: ${{ needs.check.outputs.version }}
+      COMMIT: ${{ needs.check.outputs.commit }}
+    steps:
+      # The tracked symlinks must check out as symlinks.
+      - run: git config --global core.symlinks true
+      # The scripts come from main, the code from the tag.
+      - uses: actions/checkout@v4
+        with:
+          path: main
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.check.outputs.commit }}
+          path: src
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: src/.nvmrc
+          cache: npm
+          cache-dependency-path: src/web/package-lock.json
+      - run: npm ci
+        working-directory: src/web
+      - run: sh main/packaging/windowsrelease/build.sh src "$VERSION"
+        shell: bash
+      - run: |
+          mkdir out
+          for arch in amd64 arm64; do
+            zip=src/dist/admiral-$VERSION-windows-$arch.zip
+            cp "$zip" "$zip.sha256" out/
+          done
+          cp src/dist/install.ps1 out/
+          printf 'tag=%s\ncommit=%s\n' "$TAG" "$COMMIT" > out/dryrun.txt
+          {
+            echo "Built $TAG ($COMMIT). The amd64 program ran and install.ps1 installed the amd64 zip."
+            echo "The arm64 program was not run: this runner cannot run it."
+            echo "To attach these files, run this workflow again with dry_run off and dry_run_id $GITHUB_RUN_ID."
+          } >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ inputs.tag }}
+          path: out/
+          retention-days: 30
+          if-no-files-found: error
+
+  publish:
+    needs: check
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    outputs:
+      winget: ${{ steps.winget.outputs.ready }}
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: sh packaging/windowsrelease/dryrun.sh "$DRY_RUN_ID" "$TAG"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+      - run: gh run download "$DRY_RUN_ID" --name "windows-$TAG" --dir files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN_ID: ${{ inputs.dry_run_id }}
+      - run: sh packaging/windowsrelease/attach.sh "$TAG" "$COMMIT" files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ needs.check.outputs.commit }}
+      # Only whether the token is set reaches this job, never the token.
+      - id: winget
+        run: sh packaging/windowsrelease/wingetready.sh >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TOKEN_SET: ${{ secrets.WINGET_TOKEN != '' }}
+
+  # Nothing else runs here: the action installs unpinned tools beside the token.
+  winget:
+    needs: publish
+    if: needs.publish.outputs.winget == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54
+        with:
+          identifier: jbuffin.Admiral
+          release-tag: ${{ inputs.tag }}
+          installers-regex: '-windows-(amd64|arm64)\.zip$'
+          fork-user: ${{ vars.WINGET_FORK_USER || github.repository_owner }}
+          token: ${{ secrets.WINGET_TOKEN }}

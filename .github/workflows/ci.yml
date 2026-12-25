@@ -61,6 +61,27 @@ jobs:
       # These two need the runner's admin: an elevated shell is refused, and the real integrity level is read.
       - run: go test -count=1 -v ./packaging/
       - run: go test -count=1 -v ./internal/elevation/
+      # What windows-release.yml's dry run does. Last: node_modules would slow the walks above.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - run: sh packaging/windowsrelease/build.sh . 0.0.0
+        shell: bash
+      # A runner image without winget still passes: the manifests have their own tests.
+      - run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+            Write-Host 'winget is not on this image, so the manifests were not validated.'
+            exit 0
+          }
+          $sh = Join-Path $env:ProgramFiles 'Git\bin\sh.exe'
+          & $sh packaging/winget/render.sh 0.0.0 dist dist/winget
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          winget validate --manifest dist/winget
+        shell: pwsh
 
   # The whole browser matrix runs here: the macOS runner's virtual GPU resets
   # under WebKit, so macOS keeps only the @critical journeys.

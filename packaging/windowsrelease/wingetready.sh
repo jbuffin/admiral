@@ -6,7 +6,9 @@
 set -eu
 
 skip() {
-	echo "::notice::No WinGet pull request: $*. Submit this version by hand (docs/agents/releasing.md)." >&2
+	note="No WinGet pull request: $*. Submit this version by hand (docs/agents/releasing.md)."
+	echo "::notice::$note" >&2
+	[ -z "${GITHUB_STEP_SUMMARY:-}" ] || echo "$note" >> "$GITHUB_STEP_SUMMARY"
 	echo "ready=false"
 	exit 0
 }

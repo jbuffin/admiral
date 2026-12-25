@@ -51,7 +51,7 @@ func newWorld(t *testing.T) *world {
 	testexe.Write(t, filepath.Join(bin, "gh"), fakeGH)
 	return &world{t, dir, append(os.Environ(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE="+dir, "GITHUB_REPOSITORY=jbuffin/admiral", "TOKEN_SET=true",
+		"FAKE="+dir, "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"), "GITHUB_REPOSITORY=jbuffin/admiral", "TOKEN_SET=true",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")}
 }
@@ -329,6 +329,10 @@ func TestWinGetRunsOnlyForAPublishedPackageWithAToken(t *testing.T) {
 			out, stderr, err := w.run(w.dir, "wingetready.sh")
 			if err != nil || out != "ready="+c.ready+"\n" || !strings.Contains(stderr, c.note) {
 				t.Errorf("got %v %q %q, want ready=%s and a note naming %q", err, out, stderr, c.ready, c.note)
+			}
+			summary, _ := os.ReadFile(filepath.Join(w.dir, "summary"))
+			if !strings.Contains(string(summary), c.note) {
+				t.Errorf("run summary %q, want it to name %q", summary, c.note)
 			}
 		})
 	}
