@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 func TestAHostFolderThatWasThereIsClosedToOthers(t *testing.T) {
@@ -14,7 +16,7 @@ func TestAHostFolderThatWasThereIsClosedToOthers(t *testing.T) {
 	if err := os.Mkdir(folder, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(folder, 0o755); err != nil {
+	if err := testexe.ChmodDir(folder, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Prepare(dir, build(t, "one"), "v1"); err != nil {
