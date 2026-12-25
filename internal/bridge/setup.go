@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
+	"runtime"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childenv"
@@ -95,7 +96,11 @@ func (s *Service) serveSetupStatus(w http.ResponseWriter, r *http.Request) {
 // Every browser that asks joins the one running session.
 func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 	if s.Setup == nil || s.Host == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal needs tmux"})
+		needs := "tmux"
+		if runtime.GOOS == "windows" {
+			needs = "a session host"
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal needs " + needs})
 		return
 	}
 	s.setupMu.Lock()
