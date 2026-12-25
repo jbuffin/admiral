@@ -14,6 +14,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // Open readies this build's copy under the home at dir and returns the server's hold on that home's host.
@@ -89,6 +90,8 @@ func launch(ctx context.Context, exe, dir string) error {
 	}
 }
 
+var peekNamedPipe = windows.NewLazySystemDLL("kernel32.dll").NewProc("PeekNamedPipe")
+
 type serverProcess struct{ handle windows.Handle }
 
 // serverOf asks Windows which process serves conn, which the host's own hello could get wrong.
@@ -105,6 +108,10 @@ func serverOf(conn net.Conn) (Process, error) {
 	h, err := windows.OpenProcess(access, false, pid)
 	if err != nil {
 		return nil, fmt.Errorf("open process %d: %w", pid, err)
+	}
+	// The id could have passed to another process before it was opened; an open server end says it did not.
+	if ok, _, err := peekNamedPipe.Call(uintptr(pipe), 0, 0, 0, 0, 0); ok == 0 {
+		return nil, errors.Join(fmt.Errorf("%w: its pipe closed: %w", sessionhost.ErrNoHost, err), windows.CloseHandle(h))
 	}
 	return serverProcess{handle: h}, nil
 }

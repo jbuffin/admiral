@@ -27,6 +27,10 @@ type machine struct {
 	exitOnce *sync.Once
 	stuck    bool // the process outlives its shutdown
 	dialErr  error
+	// frozen is a host that lets no new connection in; a dial says so on dialing and waits.
+	frozen   bool
+	dialing  chan struct{}
+	gone     bool // the process is gone by the time it is asked for
 	launched []string
 	start    func(*machine) error
 	killed   int
@@ -36,7 +40,7 @@ type machine struct {
 }
 
 func newMachine(t *testing.T) *machine {
-	m := &machine{t: t, waiting: make(chan struct{}, 8), bound: make(chan time.Time, 1)}
+	m := &machine{t: t, dialing: make(chan struct{}, 8), waiting: make(chan struct{}, 8), bound: make(chan time.Time, 1)}
 	t.Cleanup(m.conns.Wait)
 	return m
 }
@@ -79,7 +83,15 @@ func (m *machine) host(image string) *conptyhost.Host {
 
 func (m *machine) system() System {
 	return System{
-		Dial: func(context.Context) (net.Conn, error) {
+		Dial: func(ctx context.Context) (net.Conn, error) {
+			m.mu.Lock()
+			frozen := m.frozen
+			m.mu.Unlock()
+			if frozen {
+				m.dialing <- struct{}{}
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}
 			m.mu.Lock()
 			defer m.mu.Unlock()
 			if m.dialErr != nil {
@@ -102,6 +114,9 @@ func (m *machine) system() System {
 		Server: func(net.Conn) (Process, error) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
+			if m.gone {
+				return nil, sessionhost.ErrNoHost
+			}
 			return &process{m: m, image: m.image, exited: m.exited, once: m.exitOnce}, nil
 		},
 		After: func(time.Duration) <-chan time.Time { return m.bound },
@@ -119,6 +134,12 @@ func (p *process) Image() (string, error) { return p.image, nil }
 func (p *process) Close() error           { return nil }
 
 func (p *process) Wait(ctx context.Context) error {
+	// As the real one: a process already gone says so whatever ctx does.
+	select {
+	case <-p.exited:
+		return nil
+	default:
+	}
 	p.m.waiting <- struct{}{}
 	select {
 	case <-p.exited:
@@ -359,6 +380,113 @@ func TestRestartWithNoHostHasNothingToDo(t *testing.T) {
 	m := newMachine(t)
 	if err := New(m.system(), "c", "v").Restart(t.Context()); err != nil {
 		t.Errorf("Restart = %v", err)
+	}
+}
+
+// restartFrozen restarts through c while no new connection gets in, and lets the time run out.
+func (m *machine) restartFrozen(c *Client) error {
+	m.mu.Lock()
+	m.frozen = true
+	m.mu.Unlock()
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(context.Background()) }()
+	<-m.dialing
+	m.bound <- time.Time{}
+	return <-done
+}
+
+func reached(t *testing.T, c *Client) {
+	t.Helper()
+	conn, err := c.Dial(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+}
+
+func TestRestartTerminatesAHostThatStopsAnswering(t *testing.T) {
+	m := newMachine(t)
+	m.stuck = true
+	m.host("x")
+	c := New(m.system(), "c", "v")
+	reached(t, c)
+	if err := m.restartFrozen(c); err != nil {
+		t.Fatal(err)
+	}
+	if m.killed != 1 {
+		t.Errorf("terminated %d times, want once", m.killed)
+	}
+}
+
+func TestRestartSaysWhenItCannotReachTheHost(t *testing.T) {
+	m := newMachine(t)
+	m.host("x")
+	if err := m.restartFrozen(New(m.system(), "c", "v")); !errors.Is(err, sessionhost.ErrHostUnreached) || m.killed != 0 {
+		t.Errorf("Restart = %v with %d terminations, want ErrHostUnreached and none", err, m.killed)
+	}
+}
+
+func TestRestartDoesNotTakeAnEarlierHostForTheOneNotAnswering(t *testing.T) {
+	m := newMachine(t)
+	exit := m.run("x", func(net.Conn) {})
+	c := New(m.system(), "c", "v")
+	reached(t, c)
+	exit()
+	m.host("x")
+	if err := m.restartFrozen(c); !errors.Is(err, sessionhost.ErrHostUnreached) || m.killed != 0 {
+		t.Errorf("Restart = %v with %d terminations, want ErrHostUnreached and none", err, m.killed)
+	}
+}
+
+func TestACallerThatGivesUpOnAFrozenHostTerminatesNothing(t *testing.T) {
+	m := newMachine(t)
+	m.host("x")
+	c := New(m.system(), "c", "v")
+	reached(t, c)
+	m.frozen = true
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(ctx) }()
+	<-m.dialing
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || m.killed != 0 {
+		t.Errorf("Restart = %v with %d terminations, want the cancellation and none", err, m.killed)
+	}
+}
+
+func TestRetireSaysWhenTheHostTookTooLong(t *testing.T) {
+	for name, frozen := range map[string]bool{"to let it in": true, "to go": false} {
+		t.Run(name, func(t *testing.T) {
+			ours, other := files(t)
+			m := newMachine(t)
+			m.stuck, m.frozen = true, frozen
+			m.host(other)
+			done := make(chan error, 1)
+			go func() { done <- New(m.system(), ours, "v").Retire(context.Background()) }()
+			if frozen {
+				<-m.dialing
+			} else {
+				<-m.waiting
+			}
+			m.bound <- time.Time{}
+			if err := <-done; !errors.Is(err, sessionhost.ErrHostStayed) || errors.Is(err, context.Canceled) {
+				t.Errorf("Retire = %v, want ErrHostStayed and not a cancellation", err)
+			}
+		})
+	}
+}
+
+func TestAHostGoneByTheTimeItIsLookedForIsNoHost(t *testing.T) {
+	ours, other := files(t)
+	m := newMachine(t)
+	m.host(other)
+	m.gone = true
+	c := New(m.system(), ours, "v")
+	if err := c.Retire(t.Context()); err != nil {
+		t.Errorf("Retire = %v, want nothing to do", err)
+	}
+	if err := c.Restart(t.Context()); err != nil {
+		t.Errorf("Restart = %v, want nothing to do", err)
 	}
 }
 

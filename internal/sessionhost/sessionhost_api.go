@@ -98,6 +98,10 @@ var (
 	ErrNotOurHost = errors.New("the session host's pipe belongs to another account or a less trusted process")
 	// ErrHostNotEmpty is a host that stayed because it holds a session or is at work on one.
 	ErrHostNotEmpty = errors.New("the session host still has work")
+	// ErrHostStayed is a host that was still there when the time it had to go ran out.
+	ErrHostStayed = errors.New("the session host did not go in time")
+	// ErrHostUnreached is a host that let no new connection in and was never reached before, so it cannot be ended.
+	ErrHostUnreached = errors.New("cannot reach the session host to restart it")
 	// ErrNoShutdown is a host from before the shutdown operation.
 	ErrNoShutdown = errors.New("the session host cannot be told to shut down")
 	// ErrAmbiguousSession is a name held in two places; nothing is read or written by that name.

@@ -9,5 +9,7 @@ Rules that a change has to keep:
 
 - Only `DialOrStart` starts a host. Everything else, a watcher that redials included, takes `Dial`.
 - Only `ErrNoHost` means no host. `ErrNotOurHost` and any other failure mean it cannot be told.
+- `Retire` and `Restart` allow 10 seconds, the dial included, and fail with `ErrHostStayed`.
+- `Restart` can end a host that lets no new connection in only by the process the client kept from an earlier dial. A client that never reached that host fails with `ErrHostUnreached`, and the host has to be ended by hand.
 - The host is not started through the child-process helper, whose job would end it with the server.
 - A Windows test that starts a host ends it, and waits for its exit before the home is removed (`testHome` in `internal/hostpipe`).

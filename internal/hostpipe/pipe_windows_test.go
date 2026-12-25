@@ -231,6 +231,37 @@ func TestAPipeAnotherAccountOwnsIsNotOurs(t *testing.T) {
 	}
 }
 
+func TestAPipeWhoseServerEndClosedHasNoHost(t *testing.T) {
+	dir := t.TempDir()
+	l, err := Listen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := l.Accept()
+		accepted <- c
+	}()
+	conn, err := Dial(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	server := <-accepted
+	if server == nil {
+		t.Fatal("no connection was accepted")
+	}
+	_ = server.Close()
+	host, err := serverOf(conn)
+	if !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("serverOf = %v, want ErrNoHost", err)
+	}
+	if host != nil {
+		_ = host.Close()
+	}
+}
+
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func inJob(t *testing.T, process, job windows.Handle) bool {

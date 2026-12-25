@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/home"
@@ -23,7 +24,7 @@ const exitBound = 10 * time.Second
 // Process is the process serving a host's pipe.
 type Process interface {
 	Image() (string, error)
-	// Wait returns once the process has exited, or with ctx's error.
+	// Wait returns once the process has exited, or with ctx's error. One already gone is nil whatever ctx says.
 	Wait(ctx context.Context) error
 	Kill() error
 	Close() error
@@ -35,17 +36,20 @@ type System struct {
 	Dial func(ctx context.Context) (net.Conn, error)
 	// Launch starts exe as the home's host and returns once it listens or has exited.
 	Launch func(ctx context.Context, exe string) error
-	// Server is the process at the other end of a connection Dial made.
+	// Server is the process at the other end of a connection Dial made, or ErrNoHost if it has gone.
 	Server func(conn net.Conn) (Process, error)
 	After  func(time.Duration) <-chan time.Time
 }
 
-// Client is the server's hold on the home's host.
+// Client is the server's hold on the home's host. It keeps the process of the host it last reached, so that
+// one that stops answering can still be ended.
 type Client struct {
 	system System
 	// exe is this build's copy, which a host is started from.
 	exe     string
 	version string
+	mu      sync.Mutex
+	held    Process
 }
 
 func New(system System, exe, version string) *Client {
@@ -53,17 +57,46 @@ func New(system System, exe, version string) *Client {
 }
 
 // Dial connects to the host that is running and starts none.
-func (c *Client) Dial(ctx context.Context) (net.Conn, error) { return c.system.Dial(ctx) }
+func (c *Client) Dial(ctx context.Context) (net.Conn, error) {
+	conn, err := c.system.Dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// A process that cannot be had only costs Restart its way to end a host that stops answering.
+	if host, err := c.system.Server(conn); err == nil {
+		c.hold(host)
+	}
+	return conn, nil
+}
+
+func (c *Client) hold(host Process) {
+	c.mu.Lock()
+	old := c.held
+	c.held = host
+	c.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+}
+
+// take removes the held process, so that no later dial closes it while it is in use.
+func (c *Client) take() Process {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	host := c.held
+	c.held = nil
+	return host
+}
 
 // DialOrStart connects to the home's host, starting one if none serves the pipe.
 func (c *Client) DialOrStart(ctx context.Context) (net.Conn, error) {
-	conn, err := c.system.Dial(ctx)
+	conn, err := c.Dial(ctx)
 	if !errors.Is(err, sessionhost.ErrNoHost) {
 		return conn, err
 	}
 	// Of two starts the loser's host exits, so the pipe decides, not what Launch says.
 	launched := c.system.Launch(ctx, c.exe)
-	conn, err = c.system.Dial(ctx)
+	conn, err = c.Dial(ctx)
 	if err != nil && launched != nil {
 		return nil, fmt.Errorf("%w: starting it: %w", err, launched)
 	}
@@ -72,8 +105,15 @@ func (c *Client) DialOrStart(ctx context.Context) (net.Conn, error) {
 
 // Retire ends a host that runs another build and holds nothing, so that the next start runs this one.
 // Any other host stays.
-func (c *Client) Retire(ctx context.Context) error {
-	conn, host, err := c.serving(ctx)
+func (c *Client) Retire(ctx context.Context) (failed error) {
+	bounded, cancel := c.within(ctx)
+	defer cancel()
+	defer func() {
+		if failed != nil && ctx.Err() == nil && context.Cause(bounded) == sessionhost.ErrHostStayed {
+			failed = sessionhost.ErrHostStayed
+		}
+	}()
+	conn, host, err := c.serving(bounded)
 	if conn == nil {
 		return err
 	}
@@ -87,8 +127,6 @@ func (c *Client) Retire(ctx context.Context) error {
 	if err != nil || ours {
 		return err
 	}
-	bounded, cancel := c.within(ctx)
-	defer cancel()
 	err = sessionhost.ShutdownHost(bounded, conn, c.version, true)
 	if errors.Is(err, sessionhost.ErrHostNotEmpty) {
 		return nil
@@ -106,20 +144,48 @@ func (c *Client) Retire(ctx context.Context) error {
 
 // Restart ends the host and everything in it, terminating one that has not gone in time.
 func (c *Client) Restart(ctx context.Context) error {
-	conn, host, err := c.serving(ctx)
+	bounded, cancel := c.within(ctx)
+	defer cancel()
+	conn, host, err := c.serving(bounded)
+	if err != nil {
+		return c.endUnreached(ctx, bounded, err)
+	}
 	if conn == nil {
-		return err
+		return nil
 	}
 	defer conn.Close()
 	defer host.Close()
-	bounded, cancel := c.within(ctx)
-	defer cancel()
 	// A host that cannot be asked, or does not answer, still has to go.
 	_ = sessionhost.ShutdownHost(bounded, conn, c.version, false)
 	if host.Wait(bounded) == nil {
 		c.prune()
 		return nil
 	}
+	return c.terminate(ctx, host)
+}
+
+// endUnreached is Restart for a host that let no new connection in: the one held is terminated.
+func (c *Client) endUnreached(ctx, bounded context.Context, cause error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if context.Cause(bounded) != sessionhost.ErrHostStayed {
+		return cause
+	}
+	host := c.take()
+	if host == nil {
+		return fmt.Errorf("%w: %w", sessionhost.ErrHostUnreached, cause)
+	}
+	// One that has gone was an earlier host, not the one that is not answering.
+	if host.Wait(bounded) == nil {
+		_ = host.Close()
+		return fmt.Errorf("%w: %w", sessionhost.ErrHostUnreached, cause)
+	}
+	defer c.hold(host)
+	return c.terminate(ctx, host)
+}
+
+func (c *Client) terminate(ctx context.Context, host Process) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -143,7 +209,7 @@ func (c *Client) prune() {
 // serving is a connection and the process behind it; the process is taken before anything can end it.
 // With no host all three are nil.
 func (c *Client) serving(ctx context.Context) (net.Conn, Process, error) {
-	conn, err := c.system.Dial(ctx)
+	conn, err := c.Dial(ctx)
 	if errors.Is(err, sessionhost.ErrNoHost) {
 		return nil, nil, nil
 	}
@@ -153,23 +219,26 @@ func (c *Client) serving(ctx context.Context) (net.Conn, Process, error) {
 	host, err := c.system.Server(conn)
 	if err != nil {
 		_ = conn.Close()
+		if errors.Is(err, sessionhost.ErrNoHost) {
+			return nil, nil, nil
+		}
 		return nil, nil, fmt.Errorf("find the session host's process: %w", err)
 	}
 	return conn, host, nil
 }
 
-// within is ctx canceled once a host has had long enough to go.
+// within is ctx canceled, with ErrHostStayed as its cause, once a host has had long enough to go.
 func (c *Client) within(ctx context.Context) (context.Context, context.CancelFunc) {
-	bounded, cancel := context.WithCancel(ctx)
+	bounded, cancel := context.WithCancelCause(ctx)
 	late := c.system.After(exitBound)
 	go func() {
 		select {
 		case <-late:
-			cancel()
+			cancel(sessionhost.ErrHostStayed)
 		case <-bounded.Done():
 		}
 	}()
-	return bounded, cancel
+	return bounded, func() { cancel(nil) }
 }
 
 func sameFile(a, b string) (bool, error) {
