@@ -126,13 +126,17 @@ func writeLine(w io.Writer, at time.Time, format string, a ...any) {
 // refuse logs why nothing starts. Administrator rights must not create a folder, or write through a link, that
 // the user's account could have put there, so it says nothing unless logs is already a real folder.
 func refuse(h host) {
-	data, err := home.Resolve()
+	// Path, then Resolve: Resolve makes a missing home.
+	data, err := home.Path()
 	if err != nil {
 		return
 	}
 	logs := filepath.Join(data, "logs")
 	// A junction is irregular, not a link.
 	if info, err := os.Lstat(logs); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return
+	}
+	if _, err := home.Resolve(); err != nil {
 		return
 	}
 	log, err := appendTo(filepath.Join(logs, "admiral.log"))

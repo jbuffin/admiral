@@ -208,12 +208,17 @@ func Replaceable(programs ...string) ([]string, error) {
 	var found []string
 	for _, program := range programs {
 		folder := filepath.Dir(program)
-		user, parents, err := above(folder, folder)
+		// What a junction leads to is what runs.
+		target, err := pathid.Resolve(folder)
+		if err != nil {
+			return nil, err
+		}
+		user, parents, err := above(folder, target)
 		if err != nil {
 			return nil, err
 		}
 		var own []parent
-		for _, path := range []string{program, folder} {
+		for _, path := range []string{filepath.Join(target, filepath.Base(program)), target} {
 			read, err := parentAt(path)
 			if err != nil {
 				return nil, fmt.Errorf("read who may change %s: %w", path, err)

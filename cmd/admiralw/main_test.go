@@ -201,6 +201,19 @@ func TestAnElevatedAdmiralwWritesOnlyIntoARealLogsFolder(t *testing.T) {
 	}
 }
 
+func TestAnElevatedAdmiralwMakesNoDataFolder(t *testing.T) {
+	admiralw, _ := installed(t)
+	s := newSupervised(t, admiralw)
+	s.host.elevated = true
+	s.home = filepath.Join(s.home, "data")
+	if code := run([]string{"--home", s.home}, s.host); code != 0 {
+		t.Errorf("exit %d, want 0", code)
+	}
+	if _, err := os.Lstat(s.home); !os.IsNotExist(err) {
+		t.Errorf("the folder is there: %v", err)
+	}
+}
+
 // linkFolder points logs at target: on Windows with a junction, which needs no right to make.
 func linkFolder(logs, target string) error {
 	if runtime.GOOS != "windows" {
