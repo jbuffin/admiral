@@ -54,30 +54,34 @@ func run(args []string, h host) int {
 			return 1
 		}
 	}
-	data, err := home.Resolve()
-	if err != nil {
-		return 1
+	if h.elevated {
+		refuse(h)
+		// Refusing is not a failure.
+		return 0
 	}
-	logs := filepath.Join(data, "logs")
-	if err := os.MkdirAll(logs, 0o700); err != nil {
-		return 1
+	var log *os.File
+	// The home may only be usable later, on a drive not yet there at logon, say.
+	open := func() (err error) {
+		if log == nil {
+			log, err = openLog()
+		}
+		return err
 	}
-	log, err := os.OpenFile(filepath.Join(logs, "admiral.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return 1
-	}
-	defer log.Close()
+	defer func() {
+		if log != nil {
+			_ = log.Close()
+		}
+	}()
+	// Lost while there is no log to write it to.
 	logf := func(format string, a ...any) {
-		fmt.Fprintf(log, "%s %s\n", h.now().UTC().Format(time.RFC3339), fmt.Sprintf(format, a...))
+		if log != nil {
+			writeLine(log, h.now(), format, a...)
+		}
 	}
+	_ = open()
 	if parseErr != nil {
 		logf("admiralw: %v", parseErr)
 		return 1
-	}
-	if h.elevated {
-		// Refusing is not a failure.
-		logf("admiralw: Admiral runs as you, not as administrator; not starting")
-		return 0
 	}
 	server := filepath.Join(filepath.Dir(h.self), "admiral.exe")
 	if _, err := os.Stat(server); err != nil {
@@ -86,6 +90,9 @@ func run(args []string, h host) int {
 	}
 	winservice.Supervisor{
 		Start: func() (func() int, error) {
+			if err := open(); err != nil {
+				return nil, err
+			}
 			wait, _, err := startServer(server, log)
 			return wait, err
 		},
@@ -94,6 +101,46 @@ func run(args []string, h host) int {
 		Logf:  logf,
 	}.Run()
 	return 0
+}
+
+func openLog() (*os.File, error) {
+	data, err := home.Resolve()
+	if err != nil {
+		return nil, err
+	}
+	logs := filepath.Join(data, "logs")
+	if err := os.MkdirAll(logs, 0o700); err != nil {
+		return nil, err
+	}
+	return appendTo(filepath.Join(logs, "admiral.log"))
+}
+
+func appendTo(path string) (*os.File, error) {
+	return os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+}
+
+func writeLine(w io.Writer, at time.Time, format string, a ...any) {
+	fmt.Fprintf(w, "%s %s\n", at.UTC().Format(time.RFC3339), fmt.Sprintf(format, a...))
+}
+
+// refuse logs why nothing starts. Administrator rights must not create a folder, or write through a link, that
+// the user's account could have put there, so it says nothing unless logs is already a real folder.
+func refuse(h host) {
+	data, err := home.Resolve()
+	if err != nil {
+		return
+	}
+	logs := filepath.Join(data, "logs")
+	// A junction is irregular, not a link.
+	if info, err := os.Lstat(logs); err != nil || !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return
+	}
+	log, err := appendTo(filepath.Join(logs, "admiral.log"))
+	if err != nil {
+		return
+	}
+	defer log.Close()
+	writeLine(log, h.now(), "admiralw: Admiral runs as you, not as administrator; not starting")
 }
 
 func main() {

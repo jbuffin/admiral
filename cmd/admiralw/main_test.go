@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -161,11 +162,76 @@ func TestAnElevatedAdmiralwSaysSoAndStartsNothing(t *testing.T) {
 	admiralw, _ := installed(t)
 	s := newSupervised(t, admiralw)
 	s.host.elevated = true
+	if err := os.Mkdir(filepath.Join(s.home, "logs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if code := run([]string{"--home", s.home}, s.host); code != 0 {
 		t.Errorf("admiralw exited %d after refusing, want 0", code)
 	}
 	if log := s.log(t); !strings.Contains(log, "not as administrator") || strings.Contains(log, "home=") {
 		t.Errorf("log = %q", log)
+	}
+}
+
+// Administrator rights must not create, or write through, what the user's account put there.
+func TestAnElevatedAdmiralwWritesOnlyIntoARealLogsFolder(t *testing.T) {
+	admiralw, _ := installed(t)
+	for name, plant := range map[string]func(logs, target string) error{
+		"none":   func(string, string) error { return nil },
+		"a link": linkFolder,
+		"a file": func(logs, _ string) error { return os.WriteFile(logs, nil, 0o600) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newSupervised(t, admiralw)
+			s.host.elevated = true
+			logs, target := filepath.Join(s.home, "logs"), t.TempDir()
+			if err := plant(logs, target); err != nil {
+				t.Fatal(err)
+			}
+			if code := run([]string{"--home", s.home}, s.host); code != 0 {
+				t.Errorf("exit %d, want 0", code)
+			}
+			if wrote, err := os.ReadDir(target); err != nil || len(wrote) != 0 {
+				t.Errorf("wrote through the link: %v %v", wrote, err)
+			}
+			if _, err := os.Lstat(logs); name == "none" && err == nil {
+				t.Error("made the folder")
+			}
+		})
+	}
+}
+
+// linkFolder points logs at target: on Windows with a junction, which needs no right to make.
+func linkFolder(logs, target string) error {
+	if runtime.GOOS != "windows" {
+		return os.Symlink(target, logs)
+	}
+	return exec.Command("cmd", "/c", "mklink", "/J", logs, target).Run()
+}
+
+func TestAdmiralwTriesAnUnusableHomeAgainUntilItCanBeUsed(t *testing.T) {
+	admiralw, _ := installed(t)
+	s := newSupervised(t, admiralw)
+	s.home = filepath.Join(s.home, "data")
+	if err := os.WriteFile(s.home, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s.host.sleep = func(d time.Duration) {
+		// In the way for the first two tries.
+		if s.sleeps = append(s.sleeps, d); len(s.sleeps) == 2 {
+			if err := os.Remove(s.home); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if code := run([]string{"--home", s.home}, s.host); code != 0 {
+		t.Errorf("admiralw exited %d", code)
+	}
+	if want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(s.sleeps, want) {
+		t.Errorf("waited %v, want %v", s.sleeps, want)
+	}
+	if n := strings.Count(s.log(t), "home="); n != 2 {
+		t.Errorf("%d runs, want 2", n)
 	}
 }
 
