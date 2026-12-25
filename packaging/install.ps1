@@ -164,7 +164,7 @@ function Install-Programs($from, $bin) {
         $new = Join-Path $from $name
         if (-not (Test-Path -LiteralPath $new)) { throw "the zip has no $name" }
         $target = Join-Path $bin $name
-        New-Object psobject -Property @{ New = $new; Target = $target; Aside = "$target.old-$([Guid]::NewGuid().ToString('N'))" }
+        New-Object psobject -Property @{ New = $new; Target = $target; Had = (Test-Path -LiteralPath $target); Aside = "$target.old-$([Guid]::NewGuid().ToString('N'))" }
     })
     New-Item -ItemType Directory -Force -Path $bin | Out-Null
     $done = $false
@@ -187,8 +187,10 @@ function Install-Programs($from, $bin) {
 # Restore-Program undoes what Install-Programs did to one program. It never throws, so the other is restored too.
 function Restore-Program($program) {
     try {
-        # The unpacked file gone means the target is the new program. It may be running, so it is renamed, not deleted.
-        if (-not (Test-Path -LiteralPath $program.New) -and (Test-Path -LiteralPath $program.Target)) {
+        # A move to another drive can copy and leave its source, so a missing source is not the only sign the target is new.
+        $replaced = -not $program.Had -or (Test-Path -LiteralPath $program.Aside) -or -not (Test-Path -LiteralPath $program.New)
+        # The new program may be running, so it is renamed, not deleted.
+        if ($replaced -and (Test-Path -LiteralPath $program.Target)) {
             $rejected = "$($program.Target).old-$([Guid]::NewGuid().ToString('N'))"
             Move-Item -LiteralPath $program.Target -Destination $rejected
             Remove-Item -LiteralPath $rejected -Force -ErrorAction SilentlyContinue
@@ -273,9 +275,9 @@ function Update-AdmiralService($bin) {
     } else {
         Write-Host $byHand
         # Write-Host: an error record wraps, which would split the command.
-        Write-Host "Run: $admiral service restart"
+        Write-Host "Admiral's service did not restart. Run: $admiral service restart"
         # throw, not exit: under irm | iex, exit closes the person's shell.
-        throw "install.ps1: the new version is installed, but Admiral's service did not restart. Its message is above."
+        throw "install.ps1: the new version is installed. See the message above."
     }
 }
 

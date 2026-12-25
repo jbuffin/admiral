@@ -753,6 +753,20 @@ func TestInstallPutsAdmiralBackWhenAdmiralwCannotBePutBack(t *testing.T) {
 	}
 }
 
+// A move to another drive is a copy and a delete, and the delete can fail without failing the move.
+func TestInstallPutsAdmiralBackWhenItsMoveLeftTheSourceBehind(t *testing.T) {
+	i := newInstaller(t)
+	i.localZip()
+	before := i.oldPair()
+	i.overrides = "function Move-Item($LiteralPath, $Destination) { " +
+		"if ($LiteralPath -like '*\\.unpack-*\\admiralw.exe') { throw 'the disk said no' }; " +
+		"if ($LiteralPath -like '*\\.unpack-*\\admiral.exe') { Copy-Item -LiteralPath $LiteralPath -Destination $Destination; return }; " +
+		"Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination }\r\n"
+	out, err := i.install(false)
+	i.stillOld(before, out, err)
+	i.holds(i.admiralw(), oldAdmiralw)
+}
+
 func TestAFirstInstallThatFailsLeavesNeitherProgram(t *testing.T) {
 	eachShell(t, func(t *testing.T, i *installer) {
 		i.localZip()
