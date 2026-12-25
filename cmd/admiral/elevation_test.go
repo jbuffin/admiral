@@ -2,8 +2,10 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -34,11 +36,32 @@ func TestMain(m *testing.M) {
 		if os.Args[1] == "host" {
 			main()
 		} else {
+			reportPaneEnv()
 			_, _ = io.Copy(io.Discard, os.Stdin)
 		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
+}
+
+// paneReport is the file under the home naming where a pane's stand-in harness sends the environment it got.
+const paneReport = "report-env"
+
+func reportPaneEnv() {
+	// A program the server runs outside a pane reports nothing.
+	if os.Getenv("ADMIRAL_PANE") == "" {
+		return
+	}
+	addr, err := os.ReadFile(filepath.Join(os.Getenv("ADMIRAL_HOME"), paneReport))
+	if err != nil {
+		return
+	}
+	conn, err := net.Dial("tcp", string(addr))
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = json.NewEncoder(conn).Encode(os.Environ())
 }
 
 // runElevated runs this binary as an elevated admiral. Its data directory lies under a file and

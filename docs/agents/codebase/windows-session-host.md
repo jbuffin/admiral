@@ -10,6 +10,7 @@ Rules that a change has to keep:
 - The server's choice is `shipHost` in `cmd/admiral`: one client, `Retire` once at start, then `Run`, which never starts a host. `EnsureFleet` starts one when a launch, chat or setup terminal asks.
 - Callers ask whether there is a host (`Launcher.HasHost`), not whether tmux is installed. On Windows there is one even while no host runs.
 - No host running reads as known and empty. A host that exits takes its ships, and they turn lost by the rule in [ADR 0080](../../adr/0080-launch-records-say-which-ships-are-lost.md).
+- A pane gets what its request carries, never the host's own environment. The server builds it from `childenv.Base()`, so a user variable changed after the host started reaches the next ship or chat. A crew boat runs on its ship's session environment and does not see the change.
 - A host is outdated only when its hello gives a protocol below `minHostProtocol`. An `unknown_op` answer also returns `ErrHostOutdated`, and means one missing operation on a usable host.
 - A host found outdated stays so through dials that get no answer; only a good hello or `ErrNoHost` clears it, or the host that most needs a restart could not get one.
 - Whatever needs the host asks `Launcher.Outdated` first, before it writes anything or waits for a read, which an outdated host never gives. A new way to start something on the host asks it too.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
 	"runtime"
 	"time"
 
@@ -112,7 +111,8 @@ func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
 	defer s.setupMu.Unlock()
 	// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
 	path, _ := childenv.Lookup(childenv.Base(), "PATH")
-	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + path}
+	home, _ := childenv.Lookup(childenv.Base(), "HOME")
+	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + home, "PATH=" + path}
 	if err := sessionhost.StartSetup(context.Background(), s.Host, env, []string{s.Setup.Exe, "setup"}); err != nil {
 		if lerr := launcher.OutdatedRefusal(err); lerr != nil {
 			writeJSON(w, lerr.Status, lerr.Body())

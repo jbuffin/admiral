@@ -39,6 +39,16 @@ var notTheServers = []string{
 	"cmd/admiral/update_exec.go", // the server starting itself again, on Unix
 }
 
+// givesEnv reports whether the literal sets Env to something other than nil.
+func givesEnv(lit *ast.CompositeLit) bool {
+	for _, e := range lit.Elts {
+		if kv, ok := e.(*ast.KeyValueExpr); ok && types.ExprString(kv.Key) == "Env" {
+			return types.ExprString(kv.Value) != "nil"
+		}
+	}
+	return false
+}
+
 func eachSource(t *testing.T, visit func(path string, fset *token.FileSet, file *ast.File)) {
 	t.Helper()
 	root := filepath.Join("..", "..")
@@ -132,6 +142,9 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 					if n.Type != nil && types.ExprString(n.Type) == "exec.Cmd" {
 						t.Errorf("%s:%d: build the command with exec.Command, then set its Env", path, fset.Position(n.Pos()).Line)
 					}
+					if n.Type != nil && types.ExprString(n.Type) == "conpty.Config" && !givesEnv(n) {
+						t.Errorf("%s:%d: conpty.Config without an Env gives the program the host's environment", path, fset.Position(n.Pos()).Line)
+					}
 				}
 				return true
 			})
@@ -150,7 +163,7 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 	})
 }
 
-// Starting the real server to see this would need tmux, which the Windows runner has none of.
+// The guards above read the source, so they cannot see that the server switches before it starts anything.
 func TestServeAloneSwitchesToTheFreshBlockBeforeItStartsAnything(t *testing.T) {
 	t.Parallel()
 	var switched, firstStart token.Pos
