@@ -38,18 +38,22 @@ done
 
 # This endpoint answers 404 for a draft too, so a draft is never attached to.
 release=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
-	--jq '"draft=\(.draft)", (.assets[] | "\(.name) \(.digest // "none")")' 2>&1) ||
+	--jq '"draft=\(.draft)", (.assets[] | "\(.name) \(.state) \(.digest // "none")")' 2>&1) ||
 	refuse "cannot read the published release $tag: $release"
 case $release in draft=false*) ;; *) refuse "release $tag is a draft" ;; esac
 
 todo=
 for f in $files; do
-	there=$(printf '%s\n' "$release" | awk -v name="$f" '$1 == name { print $2 }')
-	if [ -z "$there" ]; then
-		todo="$todo $f"
-	else
-		[ "$there" = "sha256:$(hash "$dir/$f")" ] || refuse "release $tag already has another $f"
-	fi
+	there=$(printf '%s\n' "$release" | awk -v name="$f" '$1 == name { print $2, $3 }')
+	delete="gh release delete-asset $tag $f -R $GITHUB_REPOSITORY"
+	case $there in
+	"") todo="$todo $f" ;;
+	"uploaded sha256:$(hash "$dir/$f")") ;;
+	"uploaded none") refuse "cannot compare $f on release $tag, GitHub gives no digest for it: check it, or delete it and run again: $delete" ;;
+	"uploaded "*) refuse "release $tag already has another $f" ;;
+	# A failed upload leaves an asset that no upload can overwrite.
+	*) refuse "release $tag holds a half-uploaded $f: delete it and run again: $delete" ;;
+	esac
 done
 for f in $todo; do
 	gh release upload "$tag" "$dir/$f"

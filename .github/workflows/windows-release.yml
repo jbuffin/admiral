@@ -75,12 +75,11 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: src/go.mod
-          cache-dependency-path: src/go.sum
+          # What a release ships is built from nothing another run cached.
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: src/.nvmrc
-          cache: npm
-          cache-dependency-path: src/web/package-lock.json
       - run: npm ci
         working-directory: src/web
       - run: sh main/packaging/windowsrelease/build.sh src "$VERSION"
@@ -134,25 +133,36 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           COMMIT: ${{ needs.check.outputs.commit }}
-      # Only whether the token is set reaches this job, never the token.
       - id: winget
         run: sh packaging/windowsrelease/wingetready.sh >> "$GITHUB_OUTPUT"
         env:
           GH_TOKEN: ${{ github.token }}
-          TOKEN_SET: ${{ secrets.WINGET_TOKEN != '' }}
+          FORK_USER: ${{ vars.WINGET_FORK_USER }}
 
-  # Nothing else runs here: the action installs unpinned tools beside the token.
+  # Only the action runs beside the token: it installs unpinned tools.
   winget:
     needs: publish
     if: needs.publish.outputs.winget == 'true'
     runs-on: ubuntu-24.04
+    # The token is this environment's secret, which only main may deploy to.
+    environment: winget
     permissions:
       contents: read
+    # The unpinned tools must not write a cache a release build restores.
+    cache-mode: none
     steps:
+      - name: Refuse a missing token
+        run: |
+          [ "$TOKEN_SET" = true ] || {
+            echo "::error::The winget environment has no WINGET_TOKEN secret. The files are on the release; submit this version by hand (docs/agents/releasing.md)."
+            exit 1
+          }
+        env:
+          TOKEN_SET: ${{ secrets.WINGET_TOKEN != '' }}
       - uses: vedantmgoyal9/winget-releaser@b7370d4d152efdce803a26cc6ca9eee58cb2ad54
         with:
           identifier: jbuffin.Admiral
           release-tag: ${{ inputs.tag }}
           installers-regex: '-windows-(amd64|arm64)\.zip$'
-          fork-user: ${{ vars.WINGET_FORK_USER || github.repository_owner }}
+          fork-user: ${{ vars.WINGET_FORK_USER }}
           token: ${{ secrets.WINGET_TOKEN }}

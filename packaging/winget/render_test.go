@@ -57,7 +57,6 @@ NestedInstallerType: portable
 NestedInstallerFiles:
   - RelativeFilePath: admiral\admiral.exe
     PortableCommandAlias: admiral
-Scope: user
 Dependencies:
   PackageDependencies:
     - PackageIdentifier: Git.Git
@@ -108,6 +107,9 @@ func TestRenderWritesTheThreeManifests(t *testing.T) {
 					if !strings.Contains(body, line) {
 						t.Errorf("%s has no %q:\n%s", f, line, body)
 					}
+				}
+				if notes := "ReleaseNotesUrl: https://github.com/jbuffin/admiral/releases/tag/v1.2.3\n"; strings.Contains(f, "locale") && !strings.Contains(body, notes) {
+					t.Errorf("%s has no %q:\n%s", f, notes, body)
 				}
 				if strings.Contains(body, "@") || strings.Contains(body, "## ") {
 					t.Errorf("%s keeps a placeholder or a template comment:\n%s", f, body)

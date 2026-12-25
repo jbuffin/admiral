@@ -9,7 +9,6 @@ NestedInstallerType: portable
 NestedInstallerFiles:
   - RelativeFilePath: admiral\admiral.exe
     PortableCommandAlias: admiral
-Scope: user
 Dependencies:
   PackageDependencies:
     - PackageIdentifier: Git.Git

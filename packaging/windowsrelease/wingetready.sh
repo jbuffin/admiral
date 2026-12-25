@@ -1,8 +1,9 @@
 #!/bin/sh
 # Prints ready=true when windows-release.yml can open the winget-pkgs pull
-# request itself: the package is already there and the token is set.
+# request itself: the package is already there and WINGET_FORK_USER is set. The
+# token is in an environment that only the winget job can read.
 #
-#   TOKEN_SET=<true|false> sh wingetready.sh
+#   FORK_USER=<account> sh wingetready.sh
 set -eu
 
 skip() {
@@ -20,5 +21,5 @@ if ! out=$(gh api repos/microsoft/winget-pkgs/contents/manifests/j/jbuffin/Admir
 	echo "::error::cannot ask winget-pkgs for the package: $out" >&2
 	exit 1
 fi
-[ "${TOKEN_SET:-}" = true ] || skip "the WINGET_TOKEN secret is not set"
+[ -n "${FORK_USER:-}" ] || skip "the WINGET_FORK_USER variable is not set"
 echo "ready=true"

@@ -21,7 +21,10 @@ const commit = "0123456789abcdef0123456789abcdef01234567"
 // expression, and records every upload.
 const fakeGH = `#!/bin/sh
 case "$1 $2" in
-"release upload") echo "$3 ${4##*/}" >> "$FAKE/uploads"; exit 0 ;;
+"release upload")
+	# No flags: --clobber would replace a published file.
+	[ $# -eq 4 ] || { echo "fake gh: unexpected $*" >&2; exit 2; }
+	echo "$3 ${4##*/}" >> "$FAKE/uploads"; exit 0 ;;
 esac
 [ "$1" = api ] || { echo "fake gh: unexpected $*" >&2; exit 2; }
 file=$FAKE/$(printf '%s' "$2" | tr / _).json
@@ -40,9 +43,6 @@ type world struct {
 func newWorld(t *testing.T) *world {
 	t.Helper()
 	testexe.NeedPOSIXShell(t)
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("needs jq")
-	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
 	if err := os.Mkdir(bin, 0o700); err != nil {
@@ -51,9 +51,22 @@ func newWorld(t *testing.T) *world {
 	testexe.Write(t, filepath.Join(bin, "gh"), fakeGH)
 	return &world{t, dir, append(os.Environ(),
 		"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
-		"FAKE="+dir, "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"), "GITHUB_REPOSITORY=jbuffin/admiral", "TOKEN_SET=true",
+		"FAKE="+dir, "GITHUB_STEP_SUMMARY="+filepath.Join(dir, "summary"), "GITHUB_REPOSITORY=jbuffin/admiral", "FORK_USER=someone",
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")}
+}
+
+// newGHWorld is a world whose scripts ask the fake gh, which runs jq.
+func newGHWorld(t *testing.T) *world {
+	t.Helper()
+	w := newWorld(t)
+	if _, err := exec.LookPath("jq"); err != nil {
+		if os.Getenv("CI") != "" {
+			t.Fatal("CI has no jq")
+		}
+		t.Skip("needs jq")
+	}
+	return w
 }
 
 func (w *world) write(path, body string) {
@@ -119,6 +132,12 @@ func TestCheckRefusesWhatCannotBeReleased(t *testing.T) {
 	w.git(repo, "commit", "-qm", "Windows")
 	w.git(repo, "tag", "-a", "v1.1.0", "-m", "v1.1.0")
 	head := w.git(repo, "rev-parse", "HEAD")
+	for tag, path := range map[string]string{"v1.0.1": "packaging/install.ps1", "v1.0.2": "cmd/admiralw"} {
+		w.git(repo, "rm", "-rqf", path)
+		w.git(repo, "commit", "-qm", "without "+path)
+		w.git(repo, "tag", tag)
+		w.git(repo, "reset", "-q", "--hard", head)
+	}
 
 	for name, args := range map[string][]string{
 		"a dry run":                         {"v1.1.0", "true", ""},
@@ -140,6 +159,8 @@ func TestCheckRefusesWhatCannotBeReleased(t *testing.T) {
 		"a second line":                 {[]string{"v1.1.0\nx", "true", ""}, "v<x.y.z>"},
 		"no such tag":                   {[]string{"v9.9.9", "true", ""}, "no tag v9.9.9"},
 		"a tag from before the port":    {[]string{"v1.0.0", "true", ""}, "packaging/makezip"},
+		"a tag with no installer":       {[]string{"v1.0.1", "true", ""}, "packaging/install.ps1"},
+		"a tag with no launcher":        {[]string{"v1.0.2", "true", ""}, "cmd/admiralw"},
 		"a real run with no dry_run_id": {[]string{"v1.1.0", "false", ""}, "dry_run_id"},
 		"an id with a second line":      {[]string{"v1.1.0", "false", "42\n43"}, "dry_run_id"},
 		"a dry_run that is neither":     {[]string{"v1.1.0", "", ""}, "dry_run"},
@@ -154,7 +175,7 @@ func TestCheckRefusesWhatCannotBeReleased(t *testing.T) {
 const runPath = "repos/jbuffin/admiral/actions/runs/42"
 
 func runJSON(repo, path, event, branch, conclusion string) string {
-	return fmt.Sprintf(`{"repository":{"full_name":%q},"path":%q,"event":%q,"head_branch":%q,"conclusion":%q}`,
+	return fmt.Sprintf(`{"repository":{"full_name":%q},"path":%q,"event":%q,"head_branch":%q,"conclusion":%q,"run_attempt":1}`,
 		repo, path, event, branch, conclusion)
 }
 
@@ -173,13 +194,14 @@ func TestDryRunIsAcceptedOnlyFromThisWorkflowOnMain(t *testing.T) {
 		"a pull request":       {runJSON(repo, wf, "pull_request", "main", "success"), kept, "workflow_dispatch"},
 		"a branch":             {runJSON(repo, wf, "workflow_dispatch", "topic", "success"), kept, "main"},
 		"a failed run":         {runJSON(repo, wf, "workflow_dispatch", "main", "failure"), kept, "succeed"},
+		"a re-run":             {strings.Replace(good, `"run_attempt":1`, `"run_attempt":2`, 1), kept, "make a new dry run"},
 		"no such run":          {"", kept, "404"},
 		"a real run":           {good, `{"artifacts":[]}`, "windows-v1.1.0"},
 		"an expired artifact":  {good, `{"artifacts":[{"name":"windows-v1.1.0","expired":true}]}`, "expired"},
 		"another tag's upload": {good, `{"artifacts":[{"name":"windows-v1.0.0","expired":false}]}`, "windows-v1.1.0"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
+			w := newGHWorld(t)
 			if c.run != "" {
 				w.api(runPath, c.run)
 			}
@@ -234,7 +256,7 @@ func releaseJSON(assets ...string) string {
 }
 
 func asset(name, body string) string {
-	return fmt.Sprintf(`{"name":%q,"digest":"sha256:%s"}`, name, sum(body))
+	return fmt.Sprintf(`{"name":%q,"state":"uploaded","digest":"sha256:%s"}`, name, sum(body))
 }
 
 func (w *world) uploads() []string {
@@ -261,7 +283,7 @@ func TestAttachUploadsTheDryRunsFiles(t *testing.T) {
 		"finishing a half-done attempt": {[]string{asset("install.ps1", "script")}, slices.DeleteFunc(slices.Clone(released), func(s string) bool { return s == "install.ps1" })},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
+			w := newGHWorld(t)
 			dir, _ := w.artifact()
 			w.api(releasePath, releaseJSON(append(c.onRelease, asset("admiral-1.1.0-darwin-arm64.tar.gz", "mac"))...))
 			if _, stderr, err := w.run(w.dir, "attach.sh", "v1.1.0", commit, dir); err != nil {
@@ -287,13 +309,20 @@ func TestAttachUploadsNothingWhenSomethingIsWrong(t *testing.T) {
 		"a different file attached": {func(w *world, _ string) {
 			w.api(releasePath, releaseJSON(asset("admiral-1.1.0-windows-arm64.zip", "old")))
 		}, "admiral-1.1.0-windows-arm64.zip"},
+		"a broken upload": {func(w *world, _ string) {
+			w.api(releasePath, releaseJSON(`{"name":"admiral-1.1.0-windows-arm64.zip","state":"starter","digest":null}`))
+		}, "gh release delete-asset v1.1.0 admiral-1.1.0-windows-arm64.zip -R jbuffin/admiral"},
+		"a file GitHub has no digest for": {func(w *world, _ string) {
+			w.api(releasePath, releaseJSON(`{"name":"install.ps1","state":"uploaded","digest":null}`))
+		}, "cannot compare"},
+		"a changed arm64 zip":         {func(w *world, dir string) { w.write(filepath.Join(dir, "admiral-1.1.0-windows-arm64.zip"), "other") }, "arm64.zip does not match"},
 		"the tag moved":               {func(w *world, dir string) { w.write(filepath.Join(dir, "dryrun.txt"), "tag=v1.1.0\ncommit=ffff\n") }, "commit"},
 		"a changed zip":               {func(w *world, dir string) { w.write(filepath.Join(dir, "admiral-1.1.0-windows-amd64.zip"), "other") }, "checksum"},
 		"a missing file":              {func(w *world, dir string) { os.Remove(filepath.Join(dir, "install.ps1")) }, "install.ps1"},
 		"a file that does not belong": {func(w *world, dir string) { w.write(filepath.Join(dir, "extra.exe"), "x") }, "extra.exe"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
+			w := newGHWorld(t)
 			dir, _ := w.artifact()
 			w.api(releasePath, releaseJSON())
 			c.spoil(w, dir)
@@ -318,13 +347,13 @@ func TestWinGetRunsOnlyForAPublishedPackageWithAToken(t *testing.T) {
 	}{
 		"both":                   {func(w *world) { w.api(packagePath, `[]`) }, "true", ""},
 		"not in winget-pkgs yet": {func(*world) {}, "false", "by hand"},
-		"no token": {func(w *world) {
+		"not set up": {func(w *world) {
 			w.api(packagePath, `[]`)
-			w.env = append(w.env, "TOKEN_SET=false")
-		}, "false", "WINGET_TOKEN"},
+			w.env = append(w.env, "FORK_USER=")
+		}, "false", "WINGET_FORK_USER"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
+			w := newGHWorld(t)
 			c.set(w)
 			out, stderr, err := w.run(w.dir, "wingetready.sh")
 			if err != nil || out != "ready="+c.ready+"\n" || !strings.Contains(stderr, c.note) {
@@ -337,7 +366,7 @@ func TestWinGetRunsOnlyForAPublishedPackageWithAToken(t *testing.T) {
 		})
 	}
 	t.Run("GitHub cannot be asked", func(t *testing.T) {
-		w := newWorld(t)
+		w := newGHWorld(t)
 		w.write(filepath.Join(w.dir, "api-error"), "rate limit exceeded (HTTP 403)")
 		out, stderr, err := w.run(w.dir, "wingetready.sh")
 		if err == nil || out != "" || !strings.Contains(stderr, "rate limit") {
