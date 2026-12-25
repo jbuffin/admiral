@@ -120,7 +120,9 @@ func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
 
 func TestCrewLaunchOnAnOutdatedHostSaysToRestartIt(t *testing.T) {
 	newPipeRig(t)
-	t.Setenv("ADMIRAL_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("ADMIRAL_HOME", home)
+	t.Setenv("ADMIRAL_SESSION_HOST", sessionhost.PipeLocator(hostpipe.PipeName(home)))
 	dialWith(t, func(context.Context, string) (net.Conn, error) {
 		return refusing(t, map[string]any{"op": pipeproto.OpHello, "protocol": 0}), nil
 	})
