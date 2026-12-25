@@ -28,14 +28,14 @@ const stopWait = 15 * time.Second
 
 // Tests replace these: schtasks, the process table and who is asking.
 var (
-	winSchtasks                        = runSchtasks
-	winProcesses  winservice.Processes = winservice.System{}
-	winSID                             = winservice.CurrentSID
-	winElevated                        = winservice.Elevated
-	winExecutable                      = os.Executable
-	winNow                             = time.Now
-	winSleep                           = time.Sleep
-	winReplaceable                     = home.Replaceable
+	winSchtasks                         = runSchtasks
+	winProcesses   winservice.Processes = winservice.System{}
+	winSID                              = winservice.CurrentSID
+	winElevated                         = winservice.Elevated
+	winExecutable                       = os.Executable
+	winNow                              = time.Now
+	winSleep                            = time.Sleep
+	winReplaceable                      = home.Replaceable
 )
 
 // runSchtasks answers the exit code; err is only for a schtasks that didn't run.
