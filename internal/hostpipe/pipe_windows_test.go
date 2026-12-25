@@ -176,6 +176,61 @@ func TestAPipeThisUserMayNotOpenIsNotOurs(t *testing.T) {
 	}
 }
 
+// served is a pipe under the home's name with the given descriptor, and the home.
+func served(t *testing.T, sddl func(user string) string) string {
+	t.Helper()
+	dir := t.TempDir()
+	user, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := winio.ListenPipe(PipeName(dir), &winio.PipeConfig{SecurityDescriptor: sddl(user.String())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := l.Accept()
+		accepted <- c
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		if c := <-accepted; c != nil {
+			_ = c.Close()
+		}
+	})
+	return dir
+}
+
+// A sandboxed process of this user owns what it makes, and carries a low label.
+func TestAPipeALessTrustedProcessMadeIsNotOurs(t *testing.T) {
+	dir := served(t, func(user string) string { return "O:" + user + "D:P(A;;FA;;;" + user + ")S:(ML;;NW;;;LW)" })
+	conn, err := Dial(t.Context(), dir)
+	if !errors.Is(err, sessionhost.ErrNotOurHost) {
+		t.Errorf("Dial = %v, want ErrNotOurHost", err)
+	}
+	if conn != nil {
+		_ = conn.Close()
+	}
+}
+
+func TestAPipeAnotherAccountOwnsIsNotOurs(t *testing.T) {
+	dir := served(t, func(user string) string { return "O:" + user + "D:P(A;;FA;;;" + user + ")" })
+	conn, err := Dial(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// No account can be made here, so the same pipe is judged against one that does not own it.
+	other, err := windows.CreateWellKnownSid(windows.WinLocalSystemSid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ours(conn, other); !errors.Is(err, sessionhost.ErrNotOurHost) {
+		t.Errorf("ours = %v, want ErrNotOurHost", err)
+	}
+}
+
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func inJob(t *testing.T, process, job windows.Handle) bool {

@@ -8,9 +8,9 @@ A host outlives the server that started it, and its upgrades, so what is written
 
 ## The pipe
 
-A home's host serves `\\.\pipe\admiral-<id>`, `<id>` being 16 hex digits from the SHA-256 of the home's absolute path with symlinks resolved. Its access list is protected and has one entry, the user's SID, and the user is its owner. It refuses remote clients and a second listener. A client dials with anonymous impersonation and then requires the pipe's owner to be its own user.
+A home's host serves `\\.\pipe\admiral-<id>`, `<id>` being 16 hex digits from the SHA-256 of the home's absolute path with symlinks resolved. Its access list is protected and has one entry, the user's SID, and the user is its owner. It refuses remote clients and a second listener. A client dials with anonymous impersonation. Before it sends a byte it requires the pipe's owner to be its own user, and the pipe's integrity label to be at its own token's level or above; a pipe with no label counts as medium.
 
-No pipe is `ErrNoHost`, and only then may a host be started. A pipe owned by another account, or one the client may not open, is `ErrNotOurHost`.
+No pipe is `ErrNoHost`, and only then may a host be started. A pipe owned by another account, one the client may not open, or one labeled below the client is `ErrNotOurHost`.
 
 ## Frames
 
