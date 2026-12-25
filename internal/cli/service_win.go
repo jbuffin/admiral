@@ -237,8 +237,8 @@ func taskHome(task winTask) (string, error) {
 }
 
 // windowsStop ends sid's tasks, which kills only admiralw, and waits for the server that leaves to drain. It also
-// ends what is running with no task or no admiralw. running says whether an admiralw was, stopped whether the
-// tasks were ended and no admiralw is left.
+// ends what is running with no task or no admiralw. running says whether an admiralw was, stopped whether a
+// failure left the service stopped: the tasks ended, no admiralw left and no server known to run.
 func windowsStop(sid string, tasks []winTask, std IO) (running, stopped bool, err error) {
 	supervisors, err := winProcesses.Supervisors(sid, stopWait)
 	if err != nil {
@@ -273,7 +273,7 @@ func windowsStop(sid string, tasks []winTask, std IO) (running, stopped bool, er
 	for _, s := range servers {
 		terminated, err := waitOrKill(s)
 		if err != nil {
-			return running, true, fmt.Errorf("could not terminate Admiral's server (process %d): %w", s.PID(), err)
+			return running, false, fmt.Errorf("could not terminate Admiral's server (process %d): %w", s.PID(), err)
 		}
 		if terminated {
 			fmt.Fprintf(std.Out, "Admiral's server didn't stop within %s, so it was terminated.\n", stopWait)

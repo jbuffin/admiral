@@ -44,6 +44,8 @@ type windowsMachine struct {
 	replaceable, checked []string
 	// what a look at the process table fails with
 	noSupervisors, noServers error
+	survives                 bool     // the server outlives being terminated
+	bounds                   []string // how long each look gave a process it couldn't read
 }
 
 func newWindowsMachine(t *testing.T) *windowsMachine {
@@ -175,7 +177,7 @@ func (p fakeProc) Kill() error {
 	p.m.log = append(p.m.log, "kill "+p.name)
 	if p.name == "admiralw" {
 		p.m.lingers = false
-	} else {
+	} else if !p.m.survives {
 		p.m.stubborn = false
 	}
 	return nil
@@ -196,7 +198,8 @@ func (p fakeProc) Wait(d time.Duration) bool {
 	return true
 }
 
-func (m *windowsMachine) Supervisors(sid string, _ time.Duration) ([]winservice.Proc, error) {
+func (m *windowsMachine) Supervisors(sid string, within time.Duration) ([]winservice.Proc, error) {
+	m.bounds = append(m.bounds, "admiralw "+within.String())
 	if m.noSupervisors != nil {
 		return nil, m.noSupervisors
 	}
@@ -206,7 +209,8 @@ func (m *windowsMachine) Supervisors(sid string, _ time.Duration) ([]winservice.
 	return []winservice.Proc{fakeProc{m, 10, "admiralw", sid}}, nil
 }
 
-func (m *windowsMachine) Servers(sid string, _ time.Duration) ([]winservice.Proc, error) {
+func (m *windowsMachine) Servers(sid string, within time.Duration) ([]winservice.Proc, error) {
+	m.bounds = append(m.bounds, "server "+within.String())
 	if m.noServers != nil {
 		return nil, m.noServers
 	}
@@ -593,6 +597,32 @@ func TestServiceOnWindowsAFailureAfterTheStopSaysTheServiceIsStopped(t *testing.
 		if _, err := m.run(verb); err == nil || strings.Contains(err.Error(), "stopped") {
 			t.Errorf("%s: err = %v", verb, err)
 		}
+	}
+}
+
+func TestServiceOnWindowsDoesNotSayStoppedWhileTheServerIsStillRunning(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine], m.stubborn, m.survives = "old", true, true
+	for _, verb := range []string{"restart", "install"} {
+		m.up(mySID)
+		_, err := m.run(verb)
+		if err == nil || !strings.Contains(err.Error(), "it is still running") || strings.Contains(err.Error(), "stopped") {
+			t.Errorf("%s: err = %v", verb, err)
+		}
+	}
+}
+
+func TestServiceOnWindowsGivesAnUnreadableProcessTheStopOrStartBoundToEnd(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine] = "old"
+	m.up(mySID)
+	if _, err := m.run("restart"); err != nil {
+		t.Fatal(err)
+	}
+	// The last is the wait for the new admiralw, within what is left of the start.
+	want := []string{"admiralw " + stopWait.String(), "server " + stopWait.String(), "admiralw " + startWait.String()}
+	if !slices.Equal(m.bounds, want) {
+		t.Errorf("bounds = %q, want %q", m.bounds, want)
 	}
 }
 

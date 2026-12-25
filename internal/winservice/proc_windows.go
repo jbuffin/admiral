@@ -77,6 +77,9 @@ func (p process) args() ([]string, error) {
 	var size uint32
 	err := windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation, nil, 0, &size)
 	if size == 0 {
+		if err == nil {
+			return someArgs(nil, nil)
+		}
 		return nil, fmt.Errorf("no command line: %w", err)
 	}
 	// Of uint64, to align the string header at its start.
