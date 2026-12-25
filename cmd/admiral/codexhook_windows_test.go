@@ -116,8 +116,14 @@ func TestTheCodexHookCommandRunsAdmiralUnderPowerShell(t *testing.T) {
 			which.Env = environ
 			source, err := which.Output()
 			want := launcher.AdmiralBinary("windows", home)
-			if err != nil || !strings.EqualFold(strings.TrimSpace(string(source)), want) {
-				t.Fatalf("admiral resolves to %q (%v), want %q", source, err, want)
+			if err != nil {
+				t.Fatalf("Get-Command admiral: %v", err)
+			}
+			// By file, since PowerShell may spell a short temp path in its long form.
+			found, foundErr := os.Stat(strings.TrimSpace(string(source)))
+			own, ownErr := os.Stat(want)
+			if foundErr != nil || ownErr != nil || !os.SameFile(found, own) {
+				t.Fatalf("admiral resolves to %q (%v, %v), want %q", source, foundErr, ownErr, want)
 			}
 
 			cmd := exec.Command(path, "-NoProfile", "-Command", hookCommandOf(t, spec.Argv, "UserPromptSubmit"))
