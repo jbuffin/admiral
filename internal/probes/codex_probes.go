@@ -62,7 +62,8 @@ type codexEvent struct {
 func codexLinkFailure(goos string, err error) string {
 	// ERROR_PRIVILEGE_NOT_HELD: a symlink without Developer Mode.
 	if goos == "windows" && errors.Is(err, syscall.Errno(1314)) {
-		return config.CodexChatNeedsDeveloperMode
+		// The chat gate ends the sentence itself.
+		return strings.TrimSuffix(config.CodexChatNeedsDeveloperMode, ".")
 	}
 	return "could not link the Codex login: " + err.Error()
 }
