@@ -87,6 +87,8 @@ func TestTheCodexHookCommandRunsAdmiralUnderPowerShell(t *testing.T) {
 				}
 				t.Skipf("%s is not on PATH", shell)
 			}
+			// Only the ship's own folders can supply admiral, so an installed one can't pass for it.
+			t.Setenv("PATH", filepath.Join(os.Getenv("SystemRoot"), "System32"))
 			home, spec := launchCodexShip(t)
 			// An open prompt that only a payload read from stdin closes.
 			const ask = `[{"id":"ask-1","ship":%q,"key":"Bash","harness":"codex"}]`
@@ -101,18 +103,28 @@ func TestTheCodexHookCommandRunsAdmiralUnderPowerShell(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			cmd := exec.Command(path, "-NoProfile", "-Command", hookCommandOf(t, spec.Argv, "UserPromptSubmit"))
-			cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"go on"}`)
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
 			// The recorded PATHEXT and SystemRoot are this process's; a real host takes them from Windows' fresh block.
 			env := maps.Clone(spec.Env)
 			childenv.Delete(env, spec.Unset...)
 			childenv.Set(env, "ADMIRAL_PANE", "%1")
 			childenv.Set(env, "ADMIRAL_SESSION_HOST", noSessionHost)
+			var environ []string
 			for k, v := range env {
-				cmd.Env = append(cmd.Env, k+"="+v)
+				environ = append(environ, k+"="+v)
 			}
+			which := exec.Command(path, "-NoProfile", "-Command", "(Get-Command admiral).Source")
+			which.Env = environ
+			source, err := which.Output()
+			want := launcher.AdmiralBinary("windows", home)
+			if err != nil || !strings.EqualFold(strings.TrimSpace(string(source)), want) {
+				t.Fatalf("admiral resolves to %q (%v), want %q", source, err, want)
+			}
+
+			cmd := exec.Command(path, "-NoProfile", "-Command", hookCommandOf(t, spec.Argv, "UserPromptSubmit"))
+			cmd.Env = environ
+			cmd.Stdin = strings.NewReader(`{"session_id":"s1","hook_event_name":"UserPromptSubmit","prompt":"go on"}`)
+			var stderr strings.Builder
+			cmd.Stderr = &stderr
 			if err := cmd.Run(); err != nil {
 				t.Fatalf("the hook did not exit 0: %v\n%s", err, stderr.String())
 			}
