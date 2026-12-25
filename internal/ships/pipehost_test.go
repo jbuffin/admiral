@@ -33,7 +33,7 @@ func newPipeShips(t *testing.T) *pipeShips {
 	home, work := t.TempDir(), t.TempDir()
 	env := claudeEnv(t)
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
-		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program(), Found: true, Env: env}}}}}
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Idle(t), Found: true, Env: env}}}}}
 	st, err := state.Open(home)
 	if err != nil {
 		t.Fatal(err)

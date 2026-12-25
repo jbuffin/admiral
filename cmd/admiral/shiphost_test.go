@@ -105,7 +105,7 @@ func TestSetupStartedWhileTheOldHostIsRetiredWorksTheFirstTime(t *testing.T) {
 	asked := askedContext{t.Context(), make(chan struct{}), &sync.Once{}}
 	started := make(chan error, 1)
 	go func() {
-		started <- sessionhost.StartSetup(asked, h.sessions, nil, []string{testexe.Program()})
+		started <- sessionhost.StartSetup(asked, h.sessions, nil, []string{testexe.Idle(t)})
 	}()
 	select {
 	case <-client.dialed:

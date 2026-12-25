@@ -43,7 +43,7 @@ func pipeLauncher(t *testing.T) (*launcher.Launcher, *recordedOps, *hosttest.Hos
 	host := pipe.Server(t)
 	ops := &recordedOps{Ops: host}
 	work := t.TempDir()
-	exe := testexe.Program()
+	exe := testexe.Idle(t)
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
 		Chat:      config.ChatSettings{Harness: "claude", Model: "opus"},
 		Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true, Env: map[string]string{"DOCK_KEY": "dock-value"}}}}}}

@@ -18,7 +18,7 @@ import (
 func TestTheFirstChatStartsWithNoHostRunning(t *testing.T) {
 	home := t.TempDir()
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{t.TempDir()},
-		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program(), Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}}},
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Idle(t), Found: true, Env: map[string]string{"CLAUDE_CONFIG_DIR": t.TempDir()}}},
 		Chat:      config.ChatSettings{Harness: "claude", Model: "opus"}}}}
 	pipe := hosttest.New(t)
 	host := pipe.Server(t)

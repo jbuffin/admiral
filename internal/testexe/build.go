@@ -27,6 +27,12 @@ func Build(t testing.TB, pkg string) string {
 	return bin
 }
 
+// Idle is a program that ignores its arguments and runs until its input closes, where Program may exit at once.
+func Idle(t testing.TB) string {
+	t.Helper()
+	return Build(t, "github.com/jbuffin/admiral/internal/testexe/idle")
+}
+
 // buildIn is Build into the folder cache, with pkg named from the directory dir.
 func buildIn(cache, dir, pkg string) (string, error) {
 	// Without these two the build would differ by worktree path and by commit.
