@@ -398,7 +398,7 @@ Only a Windows server has these; on macOS and Linux the route and the message ar
 
 While the host is `outdated`, a launch, resume, wake, hand-over, chat start, setup terminal and Inbox proposal launch answer `409` with `{"error", "cause": "host_outdated"}` and write nothing. `error` says to restart the session host, and `admiral crew` prints the same. Launches nobody clicked wait and are tried again. The host's ships are never marked lost, and Admiral starts no second host. A server that started against an outdated host has never read its ships, so the ship list leaves them out; `ships` still counts them. A host once found outdated stays `outdated` while it does not answer, until a usable host answers or none runs.
 
-While a host that was told to stop has not exited, the same requests answer `503` with `{"error"}` saying to try again, and launches nobody clicked wait.
+While a host that was told to stop has not exited, and was not found outdated, the same requests answer `503` with `{"error"}` saying to try again, and launches nobody clicked wait.
 
 ### `POST /api/session-host/restart` (also under `/api/v1`)
 
