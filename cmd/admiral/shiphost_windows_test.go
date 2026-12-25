@@ -184,15 +184,21 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(restore)
-	dir, work, h, l := hostedLauncher(t, config.ChatSettings{Harness: "claude", Model: "sonnet"}, map[string]string{"DOCKS_OWN": "dock"})
+	// The dock names another home, which no pane may be left with.
+	docksHome := t.TempDir()
+	dir, work, h, l := hostedLauncher(t, config.ChatSettings{Harness: "claude", Model: "sonnet"},
+		map[string]string{"DOCKS_OWN": "dock", "ADMIRAL_HOME": docksHome})
 
 	reports, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reports.Close() })
-	if err := os.WriteFile(filepath.Join(dir, paneReport), []byte(reports.Addr().String()), 0o600); err != nil {
-		t.Fatal(err)
+	// Under both, so that a pane left with the dock's home fails the check instead of never reporting.
+	for _, home := range []string{dir, docksHome} {
+		if err := os.WriteFile(filepath.Join(home, paneReport), []byte(reports.Addr().String()), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	// pane is the environment of the next pane to start, checked for what every pane gets and must not.
 	pane := func(row string) map[string]string {
@@ -246,7 +252,7 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 	ship, _ := launch("ship")
 
 	// A name of the test's own, added once the host is running.
-	late := "ADMIRAL_TEST_LATE_PANE_" + strconv.Itoa(os.Getpid())
+	late := "LATE_PANE_THING_" + strconv.Itoa(os.Getpid())
 	key, _, err := registry.CreateKey(registry.CURRENT_USER, "Environment", registry.SET_VALUE)
 	if err != nil {
 		t.Fatal(err)
