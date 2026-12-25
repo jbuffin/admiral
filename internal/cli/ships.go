@@ -71,10 +71,22 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 	return shipSessionsWarning(dir, io.Discard)
 }
 
+// shipOps reads the ships with the server down: from the session host where ships run on one, else from tmux.
+func shipOps(dir string) (sessionhost.Ops, error) {
+	if pipeHosted || sessionhost.InPipePane() {
+		return crewHost(dir)
+	}
+	return sessionhost.Open(dir, nil), nil
+}
+
 // shipSessionsWarning is shipSessions that says which servers it could not read, when the others answered.
 func shipSessionsWarning(dir string, warn io.Writer) ([]sessionhost.Session, error) {
-	sessions, err := sessionhost.Open(dir, nil).ReadSessions(context.Background())
-	if errors.Is(err, sessionhost.ErrHostUnavailable) && len(sessions) == 0 {
+	ops, err := shipOps(dir)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := ops.ReadSessions(context.Background())
+	if !pipeHosted && errors.Is(err, sessionhost.ErrHostUnavailable) && len(sessions) == 0 {
 		return nil, fmt.Errorf("tmux not found on PATH")
 	}
 	if err != nil && len(sessions) == 0 {
@@ -172,7 +184,11 @@ func Ships(args []string, std IO) error {
 		return err
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Session < list[j].Session })
-	notice := "Admiral is not running for this home; these ships are read from tmux directly."
+	from := "tmux"
+	if pipeHosted {
+		from = "the session host"
+	}
+	notice := "Admiral is not running for this home; these ships are read from " + from + " directly."
 	if *names {
 		if !running {
 			fmt.Fprintln(std.Err, notice)
