@@ -20,7 +20,7 @@ func TestTheWindowsCopilotHookFileRunsAdmiralWithNoSessionHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A copy: a link to this running binary could not be removed with the temporary directory.
+	// A copy: a link to this running binary may not be removable with the temporary directory.
 	exe := filepath.Join(dir, "built.exe")
 	binary, err := os.ReadFile(self)
 	if err != nil {
