@@ -11,6 +11,7 @@ import (
 
 	"github.com/coder/websocket"
 
+	"github.com/jbuffin/admiral/internal/conptyhost/hosttest"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -95,11 +96,16 @@ func TestTheHostsStateVersionAndShipsAreReportedAndPushed(t *testing.T) {
 }
 
 func TestAServerStartedOnAnOutdatedHostReportsItAndTheShipsARestartWouldEnd(t *testing.T) {
-	p := newPipeShips(t)
-	p.pipe.Outdate("0.9.0")
+	pipe := hosttest.New(t)
+	pipe.Outdate("0.9.0")
+	p := newPipeShipsOn(t, pipe)
 	p.record(t, "alpha", firstConversation, time.Time{})
 	p.record(t, "beta", secondConversation, time.Time{})
 	p.record(t, "gone", "1b4e28ba-2fa1-41d2-883f-0016d3cca427", time.Now())
+	p.record(t, "moored", "6ba7b810-9dad-11d1-80b4-00c04fd430c8", time.Time{})
+	if err := moor.Write(p.s.Launcher.Home, moor.Record{Name: "moored", Session: "moored", Fleet: "work"}); err != nil {
+		t.Fatal(err)
+	}
 	report := &HostReport{Ships: p.s, Hub: p.s.Hub}
 	done := make(chan struct{}, 2)
 	ctx, stop := context.WithCancel(t.Context())
@@ -112,6 +118,11 @@ func TestAServerStartedOnAnOutdatedHostReportsItAndTheShipsARestartWouldEnd(t *t
 			break
 		}
 		<-changed
+	}
+	select {
+	case <-p.s.Started():
+		t.Error("the ships are taken as read from an outdated host")
+	default:
 	}
 
 	want := hostReport{sessionhost.HostStatus{State: sessionhost.HostOutdated, Version: "0.9.0"}, 2}

@@ -32,6 +32,12 @@ type pipeShips struct {
 
 func newPipeShips(t *testing.T) *pipeShips {
 	t.Helper()
+	return newPipeShipsOn(t, hosttest.New(t))
+}
+
+// newPipeShipsOn is for a pipe that holds something before the server first looks at it.
+func newPipeShipsOn(t *testing.T, pipe *hosttest.Host) *pipeShips {
+	t.Helper()
 	home, work := t.TempDir(), t.TempDir()
 	env := claudeEnv(t)
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
@@ -41,7 +47,7 @@ func newPipeShips(t *testing.T) *pipeShips {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	p := &pipeShips{pipe: hosttest.New(t), ticks: make(chan time.Time), work: work}
+	p := &pipeShips{pipe: pipe, ticks: make(chan time.Time), work: work}
 	p.host = p.pipe.Server(t)
 	p.s = &Service{Host: p.host, State: st, Hub: server.NewHub(), Outcomes: newOutcomes(t, home), ticks: p.ticks,
 		Launcher: &launcher.Launcher{Home: home, Pipe: true, Socket: pipeproto.Socket, Ops: p.host, Fleets: p.host,
