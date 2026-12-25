@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/conptyhost"
 	"github.com/jbuffin/admiral/internal/home"
@@ -28,5 +29,5 @@ func Run(ctx context.Context, version string, ready uintptr) error {
 		_, _ = f.Write([]byte{1})
 		_ = f.Close()
 	}
-	return Serve(ctx, l, h)
+	return Serve(ctx, l, h, time.After)
 }
