@@ -3,7 +3,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +22,14 @@ func TestTheWindowsCopilotHookFileRunsAdmiralWithNoSessionHost(t *testing.T) {
 	}
 	// A copy: a link to this running binary could not be removed with the temporary directory.
 	exe := filepath.Join(dir, "built.exe")
-	copyExe(t, self, exe)
+	binary, err := os.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Windows runs a file whatever its mode says.
+	if err := os.WriteFile(exe, binary, 0o600); err != nil {
+		t.Fatal(err)
+	}
 	home := filepath.Join(dir, "admiral home")
 	if err := launcher.WriteBundle(home); err != nil {
 		t.Fatal(err)
@@ -66,24 +72,5 @@ func TestTheWindowsCopilotHookFileRunsAdmiralWithNoSessionHost(t *testing.T) {
 	}
 	if got := stderr.String(); !strings.HasPrefix(got, "admiral: session host: ") || strings.Count(got, "\n") != 1 {
 		t.Errorf("stderr = %q, want the one line saying the session host was not reached", got)
-	}
-}
-
-func copyExe(t *testing.T, from, to string) {
-	t.Helper()
-	in, err := os.Open(from)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer in.Close()
-	out, err := os.OpenFile(to, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		t.Fatal(err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatal(err)
 	}
 }
