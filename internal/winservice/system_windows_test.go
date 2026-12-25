@@ -124,7 +124,7 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	supervisors, err := System{}.Supervisors(sid)
+	supervisors, err := System{}.Supervisors(sid, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 	}
 	supervisor := supervisors[i]
 	defer supervisor.Close()
-	if others, err := (System{}).Supervisors("S-1-5-18"); err == nil && slices.Contains(pids(others), cmd.Process.Pid) {
+	if others, err := (System{}).Supervisors("S-1-5-18", time.Minute); err == nil && slices.Contains(pids(others), cmd.Process.Pid) {
 		t.Error("listed as another user's")
 	}
 	if err := supervisor.Kill(); err != nil {
@@ -144,7 +144,7 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 		t.Fatal("the supervisor did not end")
 	}
 	// The server is still found once its supervisor has gone.
-	servers, err := System{}.Servers(sid)
+	servers, err := System{}.Servers(sid, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -160,6 +160,43 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 	}
 	if !servers[0].Wait(time.Minute) {
 		t.Error("the server was not terminated")
+	}
+}
+
+// Asked while it is on its way out, a server is listed or has ended: never a failure, never gone too soon.
+func TestAServerThatWasJustKilledIsListedOrHasEnded(t *testing.T) {
+	dir := t.TempDir()
+	copyAs(t, filepath.Join(dir, "admiral.exe"))
+	cmd := exec.Command(filepath.Join(dir, "admiral.exe"), SupervisedFlag)
+	cmd.Env = childenv.Base()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+		_, _ = cmd.Process.Wait()
+	})
+	p, ok, err := open(uint32(cmd.Process.Pid))
+	if err != nil || !ok {
+		t.Fatalf("open: %v %v", ok, err)
+	}
+	defer p.Close()
+	sid, err := CurrentSID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	servers, err := System{}.Servers(sid, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range servers {
+		defer s.Close()
+	}
+	if !slices.Contains(pids(servers), cmd.Process.Pid) && !p.Wait(0) {
+		t.Error("left out before it had ended")
 	}
 }
 

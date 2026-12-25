@@ -167,7 +167,10 @@ func windowsService(verb string, std IO) error {
 		return err
 	}
 	if verb != "start" {
-		if _, err := windowsStop(task.sid, []winTask{task}, std); err != nil {
+		if _, stopped, err := windowsStop(task.sid, []winTask{task}, std); err != nil {
+			if stopped && verb == "restart" {
+				err = leftStopped(err, "admiral service start")
+			}
 			return err
 		}
 	}
@@ -180,15 +183,20 @@ func windowsService(verb string, std IO) error {
 	return nil
 }
 
+// leftStopped is a failure after Admiral was stopped, which has to say so.
+func leftStopped(err error, again string) error {
+	return fmt.Errorf("%w. Admiral's service is stopped; start it with: %s", err, again)
+}
+
 // runTask runs the task, which a running one ignores, and waits for its admiralw: schtasks answers before that.
 func runTask(task winTask, home func() (string, error)) error {
 	if err := schtasks("/Run", "/TN", task.name); err != nil {
 		return err
 	}
 	for end := winNow().Add(startWait); ; winSleep(startPoll) {
-		supervisors, err := winProcesses.Supervisors(task.sid)
+		supervisors, err := winProcesses.Supervisors(task.sid, max(0, end.Sub(winNow())))
 		if err != nil {
-			return fmt.Errorf("find admiralw: %w", err)
+			return fmt.Errorf("find admiralw: %w. Admiral may not be running; start it with: admiral service start", err)
 		}
 		for _, p := range supervisors {
 			p.Close()
@@ -229,11 +237,12 @@ func taskHome(task winTask) (string, error) {
 }
 
 // windowsStop ends sid's tasks, which kills only admiralw, and waits for the server that leaves to drain. It also
-// ends what is running with no task or no admiralw. running says whether an admiralw was.
-func windowsStop(sid string, tasks []winTask, std IO) (running bool, err error) {
-	supervisors, err := winProcesses.Supervisors(sid)
+// ends what is running with no task or no admiralw. running says whether an admiralw was, stopped whether the
+// tasks were ended and no admiralw is left.
+func windowsStop(sid string, tasks []winTask, std IO) (running, stopped bool, err error) {
+	supervisors, err := winProcesses.Supervisors(sid, stopWait)
 	if err != nil {
-		return false, fmt.Errorf("find admiralw: %w", err)
+		return false, false, fmt.Errorf("find admiralw: %w", err)
 	}
 	var servers []winservice.Proc
 	defer func() {
@@ -244,33 +253,33 @@ func windowsStop(sid string, tasks []winTask, std IO) (running bool, err error) 
 	running = len(supervisors) > 0
 	for _, t := range tasks {
 		if err := schtasks("/End", "/TN", t.name); err != nil {
-			return running, err
+			return running, false, err
 		}
 	}
 	// One started by hand, or left by a deleted task, outlives this.
 	for _, s := range supervisors {
 		terminated, err := waitOrKill(s)
 		if err != nil {
-			return running, fmt.Errorf("could not terminate admiralw (process %d): %w", s.PID(), err)
+			return running, false, fmt.Errorf("could not terminate admiralw (process %d): %w", s.PID(), err)
 		}
 		if terminated {
 			fmt.Fprintf(std.Out, "admiralw didn't stop within %s, so it was terminated.\n", stopWait)
 		}
 	}
 	// Looked for once no admiralw is left to start another.
-	if servers, err = winProcesses.Servers(sid); err != nil {
-		return running, fmt.Errorf("find Admiral's server: %w", err)
+	if servers, err = winProcesses.Servers(sid, stopWait); err != nil {
+		return running, true, fmt.Errorf("find Admiral's server: %w", err)
 	}
 	for _, s := range servers {
 		terminated, err := waitOrKill(s)
 		if err != nil {
-			return running, fmt.Errorf("could not terminate Admiral's server (process %d): %w", s.PID(), err)
+			return running, true, fmt.Errorf("could not terminate Admiral's server (process %d): %w", s.PID(), err)
 		}
 		if terminated {
 			fmt.Fprintf(std.Out, "Admiral's server didn't stop within %s, so it was terminated.\n", stopWait)
 		}
 	}
-	return running, nil
+	return running, true, nil
 }
 
 func waitOrKill(p winservice.Proc) (terminated bool, err error) {
@@ -350,8 +359,15 @@ func windowsInstall(std IO) error {
 		return err
 	}
 	// A running task keeps the old admiralw until it is ended.
-	running, err := windowsStop(sid, old, std)
+	running, stopped, err := windowsStop(sid, old, std)
 	if err != nil {
+		switch {
+		case stopped && len(old) > 0:
+			err = leftStopped(err, "admiral service start")
+		case stopped && running:
+			// No task to start: only installing makes one.
+			err = leftStopped(err, "admiral service install")
+		}
 		return err
 	}
 	name := winservice.Name(sid)
@@ -390,7 +406,7 @@ func windowsUninstall(std IO) error {
 	if err != nil {
 		return err
 	}
-	if _, err := windowsStop(sid, tasks, std); err != nil {
+	if _, _, err := windowsStop(sid, tasks, std); err != nil {
 		return err
 	}
 	for _, t := range tasks {
@@ -416,7 +432,7 @@ func windowsStatus(std IO) error {
 		return nil
 	}
 	// The task's own state is in Windows' language, and stays Ready while a server it left behind runs.
-	supervisors, err := winProcesses.Supervisors(sid)
+	supervisors, err := winProcesses.Supervisors(sid, stopWait)
 	if err != nil {
 		return fmt.Errorf("find admiralw: %w", err)
 	}

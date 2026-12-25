@@ -42,6 +42,8 @@ type windowsMachine struct {
 	home     string
 	// what another account can change, and the programs that was asked about
 	replaceable, checked []string
+	// what a look at the process table fails with
+	noSupervisors, noServers error
 }
 
 func newWindowsMachine(t *testing.T) *windowsMachine {
@@ -194,14 +196,20 @@ func (p fakeProc) Wait(d time.Duration) bool {
 	return true
 }
 
-func (m *windowsMachine) Supervisors(sid string) ([]winservice.Proc, error) {
+func (m *windowsMachine) Supervisors(sid string, _ time.Duration) ([]winservice.Proc, error) {
+	if m.noSupervisors != nil {
+		return nil, m.noSupervisors
+	}
 	if !m.running[sid] {
 		return nil, nil
 	}
 	return []winservice.Proc{fakeProc{m, 10, "admiralw", sid}}, nil
 }
 
-func (m *windowsMachine) Servers(sid string) ([]winservice.Proc, error) {
+func (m *windowsMachine) Servers(sid string, _ time.Duration) ([]winservice.Proc, error) {
+	if m.noServers != nil {
+		return nil, m.noServers
+	}
 	if !m.serving[sid] {
 		return nil, nil
 	}
@@ -550,6 +558,51 @@ func TestServiceOnWindowsInstallWarnsWhenAnotherAccountCanReplaceWhatItRuns(t *t
 	}
 	if want := []string{filepath.Join(folder, "admiralw.exe"), filepath.Join(folder, "admiral.exe")}; !slices.Equal(m.checked, want) {
 		t.Errorf("checked %v, want %v", m.checked, want)
+	}
+}
+
+func TestServiceOnWindowsAFailureAfterTheStopSaysTheServiceIsStopped(t *testing.T) {
+	const stopped = "Admiral's service is stopped; start it with: admiral service "
+	m := newWindowsMachine(t)
+	m.tasks[mine] = "old"
+	m.up(mySID)
+	m.noServers = errors.New("look at process 7")
+	for _, verb := range []string{"restart", "install"} {
+		_, err := m.run(verb)
+		if err == nil || !strings.Contains(err.Error(), "look at process 7") || !strings.Contains(err.Error(), stopped+"start") {
+			t.Errorf("%s: err = %v", verb, err)
+		}
+		m.up(mySID)
+	}
+	for _, verb := range []string{"stop", "uninstall"} {
+		if _, err := m.run(verb); err == nil || strings.Contains(err.Error(), stopped) {
+			t.Errorf("%s: err = %v", verb, err)
+		}
+		m.up(mySID)
+	}
+
+	// With no task there is nothing for start to run.
+	delete(m.tasks, mine)
+	if _, err := m.run("install"); err == nil || !strings.Contains(err.Error(), stopped+"install") {
+		t.Errorf("install with no task: err = %v", err)
+	}
+
+	// Nothing was stopped yet.
+	m.tasks[mine], m.noServers, m.noSupervisors = "old", nil, errors.New("look at process 8")
+	for _, verb := range []string{"restart", "install"} {
+		if _, err := m.run(verb); err == nil || strings.Contains(err.Error(), "stopped") {
+			t.Errorf("%s: err = %v", verb, err)
+		}
+	}
+}
+
+func TestServiceOnWindowsSaysItMayNotBeRunningWhenItCannotLookAfterTheRun(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine] = "old"
+	m.noSupervisors = errors.New("look at process 9")
+	_, err := m.run("start")
+	if err == nil || !strings.Contains(err.Error(), "may not be running; start it with: admiral service start") {
+		t.Errorf("err = %v", err)
 	}
 }
 

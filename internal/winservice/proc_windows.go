@@ -75,18 +75,18 @@ func (p process) user() (string, error) {
 // args is the command line the process was started with.
 func (p process) args() ([]string, error) {
 	var size uint32
-	_ = windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation, nil, 0, &size)
+	err := windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation, nil, 0, &size)
 	if size == 0 {
-		return nil, errors.New("no command line")
+		return nil, fmt.Errorf("no command line: %w", err)
 	}
 	// Of uint64, to align the string header at its start.
 	buf := make([]uint64, size/8+1)
-	err := windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation,
+	err = windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation,
 		unsafe.Pointer(&buf[0]), uint32(len(buf)*8), &size)
 	if err != nil {
 		return nil, err
 	}
-	return windows.DecomposeCommandLine((*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String())
+	return someArgs(windows.DecomposeCommandLine((*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String()))
 }
 
 // named lists the processes whose program is name.
@@ -153,7 +153,7 @@ func enableDebug() (off func(), err error) {
 
 // lookup holds sid's processes running image that also pass is. Everything is judged through the handle that is
 // kept, so no other process can take over the PID in between.
-func lookup(sid, image string, is func(process) (bool, error)) ([]Proc, error) {
+func lookup(sid, image string, within time.Duration, is func(process) (bool, error)) ([]Proc, error) {
 	self, err := CurrentSID()
 	if err != nil {
 		return nil, err
@@ -202,12 +202,13 @@ func lookup(sid, image string, is func(process) (bool, error)) ([]Proc, error) {
 			}
 			return is(p)
 		}()
-		// A short admiral command may end while it is being looked at.
-		if ended := p.Wait(0); ended || !match {
+		wanted, err := judge(p, match, err, within)
+		if err != nil {
 			p.Close()
-			if err != nil && !ended {
-				return fail(fmt.Errorf("look at process %d: %w", pid, err))
-			}
+			return fail(fmt.Errorf("look at process %d: %w", pid, err))
+		}
+		if !wanted {
+			p.Close()
 			continue
 		}
 		found = append(found, p)
@@ -216,13 +217,13 @@ func lookup(sid, image string, is func(process) (bool, error)) ([]Proc, error) {
 }
 
 // Supervisors finds the admiralw.exe processes of sid.
-func (System) Supervisors(sid string) ([]Proc, error) {
-	return lookup(sid, "admiralw.exe", func(process) (bool, error) { return true, nil })
+func (System) Supervisors(sid string, within time.Duration) ([]Proc, error) {
+	return lookup(sid, "admiralw.exe", within, func(process) (bool, error) { return true, nil })
 }
 
 // Servers finds the supervised admiral.exe processes of sid, whether or not their supervisor is still there.
-func (System) Servers(sid string) ([]Proc, error) {
-	return lookup(sid, "admiral.exe", func(p process) (bool, error) {
+func (System) Servers(sid string, within time.Duration) ([]Proc, error) {
+	return lookup(sid, "admiral.exe", within, func(p process) (bool, error) {
 		args, err := p.args()
 		return err == nil && slices.Contains(args, SupervisedFlag), err
 	})
