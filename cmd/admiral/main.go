@@ -118,7 +118,7 @@ func main() {
 }
 
 func run(args []string) error {
-	if err := elevation.Check(args, isElevated()); err != nil {
+	if err := elevation.Check(runtime.GOOS, args, isElevated()); err != nil {
 		return &cli.ExitError{Code: refusalCode(args), Msg: err.Error()}
 	}
 	if len(args) == 1 && args[0] == "--version" {
