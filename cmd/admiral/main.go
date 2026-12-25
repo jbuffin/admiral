@@ -540,6 +540,7 @@ func serve(args []string) error {
 		return ok && ships.IsLive(sh.Status)
 	}
 	inboxService.TypeResume = shipService.TypeResume
+	inboxService.HostRefusal = shipService.Launcher.Outdated
 	inboxService.AwaitHost = func(ctx context.Context) (int, string) {
 		if lerr := shipService.AwaitHost(ctx); lerr != nil {
 			return lerr.Status, lerr.Msg

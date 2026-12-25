@@ -4,6 +4,8 @@ package chat
 import (
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/actor"
@@ -50,5 +52,30 @@ func TestTheFirstChatStartsWithNoHostRunning(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/chat/work/start", nil))
 	if rec.Code != http.StatusOK || pipe.Starts() != 2 {
 		t.Errorf("start after the host exited = %d %s, %d hosts started", rec.Code, rec.Body, pipe.Starts())
+	}
+}
+
+func TestAnOutdatedHostRefusesAChatStartWithItsCause(t *testing.T) {
+	home := t.TempDir()
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{t.TempDir()},
+		Harnesses: []config.Harness{{Name: "claude", Executable: testexe.Program(), Found: true}},
+		Chat:      config.ChatSettings{Harness: "claude", Model: "opus"}}}}
+	pipe := hosttest.New(t)
+	pipe.Outdate("0.9.0")
+	host := pipe.Server(t)
+	read := func() *config.Config { return cfg }
+	s := &Service{Host: host, Hub: server.NewHub(), Home: home, Config: read, Socket: pipeproto.Socket,
+		Launcher: &launcher.Launcher{Build: testBuild, Home: home, Pipe: true, Socket: pipeproto.Socket, Ops: host, Fleets: host, Config: read}}
+	mux := http.NewServeMux()
+	s.Routes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/chat/work/start", nil))
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"cause":"host_outdated"`) || pipe.Starts() != 0 {
+		t.Fatalf("start = %d %s, %d hosts started", rec.Code, rec.Body, pipe.Starts())
+	}
+	if made, err := os.ReadDir(home); err != nil || len(made) != 0 {
+		t.Errorf("home holds %v, %v, want nothing", made, err)
 	}
 }

@@ -235,6 +235,10 @@ func (s *Service) unlockIssue(url string) {
 
 // Launch is what POST /api/ships does after decoding: clone, admit, LaunchOrder, hold the reservation.
 func (s *Service) Launch(ctx context.Context, req launcher.Request) (Ship, *launcher.Error) {
+	// Ahead of everything, so that a launch needing no host to start still makes no checkout.
+	if lerr := s.Launcher.Outdated(ctx); lerr != nil {
+		return Ship{}, lerr
+	}
 	if f, ok := actor.FleetOf(ctx); ok {
 		req.ByFleet = f
 		// The server keys an actor's freeform launch on the chat prompt in force; a client-sent id is dropped.
@@ -605,7 +609,13 @@ func (s *Service) awaitRead(ctx context.Context, fleet string) *launcher.Error {
 	if !s.Launcher.HasHost() {
 		return nil
 	}
+	if lerr := s.Launcher.Outdated(ctx); lerr != nil {
+		return lerr
+	}
 	if err := s.Host.AwaitRead(ctx, fleet); err != nil {
+		if lerr := launcher.OutdatedRefusal(err); lerr != nil {
+			return lerr
+		}
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: WaitHost, Cause: launcher.CauseHost}
 	}
 	return nil

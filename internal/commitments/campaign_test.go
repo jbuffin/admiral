@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const campID = "camp-1"
@@ -240,11 +241,20 @@ func TestAChildListedTwiceInOneReadLaunchesOnce(t *testing.T) {
 }
 
 func TestAChildThatMustWaitIsMarkedWaitingOnceRetriedAndLaunchedWhenRoomAppears(t *testing.T) {
+	for name, held := range map[string]*launcher.Error{
+		"the cap":          refusal(409, "the fleet is at its cap", "cap"),
+		"an outdated host": launcher.OutdatedRefusal(&sessionhost.OutdatedError{}),
+	} {
+		t.Run(name, func(t *testing.T) { childWaitsAndLaunches(t, held) })
+	}
+}
+
+func childWaitsAndLaunches(t *testing.T, held *launcher.Error) {
 	g := newRig(t)
 	c := g.work("claude")
 	g.ships.launch = func(n int, req launcher.Request) (commitments.ShipRef, *launcher.Error) {
 		if n <= 2 {
-			return commitments.ShipRef{}, refusal(409, "the fleet is at its cap", "cap")
+			return commitments.ShipRef{}, held
 		}
 		return commitments.ShipRef{Session: "ship-late", Name: "Late"}, nil
 	}

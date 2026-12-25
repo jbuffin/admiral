@@ -79,7 +79,10 @@ func (s *Service) LaunchRoutineItem(ctx context.Context, id string) (any, error)
 // LaunchRoutineItemGuarded is LaunchRoutineItem for a caller with a Guard, checked under the lock before the hook runs.
 func (s *Service) LaunchRoutineItemGuarded(ctx context.Context, id string, g *Guard) (any, error) {
 	if s.LaunchRoutine == nil {
-		return nil, &refusedError{http.StatusNotImplemented, "launching a routine proposal is not wired"}
+		return nil, &refusedError{status: http.StatusNotImplemented, msg: "launching a routine proposal is not wired"}
+	}
+	if err := s.hostRefusal(ctx); err != nil {
+		return nil, err
 	}
 	var ship any
 	defer s.markLaunching(id)()
@@ -89,11 +92,11 @@ func (s *Service) LaunchRoutineItemGuarded(ctx context.Context, id string, g *Gu
 		}
 		p, _ := it.RoutineProposal()
 		if p.expired(s.now()) {
-			return nil, nil, &refusedError{http.StatusGone, "the proposal expired"}
+			return nil, nil, &refusedError{status: http.StatusGone, msg: "the proposal expired"}
 		}
 		got, status, msg := s.LaunchRoutine(ctx, p)
 		if status != 0 {
-			return nil, nil, &refusedError{status, msg}
+			return nil, nil, &refusedError{status: status, msg: msg}
 		}
 		ship = got
 		file := map[string]any{"version": 1, "id": id, "kind": KindRoutineProposal, "answered": time.Now().UTC().Format(time.RFC3339), "launched": true}

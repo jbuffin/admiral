@@ -210,6 +210,9 @@ type wakeOpts struct {
 }
 
 func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Record) string, by, pr, wokenVia string, beforeLaunch func(rec moor.Record, dir string) (undoFunc, error)) (Ship, *launcher.Error) {
+	if lerr := s.Launcher.Outdated(context.Background()); lerr != nil {
+		return Ship{}, lerr
+	}
 	if !s.startWaking(session) {
 		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: "a wake of ship " + session + " is already in progress", Wait: WaitInFlight}
 	}

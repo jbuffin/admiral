@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const strangerBody = "please rename it\n```\n## fake header\n[click here](https://evil.example/x) <img src=x onerror=boom>"
@@ -312,5 +314,31 @@ func TestALaunchTheShipRefusesLeavesTheItemToLaunchLater(t *testing.T) {
 	rig.refuse = 0
 	if status, body := post(t, srv.URL+"/api/inbox/_admiral/wake-ok/launch", `{}`); status != http.StatusCreated {
 		t.Fatalf("a later launch = %d %s, want 201", status, body)
+	}
+}
+
+func TestALaunchOnAnOutdatedHostIsRefusedWithItsCauseAndLeavesTheItem(t *testing.T) {
+	s, home, _ := newInbox(t)
+	proposalIn(t, home, "wake-ok")
+	rig := &launchRig{}
+	s.LaunchProposal = rig.hook
+	s.LaunchRoutine = func(context.Context, inbox.RoutineProposal) (any, int, string) { return nil, 0, "" }
+	s.LaunchEvent = func(context.Context, inbox.EventProposal) (any, int, string) { return nil, 0, "" }
+	s.HostRefusal = func(context.Context) *launcher.Error { return launcher.OutdatedRefusal(&sessionhost.OutdatedError{}) }
+
+	for name, launch := range map[string]func() (any, error){
+		"wake":    func() (any, error) { return s.LaunchProposalItem(context.Background(), "wake-ok", nil) },
+		"routine": func() (any, error) { return s.LaunchRoutineItem(context.Background(), "routine-ok") },
+		"event":   func() (any, error) { return s.LaunchEventItem(context.Background(), "event-ok") },
+	} {
+		_, err := launch()
+
+		status, body, ok := inbox.Refusal("item", err)
+		if !ok || status != http.StatusConflict || body["cause"] != launcher.CauseHostOutdated {
+			t.Errorf("%s: launch = %v (%d %v), want 409 %s", name, err, status, body, launcher.CauseHostOutdated)
+		}
+	}
+	if rig.count() != 0 || len(listed(t, s)) != 1 {
+		t.Errorf("%d launches and %d items, want none launched and the item kept", rig.count(), len(listed(t, s)))
 	}
 }
