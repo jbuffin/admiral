@@ -20,3 +20,10 @@ Status: accepted
 - Supersedes [ADR 0012](0012-ships-live-in-tmux-and-the-rest-in-admiral-home.md)'s rule that an order shows again once its ship is lost with tmux.
 - A ship whose pane had already ended when its session went just goes, as before.
 - A record's title, link, crew boats and, later, conversation id come from tmux options the ship can write. Only the id, from `@admiral-conversation`, is checked by the server before it is taken.
+
+## Amendment: a Windows station
+
+Where this record says tmux, a Windows station has its session host ([ADR 0062](0062-windows-ships-run-in-admirals-own-conpty-host.md)), and `tmux has-session` is the host answering whether it has the session.
+
+- The evidence is narrower there. Only a dial that finds no host, or a host that has been read and says it has no such session, makes a ship lost. A busy pipe, a timeout, a pipe held by another program, a dropped connection and a host too old to read all mean it cannot be told.
+- One host holds every ship, so a host that stops loses them all, whether the server was up, was down, or found a new empty host in its place.

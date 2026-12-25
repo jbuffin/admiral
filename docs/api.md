@@ -390,6 +390,14 @@ AdmiralBot's waiting messages to a ship are typed one per ended turn, oldest fir
 
 AdmiralBot's `text` on `wake`, `next` and `admiralbot-messages` follows [the launch's rule](#post-apiships-alias-post-apiv1ships) for merged and closed links, including `known_closed` and what Admiral could not read. A refusal is `409` with `cause: "closed_urls"`, and nothing is sent, stored, posted to the chat, counted toward the message limits, recorded or woken. It comes before the ship's state is read, so a ship that would refuse the text anyway (mid-turn, or moored on `next`) gets this refusal first; a ship AdmiralBot may not reach, an unknown one included, is `403` before any link is looked up. A text that is sent answers as usual, plus `unchecked_urls` when a link could not be read. A message is checked when it is sent and not again when it is typed, since AdmiralBot is not there then to correct or confirm it. The engineer's requests, and the prompts Admiral writes itself (automatic wakes, nudges, PR notices), read nothing.
 
+## The session host
+
+Only a Windows server has these; on macOS and Linux the route and the message are absent.
+
+`GET /api/session-host` answers `{"type": "session_host", "host": {"state", "version", "ships"}}`, and the same object is sent over the WebSocket on connect and whenever it changes. `state` is `ok`, `outdated` (the running host is from a version of Admiral too old to use) or `down` (no host runs, or the server cannot reach it; none runs before the first launch). `version` is the version the host gave, absent when `down`. `ships` counts the ships a restart of the host would end, from the launch records, since an outdated host cannot be asked.
+
+While the host is `outdated`, a launch, resume, wake, hand-over, chat start, crew boat, setup terminal and Inbox proposal launch answer `409` with `{"error", "cause": "host_outdated"}` and write nothing. `error` says to restart the session host. Launches nobody clicked wait and are tried again. The host's ships stay listed as they were, and Admiral starts no second host.
+
 ## Sending to a ship
 
 `GET /api/version` lists the `ship-input` capability when the server has these routes. They are unversioned in the code; `/api/v1/...` reaches them too.
