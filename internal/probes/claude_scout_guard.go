@@ -49,7 +49,7 @@ func runClaudeScoutGuard(ctx context.Context, t Target) Outcome {
 	if err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
-	defer func() { removeProbeDir(root, filepath.Join(root, "bundle")) }()
+	defer removeProbeDir(root, filepath.Join(root, "bundle"))
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}

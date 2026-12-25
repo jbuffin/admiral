@@ -80,7 +80,7 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	if err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
-	defer func() { removeProbeDir(tmp, filepath.Join(tmp, "admiral")) }()
+	defer removeProbeDir(tmp, filepath.Join(tmp, "admiral"))
 	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
