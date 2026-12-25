@@ -200,3 +200,13 @@ func TestAnOrderOverWindowsCommandLineIsRefusedBeforeAnythingIsWritten(t *testin
 		t.Errorf("StartChat = %v, want a 400 and no chat", err)
 	}
 }
+
+func TestALaunchOnAPipeThatCannotBeDialedIsRefusedWithTheCause(t *testing.T) {
+	l, _, pipe, _, work := pipeLauncher(t)
+	pipe.FailDials(errors.New("the pipe belongs to another account"))
+	_, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
+	var refused *launcher.Error
+	if !errors.As(err, &refused) || refused.Status != http.StatusServiceUnavailable || !strings.Contains(refused.Msg, "another account") {
+		t.Errorf("Launch = %v, want a 503 naming the cause", err)
+	}
+}
