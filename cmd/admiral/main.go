@@ -876,6 +876,10 @@ func serve(args []string) error {
 			log.Printf("admiral: campaign draft card for fleet %s: %v", fleet, err)
 		}
 	}
+	var hostReport *ships.HostReport
+	if shipsOn.pipe {
+		hostReport = &ships.HostReport{Ships: shipService, Hub: hub}
+	}
 	inboxService.DismissRoutine = func(p inbox.RoutineProposal) { routineScheduler.Dismiss(p.Fleet, p.Routine, p.Trigger) }
 	shipService.OnChange = func() {
 		campaignService.ShipsChanged()
@@ -890,6 +894,9 @@ func serve(args []string) error {
 		routineScheduler.Changed()
 		commitmentRunner.Changed()
 		shipCards.Changed()
+		if hostReport != nil {
+			hostReport.Broadcast()
+		}
 	}
 	probeRunner := probes.NewDefault(dir)
 	probeRunner.SetModelLister(modelLists)
@@ -966,6 +973,9 @@ func serve(args []string) error {
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, riskService, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, Listening: lis.Listening, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
+	if hostReport != nil {
+		s.Modules = append(s.Modules, hostReport)
+	}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
@@ -1079,6 +1089,9 @@ func serve(args []string) error {
 	}}
 	if shipsOn.run != nil {
 		runs = append(runs, shipsOn.run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+	}
+	if hostReport != nil {
+		runs = append(runs, hostReport.Run)
 	}
 	for _, run := range runs {
 		background.Add(1)
