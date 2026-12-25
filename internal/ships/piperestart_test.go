@@ -195,3 +195,17 @@ func TestAHostThatNeverAnswersIsDownNotOutdated(t *testing.T) {
 		t.Errorf("state = %q", status.State)
 	}
 }
+
+func TestAWaitForAClosingHostEndsInTheClosingRefusal(t *testing.T) {
+	pipe := hosttest.New(t)
+	pipe.Closing()
+	p := newPipeShipsOn(t, pipe)
+	// The host is met closing, and then the wait for it runs out.
+	_ = sessionhost.Outdated(t.Context(), p.host)
+	ctx, ranOut := context.WithCancel(t.Context())
+	ranOut()
+
+	if lerr := p.s.AwaitHost(ctx); lerr == nil || lerr.Status != http.StatusServiceUnavailable || lerr.Wait != launcher.WaitHostClosing {
+		t.Errorf("AwaitHost = %+v", lerr)
+	}
+}
