@@ -1,0 +1,102 @@
+package main
+
+import (
+	"bufio"
+	"io"
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/winservice"
+)
+
+type unread struct{ t *testing.T }
+
+func (u unread) Read([]byte) (int, error) {
+	u.t.Error("read the stdin of a server nobody supervises")
+	return 0, io.EOF
+}
+
+func TestAServerNobodySupervisesIgnoresItsStdin(t *testing.T) {
+	t.Setenv(winservice.SupervisedEnv, "")
+	ctx := supervised(unread{t}, func(time.Duration, func()) { t.Error("armed a limit") }, func(int) {})
+	if ctx.Done() != nil {
+		t.Error("something can end it")
+	}
+}
+
+func TestASupervisedServerDrainsWhenItsStdinEndsAndIsEndedIfTheDrainHangs(t *testing.T) {
+	t.Setenv(winservice.SupervisedEnv, "1")
+	stdin, supervisor := io.Pipe()
+	type limit struct {
+		d    time.Duration
+		fire func()
+	}
+	armed := make(chan limit, 1)
+	exited := -1
+	ctx := supervised(stdin, func(d time.Duration, fire func()) { armed <- limit{d, fire} }, func(code int) { exited = code })
+	if _, set := os.LookupEnv(winservice.SupervisedEnv); set {
+		t.Error("the programs the server starts would inherit the mark")
+	}
+	if ctx.Err() != nil {
+		t.Fatal("ended while its supervisor still holds stdin")
+	}
+	_ = supervisor.Close()
+	<-ctx.Done()
+	l := <-armed
+	if l.d != 10*time.Second {
+		t.Errorf("limit on the drain = %s", l.d)
+	}
+	l.fire()
+	if exited != 1 {
+		t.Errorf("exit code = %d, want 1", exited)
+	}
+}
+
+func TestSupervisedServerExitsCleanlyWhenItsStdinCloses(t *testing.T) {
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cmd := exec.Command(exe, "--listen", "127.0.0.1:0")
+	// An empty PATH keeps the server from reaching a real tool.
+	cmd.Env = []string{
+		plainMain + "=1", winservice.SupervisedEnv + "=1",
+		"HOME=" + dir, "USERPROFILE=" + dir, "PATH=" + t.TempDir(),
+		"ADMIRAL_HOME=" + dir, "SystemRoot=" + os.Getenv("SystemRoot"),
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	var lines []string
+	scan := bufio.NewScanner(stdout)
+	running := func(l string) bool { return strings.HasPrefix(l, "Admiral is running at ") }
+	for !slices.ContainsFunc(lines, running) && scan.Scan() {
+		lines = append(lines, scan.Text())
+	}
+	if !slices.ContainsFunc(lines, running) {
+		t.Fatalf("never started: %q %s", lines, stderr.String())
+	}
+	if err := stdin.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = io.Copy(io.Discard, stdout)
+	if err := cmd.Wait(); err != nil {
+		t.Errorf("after its stdin closed: %v\n%s", err, stderr.String())
+	}
+}

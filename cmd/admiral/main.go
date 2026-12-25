@@ -362,6 +362,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	supervision := supervised(os.Stdin, func(d time.Duration, f func()) { time.AfterFunc(d, f) }, os.Exit)
 	// Before anything starts a program, so that none of them inherits the session Admiral was started in.
 	restoreEnv, err := childenv.Serve()
 	if err != nil {
@@ -926,6 +927,7 @@ func serve(args []string) error {
 	// A restart ends serve through the same path as a signal: the cause says which it was.
 	restartCtx, requestRestart := context.WithCancelCause(context.Background())
 	defer requestRestart(nil)
+	context.AfterFunc(supervision, func() { requestRestart(nil) })
 	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
 		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
 	if upgrader.Method == "homebrew" {

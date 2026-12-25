@@ -10,11 +10,20 @@ import (
 	"testing"
 )
 
-const elevatedMain = "ADMIRAL_TEST_ELEVATED_MAIN"
+// Either makes the test binary run as admiral.
+const (
+	elevatedMain = "ADMIRAL_TEST_ELEVATED_MAIN"
+	plainMain    = "ADMIRAL_TEST_MAIN"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(elevatedMain) == "1" {
 		isElevated = func() bool { return true }
+		main()
+		os.Exit(0)
+	}
+	if os.Getenv(plainMain) == "1" {
+		isElevated = func() bool { return false }
 		main()
 		os.Exit(0)
 	}
