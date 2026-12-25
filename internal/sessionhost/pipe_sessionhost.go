@@ -188,6 +188,10 @@ func (h *pipeHost) connection(ctx, limited context.Context) (*pipeClient, error)
 
 // found records whether a dial met a host too old to use.
 func (h *pipeHost) found(err error) {
+	// A closing host is the one met last, so what was found of it stands.
+	if errors.Is(err, ErrHostClosing) {
+		return
+	}
 	var old *OutdatedError
 	errors.As(err, &old)
 	h.mu.Lock()
@@ -207,6 +211,13 @@ func (h *pipeHost) Outdated(ctx context.Context) error {
 	var old *OutdatedError
 	if errors.As(err, &old) {
 		return old
+	}
+	if errors.Is(err, ErrHostClosing) {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.outdated != nil {
+			return h.outdated
+		}
 	}
 	if err == nil {
 		h.redialNow()

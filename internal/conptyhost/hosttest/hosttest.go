@@ -24,11 +24,14 @@ type Host struct {
 	fail   error
 	// old is the version of a host too old to use that serves the pipe, "" for none.
 	old string
+	// closing is a host that gave up its pipe and has not exited.
+	closing bool
+	refused chan struct{}
 }
 
 // New is a pipe with no host on it; the test's end stops whatever was started.
 func New(t testing.TB) *Host {
-	h := &Host{}
+	h := &Host{refused: make(chan struct{}, 1)}
 	// A test's folders share one cleanup, registered by the first: made here, they are removed after the programs end, as Windows needs.
 	t.TempDir()
 	t.Cleanup(func() {
@@ -44,6 +47,9 @@ func (h *Host) Dial(context.Context) (net.Conn, error) {
 	defer h.mu.Unlock()
 	if h.fail != nil {
 		return nil, h.fail
+	}
+	if h.closing {
+		return nil, sessionhost.ErrHostClosing
 	}
 	if h.old != "" {
 		return h.dialOld(h.old), nil
@@ -145,7 +151,13 @@ func (h *Host) dies(sent []byte) bool {
 // Start runs a host if none is running, and dials it.
 func (h *Host) Start(ctx context.Context) (net.Conn, error) {
 	h.mu.Lock()
-	if h.host == nil && h.old == "" {
+	if h.closing {
+		select {
+		case h.refused <- struct{}{}:
+		default:
+		}
+	}
+	if h.host == nil && h.old == "" && !h.closing {
 		h.host = conptyhost.NewPlain("test")
 		h.starts++
 	}
@@ -153,11 +165,25 @@ func (h *Host) Start(ctx context.Context) (net.Conn, error) {
 	return h.Dial(ctx)
 }
 
+// Closing is a host told to stop: it takes no connection and ends its programs, and has not exited until Exit.
+func (h *Host) Closing() {
+	h.mu.Lock()
+	host := h.host
+	h.host, h.closing = nil, true
+	h.mu.Unlock()
+	if host != nil {
+		host.Close()
+	}
+}
+
+// Refused is sent on when a start is turned away by a closing host.
+func (h *Host) Refused() <-chan struct{} { return h.refused }
+
 // Exit ends the host and its programs, as a crash would.
 func (h *Host) Exit() {
 	h.mu.Lock()
 	host := h.host
-	h.host = nil
+	h.host, h.closing = nil, false
 	h.mu.Unlock()
 	if host != nil {
 		host.Close()

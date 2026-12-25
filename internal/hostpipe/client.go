@@ -53,6 +53,8 @@ type Client struct {
 	version string
 	mu      sync.Mutex
 	held    Process
+	// ending is the held process while Restart ends it, so a dial still sees it.
+	ending Process
 }
 
 func New(system System, exe, version string) *Client {
@@ -62,6 +64,17 @@ func New(system System, exe, version string) *Client {
 // Dial connects to the host that is running and starts none.
 func (c *Client) Dial(ctx context.Context) (net.Conn, error) {
 	conn, err := c.system.Dial(ctx)
+	if errors.Is(err, sessionhost.ErrNoHost) {
+		if closing := c.closing(c.both); closing != nil {
+			return nil, closing
+		}
+	} else if err != nil {
+		// A closing host that still has a client answers "busy" until the dial times out, which only
+		// Restart's own hold tells from one that hangs.
+		if closing := c.closing(c.beingEnded); closing != nil {
+			return nil, fmt.Errorf("%w: %w", closing, err)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -82,10 +95,50 @@ func (c *Client) hold(host Process) {
 	}
 }
 
+// spent ends a Wait at once, so that it only looks.
+var spent = func() context.Context {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ctx
+}()
+
+func (c *Client) both() []Process       { return []Process{c.held, c.ending} }
+func (c *Client) beingEnded() []Process { return []Process{c.ending} }
+
+// closing is ErrHostClosing while one of hosts has not exited: a host gives up its pipe before it ends its programs.
+func (c *Client) closing(hosts func() []Process) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, host := range hosts() {
+		if host != nil && host.Wait(spent) != nil {
+			return sessionhost.ErrHostClosing
+		}
+	}
+	return nil
+}
+
+func (c *Client) end(host Process) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.ending = host
+}
+
+// take moves the held process to ending, so that no later dial closes it while it is in use.
+func (c *Client) take() Process {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	host := c.held
+	if host != nil {
+		c.held, c.ending = nil, host
+	}
+	return host
+}
+
 // giveBack keeps a host that could not be ended, unless a later dial has reached another.
 func (c *Client) giveBack(host Process) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.ending = nil
 	if c.held != nil {
 		_ = host.Close()
 		return
@@ -93,13 +146,12 @@ func (c *Client) giveBack(host Process) {
 	c.held = host
 }
 
-// take removes the held process, so that no later dial closes it while it is in use.
-func (c *Client) take() Process {
+// drop closes a taken process that is done with.
+func (c *Client) drop(host Process) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
-	host := c.held
-	c.held = nil
-	return host
+	c.ending = nil
+	c.mu.Unlock()
+	return host.Close()
 }
 
 // DialOrStart connects to the home's host, starting one if none serves the pipe.
@@ -183,6 +235,8 @@ func (c *Client) Restart(ctx context.Context) error {
 	}
 	defer conn.Close()
 	defer host.Close()
+	c.end(host)
+	defer c.end(nil)
 	// A host that cannot be asked, or does not answer, still has to go.
 	_ = sessionhost.ShutdownHost(bounded, conn, c.version, false)
 	if host.Wait(bounded) == nil {
@@ -192,28 +246,34 @@ func (c *Client) Restart(ctx context.Context) error {
 	return c.terminate(ctx, host)
 }
 
-// endUnreached is Restart for a host that let no new connection in: the one held is terminated.
+// endUnreached is Restart for a host that let no new connection in: the one held is waited for if it is
+// already closing, and terminated otherwise.
 func (c *Client) endUnreached(ctx, bounded context.Context, cause error) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if context.Cause(bounded) != sessionhost.ErrHostStayed {
+	closing := errors.Is(cause, sessionhost.ErrHostClosing)
+	if !closing && context.Cause(bounded) != sessionhost.ErrHostStayed {
 		return cause
 	}
 	host := c.take()
 	if host == nil {
 		return sessionhost.ErrHostUnreached
 	}
-	// One that has gone was an earlier host, not the one that is not answering.
 	if host.Wait(bounded) == nil {
-		_ = host.Close()
+		if closing {
+			c.prune()
+			return c.drop(host)
+		}
+		// One that has gone was an earlier host, not the one that is not answering.
+		_ = c.drop(host)
 		return sessionhost.ErrHostUnreached
 	}
 	if err := c.terminate(ctx, host); err != nil {
 		c.giveBack(host)
 		return err
 	}
-	return host.Close()
+	return c.drop(host)
 }
 
 func (c *Client) terminate(ctx context.Context, host Process) error {
@@ -251,7 +311,7 @@ func (c *Client) serving(ctx context.Context) (net.Conn, Process, error) {
 	if err != nil {
 		_ = conn.Close()
 		if errors.Is(err, sessionhost.ErrNoHost) {
-			return nil, nil, nil
+			return nil, nil, c.closing(c.both)
 		}
 		return nil, nil, fmt.Errorf("find the session host's process: %w", err)
 	}

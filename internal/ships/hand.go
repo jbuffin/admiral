@@ -419,6 +419,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	req.Text = ref
 	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
 	defer s.relaunch(name)()
+	kept, recorded := s.launchRecord(name) // the stop drops it
 	if err := s.stopShip(name, map[string]any{"handed": true, "ref": ref, "conversation": e.id}); err != nil {
 		s.failHand(sess, e, "the ship could not be stopped: "+err.Error())
 		return
@@ -435,6 +436,13 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		return
 	}
 	got, lerr := s.LaunchOrder(req)
+	if lerr != nil && lerr.Wait == launcher.WaitHostClosing {
+		got, lerr = s.launchOnceHostGone(req)
+		if lerr != nil && recorded {
+			kept.Conversation = e.id
+			s.loseStopped(kept)
+		}
+	}
 	if lerr != nil {
 		release()
 		s.recordHandFailure(name, e.id, "the relaunch failed: "+lerr.Msg)
@@ -444,6 +452,19 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	s.releaseWhenListed(got.Session, release)
 	s.record(outcomes.Record{Ship: got.Session, Event: "handed", Fields: map[string]any{"ref": ref, "conversation": e.id}}, nil)
 	s.broadcast()
+}
+
+// hostGoneWithin bounds the wait for a closing host, which a client gives ten seconds before ending it.
+const hostGoneWithin = 30 * time.Second
+
+// launchOnceHostGone is LaunchOrder once the host that is closing has gone, which the first read after it shows.
+func (s *Service) launchOnceHostGone(req launcher.Request) (Ship, *launcher.Error) {
+	ctx, cancel := context.WithTimeout(context.Background(), hostGoneWithin)
+	defer cancel()
+	if err := s.Host.AwaitRead(ctx, req.Fleet); err != nil {
+		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error()}
+	}
+	return s.LaunchOrder(req)
 }
 
 // relaunch holds what state keeps of a ship across its stop, until the returned func.
