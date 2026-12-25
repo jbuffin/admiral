@@ -2,6 +2,7 @@
 package hosttest
 
 import (
+	"bytes"
 	"context"
 	"net"
 	"sync"
@@ -17,6 +18,8 @@ type Host struct {
 	host   *conptyhost.Host
 	starts int
 	wg     sync.WaitGroup
+	dieOn  string
+	fail   error
 }
 
 // New is a pipe with no host on it; the test's end stops whatever was started.
@@ -35,6 +38,9 @@ func New(t testing.TB) *Host {
 func (h *Host) Dial(context.Context) (net.Conn, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if h.fail != nil {
+		return nil, h.fail
+	}
 	if h.host == nil {
 		return nil, sessionhost.ErrNoHost
 	}
@@ -43,9 +49,56 @@ func (h *Host) Dial(context.Context) (net.Conn, error) {
 	h.wg.Add(1)
 	go func() {
 		defer h.wg.Done()
-		host.ServeConn(context.Background(), server)
+		host.ServeConn(context.Background(), dyingConn{server, h})
 	}()
 	return client, nil
+}
+
+// FailDials makes every dial fail with err, or none with nil.
+func (h *Host) FailDials(err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.fail = err
+}
+
+// DieOn ends the host, cutting the connection, when one next sends op.
+func (h *Host) DieOn(op string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.dieOn = op
+}
+
+type dyingConn struct {
+	net.Conn
+	h *Host
+}
+
+func (c dyingConn) Read(b []byte) (int, error) {
+	n, err := c.Conn.Read(b)
+	if c.h.dies(b[:n]) {
+		_ = c.Conn.Close()
+		return 0, net.ErrClosed
+	}
+	return n, err
+}
+
+func (h *Host) dies(sent []byte) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.dieOn == "" || !bytes.Contains(sent, []byte(`"`+h.dieOn+`"`)) {
+		return false
+	}
+	h.dieOn = ""
+	host := h.host
+	h.host = nil
+	if host != nil {
+		h.wg.Add(1)
+		go func() {
+			defer h.wg.Done()
+			host.Close()
+		}()
+	}
+	return true
 }
 
 // Start runs a host if none is running, and dials it.

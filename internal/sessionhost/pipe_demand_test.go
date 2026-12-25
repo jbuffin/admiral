@@ -3,12 +3,16 @@ package sessionhost_test
 
 import (
 	"context"
+	"errors"
+	"net"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/conptyhost/hosttest"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/conformance"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 func ready(t *testing.T, h sessionhost.SessionHost) {
@@ -103,5 +107,50 @@ func startSleeper(t *testing.T, ops sessionhost.Ops, name string) {
 	_, err := ops.StartSession(context.Background(), sessionhost.SessionSpec{Name: name, Dir: t.TempDir(), Argv: []string{bot, filepath.Join(t.TempDir(), "gate")}, Anchor: true})
 	if err != nil {
 		t.Fatalf("StartSession(%q): %v", name, err)
+	}
+}
+
+func TestAHostThatDiesBeforeItsFirstSnapshotReadsAsNoSessions(t *testing.T) {
+	pipe := hosttest.New(t)
+	var died atomic.Bool
+	settled := make(chan struct{})
+	absent := 0
+	// Run is the only dialer after the death, so the second miss means the first was recorded.
+	dial := func(ctx context.Context) (net.Conn, error) {
+		conn, err := pipe.Dial(ctx)
+		if died.Load() && errors.Is(err, sessionhost.ErrNoHost) {
+			if absent++; absent == 2 {
+				close(settled)
+			}
+		} else if err == nil {
+			died.Store(true)
+		}
+		return conn, err
+	}
+	h, err := sessionhost.NewPipeHost(dial, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); h.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	ready(t, h)
+
+	pipe.DieOn(pipeproto.OpSubscribe)
+	other, err := pipe.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = other.Close()
+	select {
+	case <-settled:
+	case <-t.Context().Done():
+		t.Fatal("never redialed")
+	}
+	ended, stop := context.WithCancel(t.Context())
+	stop()
+	if _, lost := h.Snapshot(); len(lost) != 0 || !h.Known() || h.AwaitRead(ended, "work") != nil {
+		t.Errorf("lost %v, known %v, want known and empty", lost, h.Known())
 	}
 }

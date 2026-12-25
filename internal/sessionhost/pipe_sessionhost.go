@@ -193,7 +193,6 @@ func (h *pipeHost) missed(err error) {
 	defer h.mu.Unlock()
 	if !errors.Is(err, ErrNoHost) {
 		if h.absent {
-			h.absent = false
 			h.lose()
 		}
 		return
@@ -258,7 +257,8 @@ func (h *pipeHost) watch(ctx context.Context, c *pipeClient) bool {
 
 // lose forgets the sessions of a host that cannot be read; it closed no ship, so there is one Reset and no removals. The caller holds mu.
 func (h *pipeHost) lose() {
-	h.isLost = true
+	// Cleared so the next dial that finds no host is news again.
+	h.isLost, h.absent = true, false
 	defer h.tell()
 	had := len(h.listed) > 0
 	h.mirror, h.listed = map[string]pipeproto.Session{}, map[string]Session{}
