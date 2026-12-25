@@ -209,3 +209,23 @@ func TestAWaitForAClosingHostEndsInTheClosingRefusal(t *testing.T) {
 		t.Errorf("AwaitHost = %+v", lerr)
 	}
 }
+
+func TestAPairedStationCannotRestartTheSessionHost(t *testing.T) {
+	r := newRestartRig(t, outdatedPipe(t))
+	// The page's token is not asked for in this rig, as a station that read it would pass.
+	r.report.StationOf = testStationOf
+	req := httptest.NewRequest("POST", "/api/session-host/restart", nil)
+	req.Header.Set("X-Test-Station", "station-2")
+	rec := httptest.NewRecorder()
+
+	r.mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("restart = %d %s", rec.Code, rec.Body)
+	}
+	select {
+	case <-r.pipe.Asked():
+		t.Error("the host was told to end")
+	default:
+	}
+}

@@ -975,6 +975,7 @@ func serve(args []string) error {
 		Station:      guard.Self}
 	if hostReport != nil {
 		hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
+		hostReport.StationOf = s.StationOf
 		s.Modules = append(s.Modules, hostReport)
 	}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,

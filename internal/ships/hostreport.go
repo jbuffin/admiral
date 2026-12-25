@@ -19,6 +19,8 @@ type HostReport struct {
 	Restart func(context.Context) error
 	// Guard asks for the page's token; nil refuses the restart.
 	Guard func(http.Handler) http.Handler
+	// StationOf names the paired station a request is from; one that read the page's token would pass Guard.
+	StationOf func(*http.Request) string
 	// restarting makes the check that the host is outdated and its end one step.
 	restarting sync.Mutex
 }
@@ -80,7 +82,14 @@ func (h *HostReport) guarded(next http.HandlerFunc) http.Handler {
 			refuse(w, http.StatusForbidden, server.MergeRefusedMessage)
 		})
 	}
-	return h.Guard(next)
+	guarded := h.Guard(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h.StationOf != nil && h.StationOf(r) != "" {
+			refuse(w, http.StatusForbidden, "another station cannot restart this station's session host")
+			return
+		}
+		guarded.ServeHTTP(w, r)
+	})
 }
 
 const unreachedHelp = "Admiral cannot reach the session host to end it. End the admiral-*.exe process in Task Manager, then try again."
