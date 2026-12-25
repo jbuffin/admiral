@@ -414,6 +414,9 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 	env := map[string]string{}
 	overlay(env, s.env, foldNames)
 	overlay(env, spec.Env, foldNames)
+	for _, k := range spec.Unset {
+		unset(env, k, foldNames)
+	}
 	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
 		return none, err
 	}

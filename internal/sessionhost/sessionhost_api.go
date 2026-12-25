@@ -59,7 +59,9 @@ type PaneSpec struct {
 	Access     string
 	LaunchArgs []string
 	Env        map[string]string
-	Command    []string
+	// Unset names are removed from the pane's copy of the session's environment and Env; tmux refuses them.
+	Unset   []string
+	Command []string
 	// PaneOptions are set before the harness starts, so no reader races it.
 	PaneOptions [][2]string
 }
