@@ -10,7 +10,7 @@ var errNotWindows = errors.New("only Windows has this")
 type System struct{}
 
 func (System) Supervisors(string) ([]Proc, error) { return nil, errNotWindows }
-func (System) Servers(Proc) ([]Proc, error)       { return nil, errNotWindows }
+func (System) Servers(string) ([]Proc, error)     { return nil, errNotWindows }
 
 func CurrentSID() (string, error) { return "", errNotWindows }
 

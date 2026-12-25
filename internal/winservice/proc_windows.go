@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -57,19 +58,50 @@ func (p process) created() (int64, error) {
 	return created.Nanoseconds(), err
 }
 
-// named lists the processes whose program is name, with each one's parent.
-func named(name string) (map[uint32]uint32, error) {
+// user is who the process runs as.
+func (p process) user() (string, error) {
+	var token windows.Token
+	if err := windows.OpenProcessToken(p.handle, windows.TOKEN_QUERY, &token); err != nil {
+		return "", err
+	}
+	defer token.Close()
+	user, err := token.GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	return user.User.Sid.String(), nil
+}
+
+// args is the command line the process was started with.
+func (p process) args() ([]string, error) {
+	var size uint32
+	_ = windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation, nil, 0, &size)
+	if size == 0 {
+		return nil, errors.New("no command line")
+	}
+	// Of uint64, to align the string header at its start.
+	buf := make([]uint64, size/8+1)
+	err := windows.NtQueryInformationProcess(p.handle, windows.ProcessCommandLineInformation,
+		unsafe.Pointer(&buf[0]), uint32(len(buf)*8), &size)
+	if err != nil {
+		return nil, err
+	}
+	return windows.DecomposeCommandLine((*windows.NTUnicodeString)(unsafe.Pointer(&buf[0])).String())
+}
+
+// named lists the processes whose program is name.
+func named(name string) ([]uint32, error) {
 	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
 		return nil, err
 	}
 	defer windows.CloseHandle(snap)
-	found := map[uint32]uint32{}
+	var found []uint32
 	entry := windows.ProcessEntry32{}
 	entry.Size = uint32(unsafe.Sizeof(entry))
 	for err = windows.Process32First(snap, &entry); err == nil; err = windows.Process32Next(snap, &entry) {
 		if strings.EqualFold(windows.UTF16ToString(entry.ExeFile[:]), name) {
-			found[entry.ProcessID] = entry.ParentProcessID
+			found = append(found, entry.ProcessID)
 		}
 	}
 	if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
@@ -90,115 +122,108 @@ func open(pid uint32) (p process, ok bool, err error) {
 	return process{pid, h}, true, nil
 }
 
-// enableDebug lets an administrator open another user's processes: an elevated token holds the right switched off.
-func enableDebug() error {
+// enableDebug lets an administrator open another user's processes, until off: an elevated token holds the right
+// switched off.
+func enableDebug() (off func(), err error) {
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
-		return err
+		return nil, err
 	}
-	defer token.Close()
 	name, err := windows.UTF16PtrFromString("SeDebugPrivilege")
 	if err != nil {
-		return err
+		token.Close()
+		return nil, err
 	}
 	state := windows.Tokenprivileges{PrivilegeCount: 1}
 	state.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
-	if err := windows.LookupPrivilegeValue(nil, name, &state.Privileges[0].Luid); err != nil {
-		return err
+	err = windows.LookupPrivilegeValue(nil, name, &state.Privileges[0].Luid)
+	if err == nil {
+		err = windows.AdjustTokenPrivileges(token, false, &state, 0, nil, nil)
 	}
-	return windows.AdjustTokenPrivileges(token, false, &state, 0, nil, nil)
-}
-
-// owner is the user a process runs as.
-func owner(pid uint32) (string, error) {
-	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
-		return "", err
-	}
-	defer windows.CloseHandle(h)
-	var token windows.Token
-	if err := windows.OpenProcessToken(h, windows.TOKEN_QUERY, &token); err != nil {
-		return "", err
-	}
-	defer token.Close()
-	user, err := token.GetTokenUser()
-	if err != nil {
-		return "", err
-	}
-	return user.User.Sid.String(), nil
-}
-
-// Supervisors finds the admiralw.exe processes of sid.
-func (System) Supervisors(sid string) ([]Proc, error) {
-	all, err := named("admiralw.exe")
-	if err != nil {
+		token.Close()
 		return nil, err
 	}
+	return func() {
+		state.Privileges[0].Attributes = 0
+		_ = windows.AdjustTokenPrivileges(token, false, &state, 0, nil, nil)
+		token.Close()
+	}, nil
+}
+
+// lookup holds sid's processes running image that also pass is. Everything is judged through the handle that is
+// kept, so no other process can take over the PID in between.
+func lookup(sid, image string, is func(process) (bool, error)) ([]Proc, error) {
 	self, err := CurrentSID()
 	if err != nil {
 		return nil, err
 	}
 	if sid != self && Elevated() {
-		if err := enableDebug(); err != nil {
+		off, err := enableDebug()
+		if err != nil {
 			return nil, fmt.Errorf("get the right to stop another user's Admiral: %w", err)
 		}
+		defer off()
 	}
-	var found []Proc
-	for pid := range all {
-		who, err := owner(pid)
-		if err != nil {
-			// Unread and not an administrator: it is someone else's, unless we are asking about someone else.
-			if errors.Is(err, windows.ERROR_INVALID_PARAMETER) || errors.Is(err, windows.ERROR_ACCESS_DENIED) && sid == self {
-				continue
-			}
-			return nil, fmt.Errorf("read the user of process %d: %w", pid, err)
-		}
-		if who != sid {
-			continue
-		}
-		p, ok, err := open(pid)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			found = append(found, p)
-		}
-	}
-	return found, nil
-}
-
-// Servers finds the admiral.exe processes supervisor started; its open handle keeps its PID from being reused.
-func (System) Servers(supervisor Proc) ([]Proc, error) {
-	parent, ok := supervisor.(process)
-	if !ok {
-		return nil, errors.New("not a process of this table")
-	}
-	born, err := parent.created()
-	if err != nil {
-		return nil, err
-	}
-	all, err := named("admiral.exe")
+	var asked windows.Filetime
+	windows.GetSystemTimePreciseAsFileTime(&asked)
+	pids, err := named(image)
 	if err != nil {
 		return nil, err
 	}
 	var found []Proc
-	for pid, ppid := range all {
-		if ppid != parent.pid {
+	fail := func(err error) ([]Proc, error) {
+		for _, p := range found {
+			p.Close()
+		}
+		return nil, err
+	}
+	for _, pid := range pids {
+		p, ok, err := open(pid)
+		// Unopened and not an administrator: it is someone else's, unless we are asking about someone else.
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) && sid == self {
 			continue
 		}
-		p, ok, err := open(pid)
 		if err != nil {
-			return nil, err
+			return fail(err)
 		}
 		if !ok {
 			continue
 		}
-		// An older process only names a parent that had this PID before.
-		if at, err := p.created(); err != nil || at < born {
+		match, err := func() (bool, error) {
+			born, err := p.created()
+			// A later one took the PID of the process the snapshot named.
+			if err != nil || born > asked.Nanoseconds() {
+				return false, err
+			}
+			who, err := p.user()
+			if err != nil || who != sid {
+				return false, err
+			}
+			return is(p)
+		}()
+		// A short admiral command may end while it is being looked at.
+		if ended := p.Wait(0); ended || !match {
 			p.Close()
+			if err != nil && !ended {
+				return fail(fmt.Errorf("look at process %d: %w", pid, err))
+			}
 			continue
 		}
 		found = append(found, p)
 	}
 	return found, nil
+}
+
+// Supervisors finds the admiralw.exe processes of sid.
+func (System) Supervisors(sid string) ([]Proc, error) {
+	return lookup(sid, "admiralw.exe", func(process) (bool, error) { return true, nil })
+}
+
+// Servers finds the supervised admiral.exe processes of sid, whether or not their supervisor is still there.
+func (System) Servers(sid string) ([]Proc, error) {
+	return lookup(sid, "admiral.exe", func(p process) (bool, error) {
+		args, err := p.args()
+		return err == nil && slices.Contains(args, SupervisedFlag), err
+	})
 }

@@ -28,7 +28,9 @@ type windowsMachine struct {
 	log      []string
 	tasks    map[string]string // name to the XML it was created from
 	refuse   map[string]bool   // a schtasks call, as "/Create name", that exits 1
-	running  map[string]bool   // SIDs whose task has a supervisor and a server
+	running  map[string]bool   // SIDs with a supervisor
+	serving  map[string]bool   // SIDs with a supervised server
+	lingers  bool              // the supervisor outlives its task
 	stubborn bool              // the server outlives the wait
 	respawns bool              // the supervisor starts another server just before it ends
 	ended    bool              // whether a supervisor has been waited for
@@ -39,7 +41,7 @@ type windowsMachine struct {
 
 func newWindowsMachine(t *testing.T) *windowsMachine {
 	t.Helper()
-	m := &windowsMachine{t: t, tasks: map[string]string{}, refuse: map[string]bool{}, running: map[string]bool{}, home: t.TempDir()}
+	m := &windowsMachine{t: t, tasks: map[string]string{}, refuse: map[string]bool{}, running: map[string]bool{}, serving: map[string]bool{}, home: t.TempDir()}
 	install := t.TempDir()
 	m.program = filepath.Join(install, "admiral.exe")
 	m.file(m.program)
@@ -109,10 +111,13 @@ func (m *windowsMachine) schtasks(args ...string) (int, string, error) {
 	case "/Delete":
 		delete(m.tasks, name)
 	case "/Run":
-		m.running[sidOf(name)] = true
+		m.up(sidOf(name))
 	}
 	return 0, "", nil
 }
+
+// up gives sid a supervisor with its server.
+func (m *windowsMachine) up(sid string) { m.running[sid], m.serving[sid] = true, true }
 
 func sidOf(task string) string { return task[strings.Index(task, "S-1-"):] }
 
@@ -127,16 +132,26 @@ func (p fakeProc) PID() int { return p.pid }
 func (p fakeProc) Close()   {}
 func (p fakeProc) Kill() error {
 	p.m.log = append(p.m.log, "kill "+p.name)
-	p.m.stubborn = false
+	if p.name == "admiralw" {
+		p.m.lingers = false
+	} else {
+		p.m.stubborn = false
+	}
 	return nil
 }
 func (p fakeProc) Wait(d time.Duration) bool {
 	p.m.log = append(p.m.log, fmt.Sprintf("wait %s %s", p.name, d))
+	if p.name == "admiralw" {
+		if p.m.lingers {
+			return false
+		}
+		p.m.running[p.sid], p.m.ended = false, true
+		return true
+	}
 	if p.name == "server" && p.m.stubborn {
 		return false
 	}
-	p.m.running[p.sid] = false
-	p.m.ended = p.m.ended || p.name == "admiralw"
+	p.m.serving[p.sid] = false
 	return true
 }
 
@@ -147,10 +162,13 @@ func (m *windowsMachine) Supervisors(sid string) ([]winservice.Proc, error) {
 	return []winservice.Proc{fakeProc{m, 10, "admiralw", sid}}, nil
 }
 
-func (m *windowsMachine) Servers(s winservice.Proc) ([]winservice.Proc, error) {
-	servers := []winservice.Proc{fakeProc{m, 11, "server", s.(fakeProc).sid}}
+func (m *windowsMachine) Servers(sid string) ([]winservice.Proc, error) {
+	if !m.serving[sid] {
+		return nil, nil
+	}
+	servers := []winservice.Proc{fakeProc{m, 11, "server", sid}}
 	if m.respawns && m.ended {
-		servers = append(servers, fakeProc{m, 12, "new server", s.(fakeProc).sid})
+		servers = append(servers, fakeProc{m, 12, "new server", sid})
 	}
 	return servers, nil
 }
@@ -223,7 +241,8 @@ func TestServiceOnWindowsInstallWithNoHomeSetPassesNone(t *testing.T) {
 
 func TestServiceOnWindowsInstallStopsARunningAdmiralBeforeItReplacesTheTask(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID] = "old", true
+	m.tasks[mine] = "old"
+	m.up(mySID)
 	m.mustRun("install")
 	m.want(append(slices.Clone(ended), "/Create "+mine, "/Run "+mine)...)
 }
@@ -281,7 +300,8 @@ func TestServiceOnWindowsStartRunsTheTask(t *testing.T) {
 
 func TestServiceOnWindowsStopWaitsForTheServerToDrain(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID] = "x", true
+	m.tasks[mine] = "x"
+	m.up(mySID)
 	out := m.mustRun("stop")
 	m.want(ended...)
 	if strings.Contains(out, "terminated") {
@@ -291,14 +311,16 @@ func TestServiceOnWindowsStopWaitsForTheServerToDrain(t *testing.T) {
 
 func TestServiceOnWindowsStopAlsoWaitsForAServerStartedWhileItWasStopping(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID], m.respawns = "x", true, true
+	m.tasks[mine], m.respawns = "x", true
+	m.up(mySID)
 	m.mustRun("stop")
 	m.want(append(slices.Clone(ended), "wait new server 15s")...)
 }
 
 func TestServiceOnWindowsStopTerminatesAServerThatDoesNotDrainAndSaysSo(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID], m.stubborn = "x", true, true
+	m.tasks[mine], m.stubborn = "x", true
+	m.up(mySID)
 	out := m.mustRun("stop")
 	m.want(append(slices.Clone(ended), "kill server", "wait server 15s")...)
 	if !strings.Contains(out, "didn't stop within 15s, so it was terminated") {
@@ -306,16 +328,45 @@ func TestServiceOnWindowsStopTerminatesAServerThatDoesNotDrainAndSaysSo(t *testi
 	}
 }
 
+func TestServiceOnWindowsStopWaitsForAServerWhoseAdmiralwHasGone(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine], m.serving[mySID] = "x", true
+	m.mustRun("stop")
+	m.want("/End "+mine, "wait server 15s")
+}
+
+func TestServiceOnWindowsInstallAndUninstallWaitForAServerLeftWithNoTask(t *testing.T) {
+	for verb, then := range map[string][]string{"install": {"/Create " + mine, "/Run " + mine}, "uninstall": nil} {
+		m := newWindowsMachine(t)
+		m.serving[mySID] = true
+		m.mustRun(verb)
+		m.want(append([]string{"wait server 15s"}, then...)...)
+	}
+}
+
+func TestServiceOnWindowsStopTerminatesAnAdmiralwThatOutlivesItsTask(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine], m.lingers = "x", true
+	m.up(mySID)
+	out := m.mustRun("stop")
+	m.want("/End "+mine, "wait admiralw 15s", "kill admiralw", "wait admiralw 15s", "wait server 15s")
+	if !strings.Contains(out, "admiralw didn't stop") {
+		t.Errorf("output = %q", out)
+	}
+}
+
 func TestServiceOnWindowsRestartStopsThenRuns(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID] = "x", true
+	m.tasks[mine] = "x"
+	m.up(mySID)
 	m.mustRun("restart")
 	m.want(append(slices.Clone(ended), "/Run "+mine)...)
 }
 
 func TestServiceOnWindowsStopReportsAFailedEnd(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.running[mySID], m.refuse["/End "+mine] = "x", true, true
+	m.tasks[mine], m.refuse["/End "+mine] = "x", true
+	m.up(mySID)
 	_, err := m.run("restart")
 	if err == nil || !strings.Contains(err.Error(), "schtasks /End") {
 		t.Errorf("err = %v", err)
@@ -344,7 +395,8 @@ func TestServiceOnWindowsElevatedActsOnTheCallersTaskFirst(t *testing.T) {
 
 func TestServiceOnWindowsElevatedActsOnTheOnlyTaskInTheFolder(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.elevated, m.tasks[other], m.running[otherSID] = true, "x", true
+	m.elevated, m.tasks[other] = true, "x"
+	m.up(otherSID)
 	m.mustRun("stop")
 	m.want("/End "+other, "wait admiralw 15s", "wait server 15s")
 }
@@ -366,7 +418,8 @@ func TestServiceOnWindowsElevatedRefusesWhenItCannotTellWhoseServiceItIs(t *test
 
 func TestServiceOnWindowsUninstallStopsThenDeletesOnlyTheUsersTask(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.tasks[mine], m.tasks[other], m.running[mySID] = "x", "x", true
+	m.tasks[mine], m.tasks[other] = "x", "x"
+	m.up(mySID)
 	out := m.mustRun("uninstall")
 	m.want(append(slices.Clone(ended), "/Delete "+mine)...)
 	if _, kept := m.tasks[other]; !kept || !strings.Contains(out, "no longer start at logon") {
@@ -385,7 +438,7 @@ func TestServiceOnWindowsStatus(t *testing.T) {
 	if out := m.mustRun("status"); !strings.Contains(out, "Service: installed, not running") {
 		t.Errorf("output = %q", out)
 	}
-	m.running[mySID] = true
+	m.up(mySID)
 	if out := m.mustRun("status"); !strings.Contains(out, "Service: installed, running") {
 		t.Errorf("output = %q", out)
 	}

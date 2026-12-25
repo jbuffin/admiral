@@ -108,7 +108,7 @@ func TestSupervisedServerExitsCleanlyWhenItsStdinCloses(t *testing.T) {
 		exe = copyOf(t, exe)
 	}
 	dir := t.TempDir()
-	cmd := exec.Command(exe, "--listen", "127.0.0.1:0")
+	cmd := exec.Command(exe, winservice.SupervisedFlag, "--listen", "127.0.0.1:0")
 	// Keeps the server's own lookups off real tools; on Windows, what it starts still gets the user's PATH.
 	cmd.Env = []string{
 		plainMain + "=1", winservice.SupervisedEnv + "=1",

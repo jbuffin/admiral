@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 	"github.com/jbuffin/admiral/internal/usageapi"
 	"github.com/jbuffin/admiral/internal/uselive"
+	"github.com/jbuffin/admiral/internal/winservice"
 	"github.com/jbuffin/admiral/web"
 )
 
@@ -354,6 +356,8 @@ func listenHelp(goos string) string {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("admiral", flag.ContinueOnError)
 	listen := fs.String("listen", "", listenHelp(runtime.GOOS))
+	// admiralw's mark for finding this process again, which is not an option to list.
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == winservice.SupervisedFlag })
 	if err := fs.Parse(args); err != nil {
 		return err
 	}

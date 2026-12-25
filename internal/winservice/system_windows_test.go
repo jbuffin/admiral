@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 }
 
 func fakeSupervisor() int {
-	cmd := exec.Command(filepath.Join(filepath.Dir(os.Args[0]), "admiral.exe"))
+	cmd := exec.Command(filepath.Join(filepath.Dir(os.Args[0]), "admiral.exe"), SupervisedFlag)
 	cmd.Env = childenv.Base()
 	if err := cmd.Start(); err != nil {
 		return 1
@@ -107,6 +107,17 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 		_, _ = server.Wait()
 	})
 
+	// An admiral.exe nobody supervises, as one run in a terminal is.
+	unmarked := exec.Command(filepath.Join(dir, "admiral.exe"))
+	unmarked.Env = childenv.Base()
+	if err := unmarked.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = unmarked.Process.Kill()
+		_, _ = unmarked.Process.Wait()
+	})
+
 	sid, err := CurrentSID()
 	if err != nil {
 		t.Fatal(err)
@@ -130,8 +141,8 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 	if !supervisor.Wait(time.Minute) {
 		t.Fatal("the supervisor did not end")
 	}
-	// The server is still found by the parent it has lost.
-	servers, err := System{}.Servers(supervisor)
+	// The server is still found once its supervisor has gone.
+	servers, err := System{}.Servers(sid)
 	if err != nil {
 		t.Fatal(err)
 	}

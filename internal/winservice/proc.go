@@ -11,8 +11,11 @@ type Proc interface {
 	Close()
 }
 
-// Processes finds a user's supervisors and the servers they started.
+// SupervisedFlag marks a supervised server on its command line, where it can be found once its supervisor has gone.
+const SupervisedFlag = "--supervised"
+
+// Processes finds a user's supervisors and supervised servers.
 type Processes interface {
 	Supervisors(sid string) ([]Proc, error)
-	Servers(supervisor Proc) ([]Proc, error)
+	Servers(sid string) ([]Proc, error)
 }

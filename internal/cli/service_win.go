@@ -119,7 +119,7 @@ func windowsService(verb string, std IO) error {
 		return err
 	}
 	if verb != "start" {
-		if err := windowsStop(task, std); err != nil {
+		if _, err := windowsStop(task.sid, []winTask{task}, std); err != nil {
 			return err
 		}
 	}
@@ -133,11 +133,12 @@ func windowsService(verb string, std IO) error {
 	return nil
 }
 
-// windowsStop ends the task, which kills only admiralw, and waits for the server that leaves to drain.
-func windowsStop(task winTask, std IO) error {
-	supervisors, err := winProcesses.Supervisors(task.sid)
+// windowsStop ends sid's tasks, which kills only admiralw, and waits for the server that leaves to drain. It also
+// ends what is running with no task or no admiralw. running says whether an admiralw was.
+func windowsStop(sid string, tasks []winTask, std IO) (running bool, err error) {
+	supervisors, err := winProcesses.Supervisors(sid)
 	if err != nil {
-		return fmt.Errorf("find admiralw: %w", err)
+		return false, fmt.Errorf("find admiralw: %w", err)
 	}
 	var servers []winservice.Proc
 	defer func() {
@@ -145,49 +146,47 @@ func windowsStop(task winTask, std IO) error {
 			p.Close()
 		}
 	}()
-	collect := func(supervisor winservice.Proc) error {
-		found, err := winProcesses.Servers(supervisor)
+	running = len(supervisors) > 0
+	for _, t := range tasks {
+		if err := schtasks("/End", "/TN", t.name); err != nil {
+			return running, err
+		}
+	}
+	// One started by hand, or left by a deleted task, outlives this.
+	for _, s := range supervisors {
+		terminated, err := waitOrKill(s)
 		if err != nil {
-			return fmt.Errorf("find Admiral's server: %w", err)
+			return running, fmt.Errorf("could not terminate admiralw (process %d): %w", s.PID(), err)
 		}
-		for _, p := range found {
-			if slices.ContainsFunc(servers, func(s winservice.Proc) bool { return s.PID() == p.PID() }) {
-				p.Close()
-			} else {
-				servers = append(servers, p)
-			}
-		}
-		return nil
-	}
-	// Opened before the task ends, while their parent still names them.
-	for _, s := range supervisors {
-		if err := collect(s); err != nil {
-			return err
+		if terminated {
+			fmt.Fprintf(std.Out, "admiralw didn't stop within %s, so it was terminated.\n", stopWait)
 		}
 	}
-	if err := schtasks("/End", "/TN", task.name); err != nil {
-		return err
-	}
-	for _, s := range supervisors {
-		if !s.Wait(stopWait) {
-			return fmt.Errorf("admiralw (process %d) is still running after its task was ended", s.PID())
-		}
-		// It may have restarted the server since the first look.
-		if err := collect(s); err != nil {
-			return err
-		}
+	// Looked for once no admiralw is left to start another.
+	if servers, err = winProcesses.Servers(sid); err != nil {
+		return running, fmt.Errorf("find Admiral's server: %w", err)
 	}
 	for _, s := range servers {
-		if s.Wait(stopWait) {
-			continue
+		terminated, err := waitOrKill(s)
+		if err != nil {
+			return running, fmt.Errorf("could not terminate Admiral's server (process %d): %w", s.PID(), err)
 		}
-		err := s.Kill()
-		if !s.Wait(stopWait) {
-			return fmt.Errorf("could not terminate Admiral's server (process %d): %v", s.PID(), err)
+		if terminated {
+			fmt.Fprintf(std.Out, "Admiral's server didn't stop within %s, so it was terminated.\n", stopWait)
 		}
-		fmt.Fprintf(std.Out, "Admiral's server didn't stop within %s, so it was terminated.\n", stopWait)
 	}
-	return nil
+	return running, nil
+}
+
+func waitOrKill(p winservice.Proc) (terminated bool, err error) {
+	if p.Wait(stopWait) {
+		return false, nil
+	}
+	killErr := p.Kill()
+	if !p.Wait(stopWait) {
+		return false, errors.Join(errors.New("it is still running"), killErr)
+	}
+	return true, nil
 }
 
 // admiralwBeside is the supervisor installed with the running admiral.exe.
@@ -244,10 +243,8 @@ func windowsInstall(std IO) error {
 		return err
 	}
 	// A running task keeps the old admiralw until it is ended.
-	for _, t := range old {
-		if err := windowsStop(t, std); err != nil {
-			return err
-		}
+	if _, err := windowsStop(sid, old, std); err != nil {
+		return err
 	}
 	name := winservice.Name(sid)
 	if err := schtasks("/Create", "/TN", name, "/XML", file, "/F"); err != nil {
@@ -281,10 +278,10 @@ func windowsUninstall(std IO) error {
 	if err != nil {
 		return err
 	}
+	if _, err := windowsStop(sid, tasks, std); err != nil {
+		return err
+	}
 	for _, t := range tasks {
-		if err := windowsStop(t, std); err != nil {
-			return err
-		}
 		if err := schtasks("/Delete", "/TN", t.name, "/F"); err != nil {
 			return err
 		}

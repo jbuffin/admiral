@@ -26,7 +26,7 @@ func TestMain(m *testing.M) {
 }
 
 func fakeServer() int {
-	fmt.Printf("home=%s marked=%s %s\n", os.Getenv("ADMIRAL_HOME"), os.Getenv(winservice.SupervisedEnv), console())
+	fmt.Printf("home=%s marked=%s args=%s %s\n", os.Getenv("ADMIRAL_HOME"), os.Getenv(winservice.SupervisedEnv), strings.Join(os.Args[1:], " "), console())
 	runs := os.Getenv(runsFile)
 	if runs == "" {
 		// Echoing shows the write end is held: a closed or absent stdin would end at once.
@@ -119,7 +119,7 @@ func TestTheServerIsMarkedItsStdinHeldAndItsOutputKept(t *testing.T) {
 		}
 		return lines.Text()
 	}
-	if got := next(); !strings.Contains(got, "marked=1") || !strings.HasSuffix(got, "console=none") {
+	if got := next(); !strings.Contains(got, "marked=1 args=--supervised ") || !strings.HasSuffix(got, "console=none") {
 		t.Errorf("server started with %q", got)
 	}
 	if _, err := io.WriteString(stdin, "ping\n"); err != nil {

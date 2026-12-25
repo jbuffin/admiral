@@ -26,7 +26,7 @@ type host struct {
 // startServer starts server marked as supervised. It drains when stdin closes, so stdin is held while it should run,
 // and Windows closes it for us if admiralw is killed. No job object: that would kill the server with admiralw.
 func startServer(server string, output *os.File) (wait func() int, stdin io.WriteCloser, err error) {
-	cmd := exec.Command(server)
+	cmd := exec.Command(server, winservice.SupervisedFlag)
 	cmd.Env = append(childenv.Base(), winservice.SupervisedEnv+"=1")
 	// The file itself, so the server writes to it with nothing of admiralw's in between.
 	cmd.Stdout, cmd.Stderr = output, output
