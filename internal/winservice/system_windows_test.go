@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
+
 	"github.com/jbuffin/admiral/internal/childenv"
 )
 
@@ -163,6 +165,9 @@ func TestTheProcessTableFindsASupervisorAndItsServerAndEndsThem(t *testing.T) {
 
 // A task of its own name, never the user's: this is whether a standard user may register what XML writes.
 func TestTaskSchedulerAcceptsTheTaskForAStandardUser(t *testing.T) {
+	if os.Getenv("ADMIRAL_TEST_REGISTERS_TASK") != "1" {
+		t.Skip("registers a real scheduled task; ADMIRAL_TEST_REGISTERS_TASK=1 opts in")
+	}
 	sid, err := CurrentSID()
 	if err != nil {
 		t.Fatal(err)
@@ -190,8 +195,14 @@ func TestTaskSchedulerAcceptsTheTaskForAStandardUser(t *testing.T) {
 	if code, out := schtasks("/Create", "/TN", name, "/XML", file, "/F"); code != 0 {
 		t.Fatalf("create: exit %d: %s", code, out)
 	}
-	if code, out := schtasks("/Query", "/TN", name); code != 0 {
-		t.Errorf("query: exit %d: %s", code, out)
+	code, out := schtasks("/Query", "/TN", name, "/XML")
+	if code != 0 {
+		t.Fatalf("read back: exit %d: %s", code, out)
+	}
+	registered(t, out, task)
+	// How a scheduler that can't answer is told from a task that isn't there.
+	if code, out := schtasks("/Query", "/FO", "CSV", "/NH"); code != 0 {
+		t.Errorf("query all: exit %d: %s", code, out)
 	}
 	// A runner has nobody logged on, so whether the program runs is not asserted.
 	for _, verb := range []string{"/Run", "/End"} {
@@ -203,5 +214,40 @@ func TestTaskSchedulerAcceptsTheTaskForAStandardUser(t *testing.T) {
 	}
 	if code, _ := schtasks("/Query", "/TN", name); code == 0 {
 		t.Error("still there after delete")
+	}
+}
+
+// registered checks what Task Scheduler kept of task.
+func registered(t *testing.T, readBack string, task Task) {
+	t.Helper()
+	d, err := ReadDefinition(readBack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.RunsOnlyAs(task.SID) || d.Principals[0].LogonType != "InteractiveToken" {
+		t.Errorf("principals = %+v", d.Principals)
+	}
+	if len(d.Logon) != 1 {
+		t.Fatalf("logon triggers = %+v", d.Logon)
+	}
+	// Printed as MACHINE\user, though registered as a SID.
+	user := d.Logon[0].UserID
+	if !strings.HasPrefix(user, "S-1-") {
+		sid, _, _, err := windows.LookupSID("", user)
+		if err != nil {
+			t.Fatal(err)
+		}
+		user = sid.String()
+	}
+	if user != task.SID {
+		t.Errorf("logon trigger for %q, want the user", d.Logon[0].UserID)
+	}
+	want := Settings{Instances: "IgnoreNew", NotOnBatteries: "false", StopOnBatteries: "false", TimeLimit: "PT0S",
+		Priority: "4", RestartInterval: "PT1M", RestartCountLimit: "3"}
+	if d.Settings != want {
+		t.Errorf("settings = %+v, want %+v", d.Settings, want)
+	}
+	if d.Command != task.Program || d.Home() != task.Home {
+		t.Errorf("runs %q %q, want %q with home %q", d.Command, d.Arguments, task.Program, task.Home)
 	}
 }

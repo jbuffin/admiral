@@ -19,6 +19,8 @@ $env:GOPATH = "$env:USERPROFILE\go"
 
 # This account is thrown away with the runner, so a test may change its Path.
 $env:ADMIRAL_TEST_WRITES_USER_PATH = '1'
+# And register a scheduled task.
+$env:ADMIRAL_TEST_REGISTERS_TASK = '1'
 
 # The checkout belongs to the admin, which git otherwise refuses.
 git config --global --add safe.directory '*'

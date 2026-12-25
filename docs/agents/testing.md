@@ -93,6 +93,7 @@ A test skips on Windows only through a reason that says what is missing. `intern
 - `childenvtest.Fresh(t)` and `Check` (`internal/childenv/childenvtest`) to prove a child starts from `childenv.Base()`, and `Scrubs` to prove a scrub ignores case on Windows alone.
 - `childenvtest.SplitPath(t)` gives the base environment and the process each a `PATH` of one empty folder and an empty `ProgramFiles`, to see which a lookup reads, and `childenvtest.Program(t, dir, name)` puts an empty executable there.
 - `ADMIRAL_TEST_WRITES_USER_PATH=1` opts in to the test that writes the user's `Path` in the registry. `scripts/windows-tests-as-user.ps1` sets it for the runner's throwaway account; leave it unset on a real one.
+- `ADMIRAL_TEST_REGISTERS_TASK=1` opts in to the test that registers, runs and deletes a real scheduled task under a test name. The same script sets it.
 - `Program()` for a program that exists everywhere, and `Abs(path)` for a made-up absolute path, which Windows takes only with a drive.
 
 Git on the runner converts line endings, so `.gitattributes` turns that off for the checkout. A ConPTY opened in a runner has no console window, so what the job proves about terminals does not stand in for a person's Windows Terminal.

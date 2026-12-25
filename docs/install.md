@@ -74,7 +74,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is in progress: releases don't carry Windows zips yet, ships don't run yet, and there is no Windows service. In a PowerShell that is not elevated:
+Windows support is in progress: releases don't carry Windows zips yet, ships don't run yet, and `admiral service` needs a source build until the zips carry `admiralw.exe`. In a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
