@@ -110,6 +110,20 @@ func TestPackagingWindowsReleaseZips(t *testing.T) {
 	}
 }
 
+// make runs a recipe line that names $(MAKE) even under -n, and the release loop is one line.
+func TestPackagingWindowsReleaseDryRunBuildsNothing(t *testing.T) {
+	tmp := t.TempDir()
+	dist := filepath.Join(tmp, "dist")
+	cmd := exec.CommandContext(testCtx(t), "make", "-n", "release", "GOOS=windows", "VERSION="+releaseVer, "DIST="+dist, "BIN="+filepath.Join(tmp, "bin", "admiral"))
+	cmd.Dir = repoRoot
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make -n release: %v\n%s", err, tail(string(out), 1500))
+	}
+	if made, _ := os.ReadDir(tmp); len(made) != 0 {
+		t.Errorf("make -n release wrote %v", made)
+	}
+}
+
 func TestPackagingWindowsReleaseForOneArchitecture(t *testing.T) {
 	bin := t.TempDir()
 	// BIN_TARGET stands in for an arm64 Windows machine, whose source build keeps both programs.
