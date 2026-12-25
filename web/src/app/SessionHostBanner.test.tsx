@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { SessionHost } from './api';
 import { SessionHostBanner } from './SessionHostBanner';
@@ -94,4 +94,23 @@ test('confirming posts the restart with the page token, holds the button, and a 
   // The banner goes when the server says so, not on the click.
   expect(screen.getByRole('status')).toBeTruthy();
   meta.remove();
+});
+
+test('an open confirmation and an old failure are gone once the host was no longer outdated', async () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'End it in Task Manager.' }), { status: 500 })));
+  const hostIs = (host: SessionHost) => act(() => void (sessionHost.value = host));
+  sessionHost.value = outdated(1);
+  render(<SessionHostBanner />);
+  open();
+  confirm();
+  await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
+  expect(screen.getByRole('alert')).toBeTruthy();
+  open();
+
+  await hostIs({ state: 'ok', ships: 0 });
+  await hostIs(outdated(1));
+
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
 });

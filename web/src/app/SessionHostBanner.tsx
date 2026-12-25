@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { restartSessionHost } from './api';
+import { restartSessionHost, type SessionHost } from './api';
 import { Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { sessionHost } from './shipsLink';
@@ -13,10 +13,14 @@ const ending = (n: number) =>
 
 export function SessionHostBanner() {
   const host = sessionHost.value;
+  // Mounted only while outdated, so that nothing asked or refused outlasts that host.
+  return host?.state === 'outdated' ? <Outdated host={host} /> : null;
+}
+
+function Outdated({ host }: { host: SessionHost }) {
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState('');
   useCancelFocus(asking);
-  if (host?.state !== 'outdated') return null;
 
   const restart = async () => {
     setAsking(false);
