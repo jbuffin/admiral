@@ -3,6 +3,8 @@
 The Go packages and what each owns, and the top-level directories. Read it to find the package for a change.
 
 - `cmd/admiral/`, `internal/`: the Go server and CLI.
+- `cmd/admiralw/`: what the Windows logon task runs. It starts `admiral.exe` beside it with no console window and keeps it running. `make admiralw` is the one place it is built, as a GUI-subsystem program.
+  - `internal/winservice` is the Windows service: the task's XML and name, `Supervisor` (restart and backoff), and the process table `admiral service` reads (`System`, Windows only). The service commands are in `internal/cli/service_win.go`, which builds and is tested everywhere against fake `schtasks` and processes. A server with `SupervisedEnv` set drains when its stdin ends (`cmd/admiral/supervised.go`).
   - `internal/auth` is access control (per-device tokens in `$ADMIRAL_HOME/devices.json`, pairing codes, the device API; see [devices](devices.md)).
   - `internal/server` is HTTP and WebSocket.
   - `internal/childenv` is the environment every program Admiral starts begins from. `Base()` is the process's own, except in `serve` on Windows, where `childenv.Serve()` makes it a fresh Windows environment block per child (the last good one when Windows gives none) with `ADMIRAL_HOME` and `ADMIRAL_PORT` on top. Every `exec.Cmd` the Windows server can start sets `Env` from it, except the neutral git runs (`internal/neutralgit`) and the stack merge (`internal/stackmerge`), which build a minimal environment of their own; `guard_test.go` refuses a command with no `Env`, `Env = nil`, an `exec.Cmd{}` literal and `os.StartProcess` outside its listed exemptions. Every variable is matched by name through its `SameName`, `Listed`, `Get`, `Has`, `Delete` and `Set`, which ignore case on Windows.
