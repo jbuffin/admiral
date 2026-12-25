@@ -38,13 +38,8 @@ func (h *recordingHost) StartSession(_ context.Context, spec sessionhost.Session
 // launchCodexShip launches a Codex ship from a new home and returns the start the session host was asked for.
 func launchCodexShip(t *testing.T) (home string, spec sessionhost.SessionSpec) {
 	t.Helper()
-	// Short: a fleet's socket path under t.TempDir is longer than the launcher allows.
-	dir, err := os.MkdirTemp("", "cx")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	work, home := t.TempDir(), filepath.Join(dir, "a home")
+	dir, work := t.TempDir(), t.TempDir()
+	home = filepath.Join(dir, "a home")
 	linkTestAdmiral(t, dir, home)
 	t.Setenv("ADMIRAL_HOME", home)
 	codex := filepath.Join(dir, "codex.exe")
@@ -53,10 +48,10 @@ func launchCodexShip(t *testing.T) (home string, spec sessionhost.SessionSpec) {
 	}
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
 		Harnesses: []config.Harness{{Name: "codex", Executable: codex, Found: true,
-			Env: map[string]string{"CODEX_HOME": t.TempDir(), hookMain: "1"}}}}}}
+			Env: map[string]string{"CODEX_HOME": t.TempDir(), plainMain: "1"}}}}}}
 	host := &recordingHost{}
-	// The host stands in for tmux, which is only named; its empty folder lands on PATH.
-	l := &launcher.Launcher{Tmux: filepath.Join(t.TempDir(), "tmux.exe"), Socket: filepath.Join(home, "tmux.sock"),
+	// Pipe, as the Windows server launches: there is no tmux.
+	l := &launcher.Launcher{Pipe: true, Socket: filepath.Join(home, "tmux.sock"),
 		Home: home, Fleets: host, Ops: host, Config: func() *config.Config { return cfg }}
 	if _, err := l.Launch(launcher.Request{Fleet: "work", Harness: "codex", Dir: work, Skill: launcher.Skill{Kind: "none"}}); err != nil {
 		t.Fatalf("Launch: %v", err)

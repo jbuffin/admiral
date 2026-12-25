@@ -12,7 +12,7 @@ import (
 // noSessionHost is a pane's locator for a pipe nobody serves.
 var noSessionHost = sessionhost.PipeLocator(`\\.\pipe\admiral-00000000000000ee`)
 
-// linkTestAdmiral puts this test binary at home's bin\admiral.exe; with hookMain=1 it runs as admiral.
+// linkTestAdmiral puts this test binary at home's bin\admiral.exe; with plainMain=1 it runs as admiral.
 func linkTestAdmiral(t *testing.T, dir, home string) {
 	t.Helper()
 	self, err := os.Executable()
