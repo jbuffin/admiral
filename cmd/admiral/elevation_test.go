@@ -3,9 +3,11 @@ package main
 
 import (
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -25,6 +27,15 @@ func TestMain(m *testing.M) {
 	if os.Getenv(plainMain) == "1" {
 		isElevated = func() bool { return false }
 		main()
+		os.Exit(0)
+	}
+	// On Windows the session host and the harness in its pane are this binary again.
+	if runtime.GOOS == "windows" && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
+		if os.Args[1] == "host" {
+			main()
+		} else {
+			_, _ = io.Copy(io.Discard, os.Stdin)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
