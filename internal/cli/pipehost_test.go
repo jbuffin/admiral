@@ -39,6 +39,8 @@ type pipeRig struct {
 func newPipeRig(t *testing.T) *pipeRig {
 	t.Helper()
 	r := &pipeRig{host: conptyhost.NewPlain("v")}
+	// Made before the cleanups, so it is removed after the pane's program ends: Windows keeps a live program's folder.
+	dir := t.TempDir()
 	t.Cleanup(r.conns.Wait)
 	t.Cleanup(r.host.Close)
 	client, err := sessionhost.NewPipeHost(func(context.Context) (net.Conn, error) { return r.connect(t), nil }, "v")
@@ -50,7 +52,7 @@ func newPipeRig(t *testing.T) *pipeRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.pane, err = client.StartSession(t.Context(), sessionhost.SessionSpec{Name: "alpha", Dir: t.TempDir(), Argv: []string{exe},
+	r.pane, err = client.StartSession(t.Context(), sessionhost.SessionSpec{Name: "alpha", Dir: dir, Argv: []string{exe},
 		Options: [][2]string{{"name", "alpha"}, {"fleet", "harbor"}, {"harness", "claude"}},
 		Env:     map[string]string{paneStandIn: "1", "PATH": os.Getenv("PATH")}})
 	if err != nil {
