@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"text/tabwriter"
@@ -122,19 +123,29 @@ func fleetCheck(args []string, std IO) error {
 		}
 		fleets = []config.Fleet{f}
 	}
-	missing := 0
+	missing, unusable := 0, 0
 	for _, f := range fleets {
 		for _, h := range f.Harnesses {
 			if p, ok := h.Resolve(); ok {
 				fmt.Fprintf(std.Out, "%s %s ok %s\n", f.Key, h.Name, p)
+			} else if why := config.Refused(runtime.GOOS, h.Name, h.ResolveError()); why != "" {
+				unusable++
+				fmt.Fprintf(std.Out, "%s %s unusable %s: %s\n", f.Key, h.Name, h.Executable, why)
 			} else {
 				missing++
-				fmt.Fprintf(std.Out, "%s %s missing %s%s\n", f.Key, h.Name, h.Executable, h.Refusal())
+				fmt.Fprintf(std.Out, "%s %s missing %s\n", f.Key, h.Name, h.Executable)
 			}
 		}
 	}
+	var failed []string
 	if missing > 0 {
-		return fmt.Errorf("%d executable(s) not found", missing)
+		failed = append(failed, fmt.Sprintf("%d executable(s) not found", missing))
+	}
+	if unusable > 0 {
+		failed = append(failed, fmt.Sprintf("%d executable(s) unusable", unusable))
+	}
+	if len(failed) > 0 {
+		return errors.New(strings.Join(failed, ", "))
 	}
 	return nil
 }

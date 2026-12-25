@@ -168,7 +168,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return fmt.Errorf("%s executable %s not found for fleet %s%s", req.Harness, dock.Executable, fleet.Name, dock.Refusal())
+		return errors.New(dock.NotStarted(fmt.Sprintf("%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)))
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {

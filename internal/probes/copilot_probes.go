@@ -74,13 +74,13 @@ func runCopilot(ctx context.Context, t Target, chat bool, prompt func(runDir str
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return Outcome{Detail: "copilot was not found"}
+		return Outcome{Detail: h.NotStarted("copilot was not found")}
 	}
 	tmp, err := os.MkdirTemp("", "admiral-copilot-probe-")
 	if err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
-	defer os.RemoveAll(tmp)
+	defer func() { removeProbeDir(tmp, filepath.Join(tmp, "admiral")) }()
 	if tmp, err = filepath.EvalSymlinks(tmp); err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
