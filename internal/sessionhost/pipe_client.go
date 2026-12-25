@@ -59,10 +59,10 @@ func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeCli
 	c := &pipeClient{
 		conn:        conn,
 		hostVersion: hostVersion,
-		frames:  make(chan outgoing),
-		cancel:  make(chan struct{}, 1),
-		done:    make(chan struct{}),
-		pending: map[uint64]chan map[string]json.RawMessage{},
+		frames:      make(chan outgoing),
+		cancel:      make(chan struct{}, 1),
+		done:        make(chan struct{}),
+		pending:     map[uint64]chan map[string]json.RawMessage{},
 	}
 	go c.write()
 	go c.read()
