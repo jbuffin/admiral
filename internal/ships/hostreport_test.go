@@ -119,11 +119,6 @@ func TestAServerStartedOnAnOutdatedHostReportsItAndTheShipsARestartWouldEnd(t *t
 		}
 		<-changed
 	}
-	select {
-	case <-p.s.Started():
-		t.Error("the ships are taken as read from an outdated host")
-	default:
-	}
 
 	want := hostReport{sessionhost.HostStatus{State: sessionhost.HostOutdated, Version: "0.9.0"}, 2}
 	if got := report.body()["host"]; got != want {

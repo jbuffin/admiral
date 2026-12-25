@@ -1008,6 +1008,9 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
+		if lerr := OutdatedRefusal(err); lerr != nil {
+			return "", lerr
+		}
 		what := "the fleet's tmux server"
 		if l.Pipe {
 			what = "the session host"

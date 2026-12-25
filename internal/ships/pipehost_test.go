@@ -3,7 +3,10 @@ package ships
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,6 +226,30 @@ func TestOnlyAHostThatSaysItHasNoSessionMakesAShipLost(t *testing.T) {
 	}
 }
 
+func TestAShipUnderwayAtARebootIsListedLostAndResumes(t *testing.T) {
+	p := newPipeShips(t)
+	p.record(t, "alpha", firstConversation, time.Time{})
+	p.s.amendLaunch("alpha", func(r *moor.LaunchRecord) { r.Status = StatusUnderway })
+	mux := http.NewServeMux()
+	p.s.Routes(mux)
+	p.run(t)
+
+	list := httptest.NewRecorder()
+	mux.ServeHTTP(list, httptest.NewRequest("GET", "/api/ships", nil))
+	var got struct{ Ships []Ship }
+	if err := json.Unmarshal(list.Body.Bytes(), &got); err != nil {
+		t.Fatalf("GET /api/ships = %s: %v", list.Body, err)
+	}
+	if ships := got.Ships; len(ships) != 1 || ships[0].Session != "alpha" || ships[0].Status != "lost" || ships[0].Recover != "resume" {
+		t.Fatalf("ships = %+v, want alpha lost, offering Resume", ships)
+	}
+	resumed := httptest.NewRecorder()
+	mux.ServeHTTP(resumed, httptest.NewRequest("POST", "/api/ships/alpha/resume", nil))
+	if resumed.Code != http.StatusCreated || p.pipe.Starts() != 1 {
+		t.Errorf("resume = %d %s with %d hosts started, want it back on a new host", resumed.Code, resumed.Body, p.pipe.Starts())
+	}
+}
+
 // gated holds a session's start until the test lets it go.
 type heldStart struct {
 	sessionhost.Ops
@@ -233,6 +260,19 @@ func (g heldStart) StartSession(ctx context.Context, spec sessionhost.SessionSpe
 	g.at <- struct{}{}
 	<-g.release
 	return g.Ops.StartSession(ctx, spec)
+}
+
+// startedThenHeld makes the session and holds the start before the server hears of it.
+type startedThenHeld struct {
+	sessionhost.Ops
+	at, release chan struct{}
+}
+
+func (g startedThenHeld) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
+	pane, err := g.Ops.StartSession(ctx, spec)
+	g.at <- struct{}{}
+	<-g.release
+	return pane, err
 }
 
 func TestAHostLostDuringAResumeDoesNotLoseThatShipAgain(t *testing.T) {
@@ -262,9 +302,27 @@ func TestAHostLostDuringAResumeDoesNotLoseThatShipAgain(t *testing.T) {
 	}
 }
 
+// endedLines is how many `ended` lines the log holds, of any ship.
+func endedLines(t *testing.T, home string) (n int) {
+	t.Helper()
+	outcomeLines(t, home, "", "ended") // flushes the log
+	files, err := filepath.Glob(filepath.Join(home, "outcomes", "*.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range files {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n += strings.Count(string(b), `"event":"ended"`)
+	}
+	return n
+}
+
 func TestAHostLostDuringALaunchDoesNotLoseThatShipEarly(t *testing.T) {
 	p := newPipeShips(t)
-	gate := heldStart{p.host, make(chan struct{}), make(chan struct{})}
+	gate := startedThenHeld{p.host, make(chan struct{}), make(chan struct{})}
 	p.s.Launcher.Ops = gate
 	p.run(t)
 	done := make(chan *launcher.Error, 1)
@@ -273,16 +331,22 @@ func TestAHostLostDuringALaunchDoesNotLoseThatShipEarly(t *testing.T) {
 		done <- lerr
 	}()
 	<-gate.at
-	p.pass()
-	p.exit(t)
-	p.pass()
-	gate.release <- struct{}{}
-	if lerr := <-done; lerr == nil {
-		t.Fatal("Launch succeeded with its host gone")
+	// The session is live and has no record yet: a pass must not make one from it.
+	if err := p.host.Sync(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 	p.pass()
-	if records := p.s.launchRecords(); len(records) != 0 || len(outcomeLines(t, p.s.Launcher.Home, "", "ended")) != 0 {
-		t.Errorf("records after the failed launch = %+v, want no ship at all, lost or ended", records)
+	if records := p.s.launchRecords(); len(records) != 0 {
+		t.Errorf("records during the launch = %+v, want none until it ends", records)
+	}
+	p.exit(t)
+	p.pass()
+	if records, n := p.s.launchRecords(), endedLines(t, p.s.Launcher.Home); len(records) != 0 || n != 0 {
+		t.Errorf("with its host gone mid-launch: records %+v and %d ended lines, want neither", records, n)
+	}
+	gate.release <- struct{}{}
+	if lerr := <-done; lerr != nil {
+		t.Fatalf("Launch of a session the host made: %v", lerr)
 	}
 }
 
