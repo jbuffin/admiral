@@ -90,7 +90,26 @@ func open(pid uint32) (p process, ok bool, err error) {
 	return process{pid, h}, true, nil
 }
 
-// owner is the user a process runs as; another user's process answers no one but an administrator.
+// enableDebug lets an administrator open another user's processes: an elevated token holds the right switched off.
+func enableDebug() error {
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		return err
+	}
+	defer token.Close()
+	name, err := windows.UTF16PtrFromString("SeDebugPrivilege")
+	if err != nil {
+		return err
+	}
+	state := windows.Tokenprivileges{PrivilegeCount: 1}
+	state.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+	if err := windows.LookupPrivilegeValue(nil, name, &state.Privileges[0].Luid); err != nil {
+		return err
+	}
+	return windows.AdjustTokenPrivileges(token, false, &state, 0, nil, nil)
+}
+
+// owner is the user a process runs as.
 func owner(pid uint32) (string, error) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
@@ -118,6 +137,11 @@ func (System) Supervisors(sid string) ([]Proc, error) {
 	self, err := CurrentSID()
 	if err != nil {
 		return nil, err
+	}
+	if sid != self && Elevated() {
+		if err := enableDebug(); err != nil {
+			return nil, fmt.Errorf("get the right to stop another user's Admiral: %w", err)
+		}
 	}
 	var found []Proc
 	for pid := range all {

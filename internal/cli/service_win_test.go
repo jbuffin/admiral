@@ -30,6 +30,8 @@ type windowsMachine struct {
 	refuse   map[string]bool   // a schtasks call, as "/Create name", that exits 1
 	running  map[string]bool   // SIDs whose task has a supervisor and a server
 	stubborn bool              // the server outlives the wait
+	respawns bool              // the supervisor starts another server just before it ends
+	ended    bool              // whether a supervisor has been waited for
 	elevated bool
 	program  string // the running admiral.exe
 	home     string
@@ -134,6 +136,7 @@ func (p fakeProc) Wait(d time.Duration) bool {
 		return false
 	}
 	p.m.running[p.sid] = false
+	p.m.ended = p.m.ended || p.name == "admiralw"
 	return true
 }
 
@@ -145,7 +148,11 @@ func (m *windowsMachine) Supervisors(sid string) ([]winservice.Proc, error) {
 }
 
 func (m *windowsMachine) Servers(s winservice.Proc) ([]winservice.Proc, error) {
-	return []winservice.Proc{fakeProc{m, 11, "server", s.(fakeProc).sid}}, nil
+	servers := []winservice.Proc{fakeProc{m, 11, "server", s.(fakeProc).sid}}
+	if m.respawns && m.ended {
+		servers = append(servers, fakeProc{m, 12, "new server", s.(fakeProc).sid})
+	}
+	return servers, nil
 }
 
 func (m *windowsMachine) run(verb string) (string, error) {
@@ -280,6 +287,13 @@ func TestServiceOnWindowsStopWaitsForTheServerToDrain(t *testing.T) {
 	if strings.Contains(out, "terminated") {
 		t.Errorf("output = %q", out)
 	}
+}
+
+func TestServiceOnWindowsStopAlsoWaitsForAServerStartedWhileItWasStopping(t *testing.T) {
+	m := newWindowsMachine(t)
+	m.tasks[mine], m.running[mySID], m.respawns = "x", true, true
+	m.mustRun("stop")
+	m.want(append(slices.Clone(ended), "wait new server 15s")...)
 }
 
 func TestServiceOnWindowsStopTerminatesAServerThatDoesNotDrainAndSaysSo(t *testing.T) {
