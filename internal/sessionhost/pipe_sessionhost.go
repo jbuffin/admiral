@@ -20,6 +20,9 @@ const (
 	lastRedial  = 5 * time.Second
 )
 
+// retireWithin is how long calls wait for an old host to be retired; it outlasts the client's own bound on that.
+const retireWithin = 15 * time.Second
+
 // pipeNoAnswer is ErrNoAnswer in the pipe host's own words.
 type pipeNoAnswer struct{}
 
@@ -60,6 +63,9 @@ type pipeHost struct {
 	changed chan struct{}
 	// wake ends Run's wait before the next dial.
 	wake chan struct{}
+	// retire is what Run does before it reads, and retired is closed once that is over.
+	retire  func(context.Context)
+	retired chan struct{}
 }
 
 type pipeSubscriber struct{ lagged bool }
@@ -72,6 +78,21 @@ func StartsHost(start func(context.Context) (net.Conn, error)) PipeHostOption {
 	return func(h *pipeHost) { h.start = start }
 }
 
+// RetiresFirst is what Run does before it reads, such as ending an old host. EnsureFleet and AwaitRetired
+// wait for it, up to a bound.
+func RetiresFirst(retire func(context.Context)) PipeHostOption {
+	return func(h *pipeHost) { h.retire = retire }
+}
+
+// AwaitRetired returns once h is past its RetiresFirst, so that a caller's time bound starts after it. Any other
+// SessionHost is past it already.
+func AwaitRetired(ctx context.Context, h any) error {
+	if r, ok := h.(interface{ AwaitRetired(context.Context) error }); ok {
+		return r.AwaitRetired(ctx)
+	}
+	return nil
+}
+
 // NewPipeHost is the SessionHost over the session host pipe, reached through dial.
 func NewPipeHost(dial func(context.Context) (net.Conn, error), version string, opts ...PipeHostOption) (SessionHost, error) {
 	if dial == nil {
@@ -79,12 +100,15 @@ func NewPipeHost(dial func(context.Context) (net.Conn, error), version string, o
 	}
 	h := &pipeHost{dial: dial, version: version, dialing: make(chan struct{}, 1),
 		mirror: map[string]pipeproto.Session{}, listed: map[string]Session{},
-		ready: make(chan struct{}), changed: make(chan struct{}), wake: make(chan struct{}, 1), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
+		ready: make(chan struct{}), changed: make(chan struct{}), wake: make(chan struct{}, 1), retired: make(chan struct{}), subs: map[chan Event]*pipeSubscriber{}, after: time.After,
 		bound: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			return context.WithTimeout(parent, d)
 		}}
 	for _, o := range opts {
 		o(h)
+	}
+	if h.retire == nil {
+		close(h.retired)
 	}
 	return h, nil
 }
@@ -160,6 +184,9 @@ func errPipeHostEnded() error { return unavailable(errors.New("the pipe host has
 
 // Run keeps the sessions and the subscribers current until ctx ends, redialing a lost host.
 func (h *pipeHost) Run(ctx context.Context) {
+	if h.retire != nil {
+		h.retireFirst(ctx)
+	}
 	wait := time.Duration(0)
 	for ctx.Err() == nil {
 		c, err := h.connection(ctx, ctx)
@@ -184,6 +211,31 @@ func (h *pipeHost) Run(ctx context.Context) {
 	h.ended = true
 	if h.conn != nil {
 		h.conn.close()
+	}
+}
+
+// retireFirst opens the gate at the bound even if retire has not returned, so a stuck one holds no caller for good.
+func (h *pipeHost) retireFirst(ctx context.Context) {
+	defer close(h.retired)
+	bounded, cancel := h.bound(ctx, retireWithin)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.retire(bounded)
+	}()
+	select {
+	case <-done:
+	case <-bounded.Done():
+	}
+}
+
+func (h *pipeHost) AwaitRetired(ctx context.Context) error {
+	select {
+	case <-h.retired:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -471,6 +523,9 @@ func (h *pipeHost) await(ctx context.Context, is func() bool) error {
 
 // EnsureFleet starts a host if this one may and none is being watched, and returns once it has been read.
 func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error {
+	if err := h.AwaitRetired(ctx); err != nil {
+		return err
+	}
 	h.mu.Lock()
 	watched := h.watched != nil
 	h.mu.Unlock()

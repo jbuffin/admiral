@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -71,15 +72,14 @@ func (c noPipeClient) DialOrStart(context.Context) (net.Conn, error) { return ni
 func (c noPipeClient) Retire(context.Context) error                  { return nil }
 
 func pipeShipHost(client pipeClient, version string) (shipHost, error) {
-	sessions, err := sessionhost.NewPipeHost(client.Dial, version, sessionhost.StartsHost(client.DialOrStart))
+	retire := func(ctx context.Context) {
+		if err := client.Retire(ctx); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
+			fmt.Fprintln(os.Stderr, "admiral: the session host of another build was not replaced:", err)
+		}
+	}
+	sessions, err := sessionhost.NewPipeHost(client.Dial, version, sessionhost.StartsHost(client.DialOrStart), sessionhost.RetiresFirst(retire))
 	if err != nil {
 		return shipHost{}, err
 	}
-	run := func(ctx context.Context) {
-		if err := client.Retire(ctx); err != nil && ctx.Err() == nil {
-			fmt.Fprintln(os.Stderr, "admiral: the session host of another build was not replaced:", err)
-		}
-		sessions.Run(ctx)
-	}
-	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, run: run}, nil
+	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, run: sessions.Run}, nil
 }

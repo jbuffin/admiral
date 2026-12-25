@@ -372,3 +372,20 @@ func TestEndingAHarnessIsGivenItsGraceBeforeTheHostCountsAsSilent(t *testing.T) 
 		t.Errorf("the call was bounded by %v, no longer than its grace of %v", longest, deadlineFarOff)
 	}
 }
+
+func TestARetireThatNeverReturnsHoldsNoCallerPastItsBound(t *testing.T) {
+	e := &expiring{asks: make(chan struct{}, 8)}
+	stuck := make(chan struct{})
+	defer close(stuck)
+	h, err := NewPipeHost(dialer(), "1.2.3", RetiresFirst(func(context.Context) { <-stuck }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.(*pipeHost).bound = e.bound
+	runHost(t, h)
+	<-e.asks
+	e.expire()
+	if err := AwaitRetired(t.Context(), h); err != nil {
+		t.Fatalf("AwaitRetired = %v", err)
+	}
+}

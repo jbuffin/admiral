@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -130,5 +131,40 @@ func TestAValueOverTheSessionHostsLimitIsARefusalThatNamesIt(t *testing.T) {
 	var refused *launcher.Error
 	if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest || !strings.Contains(refused.Msg, "HUGE is too long to launch") {
 		t.Errorf("Launch = %v, want a refusal naming HUGE", err)
+	}
+}
+
+// askedFleets tells when a launch starts to wait for the old host to be retired.
+type askedFleets struct {
+	sessionhost.SessionHost
+	asked chan struct{}
+	once  *sync.Once
+}
+
+func (f askedFleets) AwaitRetired(ctx context.Context) error {
+	f.once.Do(func() { close(f.asked) })
+	return sessionhost.AwaitRetired(ctx, f.SessionHost)
+}
+
+func TestALaunchWhileTheOldHostIsRetiredWorksTheFirstTime(t *testing.T) {
+	l, _, pipe, _, work := pipeLauncher(t)
+	old, err := pipe.Start(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = old.Close()
+	release := make(chan struct{})
+	host := pipe.Server(t, sessionhost.RetiresFirst(func(context.Context) { <-release; pipe.Exit() }))
+	asked := askedFleets{host, make(chan struct{}), &sync.Once{}}
+	l.Ops, l.Fleets = host, asked
+	launched := make(chan error, 1)
+	go func() {
+		_, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
+		launched <- err
+	}()
+	<-asked.asked
+	close(release)
+	if err := <-launched; err != nil || pipe.Starts() != 2 {
+		t.Errorf("Launch = %v, %d hosts, want a new one", err, pipe.Starts())
 	}
 }

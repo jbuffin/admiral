@@ -131,9 +131,9 @@ func (h *Host) Starts() int {
 }
 
 // Server is a server's session host over this pipe, watching until the test ends.
-func (h *Host) Server(t testing.TB) sessionhost.SessionHost {
+func (h *Host) Server(t testing.TB, opts ...sessionhost.PipeHostOption) sessionhost.SessionHost {
 	t.Helper()
-	server, err := sessionhost.NewPipeHost(h.Dial, "test", sessionhost.StartsHost(h.Start))
+	server, err := sessionhost.NewPipeHost(h.Dial, "test", append(opts, sessionhost.StartsHost(h.Start))...)
 	if err != nil {
 		t.Fatal(err)
 	}

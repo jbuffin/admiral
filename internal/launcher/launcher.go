@@ -972,6 +972,8 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	if serr != nil || l.Fleets == nil {
 		return sock, serr
 	}
+	// Before the bound, which counts from when an old host has been retired; the wait has a bound of its own.
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
@@ -1007,6 +1009,7 @@ func (l *Launcher) viewReady(fleet string) *Error {
 	if l.Fleets == nil {
 		return nil
 	}
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {

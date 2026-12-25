@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/pathid"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // ClaimKey normalizes a GitHub issue URL for the claim; ok is false for any other URL, so a plugin
@@ -607,6 +608,9 @@ func (s *Service) awaitRead(ctx context.Context, fleet string) *launcher.Error {
 
 // awaitFleet is AwaitHost for a launch into fleet, which also waits for that fleet's own server.
 func (s *Service) awaitFleet(ctx context.Context, fleet string) *launcher.Error {
+	if err := sessionhost.AwaitRetired(ctx, s.Host); err != nil {
+		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: WaitHost, Cause: launcher.CauseHost}
+	}
 	// A hung server must not hold the request longer than the launch itself would wait for it.
 	ctx, cancel := context.WithTimeout(ctx, cmp.Or(s.Launcher.EnsureTimeout, 10*time.Second))
 	defer cancel()
