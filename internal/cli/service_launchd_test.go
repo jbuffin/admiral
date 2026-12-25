@@ -385,21 +385,3 @@ func TestServiceOnAMacStartAndRestartSayToInstallFirst(t *testing.T) {
 		})
 	}
 }
-
-func TestServiceOnWindowsRefusesWithoutPointingAtLaunchctl(t *testing.T) {
-	for _, verb := range []string{"start", "stop", "restart"} {
-		t.Run(verb, func(t *testing.T) {
-			s := newLaunchdService(t, "windows")
-			s.running()
-			err := s.run(verb)
-			var usage *UsageError
-			if !errors.As(err, &usage) {
-				t.Fatalf("service %s on Windows = %v, want a usage error", verb, err)
-			}
-			if strings.Contains(err.Error(), "launchctl") {
-				t.Errorf("Windows is told to use launchctl: %v", err)
-			}
-			s.wantChanges()
-		})
-	}
-}

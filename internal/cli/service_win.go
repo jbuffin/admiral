@@ -1,0 +1,323 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/pathid"
+	"github.com/jbuffin/admiral/internal/winservice"
+)
+
+// stopWait outlasts the server's own limit on a drain.
+const stopWait = 15 * time.Second
+
+// Tests replace these: schtasks, the process table and who is asking.
+var (
+	winSchtasks                        = runSchtasks
+	winProcesses  winservice.Processes = winservice.System{}
+	winSID                             = winservice.CurrentSID
+	winElevated                        = winservice.Elevated
+	winExecutable                      = os.Executable
+)
+
+// runSchtasks answers the exit code; err is only for a schtasks that didn't run.
+func runSchtasks(args ...string) (int, string, error) {
+	cmd := exec.Command(winservice.SchtasksPath(), args...)
+	cmd.Env = childenv.Base()
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		return exit.ExitCode(), string(out), nil
+	}
+	return 0, string(out), err
+}
+
+// schtasks runs a call that has to succeed.
+func schtasks(args ...string) error {
+	code, out, err := winSchtasks(args...)
+	if err != nil {
+		return fmt.Errorf("schtasks %s: %w", args[0], err)
+	}
+	if code != 0 {
+		return fmt.Errorf("schtasks %s: exit %d: %s", args[0], code, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// winTask is a registered task and whose it is.
+type winTask struct{ name, sid string }
+
+// tasksOf lists sid's registered tasks, under either name.
+func tasksOf(sid string) ([]winTask, error) {
+	var found []winTask
+	for _, name := range []string{winservice.Name(sid), winservice.RootName(sid)} {
+		code, _, err := winSchtasks("/Query", "/TN", name)
+		if err != nil {
+			return nil, fmt.Errorf("schtasks /Query: %w", err)
+		}
+		if code == 0 {
+			found = append(found, winTask{name, sid})
+		}
+	}
+	return found, nil
+}
+
+// controlled is the task start, stop and restart act on.
+func controlled(verb string) (winTask, error) {
+	sid, err := winSID()
+	if err != nil {
+		return winTask{}, err
+	}
+	own, err := tasksOf(sid)
+	if err != nil {
+		return winTask{}, err
+	}
+	if len(own) > 0 {
+		return own[0], nil
+	}
+	if !winElevated() {
+		return winTask{}, errors.New("the service is not installed; run: admiral service install")
+	}
+	// An elevated prompt may be another account's, so take the one Admiral task there is.
+	_, out, err := winSchtasks("/Query", "/TN", winservice.Folder, "/FO", "CSV", "/NH")
+	if err != nil {
+		return winTask{}, fmt.Errorf("schtasks /Query: %w", err)
+	}
+	// Only the names are read: the other columns are in Windows' language.
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		name, _, _ := strings.Cut(strings.TrimPrefix(strings.TrimSpace(line), `"`), `"`)
+		if strings.HasPrefix(name, winservice.Folder+"S-1-") && !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	if len(names) != 1 {
+		return winTask{}, fmt.Errorf("can't tell whose service this is; run admiral service %s in a normal terminal, not as administrator", verb)
+	}
+	return winTask{names[0], strings.TrimPrefix(names[0], winservice.Folder)}, nil
+}
+
+func windowsService(verb string, std IO) error {
+	switch verb {
+	case "install":
+		return windowsInstall(std)
+	case "uninstall":
+		return windowsUninstall(std)
+	case "status":
+		return windowsStatus(std)
+	}
+	task, err := controlled(verb)
+	if err != nil {
+		return err
+	}
+	if verb != "start" {
+		if err := windowsStop(task, std); err != nil {
+			return err
+		}
+	}
+	if verb != "stop" {
+		// A running task ignores this.
+		if err := schtasks("/Run", "/TN", task.name); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(std.Out, "Admiral: %s done.\n", verb)
+	return nil
+}
+
+// windowsStop ends the task, which kills only admiralw, and waits for the server that leaves to drain.
+func windowsStop(task winTask, std IO) error {
+	supervisors, err := winProcesses.Supervisors(task.sid)
+	if err != nil {
+		return fmt.Errorf("find admiralw: %w", err)
+	}
+	var servers []winservice.Proc
+	defer func() {
+		for _, p := range append(supervisors, servers...) {
+			p.Close()
+		}
+	}()
+	collect := func(supervisor winservice.Proc) error {
+		found, err := winProcesses.Servers(supervisor)
+		if err != nil {
+			return fmt.Errorf("find Admiral's server: %w", err)
+		}
+		for _, p := range found {
+			if slices.ContainsFunc(servers, func(s winservice.Proc) bool { return s.PID() == p.PID() }) {
+				p.Close()
+			} else {
+				servers = append(servers, p)
+			}
+		}
+		return nil
+	}
+	// Opened before the task ends, while their parent still names them.
+	for _, s := range supervisors {
+		if err := collect(s); err != nil {
+			return err
+		}
+	}
+	if err := schtasks("/End", "/TN", task.name); err != nil {
+		return err
+	}
+	for _, s := range supervisors {
+		if !s.Wait(stopWait) {
+			return fmt.Errorf("admiralw (process %d) is still running after its task was ended", s.PID())
+		}
+		// It may have restarted the server since the first look.
+		if err := collect(s); err != nil {
+			return err
+		}
+	}
+	for _, s := range servers {
+		if s.Wait(stopWait) {
+			continue
+		}
+		err := s.Kill()
+		if !s.Wait(stopWait) {
+			return fmt.Errorf("could not terminate Admiral's server (process %d): %v", s.PID(), err)
+		}
+		fmt.Fprintf(std.Out, "Admiral's server didn't stop within %s, so it was terminated.\n", stopWait)
+	}
+	return nil
+}
+
+// admiralwBeside is the supervisor installed with the running admiral.exe.
+func admiralwBeside(home string) (string, error) {
+	exe, err := winExecutable()
+	if err != nil {
+		return "", err
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	// By folder: admiral.exe in the home's bin is a hard link to the installed one, so the files can't tell them apart.
+	bin := filepath.Dir(launcher.AdmiralBinary("windows", home))
+	if same, _ := pathid.Same(filepath.Dir(exe), bin); same {
+		return "", fmt.Errorf("%s is Admiral's own copy; run the installed admiral.exe to install the service", exe)
+	}
+	admiralw := filepath.Join(filepath.Dir(exe), "admiralw.exe")
+	if _, err := os.Stat(admiralw); err != nil {
+		return "", fmt.Errorf("admiralw.exe is not beside %s: %w", exe, err)
+	}
+	return admiralw, nil
+}
+
+func windowsInstall(std IO) error {
+	dir, err := admiralHome()
+	if err != nil {
+		return err
+	}
+	logDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logDir, 0o700); err != nil {
+		return err
+	}
+	admiralw, err := admiralwBeside(dir)
+	if err != nil {
+		return err
+	}
+	sid, err := winSID()
+	if err != nil {
+		return err
+	}
+	task := winservice.Task{SID: sid, Program: admiralw, Home: os.Getenv("ADMIRAL_HOME")}
+	if task.Home != "" {
+		if task.Home, err = filepath.Abs(task.Home); err != nil {
+			return err
+		}
+	}
+	file := filepath.Join(logDir, "task.xml")
+	if err := os.WriteFile(file, task.XML(), 0o600); err != nil {
+		return err
+	}
+	defer os.Remove(file)
+	old, err := tasksOf(sid)
+	if err != nil {
+		return err
+	}
+	// A running task keeps the old admiralw until it is ended.
+	for _, t := range old {
+		if err := windowsStop(t, std); err != nil {
+			return err
+		}
+	}
+	name := winservice.Name(sid)
+	if err := schtasks("/Create", "/TN", name, "/XML", file, "/F"); err != nil {
+		// Some accounts may not create a folder.
+		root := winservice.RootName(sid)
+		if schtasks("/Create", "/TN", root, "/XML", file, "/F") != nil {
+			return err
+		}
+		name = root
+	}
+	for _, t := range old {
+		if t.name != name {
+			if err := schtasks("/Delete", "/TN", t.name, "/F"); err != nil {
+				return err
+			}
+		}
+	}
+	if err := schtasks("/Run", "/TN", name); err != nil {
+		return err
+	}
+	fmt.Fprintf(std.Out, "Admiral will start at logon and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
+	return printURL(std)
+}
+
+func windowsUninstall(std IO) error {
+	sid, err := winSID()
+	if err != nil {
+		return err
+	}
+	tasks, err := tasksOf(sid)
+	if err != nil {
+		return err
+	}
+	for _, t := range tasks {
+		if err := windowsStop(t, std); err != nil {
+			return err
+		}
+		if err := schtasks("/Delete", "/TN", t.name, "/F"); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintln(std.Out, "Admiral will no longer start at logon.")
+	return nil
+}
+
+func windowsStatus(std IO) error {
+	sid, err := winSID()
+	if err != nil {
+		return err
+	}
+	tasks, err := tasksOf(sid)
+	if err != nil {
+		return err
+	}
+	if len(tasks) == 0 {
+		fmt.Fprintln(std.Out, "Service: not installed")
+		return nil
+	}
+	// The task's own state is in Windows' language, and stays Ready while a server it left behind runs.
+	supervisors, err := winProcesses.Supervisors(sid)
+	if err != nil {
+		return fmt.Errorf("find admiralw: %w", err)
+	}
+	for _, p := range supervisors {
+		p.Close()
+	}
+	if len(supervisors) > 0 {
+		fmt.Fprintln(std.Out, "Service: installed, running")
+	} else {
+		fmt.Fprintln(std.Out, "Service: installed, not running")
+	}
+	return printURL(std)
+}
