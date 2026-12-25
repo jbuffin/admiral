@@ -96,4 +96,4 @@ Before every Windows publish, on an arm64 PC or VM and an x64 PC. File each fail
 - [ ] Upgrade with ships running: they keep running and can be boarded.
 - [ ] No console window flashes under the logon task.
 - [ ] Pair the x64 PC with a Mac, launch from the Mac onto the PC, and board from both sides.
-- [ ] `admiral serve` from an admin terminal refuses, and `admiral service start` from it starts an unelevated server.
+- [ ] `admiral` from an admin terminal refuses with "Admiral runs as you, not as administrator", and `admiral service start` from it starts an unelevated server.
