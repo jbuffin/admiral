@@ -26,6 +26,8 @@ type outgoing struct {
 // pipeClient is one control connection to a session host.
 type pipeClient struct {
 	conn net.Conn
+	// hostVersion is what the host's hello said it runs.
+	hostVersion string
 	// Unbuffered, so a canceled call gives up without cutting a frame in two.
 	frames chan outgoing
 	// cancel wakes the writer for abandoned.
@@ -46,7 +48,7 @@ type pipeClient struct {
 // newPipeClient says hello on conn; ctx bounds the handshake alone.
 func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeClient, error) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	err := greetUsable(conn, version)
+	hostVersion, err := greetUsable(conn, version)
 	if !stop() {
 		err = ctx.Err()
 	}
@@ -55,7 +57,8 @@ func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeCli
 		return nil, err
 	}
 	c := &pipeClient{
-		conn:    conn,
+		conn:        conn,
+		hostVersion: hostVersion,
 		frames:  make(chan outgoing),
 		cancel:  make(chan struct{}, 1),
 		done:    make(chan struct{}),
@@ -67,33 +70,34 @@ func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeCli
 }
 
 // greetUsable is handshake with a host too old to use refused.
-func greetUsable(conn net.Conn, version string) error {
-	protocol, err := handshake(conn, version)
+func greetUsable(conn net.Conn, version string) (hostVersion string, err error) {
+	protocol, hostVersion, err := handshake(conn, version)
 	if err == nil && protocol < minHostProtocol {
-		return fmt.Errorf("%w: it speaks protocol %d, and %d is the oldest usable", ErrHostOutdated, protocol, minHostProtocol)
+		return "", &OutdatedError{Version: hostVersion, Protocol: protocol}
 	}
-	return err
+	return hostVersion, err
 }
 
-// handshake says hello and returns the protocol the host speaks, whether or not this client can use it.
-func handshake(conn net.Conn, version string) (protocol int, err error) {
+// handshake says hello and returns what the host speaks and runs, whether or not this client can use it.
+func handshake(conn net.Conn, version string) (protocol int, hostVersion string, err error) {
 	body, err := json.Marshal(map[string]any{"op": pipeproto.OpHello, "protocol": pipeproto.Protocol, "version": version})
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	if err := pipeproto.WriteFrame(conn, pipeproto.KindJSON, body); err != nil {
-		return 0, unavailable(err)
+		return 0, "", unavailable(err)
 	}
 	reply, err := pipeproto.ReadMessage(conn)
 	if err != nil {
-		return 0, unavailable(err)
+		return 0, "", unavailable(err)
 	}
 	if err := replyError(reply); err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	// A reply with no protocol is below every minimum.
 	_ = json.Unmarshal(reply["protocol"], &protocol)
-	return protocol, nil
+	_ = json.Unmarshal(reply["version"], &hostVersion)
+	return protocol, cleanMessage(hostVersion), nil
 }
 
 func unavailable(cause error) error { return fmt.Errorf("%w: %w", ErrHostUnavailable, cause) }
