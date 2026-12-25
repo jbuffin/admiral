@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -683,6 +684,20 @@ func TestCopilotChatExcludesThePowerShellToolsOnWindowsOnly(t *testing.T) {
 			if slices.Contains(got, name) != want {
 				t.Errorf("%s excludes %s: %v, want %v", goos, name, !want, want)
 			}
+		}
+	}
+}
+
+// The other test names each OS; this one holds the real flags to the OS it runs on, so it must run without tmux.
+func TestCopilotFenceArgsExcludeThePowerShellToolsOnWindowsOnly(t *testing.T) {
+	t.Parallel()
+	excluded, ok := flagValues(CopilotBaseFenceArgs(), "--excluded-tools")
+	if !ok {
+		t.Fatal("the fence has no --excluded-tools")
+	}
+	for _, name := range []string{"powershell", "read_powershell", "stop_powershell", "list_powershell"} {
+		if want := runtime.GOOS == "windows"; slices.Contains(excluded, name) != want {
+			t.Errorf("the fence on %s excludes %s: %v, want %v", runtime.GOOS, name, !want, want)
 		}
 	}
 }
