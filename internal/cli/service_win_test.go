@@ -71,7 +71,10 @@ func (m *windowsMachine) file(path string) {
 }
 
 func (m *windowsMachine) schtasks(args ...string) (int, string, error) {
-	verb, name := args[0], args[2]
+	verb, name := args[0], ""
+	if args[1] == "/TN" {
+		name = args[2]
+	}
 	call := verb + " " + name
 	m.log = append(m.log, call)
 	if m.refuse[call] {
@@ -91,6 +94,12 @@ func (m *windowsMachine) schtasks(args ...string) (int, string, error) {
 		m.tasks[name] = string(utf16.Decode(u))
 		return 0, "", nil
 	case "/Query":
+		if name == "" {
+			return 0, "", nil
+		}
+		if slices.Contains(args, "/XML") && found {
+			return 0, m.tasks[name], nil
+		}
 		if name == winservice.Folder {
 			var rows []string
 			for n := range m.tasks {
@@ -114,6 +123,11 @@ func (m *windowsMachine) schtasks(args ...string) (int, string, error) {
 		m.up(sidOf(name))
 	}
 	return 0, "", nil
+}
+
+// register gives sid the task install would have.
+func (m *windowsMachine) register(sid string) {
+	m.tasks[winservice.Name(sid)] = string(winservice.Task{SID: sid, Program: `C:\admiral\admiralw.exe`}.XML())
 }
 
 // up gives sid a supervisor with its server.
@@ -388,14 +402,17 @@ func TestServiceOnWindowsControlNeedsAnInstalledTask(t *testing.T) {
 
 func TestServiceOnWindowsElevatedActsOnTheCallersTaskFirst(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.elevated, m.tasks[mine], m.tasks[other] = true, "x", "x"
+	m.elevated = true
+	m.register(mySID)
+	m.register(otherSID)
 	m.mustRun("start")
 	m.want("/Run " + mine)
 }
 
 func TestServiceOnWindowsElevatedActsOnTheOnlyTaskInTheFolder(t *testing.T) {
 	m := newWindowsMachine(t)
-	m.elevated, m.tasks[other] = true, "x"
+	m.elevated = true
+	m.register(otherSID)
 	m.up(otherSID)
 	m.mustRun("stop")
 	m.want("/End "+other, "wait admiralw 15s", "wait server 15s")
@@ -411,6 +428,36 @@ func TestServiceOnWindowsElevatedRefusesWhenItCannotTellWhoseServiceItIs(t *test
 		_, err := m.run("stop")
 		if err == nil || !strings.Contains(err.Error(), "can't tell whose service this is") || !strings.Contains(err.Error(), "normal terminal") {
 			t.Errorf("%s: err = %v", name, err)
+		}
+		m.want()
+	}
+}
+
+func TestServiceOnWindowsElevatedLeavesATaskThatRunsAsSomeoneElse(t *testing.T) {
+	for name, xml := range map[string]string{
+		"another user's": string(winservice.Task{SID: mySID, Program: `C:\a.exe`}.XML()),
+		"elevated":       `<Task><Principals><Principal><UserId>` + otherSID + `</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals></Task>`,
+		"unreadable":     "ERROR: x",
+	} {
+		for _, verb := range []string{"start", "stop", "restart"} {
+			m := newWindowsMachine(t)
+			m.elevated, m.tasks[other] = true, xml
+			m.up(otherSID)
+			if _, err := m.run(verb); err == nil || !strings.Contains(err.Error(), other) {
+				t.Errorf("%s, %s: err = %v", name, verb, err)
+			}
+			m.want()
+		}
+	}
+}
+
+func TestServiceOnWindowsAFailedQueryIsNotAMissingService(t *testing.T) {
+	for _, verb := range []string{"install", "uninstall", "status", "start", "stop", "restart"} {
+		m := newWindowsMachine(t)
+		m.refuse["/Query "+mine], m.refuse["/Query "+winservice.RootName(mySID)], m.refuse["/Query "] = true, true, true
+		out, err := m.run(verb)
+		if err == nil || !strings.Contains(err.Error(), "schtasks /Query") {
+			t.Errorf("%s: err = %v, output = %q", verb, err, out)
 		}
 		m.want()
 	}

@@ -67,11 +67,49 @@ func tasksOf(sid string) ([]winTask, error) {
 			found = append(found, winTask{name, sid})
 		}
 	}
+	if len(found) == 0 {
+		// The exit code doesn't say a missing task from a scheduler that can't answer.
+		if err := schtasks("/Query", "/FO", "CSV", "/NH"); err != nil {
+			return nil, err
+		}
+	}
 	return found, nil
+}
+
+// definition reads a registered task back.
+func definition(name string) (winservice.Definition, error) {
+	code, out, err := winSchtasks("/Query", "/TN", name, "/XML")
+	if err == nil && code != 0 {
+		err = fmt.Errorf("exit %d: %s", code, strings.TrimSpace(out))
+	}
+	if err != nil {
+		return winservice.Definition{}, fmt.Errorf("schtasks /Query %s: %w", name, err)
+	}
+	d, err := winservice.ReadDefinition(out)
+	if err != nil {
+		return d, fmt.Errorf("read the task %s: %w", name, err)
+	}
+	return d, nil
 }
 
 // controlled is the task start, stop and restart act on.
 func controlled(verb string) (winTask, error) {
+	task, err := chosen(verb)
+	if err != nil || !winElevated() {
+		return task, err
+	}
+	// Administrator rights must not start, or end, more than the user the task is named for could.
+	d, err := definition(task.name)
+	if err != nil {
+		return winTask{}, err
+	}
+	if !d.RunsOnlyAs(task.sid) {
+		return winTask{}, fmt.Errorf("the task %s doesn't run as the user it is named for without administrator rights, so it was left alone", task.name)
+	}
+	return task, nil
+}
+
+func chosen(verb string) (winTask, error) {
 	sid, err := winSID()
 	if err != nil {
 		return winTask{}, err

@@ -89,3 +89,75 @@ func TestEachUserHasATaskOfTheirOwn(t *testing.T) {
 		t.Errorf("RootName = %q, want %q", got, want)
 	}
 }
+
+// As Task Scheduler writes a task back: it says UTF-16 and isn't, ends lines its own way, drops defaults and
+// names the trigger's user.
+const readBack = "<?xml version=\"1.0\" encoding=\"UTF-16\"?>\r\r\n" +
+	`<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Principals>
+    <Principal id="Author">
+      <UserId>` + testSID + `</UserId>
+      <LogonType>InteractiveToken</LogonType>
+    </Principal>
+  </Principals>
+  <Triggers>
+    <LogonTrigger>
+      <UserId>PC\Ren` + "\x82" + `e</UserId>
+    </LogonTrigger>
+  </Triggers>
+  <Actions Context="Author">
+    <Exec>
+      <Command>C:\admiral\admiralw.exe</Command>
+      <Arguments>--home "D:\\"</Arguments>
+    </Exec>
+  </Actions>
+</Task>
+`
+
+func TestATaskReadBackIsUnderstoodAsSchtasksWritesIt(t *testing.T) {
+	d, err := ReadDefinition(readBack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.RunsOnlyAs(testSID) {
+		t.Errorf("principals = %+v", d.Principals)
+	}
+	if d.Command != `C:\admiral\admiralw.exe` || d.Home() != `D:\` {
+		t.Errorf("command %q, home %q", d.Command, d.Home())
+	}
+}
+
+func TestATaskReadsBackFromTheFileItWasMadeFrom(t *testing.T) {
+	d, err := ReadDefinition(string(Task{SID: testSID, Program: `C:\a & b\admiralw.exe`, Home: `D:\admiral home`}.XML()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.RunsOnlyAs(testSID) || d.Command != `C:\a & b\admiralw.exe` || d.Home() != `D:\admiral home` {
+		t.Errorf("read %+v", d)
+	}
+}
+
+func TestOnlyALeastPrivilegeTaskOfTheUserRunsOnlyAsThem(t *testing.T) {
+	user := func(id, level string) string {
+		return `<Principal><UserId>` + id + `</UserId><RunLevel>` + level + `</RunLevel></Principal>`
+	}
+	for name, principals := range map[string]string{
+		"another user":            user("S-1-5-18", "LeastPrivilege"),
+		"elevated":                user(testSID, "HighestAvailable"),
+		"a group":                 `<Principal><GroupId>S-1-5-32-545</GroupId></Principal>`,
+		"a group beside the user": `<Principal><UserId>` + testSID + `</UserId><GroupId>S-1-5-32-544</GroupId></Principal>`,
+		"two":                     user(testSID, "LeastPrivilege") + user("S-1-5-18", "LeastPrivilege"),
+		"none":                    "",
+	} {
+		d, err := ReadDefinition(`<Task><Principals>` + principals + `</Principals></Task>`)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if d.RunsOnlyAs(testSID) {
+			t.Errorf("%s: taken for the user's own", name)
+		}
+	}
+	if _, err := ReadDefinition("ERROR: nothing"); err == nil {
+		t.Error("read a task from what isn't one")
+	}
+}
