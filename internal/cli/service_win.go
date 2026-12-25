@@ -268,7 +268,7 @@ func windowsInstall(std IO) error {
 	if err := schtasks("/Run", "/TN", name); err != nil {
 		return err
 	}
-	fmt.Fprintf(std.Out, "Admiral will start at logon and restart if it stops. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
+	fmt.Fprintf(std.Out, "Admiral will start at logon and restart if it crashes. Logs: %s\n", filepath.Join(logDir, "admiral.log"))
 	return printURL(std)
 }
 

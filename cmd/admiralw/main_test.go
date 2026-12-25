@@ -162,7 +162,7 @@ func TestAnElevatedAdmiralwSaysSoAndStartsNothing(t *testing.T) {
 	s := newSupervised(t, admiralw)
 	s.host.elevated = true
 	if code := run([]string{"--home", s.home}, s.host); code != 0 {
-		t.Errorf("admiralw exited %d, and the task would start it again", code)
+		t.Errorf("admiralw exited %d after refusing, want 0", code)
 	}
 	if log := s.log(t); !strings.Contains(log, "not as administrator") || strings.Contains(log, "home=") {
 		t.Errorf("log = %q", log)

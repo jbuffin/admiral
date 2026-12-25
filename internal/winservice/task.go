@@ -25,7 +25,8 @@ func Name(sid string) string { return Folder + sid }
 func RootName(sid string) string { return `\Admiral-` + sid }
 
 // XML is the task definition schtasks reads: UTF-16 with a BOM.
-// RestartOnFailure only backs up admiralw's own restarts; priority 4 keeps the default, 7, off every ship.
+// admiralw restarts a crashed server; RestartOnFailure did not bring a killed admiralw back, so that waits for a logon or `service start`.
+// Priority 4 keeps the default, 7, off every ship.
 func (t Task) XML() []byte {
 	x := html.EscapeString
 	arguments := ""

@@ -75,7 +75,7 @@ func run(args []string, h host) int {
 		return 1
 	}
 	if h.elevated {
-		// A clean exit, so the task doesn't try again.
+		// Refusing is not a failure.
 		logf("admiralw: Admiral runs as you, not as administrator; not starting")
 		return 0
 	}
