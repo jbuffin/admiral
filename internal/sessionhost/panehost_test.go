@@ -293,7 +293,7 @@ func TestOpenFromEnvReachesTheServerTheEnvironmentNames(t *testing.T) {
 			tmuxRun(t, tmux, sock, "set-option", "-p", "-t", string(pane), "@admiral-name", "set by tmux")
 			t.Setenv("TMUX_PANE", string(pane))
 
-			ops, got, err := OpenFromEnv()
+			ops, got, err := OpenFromEnv(nil)
 
 			want, aerr := PaneAt(sock, string(pane))
 			if err != nil || aerr != nil || got != want {

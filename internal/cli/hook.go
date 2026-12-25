@@ -29,7 +29,7 @@ func Hook(args []string, std IO) error {
 		return nil
 	}
 	// A missing tmux fails each call below by itself, and the permission log is kept without it.
-	ops, id, err := sessionhost.OpenFromEnv()
+	ops, id, err := sessionhost.OpenFromEnv(nil)
 	pane := string(id)
 	if err != nil {
 		warnLocator(std.Err, err)
@@ -124,7 +124,7 @@ func paneReason(pane string) string {
 
 // paneRead runs one read of the pane's host, each within a deadline of its own.
 func paneRead[T any](read func(context.Context, sessionhost.Ops) (T, error)) (T, error) {
-	ops, _, err := sessionhost.OpenFromEnv()
+	ops, _, err := sessionhost.OpenFromEnv(nil)
 	if err != nil {
 		var none T
 		return none, err

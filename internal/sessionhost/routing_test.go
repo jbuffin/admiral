@@ -22,7 +22,7 @@ func TestOpenFromEnvReadsThePaneVariables(t *testing.T) {
 	t.Setenv("TMUX_PANE", "")
 	t.Setenv(SocketEnv, "/home/h/tmux/a.sock")
 	t.Setenv(PaneEnv, "%4")
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 	if err != nil || ops == nil || pane != "%4@/home/h/tmux/a.sock" {
 		t.Fatalf("OpenFromEnv = %v, %q, %v", ops, pane, err)
 	}
@@ -32,7 +32,7 @@ func TestOpenFromEnvReadsThePaneVariables(t *testing.T) {
 		t.Errorf("KillPane on another server = %v, want a refusal", err)
 	}
 	t.Setenv(PaneEnv, "")
-	if _, pane, err := OpenFromEnv(); err == nil {
+	if _, pane, err := OpenFromEnv(nil); err == nil {
 		t.Errorf("OpenFromEnv with no pane = %q, want an error", pane)
 	}
 }

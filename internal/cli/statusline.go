@@ -65,7 +65,7 @@ func Statusline(args []string, std IO) error {
 
 // A hung tmux server must not stop the engineer's line from running. The env's pane replaces any a batch names.
 func writeWithin(batches []sessionhost.PaneBatch) error {
-	ops, pane, err := sessionhost.OpenFromEnv()
+	ops, pane, err := sessionhost.OpenFromEnv(nil)
 	if err != nil {
 		return err
 	}

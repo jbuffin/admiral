@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 // PaneID is the host's opaque address of one pane, unique across the host. Only the host reads it.
@@ -235,10 +237,17 @@ type SessionHost interface {
 // Open gives the Ops of the host under home. fleets is read at each StartSession with a Fleet; nil refuses one.
 func Open(home string, fleets func() []string) Ops { return newTmuxOps(home, fleets) }
 
+// PipeOpener gives the Ops of the session host that serves pipe. It starts no host.
+type PipeOpener func(pipe string) (Ops, error)
+
 // OpenFromEnv gives a hook the Ops of the one server its pane runs on, and its own pane; it needs no home.
-// ADMIRAL_SESSION_HOST names the tmux and the server; a pane without it gets the tmux on PATH and CurrentSocket.
+// ADMIRAL_SESSION_HOST names a session host's pipe, which open reaches, or the tmux and the server; a pane without it
+// gets the tmux on PATH and CurrentSocket.
 // Its calls by name see only that server, so they cannot report a name also held on another. It starts no session.
-func OpenFromEnv() (Ops, PaneID, error) {
+func OpenFromEnv(open PipeOpener) (Ops, PaneID, error) {
+	if body, ok := strings.CutPrefix(os.Getenv(SessionHostEnv), pipeScheme); ok {
+		return openPipe(body, open)
+	}
 	tmux, socket, err := envLocator()
 	if err != nil {
 		return nil, "", err
@@ -256,6 +265,25 @@ func OpenFromEnv() (Ops, PaneID, error) {
 	}
 	o.only = socket
 	return o, pane, nil
+}
+
+func openPipe(body string, open PipeOpener) (Ops, PaneID, error) {
+	name, err := parsePipeLocator(body)
+	if err != nil {
+		return nil, "", err
+	}
+	pane, err := PaneAt(pipeproto.Socket, CurrentPane())
+	if err != nil {
+		return nil, "", err
+	}
+	if open == nil {
+		return nil, "", errors.New("sessionhost: this command cannot reach a session host")
+	}
+	ops, err := open(name)
+	if err != nil {
+		return nil, "", err
+	}
+	return ops, pane, nil
 }
 
 // OpenHomeFromEnv is Open(home, nil) for an in-pane command that also runs tmux itself, with the tmux both run, chosen as OpenFromEnv chooses it.

@@ -208,7 +208,7 @@ const shipNote = `Admiral commands, from inside a ship:
 func ShipNote(args []string, std IO) error {
 	// SessionStart is the session's first sign of life; Admiral reads this stamp, never the screen, to tell started from not started.
 	// A crew boat has no ADMIRAL_SHIP, so the stamp goes first and keys on the pane alone.
-	if ops, pane, err := sessionhost.OpenFromEnv(); err == nil {
+	if ops, pane, err := sessionhost.OpenFromEnv(nil); err == nil {
 		_ = ops.SetPaneBatches(context.Background(), []sessionhost.PaneBatch{{Pane: pane, Options: sessionhost.ActivityOptions(time.Now())}})
 	} else {
 		warnLocator(std.Err, err)

@@ -22,7 +22,7 @@ func TestASessionStartRecordsACodexRolloutWithASpaceInItsPath(t *testing.T) {
 	t.Setenv("ADMIRAL_PANE", "%1")
 	const path = "/home/First Last/.codex/sessions/2026/12/16/rollout-2026-12-16T10-00-00-01a2622a-36f0-7ac1-bbd7-7cee05503ed6.jsonl"
 
-	_, pane, err := sessionhost.OpenFromEnv()
+	_, pane, err := sessionhost.OpenFromEnv(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
