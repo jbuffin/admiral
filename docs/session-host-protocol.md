@@ -47,7 +47,7 @@ and the host answers:
 
 Neither carries an `id`. `version` is the sender's Admiral version and `pid` the host's process. A host answers a request sent before `hello` with `bad_request` and closes the connection.
 
-`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added. The server keeps `minHostProtocol`, today 1. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host. A host newer than the server is fine.
+`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added after the first release that ships a host; what was added before it, `shutdown` included, is protocol 1. The server keeps `minHostProtocol`, today 1. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host. A host newer than the server is fine.
 
 ## Requests and replies
 
@@ -217,4 +217,4 @@ A BEL sets the pane's `bell` option to a new value, which subscribers see as a `
 - Requests and replies gain optional fields, and readers ignore fields they do not know.
 - An operation never changes meaning: a new meaning takes a new name.
 - Error codes are only added.
-- A new operation, or an optional field that changes behavior, bumps `protocol`. For an operation added after protocol 1, the server records which protocol introduced it.
+- A new operation, or an optional field that changes behavior, added after the first release that ships a host bumps `protocol`; what was added before it, `shutdown` included, is protocol 1. For an operation added after protocol 1, the server records which protocol introduced it.

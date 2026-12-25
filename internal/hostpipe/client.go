@@ -100,7 +100,7 @@ func (c *Client) Retire(ctx context.Context) error {
 	if err := host.Wait(bounded); err != nil {
 		return err
 	}
-	prune(filepath.Dir(c.exe), c.exe)
+	c.prune()
 	return nil
 }
 
@@ -117,6 +117,7 @@ func (c *Client) Restart(ctx context.Context) error {
 	// A host that cannot be asked, or does not answer, still has to go.
 	_ = sessionhost.ShutdownHost(bounded, conn, c.version, false)
 	if host.Wait(bounded) == nil {
+		c.prune()
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -125,7 +126,18 @@ func (c *Client) Restart(ctx context.Context) error {
 	if err := host.Kill(); err != nil {
 		return fmt.Errorf("terminate the session host: %w", err)
 	}
-	return host.Wait(ctx)
+	if err := host.Wait(ctx); err != nil {
+		return err
+	}
+	c.prune()
+	return nil
+}
+
+// prune removes the copies of other builds once a host has gone. A client with no copy of its own removes none.
+func (c *Client) prune() {
+	if filepath.IsAbs(c.exe) {
+		prune(filepath.Dir(c.exe), c.exe)
+	}
 }
 
 // serving is a connection and the process behind it; the process is taken before anything can end it.

@@ -313,6 +313,33 @@ func TestRestartTerminatesAHostThatDoesNotGoInTime(t *testing.T) {
 	}
 }
 
+func TestRestartRemovesTheCopyTheHostRan(t *testing.T) {
+	for name, stuck := range map[string]bool{"it goes when asked": false, "it is terminated": true} {
+		t.Run(name, func(t *testing.T) {
+			ours, _ := files(t)
+			old := filepath.Join(filepath.Dir(ours), "admiral-old-00000000.exe")
+			if err := os.WriteFile(old, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m := newMachine(t)
+			m.stuck = stuck
+			m.host(old)
+			done := make(chan error, 1)
+			go func() { done <- New(m.system(), ours, "v").Restart(context.Background()) }()
+			<-m.waiting
+			if stuck {
+				m.bound <- time.Time{}
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(old); !os.IsNotExist(err) {
+				t.Errorf("the old copy is still there (%v)", err)
+			}
+		})
+	}
+}
+
 func TestRestartDoesNotTerminateForACallerThatGaveUp(t *testing.T) {
 	m := newMachine(t)
 	m.stuck = true

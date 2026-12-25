@@ -35,4 +35,4 @@ On Windows the server, the CLI and `admiral hook` reach the `admiral host` proce
 
 ## Amendment (2026-12-25)
 
-`shutdown`, with an optional `only_if_empty`, is part of protocol 1, and the number stays 1: no host was released without it. With `only_if_empty` the host decides under its own lock and counts starts and kills under way, so a launch cannot slip between the check and the exit. A client sends `shutdown` to a host below `minHostProtocol` too.
+The number is bumped for what is added after the first release that ships a host; anything added before it is protocol 1. So `shutdown`, with an optional `only_if_empty`, is part of protocol 1. With `only_if_empty` the host decides under its own lock and counts starts and kills under way, so a launch cannot slip between the check and the exit. A client sends `shutdown` to a host below `minHostProtocol` too.
