@@ -243,11 +243,22 @@ func TestAWindowsScriptInstallRunsInstallPs1AgainForTheSameDirectory(t *testing.
 
 // install.ps1 restarts the service, so only an Admiral started by hand is left to restart.
 func TestAWindowsScriptInstallAsksOnlyForAHandStartedRestart(t *testing.T) {
-	for _, exe := range []string{windowsScriptExe, `C:\tools\admiral.exe`} {
-		note := InstallForOS("windows", "0.9.1", exe).RestartNote
-		if !strings.Contains(note, "did not start as a service") {
-			t.Errorf("%s: note %q, want one only for an Admiral that is not a service", exe, note)
+	note := InstallForOS("windows", "0.9.1", windowsScriptExe).RestartNote
+	if !strings.Contains(note, "did not start as a service") {
+		t.Errorf("note %q, want one only for an Admiral that is not a service", note)
+	}
+}
+
+// Outside a bin folder the script installs a second copy, which restarting this one would not run.
+func TestAWindowsInstallOutsideBinSendsThePersonToTheNewCopy(t *testing.T) {
+	note := InstallForOS("windows", "0.9.1", `C:\tools\admiral.exe`).RestartNote
+	for _, want := range []string{"newly installed", `$env:LOCALAPPDATA\Programs\Admiral\bin\admiral.exe`, "service install"} {
+		if !strings.Contains(note, want) {
+			t.Errorf("note %q lacks %q", note, want)
 		}
+	}
+	if strings.Contains(note, "the way you started it") {
+		t.Errorf("note %q restarts the old copy", note)
 	}
 }
 

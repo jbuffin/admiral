@@ -7,8 +7,10 @@ import (
 
 const (
 	// Not the latest release's download: that release may carry no Windows file.
-	installPS1     = "https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1"
-	windowsRebuilt = "Windows can't replace a running program: stop Admiral before you build, then start it again."
+	installPS1       = "https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1"
+	windowsRebuilt   = "Windows can't replace a running program: stop Admiral before you build, then start it again."
+	windowsElsewhere = "Stop this Admiral, then start the newly installed one. If Admiral runs as a service, run this in PowerShell instead: " +
+		`& "$env:LOCALAPPDATA\Programs\Admiral\bin\admiral.exe" service install`
 	wingetPackages = `\winget\packages\`
 	runInstallPS1  = "irm " + installPS1 + " | iex"
 )
@@ -54,7 +56,7 @@ func installForWindows(version, exe string) Install {
 			{"Build Admiral", "make -C " + quoteWindows(root) + " release GOOS=windows"},
 		}}
 	case !inBin:
-		return Install{Method: "script", RestartNote: restartNote, Commands: []Command{
+		return Install{Method: "script", RestartNote: windowsElsewhere, Commands: []Command{
 			{`Upgrade with the install script in PowerShell (it installs to %LOCALAPPDATA%\Programs\Admiral; this Admiral is not in a bin directory)`, runInstallPS1},
 		}}
 	}

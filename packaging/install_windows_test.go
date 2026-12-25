@@ -308,6 +308,7 @@ function Connect-Scheduler {
         $folder | Add-Member ScriptMethod GetTask {
             param($name)
             $task = $global:tasks[$this.Path.TrimEnd('\') + '\' + $name]
+            if ($global:denied) { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024891) }
             if (-not $task) { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024894) }
             $task
         }
@@ -722,6 +723,7 @@ func TestInstallPutsBothOldProgramsBackWhenTheSecondCannotBeReplaced(t *testing.
 	for name, pattern := range map[string]string{
 		"the new one cannot move in":    `*\.unpack-*\admiralw.exe`,
 		"the old one cannot move aside": `*\bin\admiralw.exe`,
+		"the old admiral cannot either": `*\bin\admiral.exe`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			eachShell(t, func(t *testing.T, i *installer) {
@@ -887,20 +889,90 @@ func TestInstallDoesNotRestartAnotherInstallsService(t *testing.T) {
 }
 
 func TestInstallSaysItCannotReadTheServiceAndGuessesNothing(t *testing.T) {
+	// Access denied, which says nothing about whether a task is there.
+	for name, denied := range map[string]string{
+		"no connection": "function Connect-Scheduler { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024891) }\r\n",
+		"the lookup":    "$global:denied = $true\r\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(t *testing.T, i *installer) {
+				i.service(ownTask, taskRunning, i.admiralw(), 0)
+				i.overrides = denied
+				out, err := i.install(false)
+				if err != nil {
+					t.Fatalf("install.ps1: %v\n%s", err, out)
+				}
+				if calls := i.serviceCalls(); calls != nil {
+					t.Errorf("admiral.exe was run as %+v", calls)
+				}
+				if !strings.Contains(out, "could not read") || !strings.Contains(out, "service restart") || strings.Contains(out, "admiral setup") {
+					t.Errorf("want the failed read and how to restart, not a new install's steps:\n%s", out)
+				}
+			})
+		})
+	}
+}
+
+// service install records the resolved path, which a linked PREFIX is not.
+func TestInstallRestartsItsServiceThroughALinkedPrefix(t *testing.T) {
 	eachShell(t, func(t *testing.T, i *installer) {
-		i.service(ownTask, taskRunning, i.admiralw(), 0)
-		// Access denied, which says nothing about whether a task is there.
-		i.overrides = "function Connect-Scheduler { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024891) }\r\n"
+		target := filepath.Join(i.dir, "resolved")
+		if err := os.Mkdir(target, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(target, i.prefix); errors.Is(err, windows.ERROR_PRIVILEGE_NOT_HELD) {
+			t.Skip("needs the right to create a symbolic link")
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		i.service(ownTask, taskRunning, filepath.Join(target, "bin", "admiralw.exe"), 0)
 		out, err := i.install(false)
 		if err != nil {
 			t.Fatalf("install.ps1: %v\n%s", err, out)
 		}
-		if calls := i.serviceCalls(); calls != nil {
-			t.Errorf("admiral.exe was run as %+v", calls)
+		if calls := i.serviceCalls(); len(calls) != 1 {
+			t.Fatalf("admiral.exe was run as %+v, want service restart once\n%s", calls, out)
 		}
-		if !strings.Contains(out, "could not read") || !strings.Contains(out, "service restart") || strings.Contains(out, "admiral setup") {
-			t.Errorf("want the failed read and how to restart, not a new install's steps:\n%s", out)
+		i.binHolds("admiral.exe", "admiralw.exe")
+	})
+}
+
+// PowerShell ends a single-quoted string at a curly quote too.
+func TestInstallQuotesAPrefixWithCurlyQuotesInItsCommands(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.prefix = filepath.Join(i.dir, "O\u2018Neil\u2019s\u201a\u201b")
+		i.env["PREFIX"] = i.prefix
+		i.localZip()
+		i.overrides = "[Console]::OutputEncoding = [Text.Encoding]::UTF8\r\n" +
+			"function Connect-Scheduler { throw 'no scheduler' }\r\n"
+		out, err := i.install(false)
+		if err != nil {
+			t.Fatalf("install.ps1: %v\n%s", err, out)
 		}
+		doubled := strings.NewReplacer("\u2018", "\u2018\u2018", "\u2019", "\u2019\u2019", "\u201a", "\u201a\u201a", "\u201b", "\u201b\u201b")
+		if want := "& '" + doubled.Replace(i.exe()) + "' service restart"; !strings.Contains(out, want) {
+			t.Errorf("no %q in:\n%s", want, out)
+		}
+	})
+}
+
+func TestInstallStillRestartsTheServiceWhenPathCannotBeSet(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.service(ownTask, taskRunning, i.admiralw(), 0)
+		i.overrides += "function Open-UserEnvironment { throw 'the registry said no' }\r\n"
+		out, err := i.install(false)
+		if err == nil {
+			t.Fatalf("install.ps1 succeeded though PATH was not set\n%s", out)
+		}
+		if calls := i.serviceCalls(); len(calls) != 1 {
+			t.Errorf("admiral.exe was run as %+v, want service restart once\n%s", calls, out)
+		}
+		for _, want := range []string{"PATH was not set", "the registry said no"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in:\n%s", want, out)
+			}
+		}
+		i.holds(i.admiralw(), newAdmiralw)
 	})
 }
 

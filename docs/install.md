@@ -103,7 +103,7 @@ To upgrade, run the script again with the same `PREFIX`. It replaces both progra
 
 - A running service is restarted. If the restart fails, the new version stays installed and the script ends with an error naming what to run.
 - A stopped service stays stopped; start it with `admiral service start`.
-- A service that runs another install (WinGet, or another `PREFIX`) is left alone. `admiral service install`, run from the new folder, switches it.
+- A service that runs another install (WinGet, or another `PREFIX`) is left alone. The `service install` command the script prints, with the new program's full path, switches it.
 - An `admiral` you started in a terminal is yours to restart.
 
 Ships survive an upgrade or a restart of Admiral, but not a Windows sign-out or shutdown.

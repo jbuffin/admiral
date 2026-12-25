@@ -228,6 +228,18 @@ function Get-ServiceTask {
     }
 }
 
+# Test-SameFolder asks the file system: a task holds the resolved path, and $bin may be linked or short.
+function Test-SameFolder($bin, $program) {
+    try {
+        if ([IO.Path]::GetFileName($program) -ne 'admiralw.exe') { return $false }
+        $mark = ".admiral-install-$([Guid]::NewGuid().ToString('N'))"
+        $here = Join-Path $bin $mark
+        [IO.File]::Create($here).Dispose()
+        try { return [IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName($program), $mark)) }
+        finally { [IO.File]::Delete($here) }
+    } catch { return $false }
+}
+
 # Invoke-Restart says whether the new admiral.exe restarted the service. Its own output goes to the person.
 function Invoke-Restart($exe) {
     # Not Stop: 5.1 can make an error of a native command's stderr, and 7 of its exit code.
@@ -245,7 +257,7 @@ function Invoke-Restart($exe) {
 function Update-AdmiralService($bin) {
     $exe = Join-Path $bin 'admiral.exe'
     # Named in full: another install may come first on PATH.
-    $admiral = "& '$($exe -replace "'", "''")'"
+    $admiral = "& '$($exe -replace "(['\u2018\u2019\u201a\u201b])", '$1$1')'"
     $byHand = 'An Admiral you started in a terminal is not the service''s: restart it yourself.'
     try {
         $task = Get-ServiceTask
@@ -262,7 +274,7 @@ function Update-AdmiralService($bin) {
     if (-not $task) {
         Write-Host $byHand
         Write-Host 'Next, on a new install: admiral setup, then admiral service install'
-    } elseif ($program -ne (Join-Path $bin 'admiralw.exe')) {
+    } elseif ($program -ne (Join-Path $bin 'admiralw.exe') -and -not (Test-SameFolder $bin $program)) {
         Write-Host "Admiral's service runs $program, not this install, so it was not restarted."
         Write-Host "To run this install as the service instead: $admiral service install"
         Write-Host $byHand
@@ -333,13 +345,21 @@ function Install-Admiral {
         }
     }
 
-    if (Add-UserPath $bin) { Write-Host "Added $bin to your PATH. Open a new terminal to use admiral." }
+    # A locked-down registry must not leave the service on the old version.
+    $noPath = $false
+    try {
+        if (Add-UserPath $bin) { Write-Host "Added $bin to your PATH. Open a new terminal to use admiral." }
+    } catch {
+        $noPath = $true
+        Write-Host "warning: PATH was not set, so add $bin to it yourself: $_"
+    }
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         # Write-Host: Write-Warning wraps, which would split the command.
         Write-Host 'warning: Git is missing, and Admiral needs it. Install it with:'
         Write-Host '    winget install Git.Git'
     }
     Update-AdmiralService $bin
+    if ($noPath) { throw 'install.ps1: PATH was not set. See the warning above.' }
 }
 
 # Dot-sourcing only defines the functions. Under iex, $MyInvocation is the caller's, so both are checked.

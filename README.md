@@ -107,7 +107,7 @@ launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the s
 admiral service restart                                   # Linux
 ```
 
-On Windows, run the install line again. It restarts the service if it is running; restart an `admiral` you started in a terminal yourself. Ships survive an upgrade, but not a Windows sign-out.
+On Windows, run the install line again, with the same `PREFIX` if you set one. It restarts the service if it is running; restart an `admiral` you started in a terminal yourself. Ships survive an upgrade, but not a Windows sign-out.
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).
 
