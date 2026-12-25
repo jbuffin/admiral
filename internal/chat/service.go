@@ -796,7 +796,10 @@ func (s *fleetChat) exists() (bool, *launcher.Error) {
 }
 
 func (s *Service) hasHost() bool {
-	return s.Tmux != "" || s.Launcher != nil && s.Launcher.Pipe
+	if s.Launcher != nil {
+		return s.Launcher.HasHost()
+	}
+	return s.Tmux != ""
 }
 
 // ActorToken is the token of the fleet's running chat session, or "" when it has none. The nonce stays on the
@@ -856,6 +859,9 @@ func (s *Service) promptKey(fleet string) (string, bool) {
 }
 
 func (s *fleetChat) start() *launcher.Error {
+	if s.Launcher != nil && s.Launcher.Unavailable != nil {
+		return s.Launcher.NoHost("the chat cannot run")
+	}
 	if s.Launcher == nil || !s.hasHost() {
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: "the chat needs tmux"}
 	}

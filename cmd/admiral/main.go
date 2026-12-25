@@ -496,11 +496,7 @@ func serve(args []string) error {
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
 	bridgeService := bridge.New(shipsOn.socket, shipService)
-	bridgeService.Host = sessionHost
-	bridgeService.Sockets = shipsOn.sockets
-	if exe, err := os.Executable(); err == nil && shipsOn.available() {
-		bridgeService.Setup = &bridge.SetupCommand{Exe: exe, Home: dir}
-	}
+	shipsOn.wireBridge(bridgeService, dir)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return err

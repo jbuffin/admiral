@@ -242,7 +242,7 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 // remain-on-exit, so it ends with Claude, and none of a ship's variables.
 func (l *Launcher) StartChat(key string) error {
 	if !l.HasHost() {
-		return refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so the chat cannot run")
+		return l.NoHost("the chat cannot run")
 	}
 	cfg := l.Config()
 	fleet, dock, rerr := ChatDock(cfg, key)

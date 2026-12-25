@@ -343,8 +343,10 @@ var _ Fleets = sessionhost.SessionHost(nil)
 type Launcher struct {
 	Tmux string // the tmux binary
 	// Pipe is true where ships run on a session host's pipe: there is no tmux, and Ops reaches them all.
-	Pipe   bool
-	Socket string
+	Pipe bool
+	// Unavailable is why the session host cannot be readied; nil where it can.
+	Unavailable error
+	Socket      string
 	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
@@ -631,7 +633,7 @@ func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *E
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if !l.HasHost() {
-		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
+		return nil, l.NoHost("ships cannot be launched")
 	}
 	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
@@ -956,7 +958,17 @@ func roundOption(round int) string {
 	return strconv.Itoa(round)
 }
 
-func (l *Launcher) HasHost() bool { return l.Pipe || l.Tmux != "" }
+func (l *Launcher) HasHost() bool { return l.Unavailable == nil && (l.Pipe || l.Tmux != "") }
+
+// NoHost is the refusal where there is no host: cannot says what that stops.
+func (l *Launcher) NoHost(cannot string) *Error {
+	err := refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so %s", cannot)
+	if l.Unavailable != nil {
+		err = refuse(http.StatusServiceUnavailable, "the session host cannot be readied, so %s: %s", cannot, l.Unavailable)
+		err.Cause = CauseHost
+	}
+	return err
+}
 
 // OpsOn reaches the server on sock.
 func (l *Launcher) OpsOn(sock string) sessionhost.Ops {

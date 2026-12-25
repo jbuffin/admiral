@@ -95,6 +95,10 @@ func (s *Service) serveSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // Every browser that asks joins the one running session.
 func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
+	if s.Unavailable != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal cannot run, because the session host cannot be readied: " + s.Unavailable.Error()})
+		return
+	}
 	if s.Setup == nil || s.Host == nil {
 		needs := "tmux"
 		if runtime.GOOS == "windows" {

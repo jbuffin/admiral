@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/jbuffin/admiral/internal/bridge"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -21,16 +22,26 @@ type shipHost struct {
 	// tmux is empty where ships run on a session host, or where tmux is missing.
 	tmux string
 	pipe bool
+	// unavailable is why the session host cannot be readied; nil where it can.
+	unavailable error
 	// sockets looks a session up over several servers; nil where there is one.
 	sockets func(session string) []string
 	// run watches the ships until ctx ends; nil when there is nothing to watch.
 	run func(ctx context.Context)
 }
 
-func (h shipHost) available() bool { return h.pipe || h.tmux != "" }
+func (h shipHost) available() bool { return h.unavailable == nil && (h.pipe || h.tmux != "") }
+
+func (h shipHost) wireBridge(b *bridge.Service, dir string) {
+	b.Host, b.Sockets, b.Unavailable = h.sessions, h.sockets, h.unavailable
+	if exe, err := os.Executable(); err == nil && h.available() {
+		b.Setup = &bridge.SetupCommand{Exe: exe, Home: dir}
+	}
+}
 
 func (h shipHost) wire(l *launcher.Launcher) {
 	l.Tmux, l.Pipe, l.Socket, l.Ops, l.Sessions = h.tmux, h.pipe, h.socket, h.sessions, liveSessions(h.sessions)
+	l.Unavailable = h.unavailable
 	// With nothing to run on there are no fleet servers, so no fleet chat is looked for on one.
 	if h.available() {
 		l.Fleets = h.sessions
@@ -64,13 +75,6 @@ type pipeClient interface {
 	Retire(ctx context.Context) error
 }
 
-// noPipeClient stands in when the session host cannot be readied, so every use of it says why.
-type noPipeClient struct{ err error }
-
-func (c noPipeClient) Dial(context.Context) (net.Conn, error)        { return nil, c.err }
-func (c noPipeClient) DialOrStart(context.Context) (net.Conn, error) { return nil, c.err }
-func (c noPipeClient) Retire(context.Context) error                  { return nil }
-
 func pipeShipHost(client pipeClient, version string) (shipHost, error) {
 	retire := func(ctx context.Context) {
 		if err := client.Retire(ctx); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
@@ -82,4 +86,13 @@ func pipeShipHost(client pipeClient, version string) (shipHost, error) {
 		return shipHost{}, err
 	}
 	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, run: sessions.Run}, nil
+}
+
+// noShipHost is the server's host when the session host cannot be readied: it starts and watches nothing.
+func noShipHost(cause error, version string) (shipHost, error) {
+	sessions, err := sessionhost.NewPipeHost(func(context.Context) (net.Conn, error) { return nil, cause }, version)
+	if err != nil {
+		return shipHost{}, err
+	}
+	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, unavailable: cause}, nil
 }

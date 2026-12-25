@@ -45,7 +45,7 @@ var boatKeeps = []string{"PATH", "ADMIRAL_CREW_DIR", "ADMIRAL_MISSIONS_DIR", "AD
 // the ship's report or inbox, and the directory is any existing one.
 func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if !l.HasHost() {
-		return errors.New("tmux not found on PATH, so crew cannot be launched")
+		return l.NoHost("crew cannot be launched")
 	}
 	if !sessionhost.CrewName.MatchString(req.Name) {
 		return fmt.Errorf("crew name %q must be lowercase letters, digits and -", req.Name)
@@ -362,7 +362,7 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 // On is a copy of the launcher that reaches the server on socket, so a crew window opens and closes
 // on its ship's own server. It shares the original's locks and held names, and starts no server.
 func (l *Launcher) On(socket string) *Launcher {
-	return &Launcher{Tmux: l.Tmux, Pipe: l.Pipe, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
+	return &Launcher{Tmux: l.Tmux, Pipe: l.Pipe, Unavailable: l.Unavailable, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
 		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
 		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
 		Checkouts: l.Checkouts, Worktrees: l.Worktrees, Fleets: l.Fleets, EnsureTimeout: l.EnsureTimeout, GOOS: l.GOOS, shared: l.state()}
