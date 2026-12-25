@@ -24,7 +24,6 @@ const BROWSERS = {
 let term: Term | undefined;
 let host: HTMLDivElement;
 let sent: string[];
-let binary: string[];
 let opened: import('@xterm/xterm').Terminal;
 
 // The parts of xterm.js 6.0.0 that hold the size of a cell.
@@ -71,8 +70,7 @@ async function openOn(browser: keyof typeof BROWSERS) {
   document.body.append(host);
   term = await createTerminal(host);
   sent = [];
-  binary = [];
-  term.onData((data: string, isBinary?: boolean) => (isBinary ? binary : sent).push(data));
+  term.onData((data) => sent.push(data));
 }
 
 function press(key: string, keyCode: number, mods: { ctrlKey?: boolean; shiftKey?: boolean }) {
@@ -173,17 +171,17 @@ describe('what the terminal sends', () => {
   }
 
   // happy-dom lays nothing out, so the cell under the pointer is worked out from a cell size given here.
-  function click({ clientY = 45, ...mods }: { altKey?: boolean; clientY?: number } = {}) {
+  function click({ clientX = 55, clientY = 45, ...mods }: { altKey?: boolean; clientX?: number; clientY?: number } = {}) {
     const core = (opened as unknown as { _core: Core })._core;
     Object.assign(core._renderService.dimensions.css.cell, { width: 10, height: 20 });
-    Object.assign(core._renderService.dimensions.css.canvas, { width: 800, height: 480 });
+    Object.assign(core._renderService.dimensions.css.canvas, { width: opened.cols * 10, height: 480 });
     core._charSizeService.width = 10;
     core._charSizeService.height = 20;
     const screen = host.querySelector<HTMLElement>('.xterm-screen')!;
     // happy-dom computes no padding, which xterm.js's cell arithmetic reads as not a number.
     for (const at of host.querySelectorAll<HTMLElement>('.xterm, .xterm div')) at.style.padding = '0px';
     for (const [type, buttons] of [['mousedown', 1], ['mouseup', 0]] as const) {
-      screen.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX: 55, clientY, ...mods }));
+      screen.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0, buttons, clientX, clientY, ...mods }));
     }
     vi.runAllTimers();
   }
@@ -218,11 +216,13 @@ describe('what the terminal sends', () => {
     expect(sent).toEqual(['\x1b[<0;6;3M', '\x1b[<0;6;3m']);
   });
 
-  test('sends a mouse report in the old encoding as bytes', async () => {
+  // Column 95 is the last the old encoding reports in one UTF-8 byte.
+  test('sends a mouse report in the old encoding up to column 95', async () => {
     await joined(true);
+    opened.resize(100, 24);
     output('\x1b[?1000h');
-    click();
-    expect(binary).toEqual(['\x1b[M &#', '\x1b[M#&#']);
+    click({ clientX: 945 });
+    expect(sent).toEqual(['\x1b[M \x7f#', '\x1b[M#\x7f#']);
   });
 
   test('sends the cursor keys of an alt-click', async () => {

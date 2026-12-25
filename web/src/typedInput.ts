@@ -6,7 +6,7 @@ interface Marking {
   _core?: { coreService?: { onUserInput?: (fn: () => void) => void } };
 }
 
-export function typedInput(term: Terminal, hostAnswers: () => boolean, send: (data: string, binary?: boolean) => void): void {
+export function typedInput(term: Terminal, hostAnswers: () => boolean, send: (data: string) => void): void {
   const core = (term as unknown as Marking)._core?.coreService;
   let typed = false;
   core?.onUserInput?.(() => void (typed = true));
@@ -18,6 +18,6 @@ export function typedInput(term: Terminal, hostAnswers: () => boolean, send: (da
   });
   // Mouse reports in the old encoding, which carry no mark and are never replies.
   term.onBinary((data) => {
-    if (hostAnswers()) send(data, true);
+    if (hostAnswers()) send(data);
   });
 }

@@ -69,9 +69,9 @@ export function useBridgeTerminal({ session, crew, open, gone, probe, signedOut,
       t.setStdin(openNow.current);
       t.fit();
       if (window.__admiral) window.__admiral.screen = () => t.text();
-      t.onData((data, binary) => {
+      t.onData((data) => {
         onActivity();
-        link.current?.send({ type: 'input', data, binary });
+        link.current?.send({ type: 'input', data });
       });
       link.current = new BridgeLink(session, {
         state: setLinkState,

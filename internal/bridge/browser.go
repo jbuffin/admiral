@@ -224,8 +224,6 @@ type in struct {
 	Rows    int    `json:"rows"`
 	Visible bool   `json:"visible"`
 	Data    string `json:"data"`
-	// Data holds one byte in each character, as a terminal's old mouse encoding does.
-	Binary bool `json:"binary"`
 	// Missing means 1.
 	API json.RawMessage `json:"api"`
 }
@@ -365,19 +363,8 @@ func (s *Service) serveBridge(rw http.ResponseWriter, r *http.Request, session s
 			}
 		case "input":
 			if _, _, hidden := b.dims(); !hidden {
-				if m.Binary {
-					m.Data = string(bytesOfChars(m.Data))
-				}
 				w.input(b, m.Data)
 			}
 		}
 	}
-}
-
-func bytesOfChars(s string) []byte {
-	out := make([]byte, 0, len(s))
-	for _, r := range s {
-		out = append(out, byte(r))
-	}
-	return out
 }

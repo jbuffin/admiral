@@ -11,8 +11,7 @@ import { typedInput } from './typedInput';
 export interface Term {
   join(j: JoinMsg): void;
   write(bytes: Uint8Array): void;
-  /** `binary` marks data that holds one byte in each character. */
-  onData(fn: (data: string, binary?: boolean) => void): void;
+  onData(fn: (data: string) => void): void;
   setStdin(on: boolean): void;
   /** Fits the terminal to its box and returns the grid, for the browser that sizes the pane. */
   fit(): { cols: number; rows: number } | undefined;
