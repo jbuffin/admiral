@@ -262,6 +262,23 @@ func TestAPipeWhoseServerEndClosedHasNoHost(t *testing.T) {
 	}
 }
 
+func TestAHostFolderThatTakesFromAboveIsClosed(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(dir+`\host`, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Prepare(dir, self(t), "test"); err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.GetNamedSecurityInfo(dir+`\host`, windows.SE_FILE_OBJECT, windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if control, _, err := sd.Control(); err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+		t.Errorf("access list = %s (%v), want one that takes nothing from above", sd, err)
+	}
+}
+
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func inJob(t *testing.T, process, job windows.Handle) bool {

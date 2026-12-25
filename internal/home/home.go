@@ -33,6 +33,10 @@ func Resolve() (string, error) {
 	return dir, nil
 }
 
+// Private makes the folder at dir if it is missing and closes it as the home is closed. On Windows it
+// refuses one that another account owns.
+func Private(dir string) error { return prepare(dir) }
+
 // ID names a data directory without giving its path away, so a command can tell whether the
 // server on a port serves its directory.
 func ID(dir string) string {

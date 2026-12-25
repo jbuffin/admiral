@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
 	"path/filepath"
@@ -39,6 +40,8 @@ type System struct {
 	// Server is the process at the other end of a connection Dial made, or ErrNoHost if it has gone.
 	Server func(conn net.Conn) (Process, error)
 	After  func(time.Duration) <-chan time.Time
+	// Restore puts this build's copy back at copied.
+	Restore func(copied string) error
 }
 
 // Client is the server's hold on the home's host. It keeps the process of the host it last reached, so that
@@ -94,6 +97,9 @@ func (c *Client) DialOrStart(ctx context.Context) (net.Conn, error) {
 	if !errors.Is(err, sessionhost.ErrNoHost) {
 		return conn, err
 	}
+	if err := c.restoreCopy(); err != nil {
+		return nil, fmt.Errorf("%w: starting it: %w", sessionhost.ErrNoHost, err)
+	}
 	// Of two starts the loser's host exits, so the pipe decides, not what Launch says.
 	launched := c.system.Launch(ctx, c.exe)
 	conn, err = c.Dial(ctx)
@@ -101,6 +107,14 @@ func (c *Client) DialOrStart(ctx context.Context) (net.Conn, error) {
 		return nil, fmt.Errorf("%w: starting it: %w", err, launched)
 	}
 	return conn, err
+}
+
+// restoreCopy puts this build's copy back if another build's start removed it.
+func (c *Client) restoreCopy() error {
+	if _, err := os.Stat(c.exe); !errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return c.system.Restore(c.exe)
 }
 
 // Retire ends a host that runs another build and holds nothing, so that the next start runs this one.
@@ -122,6 +136,9 @@ func (c *Client) Retire(ctx context.Context) (failed error) {
 	image, err := host.Image()
 	if err != nil {
 		return fmt.Errorf("find what the session host runs: %w", err)
+	}
+	if err := c.restoreCopy(); err != nil {
+		return err
 	}
 	ours, err := sameFile(image, c.exe)
 	if err != nil || ours {

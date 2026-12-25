@@ -27,7 +27,9 @@ func Open(dir, version string) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return New(windowsSystem(dir), copied, version), nil
+	system := windowsSystem(dir)
+	system.Restore = func(copied string) error { return Restore(dir, self, version, copied) }
+	return New(system, copied, version), nil
 }
 
 func windowsSystem(dir string) System {

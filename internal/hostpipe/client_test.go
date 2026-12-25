@@ -31,6 +31,7 @@ type machine struct {
 	frozen   bool
 	dialing  chan struct{}
 	gone     bool // the process is gone by the time it is asked for
+	restore  func(copied string) error
 	launched []string
 	start    func(*machine) error
 	killed   int
@@ -120,6 +121,12 @@ func (m *machine) system() System {
 			return &process{m: m, image: m.image, exited: m.exited, once: m.exitOnce}, nil
 		},
 		After: func(time.Duration) <-chan time.Time { return m.bound },
+		Restore: func(copied string) error {
+			if m.restore == nil {
+				return nil
+			}
+			return m.restore(copied)
+		},
 	}
 }
 
@@ -348,8 +355,9 @@ func TestRestartRemovesTheCopyTheHostRan(t *testing.T) {
 			m.host(old)
 			done := make(chan error, 1)
 			go func() { done <- New(m.system(), ours, "v").Restart(context.Background()) }()
-			<-m.waiting
+			// A host that goes when asked may have gone before it is waited for.
 			if stuck {
+				<-m.waiting
 				m.bound <- time.Time{}
 			}
 			if err := <-done; err != nil {
@@ -487,6 +495,67 @@ func TestAHostGoneByTheTimeItIsLookedForIsNoHost(t *testing.T) {
 	}
 	if err := c.Restart(t.Context()); err != nil {
 		t.Errorf("Restart = %v, want nothing to do", err)
+	}
+}
+
+// removed is a client whose copy of the executable at source has gone, as another build's start removes it.
+func removed(t *testing.T, m *machine) (c *Client, copied, source string) {
+	t.Helper()
+	dir, source := t.TempDir(), build(t, "one")
+	copied, err := Prepare(dir, source, "v")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.restore = func(want string) error { return Restore(dir, source, "v", want) }
+	c = New(m.system(), copied, "v")
+	if err := os.Remove(copied); err != nil {
+		t.Fatal(err)
+	}
+	return c, copied, source
+}
+
+func TestACopyAnotherBuildRemovedIsBackForTheStart(t *testing.T) {
+	m := newMachine(t)
+	c, copied, _ := removed(t, m)
+	var started []byte
+	m.start = func(m *machine) error {
+		m.host(copied)
+		var err error
+		started, err = os.ReadFile(copied)
+		return err
+	}
+	conn, err := c.DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if string(started) != "one" {
+		t.Errorf("started a copy holding %q", started)
+	}
+}
+
+func TestANewerExecutableIsNotStartedUnderThisBuildsName(t *testing.T) {
+	m := newMachine(t)
+	m.start = func(*machine) error { return nil }
+	c, _, source := removed(t, m)
+	if err := os.WriteFile(source, []byte("two"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.DialOrStart(t.Context()); !errors.Is(err, sessionhost.ErrNoHost) || len(m.launched) != 0 {
+		t.Errorf("DialOrStart = %v after %d starts, want a failure and none", err, len(m.launched))
+	}
+}
+
+func TestRetireComparesAgainstACopyThatWasRemoved(t *testing.T) {
+	_, other := files(t)
+	m := newMachine(t)
+	c, _, _ := removed(t, m)
+	m.host(other)
+	if err := c.Retire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Dial(t.Context()); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("Dial after Retire = %v, want the old host gone", err)
 	}
 }
 
