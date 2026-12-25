@@ -17,3 +17,6 @@ func prepare(dir string) error {
 	}
 	return nil
 }
+
+// Replaceable is asked only for Windows' service.
+func Replaceable(...string) ([]string, error) { return nil, nil }

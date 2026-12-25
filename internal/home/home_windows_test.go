@@ -437,3 +437,17 @@ func TestWindowsTheSystemFolderBelongsToTheInstaller(t *testing.T) {
 		t.Errorf("owner %s, want %s", read.owner, installerSID)
 	}
 }
+
+func TestAProgramEveryoneCanWriteIsNamedAsReplaceable(t *testing.T) {
+	program := filepath.Join(looseDir(t), "admiral.exe")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := Replaceable(program); err != nil || len(open) != 0 {
+		t.Fatalf("open = %v, %v", open, err)
+	}
+	setList(t, program, "D:(A;;FA;;;"+userSID(t)+")(A;;0x2;;;WD)")
+	if open, err := Replaceable(program); err != nil || !slices.Equal(open, []string{program}) {
+		t.Errorf("open = %v, %v", open, err)
+	}
+}

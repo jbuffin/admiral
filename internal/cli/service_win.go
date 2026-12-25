@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/winservice"
@@ -34,6 +35,7 @@ var (
 	winExecutable                      = os.Executable
 	winNow                             = time.Now
 	winSleep                           = time.Sleep
+	winReplaceable                     = home.Replaceable
 )
 
 // runSchtasks answers the exit code; err is only for a schtasks that didn't run.
@@ -212,8 +214,8 @@ func taskHome(task winTask) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if home := d.Home(); home != "" {
-		return home, nil
+	if dir := d.Home(); dir != "" {
+		return dir, nil
 	}
 	sid, err := winSID()
 	if err != nil {
@@ -303,6 +305,17 @@ func admiralwBeside(home string) (string, error) {
 	return admiralw, nil
 }
 
+// warnReplaceable says so when what the task will run at every logon isn't the user's alone.
+func warnReplaceable(admiralw string, std IO) {
+	found, err := winReplaceable(admiralw, filepath.Join(filepath.Dir(admiralw), "admiral.exe"))
+	if err != nil {
+		fmt.Fprintf(std.Err, "warning: couldn't check who may replace %s: %v\n", admiralw, err)
+	}
+	for _, path := range found {
+		fmt.Fprintf(std.Err, "warning: another account can change %s, and so what Admiral runs as you at logon; remove that access or install Admiral in your user profile.\n", path)
+	}
+}
+
 func windowsInstall(std IO) error {
 	dir, err := admiralHome()
 	if err != nil {
@@ -316,6 +329,7 @@ func windowsInstall(std IO) error {
 	if err != nil {
 		return err
 	}
+	warnReplaceable(admiralw, std)
 	sid, err := winSID()
 	if err != nil {
 		return err

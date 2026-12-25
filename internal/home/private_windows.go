@@ -203,6 +203,32 @@ var userProfile = func() (string, error) {
 	return token.GetUserProfileDirectory()
 }
 
+// Replaceable names what of the programs, their folders and the folders above, another account can change.
+func Replaceable(programs ...string) ([]string, error) {
+	var found []string
+	for _, program := range programs {
+		folder := filepath.Dir(program)
+		user, parents, err := above(folder, folder)
+		if err != nil {
+			return nil, err
+		}
+		var own []parent
+		for _, path := range []string{program, folder} {
+			read, err := parentAt(path)
+			if err != nil {
+				return nil, fmt.Errorf("read who may change %s: %w", path, err)
+			}
+			own = append(own, read)
+		}
+		for _, path := range replaceable(user, own, parents) {
+			if !slices.Contains(found, path) {
+				found = append(found, path)
+			}
+		}
+	}
+	return found, nil
+}
+
 // above reads the folders that hold the home, on the path as given and on the one it leads to.
 func above(dir, target string) (string, []parent, error) {
 	user, err := currentUser()

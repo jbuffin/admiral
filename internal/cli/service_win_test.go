@@ -40,6 +40,8 @@ type windowsMachine struct {
 	elevated bool
 	program  string // the running admiral.exe
 	home     string
+	// what another account can change, and the programs that was asked about
+	replaceable, checked []string
 }
 
 func newWindowsMachine(t *testing.T) *windowsMachine {
@@ -63,6 +65,12 @@ func newWindowsMachine(t *testing.T) *windowsMachine {
 		}
 	}
 	t.Cleanup(func() { winNow, winSleep = prevNow, prevSleep })
+	prevReplaceable := winReplaceable
+	winReplaceable = func(programs ...string) ([]string, error) {
+		m.checked = programs
+		return m.replaceable, nil
+	}
+	t.Cleanup(func() { winReplaceable = prevReplaceable })
 	winSchtasks = m.schtasks
 	winProcesses = m
 	winSID = func() (string, error) { return mySID, nil }
@@ -524,6 +532,24 @@ func TestServiceOnWindowsNamesTheDefaultFolderOfATaskThatPassesNone(t *testing.T
 	m.register(otherSID)
 	if _, err := m.run("start"); err == nil || !strings.Contains(err.Error(), `%USERPROFILE%\.admiral of that account`) {
 		t.Errorf("another account's: err = %v", err)
+	}
+}
+
+func TestServiceOnWindowsInstallWarnsWhenAnotherAccountCanReplaceWhatItRuns(t *testing.T) {
+	m := newWindowsMachine(t)
+	if out := m.mustRun("install"); strings.Contains(out, "warning") {
+		t.Errorf("out = %q", out)
+	}
+	m.replaceable = []string{`C:\tools`}
+	if out := m.mustRun("install"); !strings.Contains(out, `warning: another account can change C:\tools`) {
+		t.Errorf("out = %q", out)
+	}
+	folder, err := filepath.EvalSymlinks(filepath.Dir(m.program))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{filepath.Join(folder, "admiralw.exe"), filepath.Join(folder, "admiral.exe")}; !slices.Equal(m.checked, want) {
+		t.Errorf("checked %v, want %v", m.checked, want)
 	}
 }
 
