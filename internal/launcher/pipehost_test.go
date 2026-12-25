@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -166,5 +167,36 @@ func TestALaunchWhileTheOldHostIsRetiredWorksTheFirstTime(t *testing.T) {
 	close(release)
 	if err := <-launched; err != nil || pipe.Starts() != 2 {
 		t.Errorf("Launch = %v, %d hosts, want a new one", err, pipe.Starts())
+	}
+}
+
+func TestAnOrderOverWindowsCommandLineIsRefusedBeforeAnythingIsWritten(t *testing.T) {
+	l, ops, _, _, work := pipeLauncher(t)
+	l.LineLength = func(argv []string) int { return len(strings.Join(argv, " ")) }
+	long := strings.Repeat("x", 40000)
+	ship := launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}}
+	ship.Prompt = long
+	_, err := l.Launch(ship)
+	var refused *launcher.Error
+	if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest || !strings.Contains(refused.Msg, "too long to launch") {
+		t.Errorf("Launch = %v, want a 400 for an order too long", err)
+	}
+	if entries, _ := os.ReadDir(l.Home); len(entries) != 0 || len(ops.sessions) != 0 {
+		t.Errorf("wrote %v and started %d sessions, want nothing", entries, len(ops.sessions))
+	}
+
+	ship.Prompt = ""
+	got, err := l.Launch(ship)
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	err = l.LaunchCrew(launcher.CrewRequest{Session: got.Session, Name: "scribe", Dir: work, Prompt: long})
+	if err == nil || !strings.Contains(err.Error(), "too long to launch") || len(ops.panes) != 0 {
+		t.Errorf("LaunchCrew = %v with %d panes, want a refusal and none", err, len(ops.panes))
+	}
+
+	l.LineLength = func([]string) int { return 40000 }
+	if err := l.StartChat("work"); !errors.As(err, &refused) || refused.Status != http.StatusBadRequest || len(ops.sessions) != 1 {
+		t.Errorf("StartChat = %v, want a 400 and no chat", err)
 	}
 }

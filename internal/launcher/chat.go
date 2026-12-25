@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -382,7 +383,11 @@ func (l *Launcher) StartChat(key string) error {
 			return refuse(http.StatusBadRequest, "%s contains a control character", o[0])
 		}
 	}
-	if n := sessionhost.CommandSize(argv); !l.Pipe && n > sessionhost.MaxMessage {
+	if l.Pipe {
+		if n, over := l.pipeLine(argv); over {
+			return refuse(http.StatusBadRequest, "the chat's command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+		}
+	} else if n := sessionhost.CommandSize(argv); n > sessionhost.MaxMessage {
 		return refuse(http.StatusBadRequest, "the chat's command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 	}
 	// The tmux server's global ADMIRAL_* names (and, for Copilot, the names its env filter drops): -r hides them from this session

@@ -26,6 +26,7 @@ import (
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -346,7 +347,9 @@ type Launcher struct {
 	Pipe bool
 	// Unavailable is why the session host cannot be readied; nil where it can.
 	Unavailable error
-	Socket      string
+	// LineLength measures a session host pane's command line; nil measures it as Windows composes it.
+	LineLength func(argv []string) int
+	Socket     string
 	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
@@ -729,13 +732,24 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		paneOpts = append(paneOpts, opt)
 	}
 	env := l.shipEnv(dock)
-	tooLong := func() error {
-		if n := sessionhost.CommandSize(argv); !l.Pipe && n > sessionhost.MaxMessage {
+	tooLong := func(argv []string) error {
+		if l.Pipe {
+			if n, over := l.pipeLine(argv); over {
+				return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+			}
+			return nil
+		}
+		if n := sessionhost.CommandSize(argv); n > sessionhost.MaxMessage {
 			return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 		}
 		return nil
 	}
-	if err := tooLong(); err != nil {
+	// Windows takes far less than tmux, so there the order is counted before anything is made for it.
+	first := argv
+	if l.Pipe {
+		first = addPrompt(slices.Clone(argv), prompt)
+	}
+	if err := tooLong(first); err != nil {
 		return nil, err
 	}
 
@@ -785,7 +799,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 		if restricted || evented {
 			argv = addPrompt(argv, prompt)
-			if err := tooLong(); err != nil {
+			if err := tooLong(argv); err != nil {
 				return nil, err
 			}
 		}
@@ -814,7 +828,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 				opts[i][1] = made.checkout
 			}
 		}
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}
@@ -848,7 +862,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	if !restricted && !evented {
 		argv = addPrompt(argv, prompt)
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}

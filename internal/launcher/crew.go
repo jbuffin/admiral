@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -249,7 +250,11 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	env["PATH"] = l.shipEnv(dock)["PATH"]
 	// A session host unsets them itself; tmux cannot, so env(1) does.
 	command, unset := argv, clear
-	if !l.Pipe {
+	if l.Pipe {
+		if n, over := l.pipeLine(command); over {
+			return fmt.Errorf("the prompt is too long to launch: its command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+		}
+	} else {
 		command, unset = []string{"env"}, nil
 		for _, k := range clear {
 			command = append(command, "-u", k)
@@ -362,7 +367,7 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 // On is a copy of the launcher that reaches the server on socket, so a crew window opens and closes
 // on its ship's own server. It shares the original's locks and held names, and starts no server.
 func (l *Launcher) On(socket string) *Launcher {
-	return &Launcher{Tmux: l.Tmux, Pipe: l.Pipe, Unavailable: l.Unavailable, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
+	return &Launcher{Tmux: l.Tmux, Pipe: l.Pipe, Unavailable: l.Unavailable, LineLength: l.LineLength, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
 		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
 		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
 		Checkouts: l.Checkouts, Worktrees: l.Worktrees, Fleets: l.Fleets, EnsureTimeout: l.EnsureTimeout, GOOS: l.GOOS, shared: l.state()}
