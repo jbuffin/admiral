@@ -143,7 +143,7 @@ func TestServerChildrenTakeTheirEnvironmentFromChildenv(t *testing.T) {
 						t.Errorf("%s:%d: build the command with exec.Command, then set its Env", path, fset.Position(n.Pos()).Line)
 					}
 					if n.Type != nil && types.ExprString(n.Type) == "conpty.Config" && !givesEnv(n) {
-						t.Errorf("%s:%d: conpty.Config without an Env gives the program the host's environment", path, fset.Position(n.Pos()).Line)
+						t.Errorf("%s:%d: conpty.Config without an Env gives the program an empty environment", path, fset.Position(n.Pos()).Line)
 					}
 				}
 				return true

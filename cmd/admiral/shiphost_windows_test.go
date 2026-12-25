@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -27,6 +28,7 @@ import (
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -174,6 +176,54 @@ func TestAShipOfARealHostThatEndedTurnsLostAndResumesOnANewOne(t *testing.T) {
 	}
 }
 
+// paneEnded returns once the host no longer runs session, or a pane of it, with what the host said.
+func paneEnded(conn net.Conn, session string) error {
+	send := func(request map[string]any) error {
+		body, err := json.Marshal(request)
+		if err != nil {
+			return err
+		}
+		return pipeproto.WriteFrame(conn, pipeproto.KindJSON, body)
+	}
+	if err := send(map[string]any{"op": pipeproto.OpHello, "protocol": pipeproto.Protocol}); err != nil {
+		return err
+	}
+	if _, err := pipeproto.ReadMessage(conn); err != nil {
+		return err
+	}
+	if err := send(map[string]any{"id": 1, "op": pipeproto.OpSubscribe}); err != nil {
+		return err
+	}
+	seen := false
+	for {
+		_, payload, err := pipeproto.ReadFrame(conn)
+		if err != nil {
+			return fmt.Errorf("the host's events: %w", err)
+		}
+		var change pipeproto.Change
+		if err := json.Unmarshal(payload, &change); err != nil {
+			return fmt.Errorf("the host's events: %w", err)
+		}
+		if change.Event == pipeproto.EventLagged {
+			return errors.New("the host's events lagged")
+		}
+		if change.Event == pipeproto.EventReady && !seen || slices.Contains(change.Removed, session) {
+			return fmt.Errorf("the host has no session %s", session)
+		}
+		for _, s := range change.Sessions {
+			if s.Name != session {
+				continue
+			}
+			seen = true
+			for _, p := range s.Panes {
+				if p.Dead {
+					return fmt.Errorf("pane %s of %s died: status %d %s", p.ID, session, p.Status, p.Signal)
+				}
+			}
+		}
+	}
+}
+
 func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	t.Setenv("SERVERS_OWN_THING", "server")
@@ -185,35 +235,58 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 	}
 	t.Cleanup(restore)
 	// The dock names another home, which no pane may be left with.
-	docksHome := t.TempDir()
-	dir, work, h, l := hostedLauncher(t, config.ChatSettings{Harness: "claude", Model: "sonnet"},
-		map[string]string{"DOCKS_OWN": "dock", "ADMIRAL_HOME": docksHome})
+	docks := map[string]string{"DOCKS_OWN": "dock", "ADMIRAL_HOME": t.TempDir()}
+	dir, work, h, l := hostedLauncher(t, config.ChatSettings{Harness: "claude", Model: "sonnet"}, docks)
 
 	reports, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = reports.Close() })
-	// Under both, so that a pane left with the dock's home fails the check instead of never reporting.
-	for _, home := range []string{dir, docksHome} {
-		if err := os.WriteFile(filepath.Join(home, paneReport), []byte(reports.Addr().String()), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
 	}
-	// pane is the environment of the next pane to start, checked for what every pane gets and must not.
-	pane := func(row string) map[string]string {
+	t.Cleanup(func() { _, _ = os.Remove(exe+paneReport), os.Remove(exe+paneFailure) })
+	if err := os.WriteFile(exe+paneReport, []byte(reports.Addr().String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// pane is the environment of session's newest pane, checked for what every pane gets and must not.
+	pane := func(row, session string) map[string]string {
 		t.Helper()
-		conn, err := reports.Accept()
+		watch, err := hostpipe.Dial(t.Context(), dir)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: watch its pane: %v", row, err)
 		}
-		defer conn.Close()
-		var list []string
-		if err := json.NewDecoder(conn).Decode(&list); err != nil {
-			t.Fatalf("%s: read its environment: %v", row, err)
+		defer watch.Close()
+		ended := make(chan error, 1)
+		go func() { ended <- paneEnded(watch, session) }()
+		type report struct {
+			list []string
+			err  error
+		}
+		reported := make(chan report, 1)
+		go func() {
+			var r report
+			conn, err := reports.Accept()
+			if r.err = err; err == nil {
+				r.err = json.NewDecoder(conn).Decode(&r.list)
+				_ = conn.Close()
+			}
+			reported <- r
+		}()
+		var got report
+		select {
+		case got = <-reported:
+		case err := <-ended:
+			why, _ := os.ReadFile(exe + paneFailure)
+			t.Fatalf("%s: its pane never reported: %v %s", row, err, why)
+		}
+		if got.err != nil {
+			t.Fatalf("%s: read its environment: %v", row, got.err)
 		}
 		env := map[string]string{}
-		for _, kv := range list {
+		for _, kv := range got.list {
 			name, value, _ := strings.Cut(kv, "=")
 			env[strings.ToUpper(name)] = value
 		}
@@ -242,7 +315,7 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", row, err)
 		}
-		env := pane(row)
+		env := pane(row, got.Session)
 		has(row, env, "DOCKS_OWN", "dock")
 		if env["ADMIRAL_REPORT"] == "" {
 			t.Errorf("%s: no ADMIRAL_REPORT", row)
@@ -269,15 +342,17 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 	_, second := launch("a ship after a user variable changed")
 	has("a ship after a user variable changed", second, late, "late")
 
+	// Added after the ship started, so only the boat's own launch can give it to a pane.
+	docks["BOATS_OWN"] = "boat"
 	if err := l.LaunchCrew(launcher.CrewRequest{Session: ship, Name: "mate", Dir: work}); err != nil {
 		t.Fatalf("LaunchCrew: %v", err)
 	}
-	has("crew boat", pane("crew boat"), "DOCKS_OWN", "dock")
+	has("crew boat", pane("crew boat", ship), "BOATS_OWN", "boat")
 
 	if err := l.StartChat("work"); err != nil {
 		t.Fatalf("StartChat: %v", err)
 	}
-	chat := pane("chat")
+	chat := pane("chat", sessionhost.ChatSession("work"))
 	has("chat", chat, "DOCKS_OWN", "dock")
 	has("chat", chat, "ADMIRAL_CHAT_FLEET", "work")
 
@@ -290,7 +365,7 @@ func TestAPanesEnvironmentIsAFreshOneAndNotTheServers(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /api/setup = %d %s", rec.Code, rec.Body)
 	}
-	setup := pane("setup terminal")
+	setup := pane("setup terminal", sessionhost.SetupName)
 	has("setup terminal", setup, sessionhost.SetupTerminalEnv, "1")
 	if setup["HOME"] == `C:\servers-home` {
 		t.Errorf("setup terminal: HOME is the server's, %q", setup["HOME"])
