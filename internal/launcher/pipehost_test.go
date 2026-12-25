@@ -3,6 +3,8 @@ package launcher_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -118,5 +120,15 @@ func TestTheFirstChatStartsAHostAndKeepsAdmiralsVariablesOut(t *testing.T) {
 		if strings.HasPrefix(k, "ADMIRAL_") && v == "not-the-chats" {
 			t.Errorf("the chat was sent %s", k)
 		}
+	}
+}
+
+func TestAValueOverTheSessionHostsLimitIsARefusalThatNamesIt(t *testing.T) {
+	l, _, _, _, work := pipeLauncher(t)
+	l.Config().Fleets[0].Harnesses[0].Env["HUGE"] = strings.Repeat("x", sessionhost.MaxMessage)
+	_, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
+	var refused *launcher.Error
+	if !errors.As(err, &refused) || refused.Status != http.StatusBadRequest || !strings.Contains(refused.Msg, "HUGE is too long to launch") {
+		t.Errorf("Launch = %v, want a refusal naming HUGE", err)
 	}
 }
