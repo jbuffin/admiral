@@ -61,7 +61,7 @@ func (m *windowsMachine) file(path string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		m.t.Fatal(err)
 	}
-	if err := os.WriteFile(path, nil, 0o700); err != nil {
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
 		m.t.Fatal(err)
 	}
 }

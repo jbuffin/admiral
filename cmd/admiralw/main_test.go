@@ -54,14 +54,18 @@ func installed(t *testing.T) (admiralw, server string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := os.ReadFile(exe)
-	if err != nil {
-		t.Fatal(err)
-	}
 	dir := t.TempDir()
 	server = filepath.Join(dir, "admiral.exe")
-	if err := os.WriteFile(server, b, 0o700); err != nil {
-		t.Fatal(err)
+	// A link, so no write handle to a program about to run is open. Across volumes, which only Windows
+	// meets here and where that doesn't matter, a copy.
+	if os.Link(exe, server) != nil {
+		b, err := os.ReadFile(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(server, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return filepath.Join(dir, "admiralw.exe"), server
 }
