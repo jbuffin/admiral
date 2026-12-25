@@ -267,6 +267,9 @@ func OpenFromEnv(open PipeOpener) (Ops, PaneID, error) {
 	return o, pane, nil
 }
 
+// InPipePane is true in a pane of a session host, whose commands reach it through OpenFromEnv.
+func InPipePane() bool { return strings.HasPrefix(os.Getenv(SessionHostEnv), pipeScheme) }
+
 func openPipe(body string, open PipeOpener) (Ops, PaneID, error) {
 	name, err := parsePipeLocator(body)
 	if err != nil {

@@ -136,6 +136,7 @@ func run(args []string) error {
 		return serve(args)
 	}
 	std := cli.Std()
+	cli.Version = version
 	if cli.WantsHelp(args) {
 		fmt.Println(cli.Usage(args[0]))
 		return nil
