@@ -398,6 +398,18 @@ Only a Windows server has these; on macOS and Linux the route and the message ar
 
 While the host is `outdated`, a launch, resume, wake, hand-over, chat start, setup terminal and Inbox proposal launch answer `409` with `{"error", "cause": "host_outdated"}` and write nothing. `error` says to restart the session host, and `admiral crew` prints the same. Launches nobody clicked wait and are tried again. The host's ships are never marked lost, and Admiral starts no second host. A server that started against an outdated host has never read its ships, so the ship list leaves them out; `ships` still counts them.
 
+### `POST /api/session-host/restart` (also under `/api/v1`)
+
+Ends an outdated host with every session in it, ships, chats, crew and setup terminals alike, and starts none: the next thing that needs a host starts the new one. It needs the shell's merge token in `X-Admiral-Merge-Token` and the origin check Merge makes; a paired station's request and AdmiralBot's are refused. The answer is `204` once the old host has gone. Otherwise it is `{"error"}`:
+
+| Status | When |
+| --- | --- |
+| `403` | the token or origin check fails |
+| `409` | the host is not outdated, or a call just before this one restarted it; nothing is ended |
+| `500` | the host could not be ended. When Admiral cannot reach it at all, `error` says to end its process by hand |
+
+Two calls at once end one host once, and a caller that goes away does not stop a restart that has begun. The ships the host ran turn lost, and most can be resumed.
+
 ## Sending to a ship
 
 `GET /api/version` lists the `ship-input` capability when the server has these routes. They are unversioned in the code; `/api/v1/...` reaches them too.

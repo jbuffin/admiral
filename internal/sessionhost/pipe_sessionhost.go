@@ -219,7 +219,8 @@ func (h *pipeHost) Outdated(ctx context.Context) error {
 			return h.outdated
 		}
 	}
-	if err == nil {
+	// With no host the watcher may still be backing off from the one that was there.
+	if err == nil || errors.Is(err, ErrNoHost) {
 		h.redialNow()
 	}
 	return nil

@@ -15,6 +15,8 @@ Rules that a change has to keep:
 - A refusal that a restart clears keeps its `Wait` (`WaitHostOutdated`): automatic launches are held by `Wait`, and event launches by `Cause`.
 - `ships.HostReport` tells the page the host's state ([API](../../api.md#the-session-host)).
 - A CLI command connects only; it never starts a host.
+- The page restarts an outdated host through `POST /api/session-host/restart` ([API](../../api.md#the-session-host)), and nothing else ends one that is in use. Its check and `Restart` share a lock, so a second call never ends the new host.
+- `Outdated` wakes the watcher when it finds no host, so the state the page shows does not wait out a redial backoff.
 - A new host removes `<home>/permissions/.open`, since its pane numbers start over.
 - Only `DialOrStart` starts a host. Everything else, a watcher that redials included, takes `Dial`.
 - Only `ErrNoHost` means no host. `ErrNotOurHost` and any other failure mean it cannot be told.

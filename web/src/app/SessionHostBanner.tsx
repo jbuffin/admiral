@@ -1,0 +1,54 @@
+import { useState } from 'preact/hooks';
+import { restartSessionHost } from './api';
+import { Button } from './Button';
+import { Sheet, useCancelFocus } from './Sheet';
+import { sessionHost } from './shipsLink';
+
+// Both buttons share it, so the banner stays held if the shell remounts it.
+const KEY = ['session-host', 'restart'];
+
+const running = (n: number) => (n === 0 ? 'No ships are running.' : n === 1 ? '1 ship is running.' : `${n} ships are running.`);
+const ending = (n: number) =>
+  n === 1 ? '1 ship will end and then show as lost. Most lost ships can be resumed.' : `${n} ships will end and then show as lost. Most can be resumed.`;
+
+export function SessionHostBanner() {
+  const host = sessionHost.value;
+  const [asking, setAsking] = useState(false);
+  const [failed, setFailed] = useState('');
+  useCancelFocus(asking);
+  if (host?.state !== 'outdated') return null;
+
+  const restart = async () => {
+    setAsking(false);
+    setFailed('');
+    const r = await restartSessionHost();
+    if (!r.ok) setFailed(r.error);
+  };
+
+  return (
+    <>
+      <div class="holdfire-banner host-banner" role="status">
+        <span>
+          Admiral was updated, and its session host is still from the older version{host.version ? ` (${host.version})` : ''}. Nothing new can start until you
+          restart it. {running(host.ships)}
+        </span>
+        <Button label="Restart session host" pending={KEY} onClick={() => setAsking(true)} />
+        {failed ? (
+          <p class="note error-text" role="alert">
+            {failed}
+          </p>
+        ) : null}
+      </div>
+      {asking ? (
+        <Sheet label="Restart the session host?" onClose={() => setAsking(false)} kind="launch-backdrop stop-backdrop">
+          {host.ships ? <p class="sheet-sub">{ending(host.ships)}</p> : null}
+          <p class="sheet-sub">A running chat, crew boat or setup terminal ends{host.ships ? ' too' : ''}.</p>
+          <div class="launch-foot">
+            <Button label="Cancel" onClick={() => setAsking(false)} />
+            <Button label="Restart session host" variant="danger" pending={KEY} onClick={restart} />
+          </div>
+        </Sheet>
+      ) : null}
+    </>
+  );
+}

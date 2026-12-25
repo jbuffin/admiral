@@ -3,7 +3,9 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"sync"
 
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -13,6 +15,12 @@ import (
 type HostReport struct {
 	Ships *Service
 	Hub   *server.Hub
+	// Restart ends the host and everything in it, and starts none.
+	Restart func(context.Context) error
+	// Guard asks for the page's token; nil refuses the restart.
+	Guard func(http.Handler) http.Handler
+	// restarting makes the check that the host is outdated and its end one step.
+	restarting sync.Mutex
 }
 
 type hostReport struct {
@@ -63,4 +71,44 @@ func (h *HostReport) Routes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(h.body())
 	})
+	mux.Handle("POST /api/session-host/restart", h.guarded(h.restart))
+}
+
+func (h *HostReport) guarded(next http.HandlerFunc) http.Handler {
+	if h.Guard == nil {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			refuse(w, http.StatusForbidden, server.MergeRefusedMessage)
+		})
+	}
+	return h.Guard(next)
+}
+
+const unreachedHelp = "Admiral cannot reach the session host to end it. End the admiral-*.exe process in Task Manager, then try again."
+
+// restart ends an outdated host, and answers once it has gone.
+func (h *HostReport) restart(w http.ResponseWriter, r *http.Request) {
+	h.restarting.Lock()
+	defer h.restarting.Unlock()
+	// A page that hangs up does not stop a restart half way.
+	ctx := context.WithoutCancel(r.Context())
+	if !errors.Is(sessionhost.Outdated(ctx, h.Ships.Host), sessionhost.ErrHostOutdated) || h.Restart == nil {
+		refuse(w, http.StatusConflict, "The session host is not from an older version, so there is nothing to restart.")
+		return
+	}
+	switch err := h.Restart(ctx); {
+	case errors.Is(err, sessionhost.ErrHostUnreached):
+		refuse(w, http.StatusInternalServerError, unreachedHelp)
+	case err != nil:
+		refuse(w, http.StatusInternalServerError, "Admiral could not restart the session host: "+err.Error())
+	default:
+		// Looked at again at once, so that the pushed state does not trail the answer.
+		_ = sessionhost.Outdated(ctx, h.Ships.Host)
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func refuse(w http.ResponseWriter, status int, msg string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
