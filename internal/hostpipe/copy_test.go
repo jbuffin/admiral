@@ -10,7 +10,7 @@ import (
 func build(t *testing.T, content string) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "admiral.exe")
-	if err := os.WriteFile(exe, []byte(content), 0o700); err != nil {
+	if err := os.WriteFile(exe, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return exe
@@ -55,7 +55,7 @@ func TestACopyThatIsNotWholeIsWrittenAgain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(copied, []byte("o"), 0o700); err != nil {
+	if err := os.WriteFile(copied, []byte("o"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := Prepare(dir, exe, "dev"); err != nil {

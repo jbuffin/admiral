@@ -1,0 +1,316 @@
+// The host over the real pipe and real processes. This test binary is also the host, the server that starts
+// one and the program in a pane, by its first argument.
+package hostpipe
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"strconv"
+	"testing"
+	"unsafe"
+
+	winio "github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
+
+	"github.com/jbuffin/admiral/internal/sessionhost"
+)
+
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "host":
+			ready, _ := strconv.ParseUint(os.Args[len(os.Args)-1], 10, strconv.IntSize)
+			exitOn(Run(context.Background(), "test", uintptr(ready)))
+		case "starter":
+			exitOn(starter())
+		case "pane":
+			_, err := io.Copy(io.Discard, os.Stdin)
+			exitOn(err)
+		}
+	}
+	os.Exit(m.Run())
+}
+
+func exitOn(err error) {
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+// starter is a server: told to on stdin, it starts the home's host, says so and waits to be killed.
+func starter() error {
+	in := bufio.NewReader(os.Stdin)
+	if _, err := in.ReadString('\n'); err != nil {
+		return err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	if err := launch(context.Background(), self, os.Getenv("ADMIRAL_HOME")); err != nil {
+		return err
+	}
+	fmt.Println("started")
+	_, err = io.Copy(io.Discard, in)
+	return err
+}
+
+// testHome is a home whose host, if the test leaves one, ends with the test.
+func testHome(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	t.Setenv("ADMIRAL_HOME", dir)
+	// Registered after TempDir so that it runs first: the host sits in the folder.
+	t.Cleanup(func() {
+		if err := New(windowsSystem(dir), "", "test").Restart(context.Background()); err != nil {
+			t.Errorf("end the test's host: %v", err)
+		}
+	})
+	return dir
+}
+
+func self(t *testing.T) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+func TestASecondHostOnAHomeIsRefused(t *testing.T) {
+	dir := t.TempDir()
+	first, err := Listen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second, err := Listen(dir); err == nil {
+		_ = second.Close()
+		t.Error("a second listener took the home's pipe")
+	}
+	_ = first.Close()
+}
+
+func TestThePipeIsTheUsersAlone(t *testing.T) {
+	dir := t.TempDir()
+	l, err := Listen(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		c, _ := l.Accept()
+		accepted <- c
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		if c := <-accepted; c != nil {
+			_ = c.Close()
+		}
+	})
+	conn, err := Dial(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	h, err := pipeHandle(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sd, err := windows.GetSecurityInfo(h, windows.SE_KERNEL_OBJECT, windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if owner, _, err := sd.Owner(); err != nil || !owner.Equals(user) {
+		t.Errorf("owner = %v (%v), want %v", owner, err, user)
+	}
+	if control, _, err := sd.Control(); err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+		t.Errorf("the access list is not protected: %#x (%v)", control, err)
+	}
+	dacl, _, err := sd.DACL()
+	if err != nil || dacl == nil || dacl.AceCount != 1 {
+		t.Fatalf("access list = %s (%v), want one entry", sd, err)
+	}
+	var ace *windows.ACCESS_ALLOWED_ACE
+	if err := windows.GetAce(dacl, 0, &ace); err != nil {
+		t.Fatal(err)
+	}
+	if sid := (*windows.SID)(unsafe.Pointer(&ace.SidStart)); ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !sid.Equals(user) {
+		t.Errorf("access list = %s, want only %s allowed", sd, user)
+	}
+}
+
+func TestDialSaysWhenNoHostServes(t *testing.T) {
+	if _, err := Dial(t.Context(), t.TempDir()); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("Dial = %v, want ErrNoHost", err)
+	}
+}
+
+// Another account's pipe cannot be made here, but one that shuts this user out reads the same.
+func TestAPipeThisUserMayNotOpenIsNotOurs(t *testing.T) {
+	dir := t.TempDir()
+	user, err := currentUser()
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := winio.ListenPipe(PipeName(dir), &winio.PipeConfig{SecurityDescriptor: "O:" + user.String() + "D:P(A;;FA;;;SY)"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	_, err = Dial(t.Context(), dir)
+	if !errors.Is(err, sessionhost.ErrNotOurHost) || errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("Dial = %v, want ErrNotOurHost and not ErrNoHost", err)
+	}
+}
+
+var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
+
+func inJob(t *testing.T, process, job windows.Handle) bool {
+	t.Helper()
+	var in int32
+	if ok, _, err := isProcessInJob.Call(uintptr(process), uintptr(job), uintptr(unsafe.Pointer(&in))); ok == 0 {
+		t.Fatalf("IsProcessInJob: %v", err)
+	}
+	return in != 0
+}
+
+func TestTheHostAndItsPanesOutliveAKilledStarter(t *testing.T) {
+	for name, breakaway := range map[string]bool{"breakaway allowed": true, "breakaway refused": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := testHome(t)
+			job, err := windows.CreateJobObject(nil, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			closeJob := func() {
+				if job != 0 {
+					_ = windows.CloseHandle(job)
+					job = 0
+				}
+			}
+			t.Cleanup(closeJob)
+			// A job that kills what it holds, as a service manager's can, is one the host has to leave.
+			if breakaway {
+				info := windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION{BasicLimitInformation: windows.JOBOBJECT_BASIC_LIMIT_INFORMATION{
+					LimitFlags: windows.JOB_OBJECT_LIMIT_BREAKAWAY_OK | windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE}}
+				if _, err := windows.SetInformationJobObject(job, windows.JobObjectExtendedLimitInformation,
+					uintptr(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil {
+					t.Fatal(err)
+				}
+			}
+			server := exec.Command(self(t), "starter")
+			server.Stderr = os.Stderr
+			in, err := server.StdinPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			out, err := server.StdoutPipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := server.Start(); err != nil {
+				t.Fatal(err)
+			}
+			killed := false
+			kill := func() {
+				if !killed {
+					killed = true
+					_ = server.Process.Kill()
+					_ = server.Wait()
+				}
+			}
+			t.Cleanup(kill)
+			p, err := windows.OpenProcess(windows.PROCESS_SET_QUOTA|windows.PROCESS_TERMINATE, false, uint32(server.Process.Pid))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer windows.CloseHandle(p)
+			if err := windows.AssignProcessToJobObject(job, p); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := io.WriteString(in, "go\n"); err != nil {
+				t.Fatal(err)
+			}
+			if line, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+				t.Fatalf("the starter did not start a host: %q %v", line, err)
+			}
+
+			conn, err := Dial(t.Context(), dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			host, err := serverOf(conn)
+			_ = conn.Close()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer host.Close()
+			if in := inJob(t, host.(serverProcess).handle, job); in == breakaway {
+				t.Errorf("the host is in the starter's job: %v", in)
+			}
+			client, err := sessionhost.NewPipeHost(func(ctx context.Context) (net.Conn, error) { return Dial(ctx, dir) }, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.StartSession(t.Context(), sessionhost.SessionSpec{Name: "ship", Dir: dir, Argv: []string{self(t), "pane"}, Anchor: true}); err != nil {
+				t.Fatal(err)
+			}
+
+			kill()
+			closeJob()
+			sessions, err := client.ReadSessions(t.Context())
+			if err != nil || len(sessions) != 1 || sessions[0].PaneDead {
+				t.Errorf("after the starter was killed: %+v, %v", sessions, err)
+			}
+		})
+	}
+}
+
+func TestAnOldCopyGoesOnceNoHostRunsIt(t *testing.T) {
+	dir := testHome(t)
+	old, err := Prepare(dir, self(t), "old")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := launch(t.Context(), old, dir); err != nil {
+		t.Fatal(err)
+	}
+	// A second build: the same program with one byte after it.
+	data, err := os.ReadFile(self(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := t.TempDir() + `\next.exe`
+	if err := os.WriteFile(next, append(data, 0), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := Prepare(dir, next, "new")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(old); err != nil {
+		t.Fatalf("the copy a host runs is gone: %v", err)
+	}
+	if err := New(windowsSystem(dir), copied, "new").Retire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Dial(t.Context(), dir); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("Dial after Retire = %v, want no host", err)
+	}
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Errorf("the old copy is still there (%v)", err)
+	}
+}
