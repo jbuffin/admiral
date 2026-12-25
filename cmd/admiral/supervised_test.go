@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -82,14 +84,32 @@ func TestASupervisedServerDrainsWhenItsStdinEndsAndIsEndedIfTheDrainHangs(t *tes
 	}
 }
 
+func copyOf(t *testing.T, exe string) string {
+	t.Helper()
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied := filepath.Join(t.TempDir(), "server.exe")
+	// Windows runs it whatever the mode.
+	if err := os.WriteFile(copied, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return copied
+}
+
 func TestSupervisedServerExitsCleanlyWhenItsStdinCloses(t *testing.T) {
 	exe, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows won't delete a link to a running image, and the server links its own into the data directory.
+	if runtime.GOOS == "windows" {
+		exe = copyOf(t, exe)
+	}
 	dir := t.TempDir()
 	cmd := exec.Command(exe, "--listen", "127.0.0.1:0")
-	// An empty PATH keeps the server from reaching a real tool.
+	// Keeps the server's own lookups off real tools; on Windows, what it starts still gets the user's PATH.
 	cmd.Env = []string{
 		plainMain + "=1", winservice.SupervisedEnv + "=1",
 		"HOME=" + dir, "USERPROFILE=" + dir, "PATH=" + t.TempDir(),
