@@ -1,4 +1,4 @@
-.PHONY: build test test-go test-short lint vet lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release check-windows
+.PHONY: build test test-go test-short lint vet lint-web lint-docs lint-comments checks-history check e2e e2e-go e2e-critical release check-windows admiralw
 
 COMMIT := $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 BIN ?= bin/admiral
@@ -28,7 +28,7 @@ test-short:
 check: build lint test-short check-windows
 
 # Windows can't run here: build and vet it, so a change that breaks it fails. The tags add the e2e build and the packaging tests.
-check-windows:
+check-windows: admiralw
 	GOOS=windows GOARCH=amd64 go build ./...
 	GOOS=windows GOARCH=amd64 go vet ./...
 	GOOS=windows GOARCH=amd64 go vet -tags "e2e packaging" ./...
@@ -136,6 +136,11 @@ else
 RELEASE_TARGETS = linux/amd64 linux/arm64
 BIN_TARGET = linux/$(BUILD_ARCH)
 endif
+
+# The one place admiralw is built: the GUI subsystem keeps Windows from giving it a console window.
+ADMIRALW ?= bin/admiralw.exe
+admiralw:
+	CGO_ENABLED=0 GOOS=windows go build -trimpath -ldflags "-H=windowsgui" -o $(ADMIRALW) ./cmd/admiralw
 
 release:
 	@test -n "$(VERSION)" || { echo "make release: VERSION is empty; give a version or build from a git checkout" >&2; exit 1; }

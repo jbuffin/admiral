@@ -2,6 +2,7 @@
 package checks_test
 
 import (
+	"debug/pe"
 	"maps"
 	"path/filepath"
 	"strings"
@@ -15,10 +16,11 @@ func makeIn(t *testing.T, dir string, args ...string) result {
 
 // goModule has the packages the gate may name, each building everywhere.
 var goModule = map[string]string{
-	"go.mod":              "module fixture\n\ngo 1.25\n",
-	"cmd/admiral/main.go": "package main\n\nfunc main() {}\n",
-	"e2e/e2e.go":          "package e2e\n",
-	"internal/a/a.go":     "package a\n",
+	"go.mod":               "module fixture\n\ngo 1.25\n",
+	"cmd/admiral/main.go":  "package main\n\nfunc main() {}\n",
+	"cmd/admiralw/main.go": "package main\n\nfunc main() {}\n",
+	"e2e/e2e.go":           "package e2e\n",
+	"internal/a/a.go":      "package a\n",
 }
 
 func TestTheWindowsGatePassesAModuleThatBuilds(t *testing.T) {
@@ -59,5 +61,28 @@ func TestMakeCheckRunsTheWindowsGate(t *testing.T) {
 		if !strings.Contains(check.stdout, line+"\n") {
 			t.Errorf("make check does not run %q", line)
 		}
+	}
+}
+
+// A console subsystem would open a window at every logon.
+func TestTheGateBuildsAdmiralwWithoutAConsole(t *testing.T) {
+	exe := filepath.Join(t.TempDir(), "admiralw.exe")
+	if res := makeIn(t, fixtureRepo(t, goModule), "check-windows", "ADMIRALW="+exe); res.code != 0 {
+		t.Fatalf("exit %d\n%s%s", res.code, res.stdout, res.stderr)
+	}
+	f, err := pe.Open(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var subsystem uint16
+	switch h := f.OptionalHeader.(type) {
+	case *pe.OptionalHeader64:
+		subsystem = h.Subsystem
+	default:
+		t.Fatalf("header %T", h)
+	}
+	if subsystem != pe.IMAGE_SUBSYSTEM_WINDOWS_GUI {
+		t.Errorf("subsystem = %d, want the GUI one", subsystem)
 	}
 }
