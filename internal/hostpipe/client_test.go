@@ -1,0 +1,364 @@
+package hostpipe
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/conptyhost"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
+)
+
+// machine is the system a Client runs on: at most one host, reached over net.Pipe.
+type machine struct {
+	t  *testing.T
+	mu sync.Mutex
+	// serve answers one connection; nil is no host.
+	serve    func(net.Conn)
+	image    string
+	exited   chan struct{}
+	exitOnce *sync.Once
+	stuck    bool // the process outlives its shutdown
+	dialErr  error
+	launched []string
+	start    func(*machine) error
+	killed   int
+	waiting  chan struct{}
+	bound    chan time.Time
+	conns    sync.WaitGroup
+}
+
+func newMachine(t *testing.T) *machine {
+	m := &machine{t: t, waiting: make(chan struct{}, 8), bound: make(chan time.Time, 1)}
+	t.Cleanup(m.conns.Wait)
+	return m
+}
+
+func (m *machine) run(image string, serve func(net.Conn)) (exit func()) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	exited, once := make(chan struct{}), &sync.Once{}
+	m.serve, m.image, m.exited, m.exitOnce = serve, image, exited, once
+	return func() {
+		once.Do(func() {
+			m.mu.Lock()
+			m.serve = nil
+			m.mu.Unlock()
+			close(exited)
+		})
+	}
+}
+
+// host runs a real host core from image, which exits once asked to.
+func (m *machine) host(image string) *conptyhost.Host {
+	h := conptyhost.New("v")
+	exit := m.run(image, func(c net.Conn) { h.ServeConn(context.Background(), c) })
+	m.t.Cleanup(h.Close)
+	stuck, ended := m.stuck, make(chan struct{})
+	gone := make(chan struct{})
+	go func() {
+		defer close(gone)
+		select {
+		case <-h.ShutdownAsked():
+			if !stuck {
+				exit()
+			}
+		case <-ended:
+		}
+	}()
+	m.t.Cleanup(func() { close(ended); <-gone })
+	return h
+}
+
+func (m *machine) system() System {
+	return System{
+		Dial: func(context.Context) (net.Conn, error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			if m.dialErr != nil {
+				return nil, m.dialErr
+			}
+			if m.serve == nil {
+				return nil, sessionhost.ErrNoHost
+			}
+			serve := m.serve
+			client, server := net.Pipe()
+			m.conns.Add(1)
+			go func() { defer m.conns.Done(); serve(server) }()
+			m.t.Cleanup(func() { _ = client.Close() })
+			return client, nil
+		},
+		Launch: func(_ context.Context, exe string) error {
+			m.launched = append(m.launched, exe)
+			return m.start(m)
+		},
+		Server: func(net.Conn) (Process, error) {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return &process{m: m, image: m.image, exited: m.exited, once: m.exitOnce}, nil
+		},
+		After: func(time.Duration) <-chan time.Time { return m.bound },
+	}
+}
+
+type process struct {
+	m      *machine
+	image  string
+	exited chan struct{}
+	once   *sync.Once
+}
+
+func (p *process) Image() (string, error) { return p.image, nil }
+func (p *process) Close() error           { return nil }
+
+func (p *process) Wait(ctx context.Context) error {
+	p.m.waiting <- struct{}{}
+	select {
+	case <-p.exited:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (p *process) Kill() error {
+	p.m.killed++
+	p.once.Do(func() {
+		p.m.mu.Lock()
+		p.m.serve = nil
+		p.m.mu.Unlock()
+		close(p.exited)
+	})
+	return nil
+}
+
+// files are two builds' executables: this server's copy and another.
+func files(t *testing.T) (ours, other string) {
+	t.Helper()
+	dir := t.TempDir()
+	ours, other = filepath.Join(dir, "ours.exe"), filepath.Join(dir, "other.exe")
+	for _, f := range []string{ours, other} {
+		if err := os.WriteFile(f, []byte(f), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return ours, other
+}
+
+func TestDialOrStartUsesTheHostThatIsThere(t *testing.T) {
+	m := newMachine(t)
+	m.host("x")
+	conn, err := New(m.system(), "copy.exe", "v").DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if len(m.launched) != 0 {
+		t.Errorf("launched %q with a host already running", m.launched)
+	}
+}
+
+func TestDialOrStartStartsTheCopyWhenNoHostServes(t *testing.T) {
+	m := newMachine(t)
+	m.start = func(m *machine) error { m.host("x"); return nil }
+	conn, err := New(m.system(), "copy.exe", "v").DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if len(m.launched) != 1 || m.launched[0] != "copy.exe" {
+		t.Errorf("launched %q, want copy.exe once", m.launched)
+	}
+}
+
+func TestTheLoserOfTwoStartsUsesTheWinner(t *testing.T) {
+	m := newMachine(t)
+	lost := errors.New("the host exited")
+	m.start = func(m *machine) error { m.host("x"); return lost }
+	conn, err := New(m.system(), "copy.exe", "v").DialOrStart(t.Context())
+	if err != nil {
+		t.Fatalf("DialOrStart = %v, want the other start's host", err)
+	}
+	_ = conn.Close()
+}
+
+func TestAFailedStartSaysWhy(t *testing.T) {
+	m := newMachine(t)
+	broken := errors.New("it would not run")
+	m.start = func(*machine) error { return broken }
+	_, err := New(m.system(), "copy.exe", "v").DialOrStart(t.Context())
+	if !errors.Is(err, broken) || !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("DialOrStart = %v, want ErrNoHost and why the start failed", err)
+	}
+}
+
+func TestOnlyAMissingPipeStartsAHost(t *testing.T) {
+	for name, cause := range map[string]error{
+		"someone else's pipe": sessionhost.ErrNotOurHost,
+		"a busy pipe":         context.DeadlineExceeded,
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newMachine(t)
+			m.dialErr = cause
+			_, err := New(m.system(), "copy.exe", "v").DialOrStart(t.Context())
+			if !errors.Is(err, cause) || len(m.launched) != 0 {
+				t.Errorf("DialOrStart = %v after %d starts, want %v and none", err, len(m.launched), cause)
+			}
+		})
+	}
+}
+
+func TestWhyNoHostAnsweredSurvivesThePipeClient(t *testing.T) {
+	for _, cause := range []error{sessionhost.ErrNoHost, sessionhost.ErrNotOurHost} {
+		m := newMachine(t)
+		m.dialErr = cause
+		pipe, err := sessionhost.NewPipeHost(New(m.system(), "c", "v").Dial, "v")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = pipe.ReadSessions(t.Context())
+		if !errors.Is(err, cause) || !errors.Is(err, sessionhost.ErrHostUnavailable) {
+			t.Errorf("Sessions = %v, want %v wrapped as unavailable", err, cause)
+		}
+	}
+}
+
+func TestRetireReplacesAnEmptyHostOfAnotherBuild(t *testing.T) {
+	ours, other := files(t)
+	m := newMachine(t)
+	m.host(other)
+	c := New(m.system(), ours, "v")
+	if err := c.Retire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Dial(t.Context()); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("Dial after Retire = %v, want the old host gone", err)
+	}
+}
+
+func TestRetireKeepsTheHostOfThisBuild(t *testing.T) {
+	ours, _ := files(t)
+	m := newMachine(t)
+	h := m.host(ours)
+	if err := New(m.system(), ours, "v").Retire(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-h.ShutdownAsked():
+		t.Error("the host of this build was told to shut down")
+	default:
+	}
+}
+
+func TestRetireKeepsAnotherBuildsHostThatHasWork(t *testing.T) {
+	ours, other := files(t)
+	m := newMachine(t)
+	old := olderHost{protocol: 1, reply: map[string]any{"error": map[string]any{"code": "not_empty", "message": "busy"}}}
+	m.run(other, old.serve)
+	if err := New(m.system(), ours, "v").Retire(t.Context()); err != nil {
+		t.Fatalf("Retire = %v, want the host kept without complaint", err)
+	}
+	if m.killed != 0 {
+		t.Error("a host with work was terminated")
+	}
+}
+
+func TestRetireLeavesAHostItCannotIdentify(t *testing.T) {
+	ours, _ := files(t)
+	m := newMachine(t)
+	h := m.host(filepath.Join(t.TempDir(), "unreadable.exe"))
+	if err := New(m.system(), ours, "v").Retire(t.Context()); err == nil {
+		t.Error("Retire said nothing about a host it could not compare")
+	}
+	select {
+	case <-h.ShutdownAsked():
+		t.Error("a host that could not be identified was told to shut down")
+	default:
+	}
+}
+
+func TestRestartEndsAHostOlderThanThisClientCanUse(t *testing.T) {
+	m := newMachine(t)
+	var exit func()
+	old := olderHost{protocol: 0, reply: map[string]any{}, then: func() { exit() }}
+	exit = m.run("x", old.serve)
+	if err := New(m.system(), "c", "v").Restart(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if m.killed != 0 {
+		t.Error("a host that left when asked was terminated")
+	}
+}
+
+func TestRestartTerminatesAHostThatDoesNotGoInTime(t *testing.T) {
+	m := newMachine(t)
+	m.stuck = true
+	m.host("x")
+	done := make(chan error, 1)
+	go func() { done <- New(m.system(), "c", "v").Restart(context.Background()) }()
+	<-m.waiting
+	m.bound <- time.Time{}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if m.killed != 1 {
+		t.Errorf("terminated %d times, want once", m.killed)
+	}
+}
+
+func TestRestartDoesNotTerminateForACallerThatGaveUp(t *testing.T) {
+	m := newMachine(t)
+	m.stuck = true
+	m.host("x")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- New(m.system(), "c", "v").Restart(ctx) }()
+	<-m.waiting
+	cancel()
+	if err := <-done; !errors.Is(err, context.Canceled) || m.killed != 0 {
+		t.Errorf("Restart = %v with %d terminations, want the cancellation and none", err, m.killed)
+	}
+}
+
+func TestRestartWithNoHostHasNothingToDo(t *testing.T) {
+	m := newMachine(t)
+	if err := New(m.system(), "c", "v").Restart(t.Context()); err != nil {
+		t.Errorf("Restart = %v", err)
+	}
+}
+
+// olderHost says hello with protocol and gives the next request reply.
+type olderHost struct {
+	protocol int
+	reply    map[string]any
+	then     func()
+}
+
+func (o olderHost) serve(conn net.Conn) {
+	defer conn.Close()
+	send := func(v map[string]any) bool {
+		body, err := json.Marshal(v)
+		return err == nil && pipeproto.WriteFrame(conn, pipeproto.KindJSON, body) == nil
+	}
+	if _, err := pipeproto.ReadMessage(conn); err != nil || !send(map[string]any{"op": "hello", "protocol": o.protocol}) {
+		return
+	}
+	req, err := pipeproto.ReadMessage(conn)
+	if err != nil {
+		return
+	}
+	reply := map[string]any{"id": req["id"]}
+	for k, v := range o.reply {
+		reply[k] = v
+	}
+	if send(reply) && o.then != nil {
+		o.then()
+	}
+}

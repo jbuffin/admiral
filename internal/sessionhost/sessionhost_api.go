@@ -91,6 +91,10 @@ var (
 	ErrHostUnavailable = errors.New("the session host is unavailable")
 	// ErrHostOutdated is a host too old for what the caller asked; tmux never returns it.
 	ErrHostOutdated = errors.New("the session host is too old")
+	// ErrNoHost is no pipe to connect to, the one failure that says no host is running.
+	ErrNoHost = errors.New("no session host is running")
+	// ErrNotOurHost is a pipe under the host's name that another account owns, or will not let this one open.
+	ErrNotOurHost = errors.New("the session host's pipe belongs to another account")
 	// ErrHostNotEmpty is a host that stayed because it holds a session or is at work on one.
 	ErrHostNotEmpty = errors.New("the session host still has work")
 	// ErrNoShutdown is a host from before the shutdown operation.
