@@ -136,9 +136,8 @@ func zipOf(t *testing.T, programs map[string][]byte) (zipped []byte, sum string)
 	maps.Copy(files, programs)
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
-	top := strings.TrimSuffix(zipName(), ".zip") + "/"
 	for name, body := range files {
-		w, err := z.Create(top + name)
+		w, err := z.Create("admiral/" + name)
 		if err != nil {
 			t.Fatal(err)
 		}
