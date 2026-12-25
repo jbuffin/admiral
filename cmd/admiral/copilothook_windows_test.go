@@ -10,33 +10,16 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/launcher"
-	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 // Copilot starts exec with args and no shell. A hook that fails there denies the tool call it runs before.
 func TestTheWindowsCopilotHookFileRunsAdmiralWithNoSessionHost(t *testing.T) {
 	dir := t.TempDir()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	// A copy: a link to this running binary may not be removable with the temporary directory.
-	exe := filepath.Join(dir, "built.exe")
-	binary, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Windows runs a file whatever its mode says.
-	if err := os.WriteFile(exe, binary, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	home := filepath.Join(dir, "admiral home")
 	if err := launcher.WriteBundle(home); err != nil {
 		t.Fatal(err)
 	}
-	if err := launcher.LinkBinary(home, exe); err != nil {
-		t.Fatal(err)
-	}
+	linkTestAdmiral(t, dir, home)
 	raw, err := os.ReadFile(filepath.Join(launcher.CopilotPluginDir(home), "hooks.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -65,12 +48,12 @@ func TestTheWindowsCopilotHookFileRunsAdmiralWithNoSessionHost(t *testing.T) {
 		"SystemRoot=" + os.Getenv("SystemRoot"), "PATH=" + t.TempDir(),
 		"HOME=" + dir, "USERPROFILE=" + dir, "ADMIRAL_HOME=" + home,
 		"ADMIRAL_PANE=%1",
-		"ADMIRAL_SESSION_HOST=" + sessionhost.PipeLocator(`\\.\pipe\admiral-00000000000000ee`),
+		"ADMIRAL_SESSION_HOST=" + noSessionHost,
 	}
 	if err := cmd.Run(); err != nil {
 		t.Fatalf("the hook did not exit 0: %v\n%s", err, stderr.String())
 	}
-	if got := stderr.String(); !strings.HasPrefix(got, "admiral: session host: ") || strings.Count(got, "\n") != 1 {
+	if got := stderr.String(); noHostLines(got) != 1 || strings.Count(got, "\n") != 1 {
 		t.Errorf("stderr = %q, want the one line saying the session host was not reached", got)
 	}
 }
