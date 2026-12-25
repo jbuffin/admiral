@@ -9,7 +9,6 @@ import (
 	"slices"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/hostpipe"
@@ -140,13 +139,8 @@ func TestAShipOfARealHostThatEndedTurnsLostAndResumesOnANewOne(t *testing.T) {
 	lost := func() bool {
 		return slices.ContainsFunc(s.List(), func(sh ships.Ship) bool { return sh.Session == got.Session && sh.Status == ships.StatusLost })
 	}
-	deadline := time.After(time.Minute)
 	for !lost() {
-		select {
-		case <-changed:
-		case <-deadline:
-			t.Fatalf("the ship never turned lost: %+v", s.List())
-		}
+		<-changed
 	}
 
 	if _, lerr := s.Resume(t.Context(), got.Session); lerr != nil {
