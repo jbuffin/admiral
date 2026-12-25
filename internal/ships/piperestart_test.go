@@ -3,8 +3,11 @@ package ships
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/hostpipe"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 type restartRig struct {
@@ -149,5 +153,45 @@ func TestTwoRestartsAtOnceEndOneHostOnce(t *testing.T) {
 	}
 	if r.pipe.Starts() != 1 {
 		t.Errorf("%d hosts started, want one", r.pipe.Starts())
+	}
+}
+
+func TestAnOutdatedHostThatStopsAnsweringStaysOutdatedAndCanStillBeRestarted(t *testing.T) {
+	r := newRestartRig(t, outdatedPipe(t))
+	// Its dials run until the client gives the host up, which it does at once here.
+	stalled := r.pipe.System()
+	stalled.Dial = func(ctx context.Context) (net.Conn, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	stalled.After = func(time.Duration) <-chan time.Time {
+		late := make(chan time.Time)
+		close(late)
+		return late
+	}
+	r.report.Restart = hostpipe.New(stalled, "", "test").Restart
+	if !errors.Is(sessionhost.Outdated(t.Context(), r.host), sessionhost.ErrHostOutdated) {
+		t.Fatal("the host was not found outdated")
+	}
+	r.pipe.FailDials(context.DeadlineExceeded)
+
+	if rec := r.restart(t.Context()); rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "Task Manager") {
+		t.Errorf("restart = %d %s", rec.Code, rec.Body)
+	}
+	if status, _, _ := sessionhost.StatusOf(r.host); status.State != sessionhost.HostOutdated {
+		t.Errorf("state = %q", status.State)
+	}
+}
+
+func TestAHostThatNeverAnswersIsDownNotOutdated(t *testing.T) {
+	pipe := hosttest.New(t)
+	pipe.FailDials(context.DeadlineExceeded)
+	r := newRestartRig(t, pipe)
+
+	if rec := r.restart(t.Context()); rec.Code != http.StatusConflict {
+		t.Errorf("restart = %d %s", rec.Code, rec.Body)
+	}
+	if status, _, _ := sessionhost.StatusOf(r.host); status.State != sessionhost.HostDown {
+		t.Errorf("state = %q", status.State)
 	}
 }
