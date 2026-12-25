@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // Open readies this build's copy under the home at dir and returns the server's hold on that home's host.
@@ -50,7 +52,7 @@ func launch(ctx context.Context, exe, dir string) error {
 		// Not the child-process helper, whose job ends what it holds when this process does.
 		cmd := exec.Command(exe, "host", "--ready", strconv.FormatUint(uint64(handle), 10))
 		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "ADMIRAL_HOME="+dir)
+		cmd.Env = append(childenv.Base(), "ADMIRAL_HOME="+dir)
 		cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: flags, AdditionalInheritedHandles: []syscall.Handle{syscall.Handle(handle)}}
 		return cmd, cmd.Start()
 	}
