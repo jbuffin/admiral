@@ -241,7 +241,7 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 // The caller has checked that the fleet has no chat session. Unlike a ship's, the session has no
 // remain-on-exit, so it ends with Claude, and none of a ship's variables.
 func (l *Launcher) StartChat(key string) error {
-	if l.Tmux == "" {
+	if !l.hasHost() {
 		return refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so the chat cannot run")
 	}
 	cfg := l.Config()
@@ -382,16 +382,19 @@ func (l *Launcher) StartChat(key string) error {
 			return refuse(http.StatusBadRequest, "%s contains a control character", o[0])
 		}
 	}
-	if n := sessionhost.CommandSize(argv); n > sessionhost.MaxMessage {
+	if n := sessionhost.CommandSize(argv); !l.Pipe && n > sessionhost.MaxMessage {
 		return refuse(http.StatusBadRequest, "the chat's command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 	}
 	// The tmux server's global ADMIRAL_* names (and, for Copilot, the names its env filter drops): -r hides them from this session
 	// (-u would fall back to the server's). Unread, they would ride into the chat, so it is not started.
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
-	globals, err := sessionhost.GlobalEnvNamesAt(ctx, l.Tmux, sock)
-	if err != nil {
-		return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
+	// A session host's pane gets only what the request carries, so there is no server environment to hide.
+	var globals []string
+	if !l.Pipe {
+		if globals, err = sessionhost.GlobalEnvNamesAt(ctx, l.Tmux, sock); err != nil {
+			return refuse(http.StatusServiceUnavailable, "could not read the tmux server's environment, so the chat was not started: %v", err)
+		}
 	}
 	for _, name := range globals {
 		own := childenv.Has(env, name)

@@ -1,0 +1,122 @@
+// Launches against a session host's pipe, with no tmux and no host running until a launch starts one.
+package launcher_test
+
+import (
+	"context"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conptyhost/hosttest"
+	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
+	"github.com/jbuffin/admiral/internal/testexe"
+)
+
+// recordedOps keeps the specs a launch sends.
+type recordedOps struct {
+	sessionhost.Ops
+	sessions []sessionhost.SessionSpec
+	panes    []sessionhost.PaneSpec
+}
+
+func (r *recordedOps) StartSession(ctx context.Context, spec sessionhost.SessionSpec) (sessionhost.PaneID, error) {
+	r.sessions = append(r.sessions, spec)
+	return r.Ops.StartSession(ctx, spec)
+}
+
+func (r *recordedOps) StartPane(ctx context.Context, session string, spec sessionhost.PaneSpec) (sessionhost.PaneID, error) {
+	r.panes = append(r.panes, spec)
+	return r.Ops.StartPane(ctx, session, spec)
+}
+
+func pipeLauncher(t *testing.T) (*launcher.Launcher, *recordedOps, *hosttest.Host, sessionhost.SessionHost, string) {
+	t.Helper()
+	pipe := hosttest.New(t)
+	host := pipe.Server(t)
+	ops := &recordedOps{Ops: host}
+	work := t.TempDir()
+	exe := testexe.Program()
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work", SearchRoots: []string{work},
+		Chat:      config.ChatSettings{Harness: "claude", Model: "opus"},
+		Harnesses: []config.Harness{{Name: "claude", Executable: exe, Found: true, Env: map[string]string{"DOCK_KEY": "dock-value"}}}}}}
+	cfg.ChatProbe = func(string, string, string) (string, string) { return "passed", "" }
+	l := &launcher.Launcher{Pipe: true, Socket: pipeproto.Socket, Home: t.TempDir(), Ops: ops, Fleets: host,
+		Config: func() *config.Config { return cfg }}
+	return l, ops, pipe, host, work
+}
+
+func listed(t *testing.T, host sessionhost.SessionHost, name string) sessionhost.Session {
+	t.Helper()
+	if err := host.Sync(t.Context()); err != nil {
+		t.Fatalf("Sync: %v", err)
+	}
+	rows, _ := host.Snapshot()
+	i := slices.IndexFunc(rows, func(s sessionhost.Session) bool { return s.Name == name })
+	if i < 0 {
+		t.Fatalf("no session %s in %v", name, rows)
+	}
+	return rows[i]
+}
+
+func TestTheFirstLaunchStartsAHostAndListsTheShip(t *testing.T) {
+	l, ops, pipe, host, work := pipeLauncher(t)
+	got, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if got.Socket != pipeproto.Socket || pipe.Starts() != 1 {
+		t.Errorf("socket %q, %d hosts, want the host's and one", got.Socket, pipe.Starts())
+	}
+	if row := listed(t, host, got.Session); row.Options["fleet"] != "work" {
+		t.Errorf("row = %+v", row)
+	}
+	env := ops.sessions[0].Env
+	if env["DOCK_KEY"] != "dock-value" {
+		t.Errorf("the dock's env was not sent: %v", env["DOCK_KEY"])
+	}
+	for _, dir := range filepath.SplitList(env["PATH"]) {
+		if dir == "" || dir == "." {
+			t.Errorf("PATH holds %q: %s", dir, env["PATH"])
+		}
+	}
+}
+
+func TestACrewBoatClearsTheShipsVariablesInItsSpec(t *testing.T) {
+	l, ops, _, host, work := pipeLauncher(t)
+	got, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	if err := l.LaunchCrew(launcher.CrewRequest{Session: got.Session, Name: "scribe", Dir: work}); err != nil {
+		t.Fatalf("LaunchCrew: %v", err)
+	}
+	boat := ops.panes[0]
+	if boat.Command[0] == "env" || !slices.Contains(boat.Unset, "ADMIRAL_SHIP") {
+		t.Errorf("command %v, unset %v", boat.Command, boat.Unset)
+	}
+	if row := listed(t, host, got.Session); len(row.Crew) != 1 || row.Crew[0].Name != "scribe" {
+		t.Errorf("crew = %+v", row.Crew)
+	}
+}
+
+func TestTheFirstChatStartsAHostAndKeepsAdmiralsVariablesOut(t *testing.T) {
+	t.Setenv("ADMIRAL_SHIP", "not-the-chats")
+	l, ops, pipe, host, _ := pipeLauncher(t)
+	if err := l.StartChat("work"); err != nil {
+		t.Fatalf("StartChat: %v", err)
+	}
+	listed(t, host, sessionhost.ChatSession("work"))
+	env := ops.sessions[0].Env
+	if pipe.Starts() != 1 || env["ADMIRAL_CHAT_FLEET"] != "work" {
+		t.Errorf("%d hosts, env %v", pipe.Starts(), env["ADMIRAL_CHAT_FLEET"])
+	}
+	for k, v := range env {
+		if strings.HasPrefix(k, "ADMIRAL_") && v == "not-the-chats" {
+			t.Errorf("the chat was sent %s", k)
+		}
+	}
+}
