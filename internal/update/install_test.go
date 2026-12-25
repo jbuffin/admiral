@@ -241,6 +241,16 @@ func TestAWindowsScriptInstallRunsInstallPs1AgainForTheSameDirectory(t *testing.
 	noUnixSteps(t, in)
 }
 
+// install.ps1 restarts the service, so only an Admiral started by hand is left to restart.
+func TestAWindowsScriptInstallAsksOnlyForAHandStartedRestart(t *testing.T) {
+	for _, exe := range []string{windowsScriptExe, `C:\tools\admiral.exe`} {
+		note := InstallForOS("windows", "0.9.1", exe).RestartNote
+		if !strings.Contains(note, "did not start as a service") {
+			t.Errorf("%s: note %q, want one only for an Admiral that is not a service", exe, note)
+		}
+	}
+}
+
 func TestAWindowsSourceBuildPullsAndRebuilds(t *testing.T) {
 	in := InstallForOS("windows", "dev", `C:\Users\o'neil\src\admiral\bin\admiral.exe`)
 	got := commandLines(in)

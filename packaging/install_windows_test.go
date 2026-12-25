@@ -6,14 +6,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -25,14 +30,51 @@ import (
 const (
 	version = "9.8.7"
 	holdEnv = "ADMIRAL_TEST_HOLD"
+	// serviceEnv names the file a stand-in admiral.exe records its service command in.
+	serviceEnv     = "ADMIRAL_TEST_SERVICE"
+	serviceExitEnv = "ADMIRAL_TEST_SERVICE_EXIT"
+	standInError   = "Error: the stand-in could not restart"
+	newAdmiralw    = "the new admiralw"
+	oldAdmiralw    = "the old admiralw"
 )
 
-// TestMain lets a copy of the test binary stand in for a running admiral.exe.
+// standIn records the command line, the program it ran as and the admiralw.exe beside it.
+func standIn(record string) int {
+	exe, err := os.Executable()
+	if err != nil {
+		return 70
+	}
+	beside, _ := os.ReadFile(filepath.Join(filepath.Dir(exe), "admiralw.exe"))
+	f, err := os.OpenFile(record, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+	if err != nil {
+		return 70
+	}
+	defer f.Close()
+	if err := json.NewEncoder(f).Encode(serviceCall{os.Args[1:], exe, string(beside)}); err != nil {
+		return 70
+	}
+	code, _ := strconv.Atoi(os.Getenv(serviceExitEnv))
+	if code != 0 {
+		fmt.Fprintln(os.Stderr, standInError)
+	}
+	return code
+}
+
+type serviceCall struct {
+	Args     []string
+	Exe      string
+	Admiralw string
+}
+
+// TestMain lets a copy of the test binary stand in for a running admiral.exe, or one told to restart.
 func TestMain(m *testing.M) {
 	if os.Getenv(holdEnv) != "" {
 		fmt.Println("ready")
 		_, _ = io.Copy(io.Discard, os.Stdin)
 		os.Exit(0)
+	}
+	if record := os.Getenv(serviceEnv); record != "" && len(os.Args) > 1 && os.Args[1] == "service" {
+		os.Exit(standIn(record))
 	}
 	code := m.Run()
 	if buildDir != "" {
@@ -84,10 +126,18 @@ func zipName() string { return "admiral-" + version + "-windows-" + runtime.GOAR
 // releaseZip is a zip laid out as make release writes it, and its checksum line.
 func releaseZip(t *testing.T) (zipped []byte, sum string) {
 	t.Helper()
+	return zipOf(t, map[string][]byte{"admiral.exe": admiralExe(t), "admiralw.exe": []byte(newAdmiralw)})
+}
+
+// zipOf is releaseZip with these programs.
+func zipOf(t *testing.T, programs map[string][]byte) (zipped []byte, sum string) {
+	t.Helper()
+	files := map[string][]byte{"LICENSE": []byte("license\n"), "THIRD_PARTY_NOTICES": []byte("notices\n")}
+	maps.Copy(files, programs)
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	top := strings.TrimSuffix(zipName(), ".zip") + "/"
-	for name, body := range map[string][]byte{"admiral.exe": admiralExe(t), "LICENSE": []byte("license\n"), "THIRD_PARTY_NOTICES": []byte("notices\n")} {
+	for name, body := range files {
 		w, err := z.Create(top + name)
 		if err != nil {
 			t.Fatal(err)
@@ -113,6 +163,8 @@ type installer struct {
 	shell string
 	// overrides are lines a test adds after dot-sourcing, to replace what the script calls.
 	overrides string
+	// restarts lets the script run the installed admiral.exe; only service sets it, with a stand-in.
+	restarts bool
 	// userEnv is a throwaway registry key that stands in for HKCU\Environment.
 	userEnvPath string
 	userEnv     registry.Key
@@ -170,7 +222,10 @@ func (i *installer) write(rel, body string) string {
 
 // localZip points the script at a release zip on disk.
 func (i *installer) localZip() {
-	zipped, sum := releaseZip(i.t)
+	i.useZip(releaseZip(i.t))
+}
+
+func (i *installer) useZip(zipped []byte, sum string) {
 	i.env["ADMIRAL_ZIP"] = i.write(zipName(), string(zipped))
 	i.write(zipName()+".sha256", sum)
 }
@@ -231,11 +286,111 @@ func (i *installer) install(elevated bool) (string, error) {
 	if elevated {
 		answer = "$true"
 	}
-	return i.powershell(". " + quote(i.script) + "\r\n" +
+	// Never the machine's own service: a developer's PC has a real one.
+	safe := noTask
+	if !i.restarts {
+		safe += "function Invoke-Restart { throw 'a test reached the restart' }\r\n"
+	}
+	return i.powershell(". " + quote(i.script) + "\r\n" + safe +
 		"function Test-Elevated { " + answer + " }\r\n" +
 		"function Open-UserEnvironment { [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey(" + quote(i.userEnvPath) + ") }\r\n" +
 		i.overrides +
 		"try { Install-Admiral } catch { Write-Output $_.ToString(); exit 1 }")
+}
+
+// noTask is a Task Scheduler with no task of Admiral's, and whatever $global:tasks a test adds.
+const noTask = `$global:tasks = @{}
+function Connect-Scheduler {
+    $scheduler = New-Object psobject
+    $scheduler | Add-Member ScriptMethod GetFolder {
+        param($path)
+        $folder = New-Object psobject -Property @{ Path = $path }
+        $folder | Add-Member ScriptMethod GetTask {
+            param($name)
+            $task = $global:tasks[$this.Path.TrimEnd('\') + '\' + $name]
+            if (-not $task) { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024894) }
+            $task
+        }
+        $folder
+    }
+    $scheduler
+}
+`
+
+const (
+	taskReady   = 3
+	taskRunning = 4
+)
+
+// service zips a stand-in admiral.exe and registers a task named name, a PowerShell expression, that runs program.
+func (i *installer) service(name string, state int, program string, restartExit int) {
+	i.t.Helper()
+	self, err := os.Executable()
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	body, err := os.ReadFile(self)
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	i.useZip(zipOf(i.t, map[string][]byte{"admiral.exe": body, "admiralw.exe": []byte(newAdmiralw)}))
+	i.restarts = true
+	i.env[serviceEnv] = filepath.Join(i.dir, "service.log")
+	i.env[serviceExitEnv] = strconv.Itoa(restartExit)
+	i.overrides += "$sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value\r\n" +
+		"$actions = New-Object psobject | Add-Member ScriptMethod Item { param($n) New-Object psobject -Property @{ Path = " + quote(program) + " } } -PassThru\r\n" +
+		"$global:tasks[" + name + "] = New-Object psobject -Property @{ State = " + strconv.Itoa(state) +
+		"; Definition = (New-Object psobject -Property @{ Actions = $actions }) }\r\n"
+}
+
+const (
+	ownTask  = `"\Admiral\$sid"`
+	rootTask = `"\Admiral-$sid"`
+)
+
+func (i *installer) serviceCalls() []serviceCall {
+	i.t.Helper()
+	b, err := os.ReadFile(filepath.Join(i.dir, "service.log"))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		i.t.Fatal(err)
+	}
+	var calls []serviceCall
+	for d := json.NewDecoder(bytes.NewReader(b)); d.More(); {
+		var c serviceCall
+		if err := d.Decode(&c); err != nil {
+			i.t.Fatal(err)
+		}
+		calls = append(calls, c)
+	}
+	return calls
+}
+
+func (i *installer) admiralw() string { return filepath.Join(i.prefix, "bin", "admiralw.exe") }
+
+func (i *installer) holds(path, want string) {
+	i.t.Helper()
+	if got, err := os.ReadFile(path); err != nil || string(got) != want {
+		i.t.Errorf("%s holds %d bytes %.40q (%v), want %q", filepath.Base(path), len(got), got, err, want)
+	}
+}
+
+// binHolds fails the test unless bin holds exactly these files.
+func (i *installer) binHolds(names ...string) {
+	i.t.Helper()
+	ents, err := os.ReadDir(filepath.Join(i.prefix, "bin"))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		i.t.Fatal(err)
+	}
+	var got []string
+	for _, e := range ents {
+		got = append(got, e.Name())
+	}
+	if !slices.Equal(got, names) {
+		i.t.Errorf("bin holds %v, want %v", got, names)
+	}
 }
 
 func (i *installer) exe() string { return filepath.Join(i.prefix, "bin", "admiral.exe") }
@@ -250,6 +405,7 @@ func (i *installer) installed(out string, err error) {
 	if want := "admiral " + version + " (abc1234)"; err != nil || strings.TrimSpace(string(got)) != want {
 		i.t.Fatalf("admiral --version printed %q (%v), want %q\n%s", got, err, want, out)
 	}
+	i.holds(i.admiralw(), newAdmiralw)
 }
 
 func (i *installer) wroteNothing() {
@@ -517,6 +673,13 @@ func (i *installer) oldAdmiral() os.FileInfo {
 	return info
 }
 
+// oldPair is oldAdmiral with its admiralw.exe.
+func (i *installer) oldPair() os.FileInfo {
+	i.t.Helper()
+	i.write(filepath.Join("prefix", "bin", "admiralw.exe"), oldAdmiralw)
+	return i.oldAdmiral()
+}
+
 // stillOld fails the test unless the run failed and left before in place and running.
 func (i *installer) stillOld(before os.FileInfo, out string, err error) {
 	i.t.Helper()
@@ -545,6 +708,209 @@ func TestInstallPutsTheOldExeBackWhenTheNewOneCannotMoveIn(t *testing.T) {
 	}
 }
 
+// failMoves makes Move-Item fail for a source path like any of the patterns.
+func failMoves(patterns ...string) string {
+	cond := make([]string, len(patterns))
+	for n, p := range patterns {
+		cond[n] = "$LiteralPath -like " + quote(p)
+	}
+	return "function Move-Item($LiteralPath, $Destination) { if (" + strings.Join(cond, " -or ") + ") { throw 'the disk said no' }; " +
+		"Microsoft.PowerShell.Management\\Move-Item -LiteralPath $LiteralPath -Destination $Destination }\r\n"
+}
+
+func TestInstallPutsBothOldProgramsBackWhenTheSecondCannotBeReplaced(t *testing.T) {
+	for name, pattern := range map[string]string{
+		"the new one cannot move in":    `*\.unpack-*\admiralw.exe`,
+		"the old one cannot move aside": `*\bin\admiralw.exe`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(t *testing.T, i *installer) {
+				i.localZip()
+				before := i.oldPair()
+				i.overrides = failMoves(pattern)
+				out, err := i.install(false)
+				i.stillOld(before, out, err)
+				i.holds(i.admiralw(), oldAdmiralw)
+				i.binHolds("admiral.exe", "admiralw.exe")
+				if !strings.Contains(out, "the disk said no") {
+					t.Errorf("the failure is not the move's:\n%s", out)
+				}
+			})
+		})
+	}
+}
+
+func TestInstallPutsAdmiralBackWhenAdmiralwCannotBePutBack(t *testing.T) {
+	i := newInstaller(t)
+	i.localZip()
+	before := i.oldPair()
+	i.overrides = failMoves(`*\.unpack-*\admiralw.exe`, `*\bin\admiralw.exe.old-*`)
+	out, err := i.install(false)
+	i.stillOld(before, out, err)
+	left, _ := filepath.Glob(i.admiralw() + ".old-*")
+	if len(left) != 1 || !strings.Contains(out, filepath.Base(left[0])) {
+		t.Errorf("aside files %v, want the old admiralw named to the person\n%s", left, out)
+	}
+}
+
+func TestAFirstInstallThatFailsLeavesNeitherProgram(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.localZip()
+		i.overrides = failMoves(`*\.unpack-*\admiralw.exe`)
+		out, err := i.install(false)
+		if err == nil {
+			t.Fatalf("install.ps1 succeeded\n%s", out)
+		}
+		i.binHolds()
+	})
+}
+
+func TestInstallMovesNothingWhenTheZipLacksAProgram(t *testing.T) {
+	for _, missing := range []string{"admiral.exe", "admiralw.exe"} {
+		t.Run(missing, func(t *testing.T) {
+			i := newInstaller(t)
+			programs := map[string][]byte{"admiral.exe": admiralExe(t), "admiralw.exe": []byte(newAdmiralw)}
+			delete(programs, missing)
+			i.useZip(zipOf(t, programs))
+			before := i.oldPair()
+			// Any move at all would be of a program.
+			i.overrides = failMoves(`*`)
+			out, err := i.install(false)
+			i.stillOld(before, out, err)
+			i.holds(i.admiralw(), oldAdmiralw)
+			if !strings.Contains(out, "the zip has no "+missing) {
+				t.Errorf("the refusal doesn't name %s:\n%s", missing, out)
+			}
+		})
+	}
+}
+
+// sayTerminal fails the test unless the script says a server started by hand is left to the person.
+func sayTerminal(t *testing.T, out string) {
+	t.Helper()
+	if !strings.Contains(out, "started in a terminal") {
+		t.Errorf("no word on an Admiral started in a terminal:\n%s", out)
+	}
+}
+
+func TestInstallRestartsARunningServiceOnceWithTheNewPrograms(t *testing.T) {
+	for name, c := range map[string]struct {
+		task    string
+		program func(string) string
+	}{
+		"its own folder":            {ownTask, func(p string) string { return p }},
+		"the root, in another case": {rootTask, strings.ToUpper},
+	} {
+		t.Run(name, func(t *testing.T) {
+			eachShell(t, func(t *testing.T, i *installer) {
+				i.service(c.task, taskRunning, c.program(i.admiralw()), 0)
+				i.oldPair()
+				out, err := i.install(false)
+				if err != nil {
+					t.Fatalf("install.ps1: %v\n%s", err, out)
+				}
+				calls := i.serviceCalls()
+				if len(calls) != 1 || !slices.Equal(calls[0].Args, []string{"service", "restart"}) {
+					t.Fatalf("admiral.exe was run as %+v, want service restart once\n%s", calls, out)
+				}
+				want, errWant := os.Stat(i.exe())
+				ran, errRan := os.Stat(calls[0].Exe)
+				if errWant != nil || errRan != nil || !os.SameFile(want, ran) || calls[0].Admiralw != newAdmiralw {
+					t.Errorf("restart ran %s beside admiralw %q, want the new pair in bin", calls[0].Exe, calls[0].Admiralw)
+				}
+				if !strings.Contains(out, "Restarted Admiral's service") {
+					t.Errorf("no word of the restart:\n%s", out)
+				}
+				sayTerminal(t, out)
+			})
+		})
+	}
+}
+
+func TestInstallLeavesAStoppedServiceStopped(t *testing.T) {
+	i := newInstaller(t)
+	i.service(ownTask, taskReady, i.admiralw(), 0)
+	out, err := i.install(false)
+	if err != nil {
+		t.Fatalf("install.ps1: %v\n%s", err, out)
+	}
+	if calls := i.serviceCalls(); calls != nil {
+		t.Errorf("a stopped service got %+v", calls)
+	}
+	if !strings.Contains(out, "admiral service start") {
+		t.Errorf("no word on how to start it:\n%s", out)
+	}
+	sayTerminal(t, out)
+}
+
+func TestInstallWithNoServiceSaysTheFirstSteps(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.localZip()
+		out, err := i.install(false)
+		i.installed(out, err)
+		setup, service := strings.Index(out, "admiral setup"), strings.Index(out, "admiral service install")
+		if setup < 0 || service < setup {
+			t.Errorf("want admiral setup, then admiral service install:\n%s", out)
+		}
+		sayTerminal(t, out)
+	})
+}
+
+func TestInstallDoesNotRestartAnotherInstallsService(t *testing.T) {
+	i := newInstaller(t)
+	other := `C:\Other\bin\admiralw.exe`
+	i.service(ownTask, taskRunning, other, 0)
+	out, err := i.install(false)
+	if err != nil {
+		t.Fatalf("install.ps1: %v\n%s", err, out)
+	}
+	if calls := i.serviceCalls(); calls != nil {
+		t.Errorf("another install's service got %+v", calls)
+	}
+	if !strings.Contains(out, other) || !strings.Contains(out, i.exe()+"' service install") {
+		t.Errorf("want the program the service runs, and how to switch it:\n%s", out)
+	}
+}
+
+func TestInstallSaysItCannotReadTheServiceAndGuessesNothing(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.service(ownTask, taskRunning, i.admiralw(), 0)
+		// Access denied, which says nothing about whether a task is there.
+		i.overrides = "function Connect-Scheduler { throw [Runtime.InteropServices.Marshal]::GetExceptionForHR(-2147024891) }\r\n"
+		out, err := i.install(false)
+		if err != nil {
+			t.Fatalf("install.ps1: %v\n%s", err, out)
+		}
+		if calls := i.serviceCalls(); calls != nil {
+			t.Errorf("admiral.exe was run as %+v", calls)
+		}
+		if !strings.Contains(out, "could not read") || !strings.Contains(out, "service restart") || strings.Contains(out, "admiral setup") {
+			t.Errorf("want the failed read and how to restart, not a new install's steps:\n%s", out)
+		}
+	})
+}
+
+func TestInstallKeepsTheNewProgramsAndFailsWhenTheRestartFails(t *testing.T) {
+	eachShell(t, func(t *testing.T, i *installer) {
+		i.service(ownTask, taskRunning, i.admiralw(), 1)
+		i.oldPair()
+		out, err := i.install(false)
+		if err == nil {
+			t.Fatalf("install.ps1 succeeded though the restart failed\n%s", out)
+		}
+		for _, want := range []string{standInError, "did not restart", i.exe() + "' service restart"} {
+			if !strings.Contains(out, want) {
+				t.Errorf("no %q in:\n%s", want, out)
+			}
+		}
+		sayTerminal(t, out)
+		i.holds(i.admiralw(), newAdmiralw)
+		if got, _, err := i.userEnv.GetStringValue("Path"); err != nil || got == "" {
+			t.Errorf("PATH %q (%v): a failed restart must not leave it unset", got, err)
+		}
+	})
+}
+
 func TestInstallLeavesTheOldExeWhenTheZipIsCorrupt(t *testing.T) {
 	i := newInstaller(t)
 	i.env["ADMIRAL_ZIP"] = i.write(zipName(), "not a zip")
@@ -559,15 +925,19 @@ func TestInstallDeletesOnlyItsOwnRenamedExes(t *testing.T) {
 	i.localZip()
 	bin := filepath.Join("prefix", "bin")
 	ours := i.write(filepath.Join(bin, "admiral.exe.old-0123456789abcdef0123456789abcdef"), "old")
+	oursToo := i.write(filepath.Join(bin, "admiralw.exe.old-0123456789abcdef0123456789abcdef"), "old")
 	keep := []string{
+		i.write(filepath.Join(bin, "admiralw.exe.old-mine"), "theirs"),
 		i.write(filepath.Join(bin, "other.exe.old-1"), "theirs"),
 		i.write(filepath.Join(bin, "admiral.exe.old-mine"), "theirs"),
 		i.write(filepath.Join(bin, "foo.old-2025", "file"), "theirs"),
 	}
 	out, err := i.install(false)
 	i.installed(out, err)
-	if _, err := os.Stat(ours); err == nil {
-		t.Errorf("%s is still there", ours)
+	for _, f := range []string{ours, oursToo} {
+		if _, err := os.Stat(f); err == nil {
+			t.Errorf("%s is still there", f)
+		}
 	}
 	for _, f := range keep {
 		if _, err := os.Stat(f); err != nil {
