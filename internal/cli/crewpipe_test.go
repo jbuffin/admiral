@@ -14,6 +14,8 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/hostpipe"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
@@ -38,6 +40,7 @@ func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("ADMIRAL_HOME", home)
+	t.Setenv("ADMIRAL_SESSION_HOST", sessionhost.PipeLocator(hostpipe.PipeName(home)))
 	t.Setenv("ADMIRAL_SHIP", "alpha")
 
 	crew := func(args ...string) string {

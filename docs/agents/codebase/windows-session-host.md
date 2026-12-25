@@ -11,6 +11,7 @@ Rules that a change has to keep:
 - Callers ask whether there is a host (`Launcher.HasHost`), not whether tmux is installed. On Windows there is one even while no host runs.
 - No host running reads as known and empty. A host that exits takes its ships, and they turn lost by the rule in [ADR 0080](../../adr/0080-launch-records-say-which-ships-are-lost.md).
 - A pane gets what its request carries, never the host's own environment. The server builds it from `childenv.Base()`, so a user variable changed after the host started reaches the next ship or chat. A crew boat runs on its ship's session environment and does not see the change.
+- The host tells every pane its own home as an absolute `ADMIRAL_HOME`. `admiral crew` and `admiral ships` in a pane refuse an absolute `ADMIRAL_HOME` whose pipe is not the pane's (`ownHome` in `internal/cli`). An unset or relative one passes, since a pane started by an earlier host may have either.
 - A host is outdated only when its hello gives a protocol below `minHostProtocol`. An `unknown_op` answer also returns `ErrHostOutdated`, and means one missing operation on a usable host.
 - A host found outdated stays so through dials that get no answer; only a good hello or `ErrNoHost` clears it, or the host that most needs a restart could not get one.
 - Whatever needs the host asks `Launcher.Outdated` first, before it writes anything or waits for a read, which an outdated host never gives. A new way to start something on the host asks it too.
