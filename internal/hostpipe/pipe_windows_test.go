@@ -453,6 +453,27 @@ func TestANewHostForgetsTheLastOnesOpenPrompts(t *testing.T) {
 	}
 }
 
+func TestAHomeSpelledRelativeGetsTheHostOfThatFolder(t *testing.T) {
+	dir := testHome(t)
+	t.Chdir(filepath.Dir(dir))
+	t.Setenv("ADMIRAL_HOME", filepath.Base(dir))
+	client, err := Open(filepath.Base(dir), "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := client.DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	// A host started in the home with the relative spelling would serve the pipe of a folder inside it.
+	other, err := Dial(t.Context(), dir)
+	if err != nil {
+		t.Fatalf("dial the home's host: %v", err)
+	}
+	_ = other.Close()
+}
+
 var isProcessInJob = windows.NewLazySystemDLL("kernel32.dll").NewProc("IsProcessInJob")
 
 func inJob(t *testing.T, process, job windows.Handle) bool {

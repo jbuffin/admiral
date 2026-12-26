@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
@@ -19,6 +20,11 @@ import (
 
 // Open readies this build's copy under the home at dir and returns the server's hold on that home's host.
 func Open(dir, version string) (*Client, error) {
+	// The host starts in dir and tells its panes this spelling, so a relative one would name another folder.
+	dir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, fmt.Errorf("find the home: %w", err)
+	}
 	self, err := os.Executable()
 	if err != nil {
 		return nil, fmt.Errorf("find this executable: %w", err)

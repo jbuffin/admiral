@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conptyhost"
@@ -19,6 +20,10 @@ func Run(ctx context.Context, version string, ready uintptr) error {
 	if err != nil {
 		return err
 	}
+	// Panes are told this, and each runs in its own folder.
+	if dir, err = filepath.Abs(dir); err != nil {
+		return err
+	}
 	l, err := Listen(dir)
 	if err != nil {
 		return fmt.Errorf("serve the session host's pipe, which another host may hold: %w", err)
@@ -29,6 +34,7 @@ func Run(ctx context.Context, version string, ready uintptr) error {
 	}
 	h := conptyhost.NewConPTY(version)
 	h.SetPipe(PipeName(dir))
+	h.SetHome(dir)
 	if ready != 0 {
 		f := os.NewFile(ready, "ready")
 		// The starter may have gone; the host serves whether or not it did.
