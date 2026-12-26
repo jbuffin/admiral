@@ -36,6 +36,8 @@ const (
 	OpSendText             = "send_text"
 	OpSendKey              = "send_key"
 	OpCapture              = "capture"
+	// OpShutdown ends the host and every program in it.
+	OpShutdown = "shutdown"
 )
 
 // The messages a host pushes carry one of these in their event field.
@@ -70,6 +72,8 @@ type Request struct {
 	KeepLF   bool         `json:"keep_lf,omitempty"`
 	Bytes    []byte       `json:"bytes,omitempty"`
 	Key      string       `json:"key,omitempty"`
+	// OnlyIfEmpty keeps a host that holds a session or is at work on one.
+	OnlyIfEmpty bool `json:"only_if_empty,omitempty"`
 }
 
 // Reply is every field a successful reply can carry beside id.

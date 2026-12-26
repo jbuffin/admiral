@@ -91,6 +91,19 @@ var (
 	ErrHostUnavailable = errors.New("the session host is unavailable")
 	// ErrHostOutdated is a host too old for what the caller asked; tmux never returns it.
 	ErrHostOutdated = errors.New("the session host is too old")
+	// ErrNoHost is no pipe to connect to, the one failure that says no host is running.
+	ErrNoHost = errors.New("no session host is running")
+	// ErrNotOurHost is a pipe under the host's name that another account owns or will not let this one open, or
+	// that a less trusted process made.
+	ErrNotOurHost = errors.New("the session host's pipe belongs to another account or a less trusted process")
+	// ErrHostNotEmpty is a host that stayed because it holds a session or is at work on one.
+	ErrHostNotEmpty = errors.New("the session host still has work")
+	// ErrHostStayed is a host that was still there when the time it had to go ran out.
+	ErrHostStayed = errors.New("the session host did not go in time")
+	// ErrHostUnreached is a host that let no new connection in and was never reached before, so it cannot be ended.
+	ErrHostUnreached = errors.New("cannot reach the session host to restart it")
+	// ErrNoShutdown is a host from before the shutdown operation.
+	ErrNoShutdown = errors.New("the session host cannot be told to shut down")
 	// ErrAmbiguousSession is a name held in two places; nothing is read or written by that name.
 	ErrAmbiguousSession = errors.New("more than one session has that name")
 	// ErrSessionExists is StartSession's refusal of a name the host already holds.

@@ -25,6 +25,7 @@ const (
 	CodePaneDead   = "pane_dead"
 	CodeLimit      = "limit"
 	CodeUnknownOp  = "unknown_op"
+	CodeNotEmpty   = "not_empty"
 	CodeBadRequest = "bad_request"
 
 	CodeSessionExists = "session_exists"

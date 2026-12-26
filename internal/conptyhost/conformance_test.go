@@ -20,7 +20,9 @@ const deadline = 30 * time.Second
 
 // serving is a host core behind in-memory connections, replaceable as a restarted host is.
 type serving struct {
-	new   func(version string) *conptyhost.Host
+	new func(version string) *conptyhost.Host
+	// link makes one connection's two ends; nil is net.Pipe.
+	link  func() (client, server net.Conn, err error)
 	mu    sync.Mutex
 	host  *conptyhost.Host
 	conns []net.Conn
@@ -50,7 +52,10 @@ func newServingOf(t *testing.T, newHost func(version string) *conptyhost.Host) *
 }
 
 func (s *serving) dial(context.Context) (net.Conn, error) {
-	client, server := net.Pipe()
+	client, server, err := s.ends()
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	host := s.host
@@ -62,6 +67,14 @@ func (s *serving) dial(context.Context) (net.Conn, error) {
 		host.ServeConn(context.Background(), w)
 	}()
 	return client, nil
+}
+
+func (s *serving) ends() (client, server net.Conn, err error) {
+	if s.link != nil {
+		return s.link()
+	}
+	client, server = net.Pipe()
+	return client, server, nil
 }
 
 // watched notes whether a connection asked to join a pane.

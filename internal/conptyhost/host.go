@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
@@ -17,10 +18,15 @@ type Host struct {
 	// after times the host's waits, so a test can hold and end them.
 	after   func(time.Duration) <-chan time.Time
 	version string
+	locator string // a pane's ADMIRAL_SESSION_HOST; empty leaves it as asked
 	spawn   Spawner
 
-	mu       sync.Mutex
-	closed   bool
+	mu     sync.Mutex
+	closed bool
+	// ending is set once shutdown is agreed to: nothing starts after it.
+	ending   bool
+	asked    chan struct{}
+	askOnce  sync.Once
 	sessions map[string]*session
 	lastPane int // never reused, so a killed pane's id stays missing
 	peers    map[*peer]struct{}
@@ -33,7 +39,7 @@ type Host struct {
 // New is a host that answers hello with the Admiral version it runs; it has no way to start a pane.
 func New(version string) *Host {
 	return &Host{after: time.After, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{},
-		turns: turns{}, starting: map[string]string{}}
+		turns: turns{}, starting: map[string]string{}, asked: make(chan struct{})}
 }
 
 // NewPlain is a host whose panes run their programs on plain pipes.
@@ -42,6 +48,9 @@ func NewPlain(version string) *Host {
 	h.spawn = spawnPlain
 	return h
 }
+
+// SetPipe names the pipe the host is served on, which each pane is told. Call it before serving.
+func (h *Host) SetPipe(pipe string) { h.locator = sessionhost.PipeLocator(pipe) }
 
 // Close hangs up every connection, ends every pane's program and waits for them.
 func (h *Host) Close() {
@@ -89,6 +98,10 @@ func (h *Host) ServeConn(ctx context.Context, conn net.Conn) {
 		p.dropTyping()
 		p.hangUp()
 		p.running.Wait()
+		// A caller that left without reading the answer still asked.
+		if p.leaving {
+			h.askShutdown()
+		}
 		h.mu.Lock()
 		delete(h.peers, p)
 		h.mu.Unlock()
