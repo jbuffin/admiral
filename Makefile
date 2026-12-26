@@ -137,6 +137,9 @@ RELEASE_TARGETS = linux/amd64 linux/arm64
 BIN_TARGET = linux/$(BUILD_ARCH)
 endif
 
+# Not $(MAKE) in the recipe: make runs such a line even under -n, and this one is the whole release.
+SUBMAKE = $(MAKE)
+
 # The one place admiralw is built: the GUI subsystem keeps Windows from giving it a console window.
 ADMIRALW ?= bin/admiralw.exe
 admiralw:
@@ -165,7 +168,9 @@ endif
 		mkdir -p $$stage; \
 		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -ldflags "-X main.version=$(VERSION) -X main.commit=$(COMMIT)" -o $$stage/$$exe ./cmd/admiral; \
 		if [ "$$os" = darwin ]; then codesign -v $$stage/admiral; fi; \
-		if [ "$$t" = '$(BIN_TARGET)' ]; then mkdir -p $(dir $(BIN)); cp $$stage/$$exe $(BIN)$${exe#admiral}; fi; \
+		if [ "$$os" = windows ]; then "$(SUBMAKE)" admiralw GOARCH=$$arch ADMIRALW=$$stage/admiralw.exe; fi; \
+		if [ "$$t" = '$(BIN_TARGET)' ]; then mkdir -p $(dir $(BIN)); cp $$stage/$$exe $(BIN)$${exe#admiral}; \
+			if [ "$$os" = windows ]; then cp $$stage/admiralw.exe $(dir $(BIN))admiralw.exe; fi; fi; \
 		cp LICENSE $$stage/LICENSE; \
 		GOOS=$$os GOARCH=$$arch sh packaging/notices.sh > $$stage/THIRD_PARTY_NOTICES; \
 		if [ "$$os" = windows ]; then GOOS= GOARCH= go run ./packaging/makezip $(DIST) $$name; else sh packaging/make-tarball.sh $(DIST) $$name; fi; \

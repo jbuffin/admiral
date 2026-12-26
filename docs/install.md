@@ -74,23 +74,39 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is in progress: releases don't carry Windows zips yet, ships don't run yet, and `admiral service` needs a source build until the zips carry `admiralw.exe`. In a PowerShell that is not elevated:
+Windows support is in progress, and no release carries a Windows zip yet. For a release that does, run this in a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
 ```
 
-The script takes the newest release with a zip for your machine (amd64 or arm64), checks it against its SHA-256 file and unpacks `admiral.exe` to `%LOCALAPPDATA%\Programs\Admiral\bin`. It adds that folder to your user `PATH`, so open a new terminal. It needs no administrator rights and refuses to run with them. It installs no packages: when Git is missing it prints `winget install Git.Git`.
+The script takes the newest release with a zip for your machine (amd64 or arm64), checks it against its SHA-256 file and unpacks `admiral.exe` and `admiralw.exe` (which the service runs) to `%LOCALAPPDATA%\Programs\Admiral\bin`. It adds that folder to your user `PATH`, so open a new terminal. It needs no administrator rights and refuses to run with them. It installs no packages: when Git is missing it prints `winget install Git.Git`.
 
 Another user must not be able to change what you run, so the script refuses a `PREFIX` or `bin` folder that others own or can write to, such as most folders on a data drive. A folder it creates is closed to other users.
 
 Set these first, as in `$env:PREFIX="$env:USERPROFILE\Admiral"`:
 
-- `PREFIX`: puts the binary at `<PREFIX>\bin\admiral.exe`.
+- `PREFIX`: puts the programs in `<PREFIX>\bin`.
 - `ADMIRAL_VERSION`: picks a release.
 - `ADMIRAL_ZIP`: installs a zip you already have; its `.sha256` file goes beside it.
 
-Start the server with `admiral` in a terminal. To upgrade, run the script again with the same `PREFIX`, then restart Admiral. A running `admiral.exe` is renamed aside, and a later run deletes it.
+On a new install, open a new terminal, then:
+
+```powershell
+admiral setup            # find your harnesses and add your first fleet
+admiral service install  # run Admiral at logon and keep it running
+```
+
+`admiral` in a terminal runs the server without the service.
+
+To upgrade, run the script again with the same `PREFIX`. It replaces both programs together; a running one is renamed aside, and a later run deletes it. Then:
+
+- A running service is restarted. If the restart fails, the new version stays installed and the script ends with an error naming what to run.
+- A stopped service stays stopped; start it with `admiral service start`.
+- A service that runs another install (WinGet, or another `PREFIX`) is left alone. The `service install` command the script prints, with the new program's full path, switches it.
+- An `admiral` you started in a terminal is yours to restart.
+
+Ships survive an upgrade or a restart of Admiral, but not a Windows sign-out or shutdown.
 
 ## Upgrade a Homebrew install from the app
 

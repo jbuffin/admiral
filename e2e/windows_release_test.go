@@ -58,6 +58,22 @@ func zipFiles(t *testing.T, path string) map[string][]byte {
 	return got
 }
 
+func isProgram(t *testing.T, bin []byte, name string, machine, subsystem uint16) {
+	t.Helper()
+	f, err := pe.NewFile(bytes.NewReader(bin))
+	if err != nil {
+		t.Errorf("%s is not a Windows executable: %v", name, err)
+		return
+	}
+	if f.Machine != machine {
+		t.Errorf("%s machine %#x, want %#x", name, f.Machine, machine)
+	}
+	header, ok := f.OptionalHeader.(*pe.OptionalHeader64)
+	if !ok || header.Subsystem != subsystem {
+		t.Errorf("%s does not have subsystem %d: %+v", name, subsystem, f.OptionalHeader)
+	}
+}
+
 func TestPackagingWindowsReleaseZips(t *testing.T) {
 	dist := windowsRelease(t)
 
@@ -71,20 +87,15 @@ func TestPackagingWindowsReleaseZips(t *testing.T) {
 			if want := sha256Hex(t, path) + "  " + top + ".zip\n"; err != nil || string(sum) != want {
 				t.Errorf("checksum file is %q (%v), want %q", sum, err, want)
 			}
-			for _, name := range []string{"admiral.exe", "LICENSE", "THIRD_PARTY_NOTICES"} {
+			for _, name := range []string{"admiral.exe", "admiralw.exe", "LICENSE", "THIRD_PARTY_NOTICES"} {
 				if len(files[top+"/"+name]) == 0 {
 					t.Errorf("zip has no %s/%s; entries: %v", top, name, keys(files))
 				}
 			}
-			bin := files[top+"/admiral.exe"]
-			f, err := pe.NewFile(bytes.NewReader(bin))
-			if err != nil {
-				t.Fatalf("admiral.exe is not a Windows executable: %v", err)
-			}
-			if f.Machine != machine {
-				t.Errorf("admiral.exe machine %#x, want %#x", f.Machine, machine)
-			}
-			if !bytes.Contains(bin, []byte(releaseVer)) {
+			isProgram(t, files[top+"/admiral.exe"], "admiral.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_CUI)
+			// The GUI subsystem keeps the logon task from opening a console window.
+			isProgram(t, files[top+"/admiralw.exe"], "admiralw.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
+			if !bytes.Contains(files[top+"/admiral.exe"], []byte(releaseVer)) {
 				t.Errorf("admiral.exe does not contain the version %q", releaseVer)
 			}
 		})
@@ -99,8 +110,32 @@ func TestPackagingWindowsReleaseZips(t *testing.T) {
 	}
 }
 
+// make runs a recipe line that names $(MAKE) even under -n, and the release loop is one line.
+func TestPackagingWindowsReleaseDryRunBuildsNothing(t *testing.T) {
+	tmp := t.TempDir()
+	dist := filepath.Join(tmp, "dist")
+	cmd := exec.CommandContext(testCtx(t), "make", "-n", "release", "GOOS=windows", "VERSION="+releaseVer, "DIST="+dist, "BIN="+filepath.Join(tmp, "bin", "admiral"))
+	cmd.Dir = repoRoot
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("make -n release: %v\n%s", err, tail(string(out), 1500))
+	}
+	if made, _ := os.ReadDir(tmp); len(made) != 0 {
+		t.Errorf("make -n release wrote %v", made)
+	}
+}
+
 func TestPackagingWindowsReleaseForOneArchitecture(t *testing.T) {
-	dist := windowsRelease(t, "GOARCH=arm64")
+	bin := t.TempDir()
+	// BIN_TARGET stands in for an arm64 Windows machine, whose source build keeps both programs.
+	dist := windowsRelease(t, "GOARCH=arm64", "BIN_TARGET=windows/arm64", "BIN="+filepath.Join(bin, "admiral"))
+	for name, subsystem := range map[string]uint16{"admiral.exe": pe.IMAGE_SUBSYSTEM_WINDOWS_CUI, "admiralw.exe": pe.IMAGE_SUBSYSTEM_WINDOWS_GUI} {
+		built, err := os.ReadFile(filepath.Join(bin, name))
+		if err != nil {
+			t.Errorf("no %s beside BIN: %v", name, err)
+			continue
+		}
+		isProgram(t, built, name, pe.IMAGE_FILE_MACHINE_ARM64, subsystem)
+	}
 	got, _ := filepath.Glob(filepath.Join(dist, "*.zip"))
 	want := []string{filepath.Join(dist, "admiral-"+releaseVer+"-windows-arm64.zip")}
 	if !slices.Equal(got, want) {

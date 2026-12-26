@@ -84,11 +84,11 @@ Windows support is in progress, and no release carries a Windows zip yet. For a 
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
 ```
 
-It installs to `%LOCALAPPDATA%\Programs\Admiral` and adds its `bin` folder to your `PATH`. Admiral needs Git (`winget install Git.Git`). Ships don't run on Windows yet. `admiral` in a terminal starts the server; `admiral service install` needs a source build until the release zips carry `admiralw.exe`. See [Install on Windows](docs/install.md#windows).
+It installs to `%LOCALAPPDATA%\Programs\Admiral` and adds its `bin` folder to your `PATH`. Admiral needs Git (`winget install Git.Git`). Then run the two steps in [Get started](#get-started). See [Install on Windows](docs/install.md#windows).
 
 ## Get started
 
-On a Mac or Linux:
+On a Mac, Linux or Windows:
 
 ```sh
 admiral setup            # find your harnesses and add your first fleet
@@ -107,7 +107,7 @@ launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the s
 admiral service restart                                   # Linux
 ```
 
-On Windows, run the install line again and restart Admiral.
+On Windows, run the install line again, with the same `PREFIX` if you set one. It restarts the service if it is running; restart an `admiral` you started in a terminal yourself. Ships survive an upgrade, but not a Windows sign-out.
 
 To uninstall, see [Install, upgrade and uninstall](docs/install.md#uninstall).
 
