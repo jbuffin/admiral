@@ -115,7 +115,7 @@ func TestChatCodexAndCopilotBundlesGetNoShipNote(t *testing.T) {
 	for name, bundle := range map[string]string{
 		"chat":    string(chat),
 		"codex":   strings.Join(codexFlags(), " "),
-		"copilot": string(settingsJSON(t, copilotHooks())),
+		"copilot": string(settingsJSON(t, copilotHooks("darwin", ""))),
 	} {
 		if strings.Contains(bundle, "ship-note") {
 			t.Errorf("the %s bundle runs ship-note", name)

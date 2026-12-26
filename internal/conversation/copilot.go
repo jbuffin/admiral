@@ -347,7 +347,7 @@ func listUnknown(unknown []string) string {
 func copilotInput(name string, args json.RawMessage) string {
 	key := "path"
 	switch name {
-	case "bash":
+	case "bash", "powershell":
 		key = "command"
 	case "edit", "create", "view":
 	default:
