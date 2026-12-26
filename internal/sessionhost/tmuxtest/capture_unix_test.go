@@ -86,6 +86,8 @@ func TestAFailedTestOnMacOSLogsWhetherAServerSpinsOrWaits(t *testing.T) {
 		`(?m)^ *PID +PPID +STAT +TIME +ELAPSED `,
 		fmt.Sprintf(`(?m)^ *%d +\d+ +\S+ +[\d:.]+ +[\d:-]+ +tmux`, pid),
 		`(?m)^ptys: [1-9]\d* of [1-9]\d*$`,
+		`(?m)^before the stack: \S+ +[\d:.]+ +[\d:-]+ *$`,
+		`(?m)^after the stack: \S+ +[\d:.]+ +[\d:-]+ *$`,
 	} {
 		if !regexp.MustCompile(want).MatchString(log) {
 			t.Errorf("the failed test's log has no match for %q; it logged:\n%s", want, log)

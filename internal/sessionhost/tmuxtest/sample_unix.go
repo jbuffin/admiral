@@ -11,12 +11,16 @@ import (
 	"testing"
 )
 
-// darwinSampler tells a spin in the kernel (CPU time near the elapsed time) from a wait (almost none), which a stack
-// alone can't. The kernel's log is last because it is the slowest to read, so a sampler cut off there keeps the rest.
+// darwinSampler reads the server's CPU time on both sides of the stack: it grows with the elapsed time in a spin and
+// hardly at all in a wait. The kernel's log is last because it is the slowest to read, so a sampler cut off there keeps
+// the rest. It covers the whole machine and may miss messages, so finding none rules nothing out.
 const darwinSampler = `ps -axo pid,ppid,stat,time,etime,ucomm | awk 'NR == 1 || $6 == "tmux"'
 echo "ptys: $(ls /dev | grep -c '^ttys[0-9][0-9][0-9]$') of $(sysctl -n kern.tty.ptmx_max)"
+echo "before the stack: $(ps -o stat=,time=,etime= -p "$0")"
 sample "$0" 1 -file /dev/stdout # or sample also writes a file in /tmp
-exec /usr/bin/log show --last 2m --style compact --predicate 'process == "kernel" AND eventMessage CONTAINS "ptmx_get_ioctl"'`
+echo "after the stack: $(ps -o stat=,time=,etime= -p "$0")"
+echo "kernel messages about ptys, from any process:"
+exec /usr/bin/log show --last 2m --style compact --predicate 'process == "kernel" AND (eventMessage CONTAINS "ptmx_get_ioctl" OR eventMessage CONTAINS "name slot allocation failed")'`
 
 // sampler is the command that takes a stack of a tmux server, as an argv, or nil where the platform has none: only
 // macOS ships a sampler that needs neither root nor a debugger the runners lack.
