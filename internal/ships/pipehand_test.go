@@ -182,7 +182,7 @@ func TestAHandWhoseHostDiesAsItRelaunchesLeavesTheShipLost(t *testing.T) {
 	p, sess, e := readyHand(t)
 	p.pipe.DieOn(pipeproto.OpStartSession)
 
-	p.s.finishHand(sess, e)
+	p.reread(t, func() { p.s.finishHand(sess, e) })
 	p.run(t)
 	p.pass()
 
@@ -198,7 +198,7 @@ func TestAHandWhoseRelaunchAnswerIsLostLeavesTheRunningShipAlone(t *testing.T) {
 	p, sess, e := readyHand(t)
 	p.pipe.CutReplyTo(pipeproto.OpStartSession)
 
-	p.s.finishHand(sess, e)
+	p.reread(t, func() { p.s.finishHand(sess, e) })
 	p.run(t)
 	p.pass()
 
