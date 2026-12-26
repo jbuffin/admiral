@@ -1,0 +1,5 @@
+paths:
+  .github/workflows/windows-release.yml:
+    ignore:
+      # cache-mode is in the workflow syntax; actionlint 1.7.12 does not know it yet.
+      - 'unexpected key "cache-mode" for "job" section'

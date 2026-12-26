@@ -85,6 +85,8 @@ Most flakes are one of a few shapes. Lint catches the ones it can see; the rest 
 
 The `windows` job in `ci.yml` builds every package's test binary except `e2e/`'s, then `scripts/windows-tests.ps1` runs them on `windows-2025` as a new standard user, so they run as on an engineer's PC, not elevated. It passes `-test.short` and no `-race`, and also builds `cmd/admiral` with `-tags e2e`. Every package runs even when one fails, and the job ends with the pass, fail and skip counts, each skip reason and the failed packages' logs. Each binary has 3 minutes, after which it panics with every goroutine's stack.
 
+The job ends by building the Windows release and smoke-checking it with `packaging/windowsrelease/build.sh`, the script a `windows-release.yml` dry run runs, and by validating the rendered WinGet manifests when the image has `winget`.
+
 A test skips on Windows only through a reason that says what is missing. `internal/testexe` has the helpers:
 
 - `NeedPOSIXShell(t)` for a test that runs an `sh` script or a fake written in `sh`. `Write` calls it itself.
