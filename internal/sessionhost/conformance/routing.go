@@ -427,7 +427,7 @@ func routing(t *testing.T, factory Factory, bot string) {
 		t.Setenv(sessionhost.PaneEnv, paneVar)
 		t.Setenv("TMUX", "")
 		t.Setenv("TMUX_PANE", "")
-		ops, id, err := sessionhost.OpenFromEnv()
+		ops, id, err := sessionhost.OpenFromEnv(nil)
 		if err != nil || id != pane {
 			t.Fatalf("OpenFromEnv = %q, %v; want %q", id, err, pane)
 		}

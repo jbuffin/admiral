@@ -123,6 +123,9 @@ func (o serverOps) StartSession(ctx context.Context, spec SessionSpec) (PaneID, 
 }
 
 func (o serverOps) StartPane(ctx context.Context, session string, spec PaneSpec) (PaneID, error) {
+	if len(spec.Unset) != 0 {
+		return "", errors.New("sessionhost: tmux cannot unset a pane's variables; run its command through env -u")
+	}
 	if err := o.ready(ctx); err != nil {
 		return "", err
 	}

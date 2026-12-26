@@ -20,10 +20,24 @@ const (
 	SessionHostEnv = "ADMIRAL_SESSION_HOST"
 )
 
-const locatorScheme = "tmux:"
+const (
+	locatorScheme = "tmux:"
+	pipeScheme    = "pipe:"
+)
 
 // PipeLocator is SessionHostEnv's value in a pane of the host that serves pipe.
-func PipeLocator(pipe string) string { return "pipe:" + locatorEscaper.Replace(pipe) }
+func PipeLocator(pipe string) string { return pipeScheme + locatorEscaper.Replace(pipe) }
+
+// Only a local pipe named as hostpipe.PipeName names a home's: dialing \\server\pipe\ sends that server the user's credentials.
+var homePipe = regexp.MustCompile(`^\\\\\.\\pipe\\admiral-[0-9a-f]{16}$`)
+
+func parsePipeLocator(body string) (string, error) {
+	pipe, ok := unescapeLocator(body)
+	if !ok || !homePipe.MatchString(pipe) {
+		return "", fmt.Errorf("%w: not a session host's pipe", ErrLocator)
+	}
+	return pipe, nil
+}
 
 // ':' separates the locator's two fields, so both escape it, and '%' with it.
 var locatorEscaper = strings.NewReplacer("%", "%25", ":", "%3A")

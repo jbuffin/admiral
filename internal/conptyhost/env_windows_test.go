@@ -56,6 +56,27 @@ func TestUnsettingAVariableRemovesEverySpellingOfIt(t *testing.T) {
 	}
 }
 
+func TestAPanesUnsetListRemovesEverySpellingOfAName(t *testing.T) {
+	h, started := spawns(t)
+	w := attach(t, h)
+	spec := map[string]any{"name": "a", "argv": []string{"x"}, "env": map[string]string{"Secret_Token": "fake-token-1"}}
+	if a := w.sent(1, "start_session", map[string]any{"spec": spec}); a.Error != nil {
+		t.Fatalf("start_session: %s", a.Error.Message)
+	}
+	<-started
+	a := w.sent(2, "start_pane", map[string]any{"session": "a", "pane_spec": map[string]any{"name": "b", "command": []string{"x"},
+		"env": map[string]string{"PATH": "bin", "Other_Token": "fake-token-2"}, "unset": []string{"SECRET_TOKEN", "other_token"}}})
+	if a.Error != nil {
+		t.Fatalf("start_pane: %s", a.Error.Message)
+	}
+	env := (<-started).Env
+	for _, name := range []string{"SECRET_TOKEN", "OTHER_TOKEN"} {
+		if got := named(env, name); len(got) != 0 {
+			t.Errorf("the unset %s still holds %q", name, got)
+		}
+	}
+}
+
 func TestAPaneMaySpellPathAsWindowsDoes(t *testing.T) {
 	h, started := spawns(t)
 	w := attach(t, h)

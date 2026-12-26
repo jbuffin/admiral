@@ -42,7 +42,7 @@ func TestOpenFromEnvPrefersTheAdmiralVariables(t *testing.T) {
 	t.Setenv("TMUX", "/other/sock,4242,0")
 	t.Setenv("TMUX_PANE", "%9")
 
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 
 	if err != nil || pane != "%3@/admiral/tmux.sock" {
 		t.Fatalf("OpenFromEnv = pane %q, %v; want %%3@/admiral/tmux.sock and no error", pane, err)
@@ -62,7 +62,7 @@ func TestOpenFromEnvWithNoServerNamedNeverRunsTmux(t *testing.T) {
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	t.Setenv("TMUX_PANE", "%99")
 
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 
 	if err == nil || ops != nil || pane != "" {
 		t.Fatalf("OpenFromEnv = ops %v, pane %q, %v; want neither and an error", ops, pane, err)
