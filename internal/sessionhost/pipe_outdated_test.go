@@ -56,6 +56,24 @@ func TestAnOutdatedHostIsSaidSoWithItsVersionAndNoSecondOneStarts(t *testing.T) 
 	statusIs(t, h, sessionhost.HostStatus{State: sessionhost.HostOK, Version: "test"})
 }
 
+func TestAnOutdatedHostStaysSaidSoWhileItCloses(t *testing.T) {
+	pipe := hosttest.New(t)
+	pipe.Outdate("0.9.0")
+	h := pipe.Server(t)
+	var old *sessionhost.OutdatedError
+	if err := sessionhost.Outdated(t.Context(), h); !errors.As(err, &old) {
+		t.Fatalf("Outdated = %v", err)
+	}
+
+	pipe.FailDials(sessionhost.ErrHostClosing)
+	if err := sessionhost.Outdated(t.Context(), h); !errors.As(err, &old) || old.Version != "0.9.0" {
+		t.Errorf("Outdated while the host closes = %v, want it outdated still", err)
+	}
+	if got, _, _ := sessionhost.StatusOf(h); got.State != sessionhost.HostOutdated {
+		t.Errorf("status while the host closes = %+v, want outdated", got)
+	}
+}
+
 func TestNoHostIsDown(t *testing.T) {
 	h := hosttest.New(t).Server(t)
 	if err := sessionhost.Outdated(t.Context(), h); err != nil {

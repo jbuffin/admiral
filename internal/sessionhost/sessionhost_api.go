@@ -97,6 +97,8 @@ var (
 	ErrHostOutdated = errors.New("the session host is too old")
 	// ErrNoHost is no pipe to connect to, the one failure that says no host is running.
 	ErrNoHost = errors.New("no session host is running")
+	// ErrHostClosing is a host that gave up its pipe and has not exited; it is not ErrNoHost, since its programs may still run.
+	ErrHostClosing = errors.New("the session host is still closing")
 	// ErrNotOurHost is a pipe under the host's name that another account owns or will not let this one open, or
 	// that a less trusted process made.
 	ErrNotOurHost = errors.New("the session host's pipe belongs to another account or a less trusted process")

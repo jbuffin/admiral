@@ -59,8 +59,10 @@ type pipeHost struct {
 	start func(context.Context) (net.Conn, error)
 	// absent is set while the dial says no host runs: the sessions are known to be none.
 	absent bool
-	// outdated is what the last dial found, when that was a host too old to use.
+	// outdated is the host too old to use that was met last, until a good hello or a dial that finds none.
 	outdated *OutdatedError
+	// closing is whether the last dial met a host that had not exited, which a wait that runs out says.
+	closing bool
 	// changed is closed and replaced when what is known changes.
 	changed chan struct{}
 	// wake ends Run's wait before the next dial.
@@ -188,10 +190,14 @@ func (h *pipeHost) connection(ctx, limited context.Context) (*pipeClient, error)
 
 // found records whether a dial met a host too old to use.
 func (h *pipeHost) found(err error) {
-	var old *OutdatedError
-	errors.As(err, &old)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.closing = errors.Is(err, ErrHostClosing)
+	var old *OutdatedError
+	// Only a good hello or an empty pipe says that host has gone: one that hangs or closes is still it.
+	if !errors.As(err, &old) && err != nil && !errors.Is(err, ErrNoHost) {
+		return
+	}
 	if (old == nil) != (h.outdated == nil) || old != nil && *old != *h.outdated {
 		h.outdated = old
 		h.tell()
@@ -208,8 +214,15 @@ func (h *pipeHost) Outdated(ctx context.Context) error {
 	if errors.As(err, &old) {
 		return old
 	}
-	if err == nil {
+	// With no host the watcher may still be backing off from the one that was there.
+	if err == nil || errors.Is(err, ErrNoHost) {
 		h.redialNow()
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.outdated != nil {
+		return h.outdated
 	}
 	return nil
 }
@@ -575,6 +588,11 @@ func (h *pipeHost) await(ctx context.Context, is func() bool) error {
 		select {
 		case <-changed:
 		case <-ctx.Done():
+			h.mu.Lock()
+			defer h.mu.Unlock()
+			if h.closing {
+				return fmt.Errorf("%w: %w", ErrHostClosing, ctx.Err())
+			}
 			return ctx.Err()
 		}
 	}

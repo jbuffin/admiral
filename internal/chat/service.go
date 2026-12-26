@@ -787,6 +787,8 @@ func (s *fleetChat) exists() (bool, *launcher.Error) {
 		return true, nil
 	case errors.Is(err, sessionhost.ErrNoSession), errors.Is(err, sessionhost.ErrNoHost):
 		return false, nil
+	case errors.Is(err, sessionhost.ErrHostClosing):
+		return false, launcher.OutdatedRefusal(err)
 	}
 	// A lost server holds nothing that can be reached; the launch is what brings it back.
 	if _, lost := s.Host.Snapshot(); lost[target.Socket] {

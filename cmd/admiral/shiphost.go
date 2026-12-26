@@ -28,6 +28,8 @@ type shipHost struct {
 	sockets func(session string) []string
 	// run watches the ships until ctx ends; nil when there is nothing to watch.
 	run func(ctx context.Context)
+	// restart ends a session host and starts none; nil where there is none to end.
+	restart func(ctx context.Context) error
 }
 
 func (h shipHost) available() bool { return h.unavailable == nil && (h.pipe || h.tmux != "") }
@@ -73,6 +75,7 @@ type pipeClient interface {
 	Dial(ctx context.Context) (net.Conn, error)
 	DialOrStart(ctx context.Context) (net.Conn, error)
 	Retire(ctx context.Context) error
+	Restart(ctx context.Context) error
 }
 
 func pipeShipHost(client pipeClient, version string) (shipHost, error) {
@@ -85,7 +88,7 @@ func pipeShipHost(client pipeClient, version string) (shipHost, error) {
 	if err != nil {
 		return shipHost{}, err
 	}
-	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, run: sessions.Run}, nil
+	return shipHost{sessions: sessions, socket: pipeproto.Socket, pipe: true, run: sessions.Run, restart: client.Restart}, nil
 }
 
 // noShipHost is the server's host when the session host cannot be readied: it starts and watches nothing.

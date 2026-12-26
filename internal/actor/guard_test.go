@@ -142,6 +142,7 @@ func TestAnActorReachesOnlyTheRoutesAdmiralBotMayCall(t *testing.T) {
 func TestAnActorIsRefusedEverythingOffTheList(t *testing.T) {
 	for _, prefix := range []string{"/api", "/api/v1"} {
 		for _, c := range []struct{ method, path string }{
+			{"POST", "/session-host/restart"},
 			{"POST", "/ships/p-1/pr/rerequest"},
 			{"POST", "/ships/p-1/crew/boat/answer"},
 			{"POST", "/ships/p-1/messages"},

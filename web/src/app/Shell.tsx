@@ -6,6 +6,7 @@ import { FleetSwitcher } from './FleetSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { Icon } from './Icon';
 import { Preferences } from './Preferences';
+import { SessionHostBanner } from './SessionHostBanner';
 import { Sheet } from './Sheet';
 import { groupShips, oneWorkRepo } from './shipList';
 import { ShipStatusGroup } from './ShipStatusGroup';
@@ -241,6 +242,7 @@ function HoldFireBanner() {
 function Stage({ surface, mod, title, phone }: { surface: Surface; mod: ModuleView | null; title: boolean; phone?: boolean }) {
   return (
     <div class="stage">
+      <SessionHostBanner />
       <HoldFireBanner />
       {mod ? (
         <OfflineFleet name={mod.name} title={title}>
