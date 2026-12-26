@@ -82,16 +82,20 @@ func (s *Service) resumeRequest(r moor.LaunchRecord) launcher.Request {
 		ChatKey: r.Chat, PromptKey: r.PromptKey, RoutineKey: r.Routine, CommitmentKey: r.Commitment,
 		Autopilot: r.Autopilot, AutoMerge: r.AutoMerge, Scout: r.Scout, Drafting: r.Drafting, OnInstruction: r.OnInstruction,
 		Context: r.Context, Words: r.WakeText, By: lostReason, FromEvent: r.FromEvent,
-		ResumeConversation: r.Conversation, KeepShipFiles: true, InWorktree: r.Worktree, Prompt: resumeNote(r), Bare: true}
+		ResumeConversation: r.Conversation, KeepShipFiles: true, InWorktree: r.Worktree, Prompt: resumeNote(r, s.Launcher.Pipe), Bare: true}
 }
 
 // resumeNote is what a ship that was at work is told; one that waited on the engineer gets no prompt.
-func resumeNote(r moor.LaunchRecord) string {
+func resumeNote(r moor.LaunchRecord, pipe bool) string {
 	if r.Status == StatusNeedsYou && r.Skill.Kind != "commodore" {
 		return ""
 	}
+	cause := "the Mac restarted or tmux stopped"
+	if pipe {
+		cause = "the computer restarted or the session host stopped"
+	}
 	note := "Admiral lost this session at " + r.LostAt.Local().Format("2006-01-02 15:04") +
-		" (the Mac restarted or tmux stopped) and resumed it in the same conversation. Background tasks, Monitors and crew boats from before are gone."
+		" (" + cause + ") and resumed it in the same conversation. Background tasks, Monitors and crew boats from before are gone."
 	var boats []string
 	for _, b := range r.CrewBoats {
 		if b.Role != "" {

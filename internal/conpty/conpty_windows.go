@@ -53,6 +53,11 @@ const attributeJobList = 0x0002000D // PROC_THREAD_ATTRIBUTE_JOB_LIST, which x/s
 // Only from Windows build 26100, and x/sys lacks it.
 var releasePseudoConsole = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReleasePseudoConsole")
 
+func commandLine(args []string) string { return windows.ComposeCommandLine(args) }
+
+// LineLength is how long a program started with args has its command line, in UTF-16 units.
+func LineLength(args []string) int { return len(utf16.Encode([]rune(commandLine(args)))) }
+
 // Start starts the program in a pseudoconsole and a kill-on-close job of its own.
 func Start(c Config) (_ *Pane, err error) {
 	if !filepath.IsAbs(c.Path) {
@@ -71,7 +76,7 @@ func Start(c Config) (_ *Pane, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("conpty: path: %w", err)
 	}
-	line, err := windows.UTF16PtrFromString(windows.ComposeCommandLine(c.Args))
+	line, err := windows.UTF16PtrFromString(commandLine(c.Args))
 	if err != nil {
 		return nil, fmt.Errorf("conpty: arguments: %w", err)
 	}

@@ -26,6 +26,7 @@ import (
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -341,8 +342,14 @@ type Fleets interface {
 var _ Fleets = sessionhost.SessionHost(nil)
 
 type Launcher struct {
-	Tmux   string // the tmux binary
-	Socket string
+	Tmux string // the tmux binary
+	// Pipe is true where ships run on a session host's pipe: there is no tmux, and Ops reaches them all.
+	Pipe bool
+	// Unavailable is why the session host cannot be readied; nil where it can.
+	Unavailable error
+	// LineLength measures a session host pane's command line; nil measures it as Windows composes it.
+	LineLength func(argv []string) int
+	Socket     string
 	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
@@ -628,8 +635,8 @@ func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *E
 
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
-	if l.Tmux == "" {
-		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
+	if !l.HasHost() {
+		return nil, l.NoHost("ships cannot be launched")
 	}
 	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
@@ -725,13 +732,24 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		paneOpts = append(paneOpts, opt)
 	}
 	env := l.shipEnv(dock)
-	tooLong := func() error {
+	tooLong := func(argv []string) error {
+		if l.Pipe {
+			if n, over := l.pipeLine(argv); over {
+				return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+			}
+			return nil
+		}
 		if n := sessionhost.CommandSize(argv); n > sessionhost.MaxMessage {
 			return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 		}
 		return nil
 	}
-	if err := tooLong(); err != nil {
+	// Windows takes far less than tmux, so there the order is counted before anything is made for it.
+	first := argv
+	if l.Pipe {
+		first = addPrompt(slices.Clone(argv), prompt)
+	}
+	if err := tooLong(first); err != nil {
 		return nil, err
 	}
 
@@ -781,7 +799,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 		if restricted || evented {
 			argv = addPrompt(argv, prompt)
-			if err := tooLong(); err != nil {
+			if err := tooLong(argv); err != nil {
 				return nil, err
 			}
 		}
@@ -810,7 +828,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 				opts[i][1] = made.checkout
 			}
 		}
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}
@@ -844,7 +862,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	if !restricted && !evented {
 		argv = addPrompt(argv, prompt)
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}
@@ -954,23 +972,50 @@ func roundOption(round int) string {
 	return strconv.Itoa(round)
 }
 
+func (l *Launcher) HasHost() bool { return l.Unavailable == nil && (l.Pipe || l.Tmux != "") }
+
+// NoHost is the refusal where there is no host: cannot says what that stops.
+func (l *Launcher) NoHost(cannot string) *Error {
+	err := refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so %s", cannot)
+	if l.Unavailable != nil {
+		err = refuse(http.StatusServiceUnavailable, "the session host cannot be readied, so %s: %s", cannot, l.Unavailable)
+		err.Cause = CauseHost
+	}
+	return err
+}
+
+// OpsOn reaches the server on sock.
+func (l *Launcher) OpsOn(sock string) sessionhost.Ops {
+	if l.Pipe {
+		return l.Ops
+	}
+	return sessionhost.OpenAt(l.Tmux, sock)
+}
+
 // startOn is the socket a launch into the fleet starts on, with that server up when it is the fleet's own.
 func (l *Launcher) startOn(fleet string) (string, *Error) {
 	sock, serr := l.FleetServer(fleet)
 	if serr != nil || l.Fleets == nil {
 		return sock, serr
 	}
+	// Before the bound, which counts from when an old host has been retired; the wait has a bound of its own.
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
-		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
+		what := "the fleet's tmux server"
+		if l.Pipe {
+			what = "the session host"
+		}
+		return "", refuse(http.StatusServiceUnavailable, "%s cannot be started: %s", what, err)
 	}
 	return sock, nil
 }
 
 // FleetServer is the socket of the server a fleet's ships and chat start on.
 func (l *Launcher) FleetServer(fleet string) (string, *Error) {
-	if l.Fleets == nil {
+	// One session host holds every fleet.
+	if l.Fleets == nil || l.Pipe {
 		return l.Socket, nil
 	}
 	var keys []string
@@ -990,10 +1035,15 @@ func (l *Launcher) viewReady(fleet string) *Error {
 	if l.Fleets == nil {
 		return nil
 	}
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
-		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
+		what := "its tmux servers"
+		if l.Pipe {
+			what = "the session host"
+		}
+		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading %s", what)
 	}
 	return nil
 }
@@ -1016,7 +1066,7 @@ func (l *Launcher) dropDead(session string) {
 	st.mu.Unlock()
 	for s, h := range made {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := sessionhost.OpenAt(l.Tmux, h.sock).HasSession(ctx, s)
+		has, err := l.OpsOn(h.sock).HasSession(ctx, s)
 		cancel()
 		if has || err != nil { // no answer in time is not gone
 			continue
@@ -1072,7 +1122,7 @@ func (l *Launcher) serversRunning(session, own string) ([]string, error) {
 	var unanswered error
 	for _, sock := range asked {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := sessionhost.OpenAt(l.Tmux, sock).HasSession(ctx, session)
+		has, err := l.OpsOn(sock).HasSession(ctx, session)
 		cancel()
 		switch {
 		case err != nil:
@@ -1330,7 +1380,11 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	if p := env["PATH"]; p != "" {
 		path += string(os.PathListSeparator) + p
 	}
-	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// An empty entry would put the checkout on PATH.
+	if l.Tmux != "" {
+		path += string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	}
+	env["PATH"] = path
 	// Every launch has refused a dock without one before it gets here.
 	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
 		env[config.GitBashEnv] = bash
@@ -1640,7 +1694,7 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 	// The host routes a start by its fleet; without one, as in the CLI, the server on sock is reached directly.
 	ops := l.Ops
 	if ops == nil {
-		ops = sessionhost.OpenAt(l.Tmux, sock)
+		ops = l.OpsOn(sock)
 	} else if l.Fleets != nil {
 		spec.Fleet = fleet
 	}

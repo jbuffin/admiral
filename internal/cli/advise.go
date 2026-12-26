@@ -48,7 +48,11 @@ var shipFleet = func(dir, ship string) (config.Fleet, bool) {
 
 func shipFleetKey(dir, ship string) (string, error) {
 	if !sessionhost.InPipePane() {
-		return sessionhost.Open(dir, nil).ReadSessionOption(context.Background(), ship, "fleet")
+		ops, err := shipOps(dir)
+		if err != nil {
+			return "", err
+		}
+		return ops.ReadSessionOption(context.Background(), ship, "fleet")
 	}
 	run := startPaneRun()
 	defer run.end(os.Stderr)

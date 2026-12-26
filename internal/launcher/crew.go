@@ -13,6 +13,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -44,8 +45,8 @@ var boatKeeps = []string{"PATH", "ADMIRAL_CREW_DIR", "ADMIRAL_MISSIONS_DIR", "AD
 // LaunchCrew keeps the ship as the current and first window. Unlike Launch, it never touches
 // the ship's report or inbox, and the directory is any existing one.
 func (l *Launcher) LaunchCrew(req CrewRequest) error {
-	if l.Tmux == "" {
-		return errors.New("tmux not found on PATH, so crew cannot be launched")
+	if !l.HasHost() {
+		return l.NoHost("crew cannot be launched")
 	}
 	if !sessionhost.CrewName.MatchString(req.Name) {
 		return fmt.Errorf("crew name %q must be lowercase letters, digits and -", req.Name)
@@ -176,7 +177,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	access := CrewAccess(actx, req.Harness, dir, dock.Args, req.Args)
 	// Redacted apart, as Admiral's flags keep a dock's last flag from taking the caller's args.
 	launchArgs := boatFlags(RedactLaunchArgs(req.Harness, dock.Args), RedactLaunchArgs(req.Harness, req.Args))
-	if !sessionhost.LaunchArgsFit(launchArgs) {
+	if !l.Pipe && !sessionhost.LaunchArgsFit(launchArgs) {
 		return errors.New("the launch flags, from the dock's args and --arg, are too long to record on the crew boat")
 	}
 	argv := append(append([]string{exe}, dock.Args...), flags...)
@@ -198,7 +199,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if req.Harness == "copilot" {
 		// A Request of the boat's own harness and args, so a ship's rules decide what Admiral adds.
 		own := Request{Harness: req.Harness, Dir: dir, ExtraArgs: req.Args}
-		boat, err := copilotBoatDock(ctx, ops, req.Session, dock, clear)
+		boat, err := copilotBoatDock(ctx, ops, req.Session, dock, clear, l.hostOS())
 		if err != nil {
 			return err
 		}
@@ -247,13 +248,21 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	// StartPane takes the spawning client's PATH from the env, so the boat's hooks find what a ship's do first.
 	env["PATH"] = l.shipEnv(dock)["PATH"]
-	command := []string{"env"}
-	for _, k := range clear {
-		command = append(command, "-u", k)
-	}
-	command = append(command, argv...)
-	if n := sessionhost.CommandSize(command); n > sessionhost.MaxMessage {
-		return fmt.Errorf("the prompt is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
+	// A session host unsets them itself; tmux cannot, so env(1) does.
+	command, unset := argv, clear
+	if l.Pipe {
+		if n, over := l.pipeLine(command); over {
+			return fmt.Errorf("the prompt is too long to launch: its command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+		}
+	} else {
+		command, unset = []string{"env"}, nil
+		for _, k := range clear {
+			command = append(command, "-u", k)
+		}
+		command = append(command, argv...)
+		if n := sessionhost.CommandSize(command); n > sessionhost.MaxMessage {
+			return fmt.Errorf("the prompt is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
+		}
 	}
 
 	mu := l.crewLock()
@@ -261,19 +270,19 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	defer mu.Unlock()
 	ship, err := ops.ReadSession(ctx, req.Session)
 	if err != nil {
-		return fmt.Errorf("tmux could not list the windows of %s: %w", req.Session, err)
+		return fmt.Errorf("could not list the windows of %s: %w", req.Session, err)
 	}
 	if slices.Contains(ship.ClashedCrew, req.Name) || slices.ContainsFunc(ship.Crew, func(c sessionhost.Crew) bool { return c.Name == req.Name }) {
 		return fmt.Errorf("%w: %q is already a crew boat of this ship", ErrCrewNameTaken, req.Name)
 	}
 	_, err = ops.StartPane(ctx, req.Session, sessionhost.PaneSpec{Name: req.Name, Harness: req.Harness, Dir: dir,
-		Role: req.Role, Access: access, LaunchArgs: launchArgs, Env: env, Command: command, PaneOptions: paneOpts})
+		Role: req.Role, Access: access, LaunchArgs: launchArgs, Env: env, Unset: unset, Command: command, PaneOptions: paneOpts})
 	return err
 }
 
 // copilotBoatDock is dock with the Copilot home the boat's window will have: a launch runs in the
 // caller's process, whose environment the boat never gets.
-func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, dock config.Harness, cleared []string) (config.Harness, error) {
+func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, dock config.Harness, cleared []string, goos string) (config.Harness, error) {
 	env := map[string]string{}
 	maps.Copy(env, dock.Env)
 	for _, k := range []string{"HOME", "COPILOT_HOME"} {
@@ -285,6 +294,23 @@ func copilotBoatDock(ctx context.Context, ops sessionhost.Ops, session string, d
 			return dock, err
 		}
 		env[k] = v
+	}
+	// Windows names the home in USERPROFILE and leaves HOME unset, and Copilot reads it there over a session's HOME.
+	if !childenv.Has(dock.Env, "HOME") {
+		home, _ := childenv.Get(env, "HOME")
+		own, _ := childenv.Get(dock.Env, "USERPROFILE")
+		switch {
+		case goos == "windows" && own != "":
+			childenv.Set(env, "HOME", own)
+		case home == "" && own == "" && !childenv.Listed(cleared, "USERPROFILE"):
+			profile, err := ops.ReadSessionEnv(ctx, session, "USERPROFILE")
+			if err != nil {
+				return dock, err
+			}
+			if profile != "" {
+				childenv.Set(env, "HOME", profile)
+			}
+		}
 	}
 	// config.IdentityDir takes an empty value from what a child of this process starts with.
 	if dir, _ := childenv.Get(env, "COPILOT_HOME"); dir == "" {
@@ -345,10 +371,10 @@ func (l *Launcher) autopilotGate(fleet config.Fleet, harness string) error {
 	return l.AutopilotGate(fleet, harness)
 }
 
-// On is a copy of the launcher that reaches the tmux server on socket, so a crew window opens and closes
+// On is a copy of the launcher that reaches the server on socket, so a crew window opens and closes
 // on its ship's own server. It shares the original's locks and held names, and starts no server.
 func (l *Launcher) On(socket string) *Launcher {
-	return &Launcher{Tmux: l.Tmux, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
+	return &Launcher{Tmux: l.Tmux, Pipe: l.Pipe, Unavailable: l.Unavailable, LineLength: l.LineLength, Socket: socket, Home: l.Home, Port: l.Port, Build: l.Build, Ops: l.Ops,
 		BeforeChat: l.BeforeChat, Config: l.Config, Kept: l.Kept, Elsewhere: l.Elsewhere,
 		AutopilotGate: l.AutopilotGate, ScoutGate: l.ScoutGate, Warn: l.Warn, Guidance: l.Guidance,
 		Checkouts: l.Checkouts, Worktrees: l.Worktrees, Fleets: l.Fleets, EnsureTimeout: l.EnsureTimeout, GOOS: l.GOOS, shared: l.state()}

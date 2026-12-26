@@ -431,15 +431,6 @@ func serve(args []string) error {
 		}
 	}
 
-	// Without tmux Admiral still serves its config; there are no ships and a
-	// launch is refused.
-	tmuxPath, err := sessionhost.FindTmux()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "admiral: tmux not found on PATH: ships are unavailable")
-		tmuxPath = ""
-	} else if tmuxPath, err = filepath.Abs(tmuxPath); err != nil {
-		return err
-	}
 	if err := launcher.WriteBundle(dir); err != nil {
 		return fmt.Errorf("hook bundle: %w", err)
 	}
@@ -452,7 +443,6 @@ func serve(args []string) error {
 	if err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	sock := filepath.Join(dir, "tmux.sock")
 	hub := server.NewHub()
 	fleetKeys := func() []string {
 		var keys []string
@@ -461,16 +451,18 @@ func serve(args []string) error {
 		}
 		return keys
 	}
-	// One host over the station and every Fleet tmux server; chat, conversations and the bridge still read its view.
-	sessionHost := sessionhost.Start(dir, fleetKeys)
-	servers, host, _ := sessionhost.TmuxServers(sessionHost)
-	host.HoldReconnect = stationReconnectHold()
+	// Chat, conversations and the bridge read the same view of the ships as the dashboard.
+	shipsOn, err := openShipHost(dir, fleetKeys)
+	if err != nil {
+		return err
+	}
+	sessionHost := shipsOn.sessions
 	outcomeLog := outcomes.New(filepath.Join(dir, "outcomes"), func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "admiral: "+format+"\n", args...)
 	})
 	outcomeLog.OnFail = outcomeWriteFailed
 	shipService := &ships.Service{StationID: ident.ID, Host: sessionHost, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
-		Tmux: tmuxPath, Socket: sock, Ops: sessionHost, Sessions: liveSessions(sessionHost), Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
+		Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
 		Kept: func(session string) bool { _, ok := st.KeptInbox(session); return ok },
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
@@ -503,12 +495,8 @@ func serve(args []string) error {
 	supervisor.OnChange = func() { sourceService.Notify() }
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
-	bridgeService := bridge.New(sock, shipService)
-	bridgeService.Host = sessionHost
-	bridgeService.Sockets = servers.SocketsOf
-	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
-		bridgeService.Setup = &bridge.SetupCommand{Exe: exe, Home: dir}
-	}
+	bridgeService := bridge.New(shipsOn.socket, shipService)
+	shipsOn.wireBridge(bridgeService, dir)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -530,6 +518,7 @@ func serve(args []string) error {
 		}
 		return dock.Environ(), ""
 	}}
+	shipsOn.wire(shipService.Launcher)
 	// A ship still afloat reads its answers itself: its resume text is typed at
 	// its prompt once its turn has ended, and no order launches a second ship.
 	inboxService.Fleet = func(key string) (inbox.FleetInfo, bool) {
@@ -681,15 +670,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	chatService := &chat.Service{Actor: minter, Host: sessionHost, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
+	chatService := &chat.Service{Actor: minter, Host: sessionHost, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: shipsOn.tmux, Socket: shipsOn.socket, Home: absDir, Outcomes: outcomeLog}
 	chatService.Inbox = inboxService
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
-	// Without tmux there are no fleet servers, so no fleet chat is looked for on one.
-	if tmuxPath != "" {
-		shipService.Launcher.Fleets = sessionHost
-	}
 	shipService.ChatPrompt = chatService.PromptKey
 	shipService.PromptKey = chatService.PromptKey
 	chatService.Findings = shipService.Findings()
@@ -828,7 +813,7 @@ func serve(args []string) error {
 	chatService.ShipPane, chatService.EventShip = shipService.ShipPane, shipService.EventShip
 	routineScheduler.EndHarness = wallClockEnderVia(shipService)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
-	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
+	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, shipsOn.available(), ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
 	inboxService.Choose = lk.Choose
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
@@ -1091,8 +1076,8 @@ func serve(args []string) error {
 	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, latestCommodore.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
-	if tmuxPath != "" {
-		runs = append(runs, sessionHost.Run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+	if shipsOn.run != nil {
+		runs = append(runs, shipsOn.run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
 	for _, run := range runs {
 		background.Add(1)

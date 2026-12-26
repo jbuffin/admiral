@@ -113,6 +113,9 @@ type Event struct {
 	Rule string `json:"rule,omitempty"`
 }
 
+// OpenDir holds the prompts still waiting for an answer, one file per pane number.
+func OpenDir(home string) string { return filepath.Join(home, Dir, ".open") }
+
 // Path is the ship's log, or false for a name that would reach outside the folder.
 func Path(home, ship string) (string, bool) {
 	if ship == "" || ship == "." || !filepath.IsLocal(ship) || strings.ContainsRune(ship, filepath.Separator) {

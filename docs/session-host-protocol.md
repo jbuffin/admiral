@@ -2,7 +2,7 @@
 
 The messages between the session host process and what connects to it: the server, the CLI and `admiral hook`. The decision and its reasons are [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md). The frames and message shapes are in `internal/sessionhost/pipeproto`, the client in `internal/sessionhost/pipe_*.go`, the host in `internal/conptyhost`, and the named pipe and the `admiral host` process in `internal/hostpipe`.
 
-The protocol number is **1**. It has sessions, panes, options, events, joins and `shutdown`. The server does not use the host yet.
+The protocol number is **1**. It has sessions, panes, options, events, joins and `shutdown`. On Windows the server runs its ships on the host; `admiral ships`, `admiral crew` and `admiral hook` connect to it and start none.
 
 A host outlives the server that started it, and its upgrades, so what is written here binds every later Admiral. The protocol only grows.
 

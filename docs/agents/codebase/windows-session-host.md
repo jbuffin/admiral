@@ -1,12 +1,17 @@
 # The Windows session host
 
-`admiral host` holds a home's sessions on Windows. The server does not use it yet. The pipe and its messages are in [the protocol](../../session-host-protocol.md), the decisions in [ADR 0062](../../adr/0062-windows-ships-run-in-admirals-own-conpty-host.md).
+`admiral host` holds a home's sessions on Windows, and the server runs ships, chats, crew and the setup terminal on it. The pipe and its messages are in [the protocol](../../session-host-protocol.md), the decisions in [ADR 0062](../../adr/0062-windows-ships-run-in-admirals-own-conpty-host.md).
 
 - `internal/conptyhost`: sessions, panes, events, joins and `shutdown`. It runs on every platform over any `net.Conn`; only its ConPTY spawner is Windows-only.
 - `internal/hostpipe`: the named pipe, the process's own run loop, and the server's `Client` (`Dial`, `DialOrStart`, `Retire`, `Restart`) with the executable copy. The policy takes a `System`, so it is tested everywhere; the files named `_windows.go` hold the calls to Windows.
 
 Rules that a change has to keep:
 
+- The server's choice is `shipHost` in `cmd/admiral`: one client, `Retire` once at start, then `Run`, which never starts a host. `EnsureFleet` starts one when a launch, chat or setup terminal asks.
+- Callers ask whether there is a host (`Launcher.HasHost`), not whether tmux is installed. On Windows there is one even while no host runs.
+- No host running reads as known and empty. A host that exits takes its ships, and nothing marks them lost.
+- A CLI command connects only; it never starts a host.
+- A new host removes `<home>/permissions/.open`, since its pane numbers start over.
 - Only `DialOrStart` starts a host. Everything else, a watcher that redials included, takes `Dial`.
 - Only `ErrNoHost` means no host. `ErrNotOurHost` and any other failure mean it cannot be told.
 - `Retire` and `Restart` allow 10 seconds, the dial included. `Retire` then fails with `ErrHostStayed`; `Restart` terminates the host.

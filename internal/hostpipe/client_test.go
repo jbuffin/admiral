@@ -251,9 +251,9 @@ func TestWhyNoHostAnsweredSurvivesThePipeClient(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = pipe.ReadSessions(t.Context())
+		_, err = pipe.ReadSession(t.Context(), "alpha")
 		if !errors.Is(err, cause) || !errors.Is(err, sessionhost.ErrHostUnavailable) {
-			t.Errorf("Sessions = %v, want %v wrapped as unavailable", err, cause)
+			t.Errorf("Session = %v, want %v wrapped as unavailable", err, cause)
 		}
 	}
 }

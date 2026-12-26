@@ -6,6 +6,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,6 +25,23 @@ import (
 
 // paneStandIn makes the test binary a pane's program, which runs until its input ends.
 const paneStandIn = "ADMIRAL_PANE_STANDIN"
+
+// paneStandInReport is where a stand-in sends its last argument, on a line, and then all it is typed.
+const paneStandInReport = "PANE_STANDIN_REPORT"
+
+func runPaneStandIn() {
+	var to io.Writer = io.Discard
+	if addr := os.Getenv(paneStandInReport); addr != "" {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			os.Exit(1)
+		}
+		defer conn.Close()
+		_, _ = fmt.Fprintln(conn, os.Args[len(os.Args)-1])
+		to = conn
+	}
+	_, _ = io.Copy(to, os.Stdin)
+}
 
 const testPipe = `\\.\pipe\admiral-0123456789abcdef`
 

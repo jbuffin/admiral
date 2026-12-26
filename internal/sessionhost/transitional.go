@@ -3,6 +3,8 @@ package sessionhost
 import (
 	"context"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/childenv"
 )
 
 // Transitional: the launcher's session list still reads tmux directly; it goes when its callers take a Sessions func.
@@ -47,18 +49,38 @@ func SyncStation(ctx context.Context, h SessionHost) error {
 	return h.Sync(ctx)
 }
 
-// StartSetup starts the setup terminal on the station unless one is running there. env is all it is
-// given of Admiral's, and StartSession would refuse its name.
+// StartSetup starts the setup terminal unless one is running. On tmux env is all it is given of Admiral's, and
+// StartSession would refuse its name; a session host takes the whole environment with env over it.
 //
 // Transitional: it goes when StartSession takes the setup terminal.
 func StartSetup(ctx context.Context, h SessionHost, env, argv []string) error {
 	t, ok := h.(*tmuxHost)
 	if !ok {
-		return ErrHostUnavailable
+		return startSetupSession(ctx, h, env, argv)
 	}
 	srv := NewServer(t.tmux, socketIn(t.home)).withoutUTF8().keepingTMUXEnv()
 	if srv.HasSession(ctx, SetupName) {
 		return nil
 	}
 	return srv.StartDetached(SetupName, 100, 30, env, argv)
+}
+
+func startSetupSession(ctx context.Context, h SessionHost, env, argv []string) error {
+	if err := h.EnsureFleet(ctx, ""); err != nil {
+		return err
+	}
+	if has, err := h.HasSession(ctx, SetupName); has || err != nil {
+		return err
+	}
+	vars := map[string]string{}
+	for _, list := range [][]string{childenv.Base(), env} {
+		for _, kv := range list {
+			// An empty value would hide the one the pane has, and Windows keeps names that start with "=".
+			if name, value, _ := strings.Cut(kv, "="); name != "" && value != "" {
+				childenv.Set(vars, name, value)
+			}
+		}
+	}
+	_, err := h.StartSession(ctx, SessionSpec{Name: SetupName, Argv: argv, Env: vars})
+	return err
 }
