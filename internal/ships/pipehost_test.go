@@ -122,9 +122,15 @@ func (p *pipeShips) start(t *testing.T, name string) {
 // exit ends the host and returns once the server has found none there.
 func (p *pipeShips) exit(t *testing.T) {
 	t.Helper()
+	p.reread(t, p.pipe.Exit)
+}
+
+// reread runs drop, which costs the server its connection, and returns once the host is known again.
+func (p *pipeShips) reread(t *testing.T, drop func()) {
+	t.Helper()
 	events, cancel := p.host.Subscribe()
 	defer cancel()
-	p.pipe.Exit()
+	drop()
 	for ev := range events {
 		if ev.Kind == sessionhost.Resumed {
 			return
