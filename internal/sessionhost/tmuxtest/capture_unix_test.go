@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -65,6 +67,29 @@ func TestAFailedTestLogsAStackOfEachServerBeforeItIsKilled(t *testing.T) {
 	}
 	if *runs != 2 {
 		t.Errorf("the sampler ran %d times, want once per server", *runs)
+	}
+}
+
+func TestAFailedTestOnMacOSLogsWhetherAServerSpinsOrWaits(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS has a sampler")
+	}
+	tmux := needTmux(t)
+	ft := &failingTB{TB: t, failed: true}
+	dir := Dir(ft, "tt")
+	pid := startServer(t, tmux, filepath.Join(dir, "tmux.sock"))
+
+	ft.runCleanups()
+
+	log := strings.Join(ft.logs, "\n")
+	for _, want := range []string{
+		`(?m)^ *PID +PPID +STAT +TIME +ELAPSED `,
+		fmt.Sprintf(`(?m)^ *%d +\d+ +\S+ +[\d:.]+ +[\d:-]+ +tmux`, pid),
+		`(?m)^ptys:[1-9]\d* of [1-9]\d*$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(log) {
+			t.Errorf("the failed test's log has no match for %q; it logged:\n%s", want, log)
+		}
 	}
 }
 
