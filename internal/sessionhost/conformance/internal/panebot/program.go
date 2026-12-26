@@ -24,7 +24,7 @@ type tty struct {
 	tail []byte
 }
 
-// serve runs each complete line of commands once and appends to report: "ready", "in <hex>", "held", "winch CxR" and "size <id> CxR".
+// serve runs each complete line of commands once and appends to report: "ready", "in <hex>", "held", "stopped <count>", "winch CxR" and "size <id> CxR".
 func (p *tty) serve(commands, report string, winch <-chan os.Signal) {
 	f, err := os.OpenFile(report, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
 	check(err)
@@ -90,6 +90,7 @@ func (p *tty) run(line string) {
 		p.counting = true
 	case "stop":
 		p.counting = false
+		p.say("stopped " + strconv.Itoa(p.count))
 		write("<end>")
 	case "ring":
 		write("\a")
