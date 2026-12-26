@@ -3,9 +3,13 @@
 package tmuxtest
 
 import (
+	"bufio"
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -65,6 +69,70 @@ func TestAFailedTestLogsAStackOfEachServerBeforeItIsKilled(t *testing.T) {
 	}
 	if *runs != 2 {
 		t.Errorf("the sampler ran %d times, want once per server", *runs)
+	}
+}
+
+func TestTheMacOSSamplerShowsWhetherAServerSpinsOrWaits(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("only macOS has a sampler")
+	}
+	tmux := needTmux(t)
+	pid := startServer(t, tmux, filepath.Join(Dir(t, "tt"), "tmux.sock"))
+
+	// No deadline: under load the sampler can take longer than the bound a failed test gives it.
+	out, errOut, err := runSampler(context.Background(), sampler(pid))
+	if err != nil {
+		t.Errorf("the sampler failed: %v; its stderr:\n%s", err, errOut)
+	}
+	for _, want := range []string{
+		`(?m)^ *PID +PPID +STAT +TIME +ELAPSED `,
+		fmt.Sprintf(`(?m)^ *%d +\d+ +\S+ +[\d:.]+ +[\d:-]+ +tmux`, pid),
+		`(?m)^before the stack: \S+ +[\d:.]+ +[\d:-]+ *$`,
+		`(?m)^Call graph:`,
+		`\bproc_loop +\(in tmux\)`,
+		`(?m)^after the stack: \S+ +[\d:.]+ +[\d:-]+ *$`,
+		`(?m)^ptys: [1-9]\d* of [1-9]\d*$`,
+	} {
+		if !regexp.MustCompile(want).MatchString(out) {
+			t.Errorf("the sampler's output has no match for %q; it printed:\n%s", want, out)
+		}
+	}
+}
+
+func TestASamplerThatIsCutOffLeavesNoChildBehind(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "child")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Read and write, so the open and the script's write never wait for the other end.
+	r, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ended := make(chan error, 1)
+	go func() {
+		_, _, err := runSampler(ctx, []string{"/bin/sh", "-c", `tail -f /dev/null & echo $! > "$0"; wait`, fifo})
+		_ = r.Close() // ends the read below if the script never wrote
+		ended <- err
+	}()
+	line, err := bufio.NewReader(r).ReadString('\n')
+	if err != nil {
+		t.Fatalf("the sampler ended before it named its child: %v", <-ended)
+	}
+	child, err := strconv.Atoi(strings.TrimSpace(line))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	cancel()
+
+	<-ended
+	if !waitExit(child, exitBound) {
+		_ = syscallKill(child)
+		t.Errorf("the sampler's child (pid %d) outlived it", child)
 	}
 }
 
