@@ -11,6 +11,7 @@ import (
 	"log"
 	"os"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -233,6 +234,12 @@ type SessionSpec struct {
 	Fleet string
 }
 
+// paneIDLine is the pane id new-session -P prints, wherever it falls among tmux's errors.
+var paneIDLine = regexp.MustCompile(`(?m)^%\d+$`)
+
+// formatText keeps tmux from reading a string's # , } as format syntax.
+var formatText = strings.NewReplacer("#", "##", ",", "#,", "}", "#}")
+
 // An environment variable too long for tmux is a *LimitError, and nothing is created.
 func (s Server) StartSession(spec SessionSpec) error {
 	target := "=" + spec.Name + ":" // "=" matches the name exactly; tmux wants the colon
@@ -270,13 +277,20 @@ func (s Server) StartSession(spec SessionSpec) error {
 		cmds = append(cmds, []string{"set-option", "-p", "-u", "-t", pane, "remain-on-exit"})
 	}
 
-	// The session is made on its own, so a failure here (the name taken, say)
+	// The session is made on its own, so a failure that printed no pane id (the name taken, say)
 	// never kills a session that was not ours. remain-on-exit rides in the same invocation, so a placeholder
 	// that dies at once leaves a dead pane and not a closed session.
 	create := append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", spec.Name, "-c", cdir, "--"}, placeholder...)
 	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")
 	created, err := s.runSpawn(call{args: create})
 	if err != nil {
+		if own := paneIDLine.FindString(created); own != "" {
+			if !errors.Is(err, ErrNoAnswer) {
+				err = fmt.Errorf("%w (%s)", err, s.diagnose(spec.Name, own))
+			}
+			// By pane id, since the name lookup may be what failed; only if it is still ours, since a new server reuses ids.
+			_, _ = s.run(call{args: []string{"if-shell", "-F", "-t", own, "#{==:#{session_name}," + formatText.Replace(spec.Name) + "}", "kill-session -t " + own}})
+		}
 		return fmt.Errorf("tmux could not create the ship's session: %w", err)
 	}
 	s.primeFocus(spec.Name) // before the harness can ask for focus reporting
@@ -295,7 +309,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 				_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
 				return fmt.Errorf("tmux could not start the ship: %w", err)
 			}
-			seen := s.diagnose(target)
+			seen := s.diagnose(spec.Name, strings.TrimSpace(created))
 			_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
 			return fmt.Errorf("tmux could not start the ship: %w (%s)", err, seen)
 		}
@@ -312,17 +326,34 @@ func (s Server) primeFocus(session string) {
 }
 
 // diagnose says what tmux sees of a session whose start just failed, so the error names why it went.
-func (s Server) diagnose(target string) string {
+func (s Server) diagnose(name, own string) string {
 	listed, err := s.run(call{args: []string{"list-sessions", "-F", "#{session_name}"}})
 	seen := "sessions: " + strings.Join(strings.Fields(listed), " ")
 	if err != nil {
 		seen = "list-sessions failed: " + strings.TrimSpace(listed)
 	}
-	pane, err := s.run(call{args: []string{"display-message", "-p", "-t", target, "pane_dead=#{pane_dead} pane_dead_status=#{pane_dead_status}"}})
-	if err != nil {
-		return seen + "; pane unknown: " + strings.TrimSpace(pane)
+	pane, err := s.run(call{args: []string{"display-message", "-p", "-t", "=" + name + ":", "pane_dead=#{pane_dead} pane_dead_status=#{pane_dead_status}"}})
+	switch {
+	case err != nil:
+		seen += "; pane unknown: " + strings.TrimSpace(pane)
+	case strings.HasPrefix(pane, "pane_dead= "): // display-message succeeds on a target it cannot find
+		seen += "; not found by name"
+	default:
+		seen += "; " + strings.TrimSpace(pane)
 	}
-	return seen + "; " + strings.TrimSpace(pane)
+	all, err := s.run(call{args: []string{"list-panes", "-a", "-F",
+		"#{session_name} #{session_id} #{window_id} #{pane_id} active=#{pane_active} dead=#{pane_dead} pid=#{pane_pid}"}})
+	if err != nil {
+		return seen + "; list-panes failed: " + strings.TrimSpace(all)
+	}
+	// Only the rows of this name or pane, so a busy server still gives a short line.
+	var rows []string
+	for _, row := range strings.Split(all, "\n") {
+		if strings.HasPrefix(row, name+" ") || strings.Contains(row, " "+own+" ") {
+			rows = append(rows, row)
+		}
+	}
+	return seen + "; panes: " + cmp.Or(strings.Join(rows, ", "), "none")
 }
 
 func (s Server) ShipOption(session, name string) (string, error) {
