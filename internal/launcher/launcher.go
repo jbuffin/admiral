@@ -578,7 +578,7 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", req.Harness, dock.Executable, fleet.Name, dock.Refusal())
+		return Checked{}, refuse(http.StatusBadRequest, "%s", dock.NotStarted(fmt.Sprintf("%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)))
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {

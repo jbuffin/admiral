@@ -3,6 +3,7 @@
 package judge
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -36,7 +37,7 @@ func For(fleet config.Fleet, name string) (Choice, error) {
 	}
 	exe, found := h.Resolve()
 	if !found {
-		return Choice{}, fmt.Errorf("%s was not found%s", name, h.Refusal())
+		return Choice{}, errors.New(h.NotStarted(name + " was not found"))
 	}
 	return Choice{Name: name, Exe: exe, Env: h.Environ(),
 		JSONSchema: name == "claude" || name == "codex", CallCap: name == "claude"}, nil
@@ -58,7 +59,7 @@ func Choose(fleet config.Fleet, store *capabilities.Store) (Choice, error) {
 		}
 		exe, found := h.Resolve()
 		if !found {
-			why = append(why, name+": not found"+h.Refusal())
+			why = append(why, h.NotStarted(name+": not found"))
 			continue
 		}
 		tools := store.Proven(fleet.Key, name, capabilities.JudgeNoTools)

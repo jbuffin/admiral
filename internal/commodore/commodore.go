@@ -276,7 +276,7 @@ func (r *Runner) Run(ctx context.Context, dock config.Harness, a Action) (string
 		return "", &RunError{Code: FailUnsupported, Err: fmt.Errorf("cannot %s Commodore on %q", a, dock.Name)}
 	}
 	if !dock.Found {
-		return "", &RunError{Code: FailNoExecutable, Err: fmt.Errorf("%s is not installed: no %s executable found", dock.Name, dock.Name)}
+		return "", &RunError{Code: FailNoExecutable, Err: errors.New(dock.NotStarted(fmt.Sprintf("%s is not installed: no %s executable found", dock.Name, dock.Name)))}
 	}
 	environ := dock.Environ()
 	identity := Identity(dock)

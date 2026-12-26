@@ -50,7 +50,7 @@ func runClaudeMCPFence(ctx context.Context, t Target) Outcome {
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return Outcome{Detail: "claude was not found"}
+		return Outcome{Detail: h.NotStarted("claude was not found")}
 	}
 	bash, err := gitBashEnv(h)
 	if err != nil {

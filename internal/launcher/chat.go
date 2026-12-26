@@ -258,7 +258,7 @@ func (l *Launcher) StartChat(key string) error {
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", dock.Name, dock.Executable, fleet.Name, dock.Refusal())
+		return refuse(http.StatusBadRequest, "%s", dock.NotStarted(fmt.Sprintf("%s executable %s not found for fleet %s", dock.Name, dock.Executable, fleet.Name)))
 	}
 	if _, err := dock.GitBash(l.hostOS(), l.isFile); err != nil {
 		return refuse(http.StatusBadRequest, "%v", err)
