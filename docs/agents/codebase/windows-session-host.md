@@ -9,7 +9,11 @@ Rules that a change has to keep:
 
 - The server's choice is `shipHost` in `cmd/admiral`: one client, `Retire` once at start, then `Run`, which never starts a host. `EnsureFleet` starts one when a launch, chat or setup terminal asks.
 - Callers ask whether there is a host (`Launcher.HasHost`), not whether tmux is installed. On Windows there is one even while no host runs.
-- No host running reads as known and empty. A host that exits takes its ships, and nothing marks them lost.
+- No host running reads as known and empty. A host that exits takes its ships, and they turn lost by the rule in [ADR 0080](../../adr/0080-launch-records-say-which-ships-are-lost.md).
+- A host is outdated only when its hello gives a protocol below `minHostProtocol`. An `unknown_op` answer also returns `ErrHostOutdated`, and means one missing operation on a usable host.
+- Whatever needs the host asks `Launcher.Outdated` first, before it writes anything or waits for a read, which an outdated host never gives. A new way to start something on the host asks it too.
+- A refusal that a restart clears keeps its `Wait` (`WaitHostOutdated`): automatic launches are held by `Wait`, and event launches by `Cause`.
+- `ships.HostReport` tells the page the host's state ([API](../../api.md#the-session-host)).
 - A CLI command connects only; it never starts a host.
 - A new host removes `<home>/permissions/.open`, since its pane numbers start over.
 - Only `DialOrStart` starts a host. Everything else, a watcher that redials included, takes `Dial`.

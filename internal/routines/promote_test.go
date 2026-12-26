@@ -438,6 +438,18 @@ func TestALaunchRefusalAnswersItsOwnStatusWithItsReasonAndRecordsNothing(t *test
 	}
 }
 
+func TestAPromoteRefusedByAnOutdatedHostAnswersItsCause(t *testing.T) {
+	t.Parallel()
+	p := newPromoRig(t, true)
+	rec, _, _ := p.ready()
+	p.seams.refuse = &launcher.Error{Status: http.StatusConflict, Msg: "the session host is outdated", Cause: launcher.CauseHostOutdated}
+	code, body := p.promote(p.routine.ID, rec.ID)
+	wantError(t, code, body, http.StatusConflict)
+	if body["cause"] != launcher.CauseHostOutdated {
+		t.Errorf("body = %v, want the cause", body)
+	}
+}
+
 func TestALauncherSetupFailureAnswersItsOwn500NotA409(t *testing.T) {
 	t.Parallel()
 	p := newPromoRig(t, true)

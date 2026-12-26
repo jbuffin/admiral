@@ -10,6 +10,7 @@ import (
 	"github.com/jbuffin/admiral/internal/commitments"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/ledger"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 func dueLaunch(g *rig) ledger.Commitment {
@@ -56,6 +57,7 @@ func TestAWaitingRefusalKeepsTheCommitmentOpenAndWaitingUntilChangedFreesRoom(t 
 		{"no cap room", refusal(http.StatusConflict, "the fleet is at its cap", "Waiting for room under the cap")},
 		{"a resource is busy", refusal(http.StatusConflict, "Waiting for gpu (held by saltpaw)", "gpu")},
 		{"the host is unknown", refusal(http.StatusServiceUnavailable, "no host yet", "Waiting for the terminal host")},
+		{"the host is outdated", launcher.OutdatedRefusal(&sessionhost.OutdatedError{})},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			g := newRig(t)

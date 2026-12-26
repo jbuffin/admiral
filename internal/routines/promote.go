@@ -94,7 +94,7 @@ func (s *Service) servePromote(w http.ResponseWriter, r *http.Request) {
 		if status < 400 {
 			status = http.StatusInternalServerError
 		}
-		writeError(w, status, lerr.Msg)
+		writeJSON(w, status, lerr.Body())
 		return
 	}
 	if err := s.Store.Promote(fleet, rec.ID, ref.Session); err != nil {

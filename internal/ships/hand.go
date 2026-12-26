@@ -76,6 +76,11 @@ func (s *Service) handDir(session string) (string, bool) {
 // serveHand starts Hand to Commodore: the ship is asked for a ref once its turn has ended, and when the turn that
 // ask starts has ended the ref is checked and the ship is stopped and relaunched as Commodore on it.
 func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
+	// An outdated host cannot be asked for the ship, which would read as an ambiguous name.
+	if lerr := s.Launcher.Outdated(r.Context()); lerr != nil {
+		writeRefusal(w, r, lerr)
+		return
+	}
 	session := r.PathValue("session")
 	sess, ok, err := s.findOne(session)
 	if err != nil {

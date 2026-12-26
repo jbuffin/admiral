@@ -4,7 +4,9 @@ package cli
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -12,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
@@ -109,5 +112,19 @@ func TestCrewLaunchListSendAndCloseInASessionHostsPane(t *testing.T) {
 	crew("close", "mate")
 	if got := names(); len(got) != 0 {
 		t.Errorf("crew after close = %v", got)
+	}
+}
+
+func TestCrewLaunchOnAnOutdatedHostSaysToRestartIt(t *testing.T) {
+	newPipeRig(t)
+	t.Setenv("ADMIRAL_HOME", t.TempDir())
+	dialWith(t, func(context.Context, string) (net.Conn, error) {
+		return refusing(t, map[string]any{"op": pipeproto.OpHello, "protocol": 0}), nil
+	})
+
+	err := Crew([]string{"launch", "--ship", "alpha", "--name", "scribe", "--dir", t.TempDir(), "--", "hello"}, IO{Out: io.Discard, Err: io.Discard})
+
+	if err == nil || !strings.Contains(err.Error(), "restart the session host") {
+		t.Errorf("crew launch = %v, want it to say to restart the session host", err)
 	}
 }

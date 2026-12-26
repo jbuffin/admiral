@@ -1,6 +1,6 @@
 import { batch, signal } from '@preact/signals';
 import { refIn } from './fleetAddress';
-import { probeShips, probeShipList, shipsSocketUrl, type Resource, type Ship, type Source } from './api';
+import { probeShips, probeShipList, shipsSocketUrl, type Resource, type SessionHost, type Ship, type Source } from './api';
 import { signedOut } from './session';
 import type { ChatSnapshot } from './chat';
 import type { InboxItem } from './inbox';
@@ -30,6 +30,8 @@ export const remoteSources = signal<Record<string, Source[]>>({});
 /** What each of their fleets last sent, by fleet ref; only an offline station's nav still lists from it. */
 export const lastSources = signal<Record<string, Source[]>>({});
 export const resources = signal<Resource[]>([]);
+/** The session host of a server that reaches it over a pipe; null on any other, and until reported. */
+export const sessionHost = signal<SessionHost | null>(null);
 // Each fleet's latest chat message, keyed by fleet; a message replaces only its own fleet's.
 export const chats = signal<Record<string, ChatSnapshot>>({});
 // The count the server last served on `attention`; null until one arrives, so "not yet known" is never read as zero.
@@ -195,6 +197,7 @@ export function watchShips(): () => void {
         if (from) openedThere(from, msg.fleet);
       }
       else if (msg.type === 'resources') resources.value = msg.resources ?? [];
+      else if (msg.type === 'session_host') sessionHost.value = msg.host ?? null;
       else if (msg.type === 'attention' && isCount(msg.count)) {
         batch(() => {
           servedAttention.value = msg.count;
