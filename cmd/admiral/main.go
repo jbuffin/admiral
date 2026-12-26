@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 	"github.com/jbuffin/admiral/internal/usageapi"
 	"github.com/jbuffin/admiral/internal/uselive"
+	"github.com/jbuffin/admiral/internal/winservice"
 	"github.com/jbuffin/admiral/web"
 )
 
@@ -118,7 +120,7 @@ func main() {
 }
 
 func run(args []string) error {
-	if err := elevation.Check(args, isElevated()); err != nil {
+	if err := elevation.Check(runtime.GOOS, args, isElevated()); err != nil {
 		return &cli.ExitError{Code: refusalCode(args), Msg: err.Error()}
 	}
 	if len(args) == 1 && args[0] == "--version" {
@@ -354,6 +356,8 @@ func listenHelp(goos string) string {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("admiral", flag.ContinueOnError)
 	listen := fs.String("listen", "", listenHelp(runtime.GOOS))
+	// admiralw's mark for finding this process again, which is not an option to list.
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == winservice.SupervisedFlag })
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -362,6 +366,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	supervision := supervised(takeStdin(&os.Stdin), func(d time.Duration, f func()) { time.AfterFunc(d, f) }, os.Exit)
 	// Before anything starts a program, so that none of them inherits the session Admiral was started in.
 	restoreEnv, err := childenv.Serve()
 	if err != nil {
@@ -926,6 +931,7 @@ func serve(args []string) error {
 	// A restart ends serve through the same path as a signal: the cause says which it was.
 	restartCtx, requestRestart := context.WithCancelCause(context.Background())
 	defer requestRestart(nil)
+	context.AfterFunc(supervision, func() { requestRestart(nil) })
 	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
 		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
 	if upgrader.Method == "homebrew" {

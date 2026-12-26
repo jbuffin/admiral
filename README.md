@@ -84,7 +84,7 @@ Windows support is in progress, and no release carries a Windows zip yet. For a 
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
 ```
 
-It installs to `%LOCALAPPDATA%\Programs\Admiral` and adds its `bin` folder to your `PATH`. Admiral needs Git (`winget install Git.Git`). Ships don't run on Windows yet, and there is no Windows service: `admiral` in a terminal starts the server. See [Install on Windows](docs/install.md#windows).
+It installs to `%LOCALAPPDATA%\Programs\Admiral` and adds its `bin` folder to your `PATH`. Admiral needs Git (`winget install Git.Git`). Ships don't run on Windows yet. `admiral` in a terminal starts the server; `admiral service install` needs a source build until the release zips carry `admiralw.exe`. See [Install on Windows](docs/install.md#windows).
 
 ## Get started
 

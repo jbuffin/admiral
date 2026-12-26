@@ -53,7 +53,28 @@ type parent struct {
 }
 
 // openToOthers is whether an account that could not otherwise act as the user can replace p or what is in it.
-func (p parent) openToOthers(user string) bool {
+func (p parent) openToOthers(user string) bool { return p.allowsOthers(user, 0) }
+
+// replaceable names what lets another account swap a program: own are the program and its folder, which
+// writing to is enough for, and above are the folders that hold that one.
+func replaceable(user string, own, above []parent) []string {
+	const writeData, appendData, genericWrite = 0x2, 0x4, 0x40000000
+	var open []string
+	for _, p := range own {
+		if p.allowsOthers(user, writeData|appendData|genericWrite) {
+			open = append(open, p.path)
+		}
+	}
+	for _, p := range above {
+		if p.openToOthers(user) {
+			open = append(open, p.path)
+		}
+	}
+	return open
+}
+
+// allowsOthers is openToOthers with more rights counted as replacing.
+func (p parent) allowsOthers(user string, more uint32) bool {
 	trusted := []string{user, systemSID, adminsSID, installerSID}
 	if !slices.Contains(trusted, p.owner) {
 		return true
@@ -61,7 +82,7 @@ func (p parent) openToOthers(user string) bool {
 	// Neither of these is another account: one only hands down, the other is the owner judged above.
 	trusted = append(trusted, creatorOwnerSID, ownerRightsSID)
 	// Generic write maps to none of these, so only generic all needs mapping.
-	replaces := uint32(deleteChild | writeDAC | writeOwner | genericAll)
+	replaces := more | deleteChild | writeDAC | writeOwner | genericAll
 	if !p.root {
 		replaces |= deleteSelf
 	}

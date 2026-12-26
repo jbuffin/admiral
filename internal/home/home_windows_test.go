@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -435,5 +436,44 @@ func TestWindowsTheSystemFolderBelongsToTheInstaller(t *testing.T) {
 	}
 	if read.owner != installerSID {
 		t.Errorf("owner %s, want %s", read.owner, installerSID)
+	}
+}
+
+func TestAProgramEveryoneCanWriteIsNamedAsReplaceable(t *testing.T) {
+	program := filepath.Join(looseDir(t), "admiral.exe")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := Replaceable(program); err != nil || len(open) != 0 {
+		t.Fatalf("open = %v, %v", open, err)
+	}
+	setList(t, program, "D:(A;;FA;;;"+userSID(t)+")(A;;0x2;;;WD)")
+	if open, err := Replaceable(program); err != nil || !slices.Equal(open, []string{program}) {
+		t.Errorf("open = %v, %v", open, err)
+	}
+}
+
+func TestAProgramBehindAJunctionIsJudgedWhereItIs(t *testing.T) {
+	dir := looseDir(t)
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "current")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "admiral.exe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
+	}
+	openToEveryone(t, real)
+	open, err := Replaceable(filepath.Join(link, "admiral.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(open, func(p string) bool {
+		same, _ := pathid.Same(p, real)
+		return same
+	}) {
+		t.Errorf("open = %v, want %s", open, real)
 	}
 }

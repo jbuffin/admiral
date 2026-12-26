@@ -185,3 +185,26 @@ func TestAFolderAboveThatCannotBeReadIsRefusedWithTheReason(t *testing.T) {
 		t.Errorf("set %v on a home that is refused", f.sets)
 	}
 }
+
+// A program the user will run is replaced by writing to it, which the folders above the home may allow.
+func TestAProgramAnotherAccountCanWriteIsReplaceable(t *testing.T) {
+	mine := func(path string, grants ...grant) parent { return parent{path: path, owner: me, grants: grants} }
+	const write, add, readExecute, genericWrite = 0x2, 0x4, 0x1200a9, 0x40000000
+	for name, rights := range map[string]uint32{"write": write, "append": add, "generic write": genericWrite, "full": allAccess} {
+		t.Run(name, func(t *testing.T) {
+			own := []parent{mine("admiral.exe", grant{sid: other, rights: rights}), mine("bin")}
+			if got := replaceable(me, own, nil); !slices.Equal(got, []string{"admiral.exe"}) {
+				t.Errorf("replaceable = %v", got)
+			}
+		})
+	}
+	own := []parent{mine("admiral.exe", grant{sid: other, rights: readExecute}, grant{sid: me, rights: allAccess})}
+	above := []parent{mine("tools", grant{sid: other, rights: add})}
+	if got := replaceable(me, own, above); got != nil {
+		t.Errorf("replaceable = %v, want nothing: reading it and adding beside its folder replace nothing", got)
+	}
+	above = []parent{mine("tools", grant{sid: other, rights: deleteChild}), {path: "apps", owner: other}}
+	if got := replaceable(me, own, above); !slices.Equal(got, []string{"tools", "apps"}) {
+		t.Errorf("replaceable = %v", got)
+	}
+}

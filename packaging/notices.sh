@@ -1,6 +1,6 @@
 #!/bin/sh
 # Prints THIRD_PARTY_NOTICES: the license text of the Go toolchain, every Go
-# module the binary links (not the whole module graph, which lists modules
+# module the binaries link (not the whole module graph, which lists modules
 # that are never downloaded), every production npm package in the UI (the whole
 # tree, from the lockfile), the bundled fonts, the GitHub plugin icon and the
 # code copied into internal/conpty. Run from the repo root after
@@ -27,7 +27,7 @@ licence_text "$(go env GOROOT)"
 
 echo
 echo "== Go modules =="
-mods=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/admiral | sort -u)
+mods=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/admiral ./cmd/admiralw | sort -u)
 while read -r path version dir; do
 	echo
 	echo "-- $path $version"
