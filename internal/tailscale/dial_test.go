@@ -209,6 +209,30 @@ func TestTheNameIsLookedUpOnceAndItsAddressDialed(t *testing.T) {
 	}
 }
 
+func TestASlowAddressIsDialedAgainWhenTheLastOneFails(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		a := &addresses{}
+		// The first is refused, the second answers only after three seconds, the last is refused.
+		a.open = func(ctx context.Context, addr string) error {
+			if addr != "100.64.0.12:443" {
+				return errRefused
+			}
+			select {
+			case <-time.After(3 * time.Second):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		d := &Dialer{Lookup: failingLookup, Peers: listing("100.64.0.11", "100.64.0.12", "100.64.0.13"), Dial: a.dial}
+		err := dial(t.Context(), d, stationName+":443")
+		want := []string{"100.64.0.11:443", "100.64.0.12:443", "100.64.0.13:443", "100.64.0.12:443"}
+		if err != nil || !slices.Equal(a.dialed, want) {
+			t.Fatalf("dial: %v, dialed %q, want %q", err, a.dialed, want)
+		}
+	})
+}
+
 func TestAnIPAddressNeedsNeitherLookupNorStatus(t *testing.T) {
 	for _, addr := range []string{"100.64.0.11:443", "[fd7a:115c:a1e0::11]:443"} {
 		t.Run(addr, func(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -226,6 +227,40 @@ func TestTheOfflineLineHeldBackForALookupIsAddedOnceWhenTheStationStillDoesNotAn
 	if got := lr.lines(); len(got) != 1 {
 		t.Errorf("%d offline lines, want one", len(got))
 	}
+}
+
+func TestADropAfterAHeldBackOutageGetsItsLineAfterTheFullWait(t *testing.T) {
+	t.Parallel()
+	lr, n := newLookupRig(t, "", true, nil)
+	lr.at(time.Minute)
+	lr.wantReason("without a lookup", lookupReason)
+	n.work()
+	lr.at(3 * time.Minute)
+	lr.waitHeld(aID + "/saltpaw")
+	lr.wantNoLine("back")
+
+	dropped := lr.clock.Now().Sub(epoch)
+	lr.mac.goDark()
+	lr.at(dropped + 29*time.Second)
+	lr.wantNoLine("29 s into an ordinary drop")
+	lr.at(dropped + 30*time.Second)
+	lr.eventually("the line", func() bool { return len(lr.lines()) == 1 })
+	lr.at(dropped + 10*time.Minute)
+	lr.wantTold("a long ordinary outage", "back", "offline")
+}
+
+func TestOpenPagesHearWhyAStoredStationCannotBeReached(t *testing.T) {
+	t.Parallel()
+	path := storePath(t)
+	lr, n := newLookupRig(t, "", false, nil, storedAt(path))
+	lr.waitHeld(aID + "/saltpaw")
+	lr.stop()
+	n.fail()
+	lr.mac.cut()
+	lr.run(storedAt(path), lr.lineHooks(), n.over)
+	lr.eventually("Changed telling of the lookup reason", func() bool {
+		return slices.ContainsFunc(lr.history(), func(s snapshot) bool { return s.offline[aID].Reason == lookupReason })
+	})
 }
 
 func TestAnOutageThatHasItsLineGetsNoSecondOneForALookup(t *testing.T) {

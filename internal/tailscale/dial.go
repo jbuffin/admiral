@@ -50,15 +50,26 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 			return nil, &LookupError{Name: name}
 		}
 	}
+	slow := ""
 	for _, ip := range ips[:len(ips)-1] {
+		at := net.JoinHostPort(ip, port)
 		step, cancel := context.WithTimeout(ctx, dialStep)
-		conn, err := dial(step, network, net.JoinHostPort(ip, port))
+		conn, err := dial(step, network, at)
+		cutOff := step.Err() != nil
 		cancel()
 		if err == nil || ctx.Err() != nil {
 			return conn, err
 		}
+		if cutOff && slow == "" {
+			slow = at
+		}
 	}
-	return dial(ctx, network, net.JoinHostPort(ips[len(ips)-1], port))
+	conn, err := dial(ctx, network, net.JoinHostPort(ips[len(ips)-1], port))
+	// The limit only let the others have a turn, so a slow address is not given up for it.
+	if err != nil && slow != "" && ctx.Err() == nil {
+		return dial(ctx, network, slow)
+	}
+	return conn, err
 }
 
 // lookup is the name's addresses, none when it cannot be looked up.

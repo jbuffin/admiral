@@ -51,7 +51,7 @@ The merged message also has `offline`, listing only the paired stations that are
 - A station whose version answer shares no API version with this Admiral is offline at once, and is not subscribed to until it does.
 - An offline station whose name [can't be looked up](#reaching-another-station-by-name) has the lookup reason as its `reason`. This Admiral keeps trying, and the reason goes once a probe gets an address. Such an outage adds no `went offline` Inbox line; if the name is then looked up and the station still does not answer, the line is added then. A known API version reason is kept over it.
 - `seen` is when the last message arrived from the station on that subscription; after a restart of this Admiral it starts from the stored time. It is omitted if this Admiral has none.
-- `reason` is present only for a different API version, and names the older of the two stations.
+- `reason` is present only for a station that shares no API version with this one, naming the older of the two, or one whose name [can't be looked up](#reaching-another-station-by-name), as above.
 
 `GET /api/ships` is not merged, and neither is a socket on `/ws`, which the classic UI opens: both list local ships only.
 
