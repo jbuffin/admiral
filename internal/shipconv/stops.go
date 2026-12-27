@@ -51,11 +51,25 @@ func (s *Service) reconcileStops(reads map[string]ruleRead) {
 		if _, ok := stopped[k]; ok || !l.stopped {
 			continue
 		}
-		if live[k] != l.of.launched || !l.reader.PermissionPending() {
-			s.releaseLocked(k, unstop)
+		switch {
+		case live[k] != l.of.launched:
+		case l.reader.PermissionPending():
+			l.lostAt = time.Time{}
+			continue
+		case l.reader.CaughtUp():
+		default:
+			// No prompt is held because nothing is read: give the server this long to be read again.
+			if l.lostAt.IsZero() {
+				l.lostAt = time.Now()
+			}
+			if time.Since(l.lostAt) < orDefault(s.stopHold, time.Minute) {
+				continue
+			}
 		}
+		s.releaseLocked(k, unstop)
 	}
 	for k, loc := range stopped {
-		s.linkLocked(k, loc).stopped = true
+		l := s.linkLocked(k, loc)
+		l.stopped, l.lostAt = true, time.Time{}
 	}
 }

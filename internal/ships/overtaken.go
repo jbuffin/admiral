@@ -4,6 +4,7 @@ package ships
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -11,8 +12,11 @@ import (
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// restoredStop is the stop id last given back to a prompt, so hook after hook raises one card and one push.
-type restoredStop struct{ requestID, stopID string }
+// restoredStop is the stop id last given to these prompts, so hook after hook raises one card and one push.
+type restoredStop struct {
+	requests []string
+	stopID   string
+}
 
 // keyed records which overtaking a person's keystroke has seen: its clear stands until another one.
 func (s *Service) keyed(session string) {
@@ -67,10 +71,10 @@ func (s *Service) restoreOvertakenStop(p ruledPane) {
 		if opts[i].Name != sessionhost.OptStopID {
 			continue
 		}
-		if old, had := prev.(restoredStop); had && old.requestID == requestID && old.stopID != marked {
+		if old, had := prev.(restoredStop); had && slices.Contains(old.requests, requestID) && old.stopID != marked {
 			opts[i].Value = old.stopID
 		}
-		s.restored.Store(p, restoredStop{requestID, opts[i].Value})
+		s.restored.Store(p, restoredStop{[]string{requestID}, opts[i].Value})
 	}
 	if err := s.Host.SetOptions(ctx, sessionhost.PaneTarget(pane), opts); err == nil {
 		_ = s.Host.SyncSession(ctx, p.session)

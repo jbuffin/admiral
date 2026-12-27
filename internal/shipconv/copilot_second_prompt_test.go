@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os/exec"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
@@ -121,4 +122,19 @@ func TestRejectingTheFirstPromptInTheTerminalEndsAtTheHarnessPrompt(t *testing.T
 	}
 
 	eventually(t, "the ship to sit at its prompt", func() bool { return e.option("state") == "needs_you" && e.option("reason") == "stop" })
+}
+
+func TestASecondPromptReadAgainAfterADroppedConnectionNeedsYou(t *testing.T) {
+	e := promptTwoPrompts(t)
+	e.peer.c.Close()
+	peer, ok := e.srv.accepted(5 * time.Second)
+	if !ok {
+		t.Fatal("the dropped connection was not dialed again")
+	}
+
+	e.hookWorking() // the first prompt's, answered while nothing could be read
+	peer.attach()
+	peer.recoverWith([]map[string]any{{"requestId": "req-2", "request": map[string]any{"kind": "commands", "toolCallId": "tc-2"}}})
+
+	e.wantStopAgain()
 }

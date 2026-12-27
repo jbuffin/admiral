@@ -26,17 +26,21 @@ func (r *ServerReader) Overtaken() (mark int64, requestID string, ok bool) {
 	return r.overtaken, requestID, requestID != ""
 }
 
-// PermissionsOpen counts the permission prompts Admiral hasn't answered.
-func (r *ServerReader) PermissionsOpen() int {
+// OpenPermissions is the request ids of the permission prompts Admiral hasn't answered.
+func (r *ServerReader) OpenPermissions() []string {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	n := 0
+	var ids []string
+	// A server nobody can judge says too little to hold a stop by.
+	if r.unjudged {
+		return nil
+	}
 	for id, h := range r.handles {
 		if h.Kind == HandlePermission && !r.ours[id] {
-			n++
+			ids = append(ids, id)
 		}
 	}
-	return n
+	return ids
 }
 
 // overtake marks the prompts still open as overtaken. r.mu is held.

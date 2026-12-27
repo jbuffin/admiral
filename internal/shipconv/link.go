@@ -4,6 +4,7 @@ package shipconv
 
 import (
 	"context"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
 )
@@ -21,6 +22,7 @@ type uiLink struct {
 	cancel         context.CancelFunc
 	watched, ruled bool
 	stopped        bool
+	lostAt         time.Time // since when a released stop has waited for a server to say what is open
 }
 
 func launchedOf(loc where) string { return loc.ship.Launched + "|" + loc.boatLaunched }

@@ -82,12 +82,12 @@ func (s *Service) PermissionOpen(session, except string) bool {
 	return r != nil && r.PermissionOpen(except)
 }
 
-// PermissionsOpen counts the permission prompts Admiral hasn't answered on the ship's server.
-func (s *Service) PermissionsOpen(session string) int {
+// OpenPermissions is the request ids of the permission prompts Admiral hasn't answered on the ship's server.
+func (s *Service) OpenPermissions(session string) []string {
 	if r := s.serverOf(session); r != nil {
-		return r.PermissionsOpen()
+		return r.OpenPermissions()
 	}
-	return 0
+	return nil
 }
 
 // Overtaken is the reader's: a permission prompt still waiting after something beside it finished.
