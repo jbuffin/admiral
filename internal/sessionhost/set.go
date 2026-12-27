@@ -47,6 +47,8 @@ type Set struct {
 	probe func(ctx context.Context, sock string) (probeResult, error)
 
 	ready     chan struct{}
+	entered   chan struct{} // closed once Run has set ctx, so Ensure no longer refuses
+	enterOnce sync.Once
 	readyOnce sync.Once
 	// discovered closes once Run has joined the servers it found, so before it no member list is complete.
 	discovered chan struct{}
@@ -89,7 +91,7 @@ func (r *memberRun) markFirst() { r.firstOnce.Do(func() { close(r.first) }) }
 // NewSet may be called before or after station.Run starts.
 func NewSet(tmux, home string, station *Host) *Set {
 	s := &Set{tmux: tmux, home: home, station: station, pollEvery: PollInterval, retryEvery: time.Second, probeTimeout: defaultProbeTimeout,
-		ReadBound: DefaultReadBound, ready: make(chan struct{}), discovered: make(chan struct{}), members: map[string]*member{},
+		ReadBound: DefaultReadBound, ready: make(chan struct{}), entered: make(chan struct{}), discovered: make(chan struct{}), members: map[string]*member{},
 		subs: map[chan Event]struct{}{}, late: map[string]bool{}, unclear: map[string]bool{}}
 	station.mu.Lock()
 	station.forward = s.publish
@@ -303,6 +305,7 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 	s.mu.Lock()
 	s.ctx = ctx
 	s.mu.Unlock()
+	s.enterOnce.Do(func() { close(s.entered) })
 	defer func() {
 		s.mu.Lock()
 		s.closed = true
