@@ -931,6 +931,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			unset = append(unset, k)
 		}
 	}
+	// A dock without it means Claude Code's own default, which a crew boat of any ship may need.
+	if !childenv.Has(env, claudeFolderVar) {
+		unset = append(unset, claudeFolderVar)
+	}
 
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.

@@ -89,6 +89,19 @@ func TestTheFirstLaunchStartsAHostAndListsTheShip(t *testing.T) {
 	}
 }
 
+// The session host applies Unset over Env, so a name in both reaches nothing.
+func TestALaunchSendsTheDocksClaudeFolder(t *testing.T) {
+	l, ops, _, _, work := pipeLauncher(t)
+	l.Config().Fleets[0].Harnesses[0].Env["CLAUDE_CONFIG_DIR"] = "/dock/claude"
+	if _, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}}); err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	spec := ops.sessions[0]
+	if spec.Env["CLAUDE_CONFIG_DIR"] != "/dock/claude" || slices.Contains(spec.Unset, "CLAUDE_CONFIG_DIR") {
+		t.Errorf("Env holds %q, Unset %v; want the dock's folder sent and kept", spec.Env["CLAUDE_CONFIG_DIR"], spec.Unset)
+	}
+}
+
 func TestACrewBoatClearsTheShipsVariablesInItsSpec(t *testing.T) {
 	l, ops, _, host, work := pipeLauncher(t)
 	got, err := l.Launch(launcher.Request{Fleet: "work", Harness: "claude", Dir: work, Skill: launcher.Skill{Kind: "none"}})
