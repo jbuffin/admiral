@@ -598,6 +598,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, t.what+" could not be read: "+err.Error())
 			return
 		case !stopStillOpen(req.StopID, liveID, answered):
+			// Parallel prompts were asked under one id, so a named prompt still open is reached by it once another used it.
+			if used, _, _ := strings.Cut(answered, " "); used == req.StopID && s.permissionRoute(r, t, req) != nil {
+				req.StopID = ""
+				break
+			}
 			refuse(http.StatusConflict, "that stop of "+t.what+" is already answered or has moved on")
 			return
 		}
@@ -638,6 +643,8 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keys answer one prompt, so with another open the stop is that one's.
+	another := req.Card == "permission" && t.crew == "" && t.harness == "copilot" && len(s.serverPrompts(session)) > 1
 	if !served {
 		keys, plan, why := s.answerKeys(ctx, t, session, req)
 		if why != "" {
@@ -678,9 +685,12 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			// Keys answered whichever prompt was in front, so a repeat of this item must not type them again.
 			s.sentAnswers.put(session, req.Item, handleRequest, conversation.AnswerOutcome{Status: conversation.Answered})
 		}
-		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", false); err != nil {
+		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", another); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if another {
+			s.stopForTheRest(ctx, t, session)
 		}
 	} else if err := t.clearSeen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -749,14 +759,13 @@ func (s *Service) sendPermission(ctx context.Context, w http.ResponseWriter, r *
 	s.sentAnswers.put(session, req.Item, send.requestID, out)
 	switch {
 	case out.Status == conversation.Answered:
-		// Parallel prompts share one stop id, so a stop kept for another open prompt must stay answerable by that stop_id.
 		keep := s.ServerPermissionOpen != nil && s.ServerPermissionOpen(session, send.requestID)
-		if keep {
-			undo()
-		}
 		if err := s.finishPermission(ctx, t, session, req.Choice, "server", send.requestID, keep); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return "", true
+		}
+		if keep {
+			s.stopForTheRest(ctx, t, session)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"answered": true, "sent": "server"})
 		return "", true
@@ -786,6 +795,35 @@ func (s *Service) sendPermission(ctx context.Context, w http.ResponseWriter, r *
 		}
 	}
 	return out.Reason, false
+}
+
+func (s *Service) serverPrompts(session string) []string {
+	if s.ServerPrompts == nil {
+		return nil
+	}
+	return s.ServerPrompts(session)
+}
+
+// stopForTheRest gives the prompts still open a stop id of their own, so the one just answered can't answer them. The pane's answer lock is held.
+func (s *Service) stopForTheRest(ctx context.Context, t target, session string) {
+	for name, want := range map[string]string{"state": "needs_you", "reason": permissionPromptReason} {
+		// Anything else is a newer write, which the overtaken pass mends when the prompt is still open.
+		if v, err := s.readPaneOption(ctx, t.pane, name); err != nil || v != want {
+			return
+		}
+	}
+	opts := sessionhost.StateOptions(permissionPromptReason, false, "needs_you")
+	for _, o := range opts {
+		if o.Name == sessionhost.OptStopID {
+			s.restored.Store(ruledPane{session, string(t.pane)}, restoredStop{s.serverPrompts(session), o.Value})
+		}
+	}
+	if err := s.Host.SetOptions(ctx, sessionhost.PaneTarget(t.pane), opts); err != nil {
+		log.Printf("admiral: new stop of %s: %v", t.what, err)
+		return
+	}
+	_ = s.Host.SyncSession(ctx, session)
+	s.broadcast()
 }
 
 // finishPermission is what follows an answer to a permission prompt: the permission log, then the pane's new state, which keepStop leaves alone because another prompt still needs the engineer.

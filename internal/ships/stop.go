@@ -117,6 +117,7 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if why != "" {
 		return &StopRefused{why}
 	}
+	another := t.harness == "copilot" && len(s.serverPrompts(session)) > 1
 	if err := s.markStopAnsweredOn(ctx2, pane, mark); err != nil {
 		return err
 	}
@@ -124,5 +125,9 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 		_ = s.markStopAnsweredOn(ctx2, pane, "")
 		return fmt.Errorf("could not send the answer: %w", err)
 	}
-	return s.finishPermission(ctx2, t, session, a.Choice, "keys", "", false)
+	if err := s.finishPermission(ctx2, t, session, a.Choice, "keys", "", another); err != nil || !another {
+		return err
+	}
+	s.stopForTheRest(ctx2, t, session)
+	return nil
 }

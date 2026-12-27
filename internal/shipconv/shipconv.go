@@ -101,7 +101,7 @@ type Service struct {
 	peers    func() []ships.Ship              // tests replace the ships with a session, which needs the host
 
 	// Tests set these delays short; zero keeps the production value.
-	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration
+	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry, stopHold time.Duration
 
 	cands candidates
 
