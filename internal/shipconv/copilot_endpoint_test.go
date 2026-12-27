@@ -30,6 +30,7 @@ const permissionReason = "notification:permission_prompt"
 // endpointShip is a Copilot ship whose conversation is open against the scripted server and whose pane is real.
 type endpointShip struct {
 	*permissionShip
+	srv   *fakeUIServer
 	mux   *http.ServeMux
 	svc   *ships.Service
 	path  string
@@ -53,7 +54,7 @@ func openEndpointShip(t *testing.T) *endpointShip {
 	item := ship.sub.answerableID()
 
 	e := endpointPane(t, f)
-	e.permissionShip, e.path, e.item = ship, path, item
+	e.permissionShip, e.srv, e.path, e.item = ship, srv, path, item
 	return e
 }
 
@@ -105,6 +106,8 @@ func endpointPane(t *testing.T, f *fixture) *endpointShip {
 		ServerHandle:         f.svc.OpenHandleOfItem,
 		ServerAnswer:         f.svc.Answer,
 		ServerPermissionOpen: f.svc.PermissionOpen,
+		ServerPrompts:        f.svc.OpenPermissions,
+		ServerOvertaken:      f.svc.Overtaken,
 		ServerItemSettled:    f.svc.ItemSettled,
 		ServerAnswerWait:     5 * time.Second}
 	mux := http.NewServeMux()

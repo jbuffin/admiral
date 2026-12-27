@@ -41,6 +41,9 @@ type ServerReader struct {
 	ours         map[string]bool     // requests Answer got the server to take
 	closed       []string            // permission requests closed since TerminalClosed last looked
 	asked        []string            // permission requests asked since Asked last looked
+	overtaken    int64               // 0 unless an open permission prompt has been overtaken
+	caughtUp     bool                // the connection has listed what was open when it was made
+	dropped      map[string]bool     // permission requests unanswered when a connection was lost
 	moved        chan struct{}
 }
 
@@ -83,6 +86,8 @@ func (r *ServerReader) feed(session string, msg []byte) {
 	defer r.mu.Unlock()
 	r.promptEvent(ev.Type, ev.Data)
 	switch ev.Type {
+	case "tool.execution_complete":
+		r.callFinished(ev.Data)
 	case "assistant.message_delta":
 		var d copilotData
 		// A subagent's text folds into its parent's tool call, as in the file.
@@ -111,7 +116,12 @@ func (r *ServerReader) feed(session string, msg []byte) {
 		if json.Unmarshal(ev.Data, &d) == nil {
 			delete(r.live, d.MessageID)
 		}
-	case "assistant.turn_end", "abort", "session.error":
+	case "abort", "session.shutdown":
+		if ev.AgentID == "" {
+			r.turnAborted()
+		}
+		clear(r.live)
+	case "assistant.turn_end", "session.error":
 		// Text that never got its final message is not held; the tab keeps what it showed.
 		clear(r.live)
 	}
@@ -197,7 +207,7 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 	_ = conn.SetDeadline(time.Time{})
 
 	// Their replies are applied by the read loop: a server that never sends them holds nothing up.
-	recovery := map[int]bool{}
+	recovery, unreplied := map[int]bool{}, 2
 	for _, method := range []string{"session.ui.snapshot", "session.permissions.pendingRequests"} {
 		id := c.id()
 		recovery[id] = true
@@ -232,8 +242,13 @@ func observeUIServer(ctx context.Context, port int, sessionID string, r *ServerR
 			switch {
 			case !recovery[*m.ID]:
 				c.deliver(m)
-			case !m.failed():
-				r.recovered(m.Result)
+			default:
+				if !m.failed() {
+					r.recovered(m.Result)
+				}
+				if unreplied--; unreplied == 0 {
+					r.catchUp()
+				}
 			}
 		} else {
 			r.feed(sessionID, body)
@@ -261,8 +276,38 @@ func (r *ServerReader) detach(c *uiConn) {
 	if r.conn == c {
 		r.conn = nil
 	}
+	for id, h := range r.handles {
+		if h.Kind == HandlePermission && !r.ours[id] {
+			if r.dropped == nil {
+				r.dropped = map[string]bool{}
+			}
+			r.dropped[id] = true
+		}
+	}
+	r.caughtUp = false
 	r.dropHandles()
 	close(c.done)
+}
+
+// catchUp overtakes a prompt that outlived a connection: what closed or hid it may have gone unread.
+func (r *ServerReader) catchUp() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.caughtUp = true
+	for id := range r.dropped {
+		if h, open := r.handles[id]; open && h.Kind == HandlePermission {
+			r.overtake()
+		}
+	}
+	r.dropped = nil
+}
+
+// PromptsRead is PermissionPending, and whether the connection that is up has listed what was open when it was made.
+// They are read together, so a reconnect between two reads cannot look like a server with nothing open.
+func (r *ServerReader) PromptsRead() (pending, caughtUp bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.permissionPending(), r.caughtUp
 }
 
 // nextApplied is closed once the reader has applied the next frame from the server.

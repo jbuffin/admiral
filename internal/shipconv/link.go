@@ -1,9 +1,10 @@
 package shipconv
 
-// The one connection to each --ui-server, held by the conversation's watch and, for a ship an allow rule could answer, by the rules.
+// The one connection to each --ui-server, held by the conversation's watch, the allow rules and a permission stop.
 
 import (
 	"context"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/conversation"
 )
@@ -20,6 +21,8 @@ type uiLink struct {
 	reader         *conversation.ServerReader
 	cancel         context.CancelFunc
 	watched, ruled bool
+	stopped        bool
+	lostAt         time.Time // since when a released stop has waited for a server to say what is open
 }
 
 func launchedOf(loc where) string { return loc.ship.Launched + "|" + loc.boatLaunched }
@@ -36,7 +39,7 @@ func (s *Service) linkLocked(k string, loc where) *uiLink {
 		reader: conversation.NewServerReader(conversation.Options{Harness: "copilot"})}
 	if old != nil {
 		old.cancel()
-		l.watched, l.ruled = old.watched, old.ruled
+		l.watched, l.ruled, l.stopped = old.watched, old.ruled, old.stopped
 	}
 	if s.links == nil {
 		s.links = map[string]*uiLink{}
@@ -49,14 +52,14 @@ func (s *Service) linkLocked(k string, loc where) *uiLink {
 	return l
 }
 
-// releaseLocked drops one holder's claim and closes the connection when neither is left.
+// releaseLocked drops one holder's claim and closes the connection when none is left.
 func (s *Service) releaseLocked(k string, drop func(*uiLink)) {
 	l := s.links[k]
 	if l == nil {
 		return
 	}
 	drop(l)
-	if !l.watched && !l.ruled {
+	if !l.watched && !l.ruled && !l.stopped {
 		l.cancel()
 		delete(s.links, k)
 	}
@@ -64,6 +67,7 @@ func (s *Service) releaseLocked(k string, drop func(*uiLink)) {
 
 func unwatch(l *uiLink) { l.watched = false }
 func unrule(l *uiLink)  { l.ruled = false }
+func unstop(l *uiLink)  { l.stopped = false }
 
 // readerOf is the live reader of a ship's or boat's conversation, nil with no connection.
 func (s *Service) readerOf(k string) *conversation.ServerReader {

@@ -129,7 +129,7 @@ type Ship struct {
 	StopUnknown bool `json:"-"`
 	// StopID names the one prompt the ship waits on; every needs-you write mints a new one, so two identical prompts differ. Empty while it is not known.
 	StopID string `json:"stop_id,omitempty"`
-	// StopAnswered says which route answered the prompt StopID names, set until the ship's next prompt.
+	// StopAnswered says which route answered the last stop answered, by that stop's id, set until the ship's next prompt.
 	StopAnswered *StopAnswered `json:"stop_answered,omitempty"`
 	// Seen is set while the ship needs you for a stop the engineer has looked at but not answered.
 	Seen bool `json:"seen,omitempty"`
@@ -320,6 +320,12 @@ type Service struct {
 	ServerItemSettled func(session, itemID string) bool
 	// ServerPermissionOpen says whether a permission prompt other than the one named is open on the ship's server.
 	ServerPermissionOpen func(session, except string) bool
+	// ServerPrompts is the request ids of the permission prompts Admiral hasn't answered on the ship's server.
+	ServerPrompts func(session string) []string
+	// ServerOvertaken names a permission prompt still open after something beside it finished, under a mark that is new each time.
+	ServerOvertaken func(session string) (mark int64, requestID string, ok bool)
+	keyedPast       sync.Map // by session: the mark a keystroke has seen
+	restored        sync.Map // by ruledPane: the restoredStop
 	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
 	ServerAnswerWait time.Duration
 	Outcomes         *outcomes.Writer
@@ -828,6 +834,7 @@ func (s *Service) Run(ctx context.Context) {
 			s.baselineAll()
 		}
 		s.clearLateRuleStops()
+		s.restoreOvertakenStops()
 		s.observe(ctx)
 		changed = s.checkLaunches(ctx) || changed
 		s.advanceReturns()
@@ -1687,6 +1694,7 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 	if !ok {
 		return Ship{}, ErrNotFound
 	}
+	s.keyed(session) // before the write, so no restore comes between
 	switch status(sess, time.Now()) {
 	case StatusAnchored, StatusSailingOff:
 		return s.ship(sess), ErrExited

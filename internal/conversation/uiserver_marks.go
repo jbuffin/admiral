@@ -184,7 +184,9 @@ func (r *ServerReader) TerminalClosed() (terminal, denied bool) {
 			delete(r.ours, id)
 		default:
 			terminal = true
-			denied = denied || !approved(r.ends[id].Result)
+			// No result means the call finished and its completion never came, so it was not refused.
+			res := r.ends[id].Result
+			denied = denied || len(res) > 0 && !approved(res)
 		}
 	}
 	r.closed = keep
