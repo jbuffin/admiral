@@ -1051,6 +1051,8 @@ func serve(args []string) error {
 	supervisor.Start(bg)
 	go pushFeed.Run(bg)
 	convService.StartLive(bg)
+	// Before anything below can launch or serve.
+	shipsOn.start(bg, &background)
 	// The ships' run stops first and the log closes next, while the host is
 	// still up, so a written `ended` can still set its marker.
 	shipsCtx, stopShips := context.WithCancel(bg)
@@ -1095,8 +1097,6 @@ func serve(args []string) error {
 	if hostReport != nil {
 		runs = append(runs, hostReport.Run)
 	}
-	// Before anything below can launch or serve.
-	shipsOn.start(bg, &background)
 	for _, run := range runs {
 		background.Add(1)
 		go func() { defer background.Done(); run(bg) }()
