@@ -1090,11 +1090,13 @@ func serve(args []string) error {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if shipsOn.run != nil {
-		runs = append(runs, shipsOn.run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+		runs = append(runs, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
 	if hostReport != nil {
 		runs = append(runs, hostReport.Run)
 	}
+	// Before anything below can launch or serve.
+	shipsOn.start(bg, &background)
 	for _, run := range runs {
 		background.Add(1)
 		go func() { defer background.Done(); run(bg) }()
