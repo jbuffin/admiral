@@ -37,8 +37,9 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 	if !ok || box != "" && squash(box) != squash(text) {
 		return false, keymap.ErrHeld
 	}
-	pasted := paste && box == ""
-	if box == "" {
+	typedNow := box == ""
+	pasted := paste && typedNow
+	if typedNow {
 		if paste {
 			err = host.Paste(ctx, pane, text, true)
 		} else {
@@ -51,13 +52,13 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 	screen := paneIO{capture: func(ctx context.Context) (string, error) { return host.Capture(ctx, pane) }}
 	landed, err := screen.waitFor(ctx, func(at string) bool {
 		held, ok := keymap.CopilotBox(at)
-		return ok && boxTook(held, text, pasted)
+		return ok && boxTook(held, text, typedNow, pasted)
 	}, stepWait)
 	if err != nil || !landed {
 		return true, keymap.ErrUnconfirmed
 	}
 	// A prompt can have opened while the text went in.
-	if held, ok := ready(ctx); !ok || !boxTook(held, text, pasted) {
+	if held, ok := ready(ctx); !ok || !boxTook(held, text, typedNow, pasted) {
 		return true, keymap.ErrUnconfirmed
 	}
 	if err := host.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
@@ -87,16 +88,23 @@ func (s *Service) copilotReady(ctx context.Context, pane sessionhost.PaneID, ses
 
 var collapsedPaste = regexp.MustCompile(`^\[Paste #\d+ - (\d+) lines\]$`)
 
-// boxTook is whether the box shows the text just typed into it.
-func boxTook(box, text string, pasted bool) bool {
+// boxTook is whether the box shows the text typed into it.
+func boxTook(box, text string, typedNow, pasted bool) bool {
+	if squash(box) == squash(text) {
+		return true
+	}
+	// Text taller than the box's room shows its last rows alone, which text only partly landed would not.
+	if typedNow && strings.Contains(box, "\n") && strings.HasSuffix(squash(text), squash(box)) {
+		return true
+	}
 	// Copilot writes a command's arguments hint after it.
 	if strings.HasPrefix(text, "/") && !strings.Contains(text, "\n") {
-		return box == text || strings.HasPrefix(box, text+" ")
+		return strings.HasPrefix(box, text+" ")
 	}
 	if m := collapsedPaste.FindStringSubmatch(box); pasted && m != nil {
 		return m[1] == strconv.Itoa(strings.Count(text, "\n")+1)
 	}
-	return squash(box) == squash(text)
+	return false
 }
 
 // squash drops the white space the box's own wrapping and indenting change.

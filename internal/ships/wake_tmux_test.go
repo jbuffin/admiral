@@ -42,6 +42,15 @@ type wakeRig struct {
 	resources             []string // the moored record's resources
 }
 
+// wakeClaudeWait is what that fake does once it has recorded its start; a test swaps it for another program.
+func wakeClaudeWait(rec string) string {
+	return `# A test can swap the program on screen for the command it leaves in "box", once.
+while [ ! -s "` + rec + `/exit" ]; do
+	if [ -s "` + rec + `/box" ]; then cmd=$(cat "` + rec + `/box"); rm "` + rec + `/box"; exec sh -c "$cmd"; fi
+	sleep 0.1
+done`
+}
+
 // wakeClaudeScript is the fake claude of a wakeRig, recording each start under rec.
 func wakeClaudeScript(rec string) string {
 	// It waits for content in "exit": a writer creates the file empty first, and an empty status is not a clean exit.
@@ -50,11 +59,7 @@ case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
 n=1; while ! mkdir "` + rec + `/slot-$n" 2>/dev/null; do n=$((n+1)); done
 env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
 printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
-# A test can swap the program on screen for the command it leaves in "box", once.
-while [ ! -s "` + rec + `/exit" ]; do
-	if [ -s "` + rec + `/box" ]; then cmd=$(cat "` + rec + `/box"); rm "` + rec + `/box"; exec sh -c "$cmd"; fi
-	sleep 0.1
-done
+` + wakeClaudeWait(rec) + `
 exit "$(cat "` + rec + `/exit")"
 `
 }

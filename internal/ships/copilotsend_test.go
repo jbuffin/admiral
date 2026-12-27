@@ -262,6 +262,53 @@ func TestAMessageACopilotShipTookIsSentAndAnswersItsStop(t *testing.T) {
 	}
 }
 
+// Copilot wraps what the box holds, and shows only the last rows of what is taller than the box's room.
+func TestAMessageTheBoxWrapsOrShowsTheEndOfIsSent(t *testing.T) {
+	long := strings.Repeat("filler words with no newline at all, ", 140) + "reply with only the word ok"
+	for name, tc := range map[string]struct {
+		text  string
+		shown func(*testing.T) string
+	}{
+		"a slash command over two rows": {"/review the change and say what is wrong with it", func(t *testing.T) string {
+			return boxHolding(t, "/review the change and say\nwhat is wrong with it")
+		}},
+		"only the end of a long message": {long, func(t *testing.T) string { return screenFile(t, "box-paste-windowed") }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.onPaste = func(string) string { return tc.shown(t) }
+
+				code, body := r.post("/messages", tc.text)
+
+				if code != http.StatusOK {
+					t.Errorf("answered %d %s, want 200", code, body)
+				}
+				if got := r.host.sent(); !slices.Equal(got, []string{"paste", "enter"}) {
+					t.Errorf("the pane was sent %v, want the paste and one Enter", got)
+				}
+			})
+		})
+	}
+}
+
+// A box that shows the start of the text has not taken all of it.
+func TestAMessageTheBoxShowsOnlyTheStartOfGetsNoEnter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.host.onPaste = func(string) string { return boxHolding(t, "carry on with\nthe") }
+
+		code, body := r.post("/messages", "carry on with the work")
+
+		if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+			t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+		}
+		if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+			t.Errorf("the pane was sent %v, want the paste alone", got)
+		}
+	})
+}
+
 func TestAMessageWithNoSignOfDeliveryIsUnconfirmedAndNotResent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newCopilotRig(t)
