@@ -357,7 +357,7 @@ func (c *crewShip) submit(boat sessionhost.Crew, text string) error {
 			if err != nil {
 				return "", false
 			}
-			return keymap.CopilotBox(screen)
+			return screen, true
 		})
 		if err != nil && !typed && !errors.Is(err, keymap.ErrHeld) {
 			return fmt.Errorf("%s could not paste into %s: %s", c.server(), boat.Name, tmuxSaid(err))

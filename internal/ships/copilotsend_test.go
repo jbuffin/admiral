@@ -12,8 +12,10 @@ import (
 	"testing"
 	"testing/synctest"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/fakehost"
@@ -231,8 +233,8 @@ func TestAMessageACopilotShipTookIsSentAndAnswersItsStop(t *testing.T) {
 			r.host.screen = screenFile(t, "box-working-empty")
 			r.host.onEnter = func() string { return screenFile(t, "box-working-queued-empty") }
 		}},
-		"a slash command with its hint": {"/model", func(t *testing.T, r *copilotRig) {
-			r.host.onPaste = func(string) string { return boxHolding(t, "/model [model]") }
+		"a slash command with its hint": {"/compact", func(t *testing.T, r *copilotRig) {
+			r.host.onPaste = func(string) string { return boxHolding(t, "/compact [focus]") }
 		}},
 		"the box gone, the prompt written": {"carry on", func(t *testing.T, r *copilotRig) {
 			r.host.onEnter = func() string { return screenFile(t, "nobox-permission") }
@@ -458,6 +460,9 @@ func TestAReturnPromptThatMayNotHaveArrivedDoesNotStopTheShip(t *testing.T) {
 		if got := sess.Options[sessionhost.OptReturning]; got != "" {
 			t.Errorf("the ship's return is %q, want it off", got)
 		}
+		if got, want := r.option(t, sessionhost.OptUnsent), "Return to port: "+unconfirmedWords; got != want {
+			t.Errorf("the ship says %q, want %q", got, want)
+		}
 	})
 }
 
@@ -497,4 +502,344 @@ func TestATypedResumeDoesNotWaitForASendInProgress(t *testing.T) {
 			t.Errorf("typed %v, %v; want it held", typed, err)
 		}
 	})
+}
+
+// A command that opens a picker leaves no box and writes no prompt, so nothing shows it arrived.
+func TestASlashCommandThatOpensAPickerIsUnconfirmed(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.host.onEnter = func() string { return screenFile(t, "nobox-model") }
+
+		code, body := r.post("/messages", "/model")
+
+		if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+			t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+		}
+	})
+}
+
+func (r *copilotRig) hook(t *testing.T, pane sessionhost.PaneID, reason, state string) {
+	t.Helper()
+	if err := r.host.SessionHost.(*fakehost.Host).Hook(pane, sessionhost.StateOptions(reason, false, state)...); err != nil {
+		t.Error(err)
+	}
+}
+
+func (r *copilotRig) boat(t *testing.T) sessionhost.PaneID {
+	t.Helper()
+	pane, err := r.host.StartPane(r.ctx, "pilot", sessionhost.PaneSpec{Name: "scout", Harness: "copilot", Dir: t.TempDir(), Env: map[string]string{"PATH": "/bin"}, Command: []string{"copilot"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pane
+}
+
+// Delivery is waited for, so the turn the message started may already wait on a prompt of its own.
+func TestASentMessageClearsOnlyTheStopItWasTypedAt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		working, boat, permission bool
+		want                      string
+	}{
+		"the stop it answered":                    {want: "working"},
+		"a prompt opened after a stop":            {permission: true, want: "needs_you"},
+		"a prompt opened mid-turn":                {working: true, permission: true, want: "needs_you"},
+		"a prompt opened on a boat":               {boat: true, permission: true, want: "needs_you"},
+		"the stop a boat was at is still cleared": {boat: true, want: "working"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				pane, path := r.pane, "/messages"
+				if tc.boat {
+					pane, path = r.boat(t), "/crew/scout/messages"
+					r.hook(t, pane, "stop", "needs_you")
+				}
+				if tc.working {
+					r.hook(t, pane, "", "working")
+				}
+				empty := screenFile(t, "box-idle-empty")
+				r.host.onEnter = func() string {
+					if tc.permission {
+						r.hook(t, pane, "permission:shell", "needs_you")
+					}
+					return empty
+				}
+
+				code, body := r.post(path, "carry on")
+
+				if code != http.StatusOK {
+					t.Fatalf("answered %d %s, want 200", code, body)
+				}
+				if got, err := r.s.readPaneOption(r.ctx, pane, "state"); err != nil || got != tc.want {
+					t.Errorf("the state is %q (%v), want %q", got, err, tc.want)
+				}
+			})
+		})
+	}
+}
+
+func TestAnActorsAnswerCannotHideACommandBehindAControlCharacter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+
+		err := r.s.AnswerStop(actor.WithFleet(r.ctx, "work"), "pilot", StopAnswer{StopID: stopID, Reason: "stop", Text: "\u0080/allow-all"})
+
+		if err == nil || !strings.Contains(err.Error(), "harness command") {
+			t.Errorf("answering: %v, want it refused as a harness command", err)
+		}
+		if got := r.host.sent(); len(got) != 0 {
+			t.Errorf("the pane was sent %v, want nothing", got)
+		}
+	})
+}
+
+// Only a box at its full height on a screen of known height shows the end of text it holds all of.
+func TestTheEndOfATextInABoxThatCannotHaveScrolledGetsNoEnter(t *testing.T) {
+	long := strings.Repeat("filler words with no newline at all, ", 140) + "reply with only the word ok"
+	for name, tc := range map[string]struct {
+		text  string
+		shown func(*testing.T) string
+	}{
+		"a short box": {"do not delete the logs, only list them", func(t *testing.T) string {
+			return boxHolding(t, "delete the logs,\nonly list them")
+		}},
+		"a screen of another height": {long, func(t *testing.T) string {
+			return strings.SplitN(screenFile(t, "box-paste-windowed"), "\n", 6)[5]
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.onPaste = func(string) string { return tc.shown(t) }
+
+				code, body := r.post("/messages", tc.text)
+
+				if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+					t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+				}
+				if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+					t.Errorf("the pane was sent %v, want the paste alone", got)
+				}
+			})
+		})
+	}
+}
+
+func TestAPromptAdmiralIsToldOfAfterThePasteGetsNoEnter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.s.CopilotPromptOpen = func(string) bool { return len(r.host.sent()) > 0 }
+
+		code, body := r.post("/messages", "carry on")
+
+		if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+			t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+		}
+		if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+			t.Errorf("the pane was sent %v, want the paste alone", got)
+		}
+	})
+}
+
+func TestACollapsedPasteIsSentOnlyWhenItsLineCountIsTheTexts(t *testing.T) {
+	for name, tc := range map[string]struct {
+		shown string
+		code  int
+		sent  []string
+	}{
+		"the same count": {"[Paste #1 - 3 lines]", http.StatusOK, []string{"paste", "enter"}},
+		"another count":  {"[Paste #1 - 2 lines]", http.StatusBadGateway, []string{"paste"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.onPaste = func(string) string { return boxHolding(t, tc.shown) }
+
+				code, body := r.post("/messages", `one\ntwo\nthree`)
+
+				if code != tc.code || !slices.Equal(r.host.sent(), tc.sent) {
+					t.Errorf("answered %d %s having sent %v, want %d and %v", code, body, r.host.sent(), tc.code, tc.sent)
+				}
+			})
+		})
+	}
+}
+
+func TestAHeldAdmiralBotMessageIsNeverSavedAsDelivered(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.host.screen = screenFile(t, "nobox-model")
+		if err := r.s.State.AddAdmiralBotMessage("pilot", "", "m1", "carry on", r.s.now()); err != nil {
+			t.Fatal(err)
+		}
+		var seen []string
+		r.s.CopilotPromptOpen = func(string) bool {
+			seen = append(seen, r.s.State.AdmiralBotMessages("pilot")[0].Status)
+			return false
+		}
+
+		r.s.deliverMessage("pilot")
+
+		if !slices.Equal(seen, []string{state.MessageWaiting}) {
+			t.Errorf("the message read %v while the box was looked at, want it waiting throughout", seen)
+		}
+	})
+}
+
+const fixPR = "https://github.com/acme/widgets/pull/9"
+
+// conflicted is the rig's ship done on a PR with a conflict, ready for the automatic moor.
+func (r *copilotRig) conflicted() *pollGitHub {
+	g := &pollGitHub{}
+	g.set(fixPR, moor.Status{State: "OPEN", Mergeable: "CONFLICTING"})
+	r.s.GitHub = func(string) moor.GitHub { return g }
+	r.s.open = map[string]*openState{"pilot": {result: "done", prs: []string{fixPR}}}
+	return g
+}
+
+func (r *copilotRig) pass() {
+	r.s.autoMoor(r.ctx)
+	r.s.settleWG.Wait()
+}
+
+func (r *copilotRig) asked(g *pollGitHub) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.calls)
+}
+
+func TestAHeldPromptToFixPRsReadsGitHubOnceUntilTheBoxIsFree(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		g := r.conflicted()
+		var log strings.Builder
+		r.s.Log = &log
+		r.host.screen = screenFile(t, "nobox-model")
+
+		r.pass()
+		once := r.asked(g)
+		for range 4 {
+			r.pass()
+		}
+
+		if got := r.asked(g); once == 0 || got != once {
+			t.Errorf("GitHub was asked %d times over five passes, %d over the first", got, once)
+		}
+		if got := strings.Count(log.String(), heldWords); got != 1 {
+			t.Errorf("the hold was logged %d times, want once:\n%s", got, log.String())
+		}
+		if got := r.host.sent(); len(got) != 0 {
+			t.Errorf("the pane was sent %v, want nothing", got)
+		}
+		sess, _ := r.s.find("pilot")
+		if r.s.aboutToEnd(sess) {
+			t.Error("the ship reads as about to end, which keeps AdmiralBot's messages waiting")
+		}
+
+		r.host.screen = screenFile(t, "box-idle-empty")
+		r.pass()
+		r.pass()
+
+		if got := r.asked(g); got != 2*once {
+			t.Errorf("GitHub was asked %d times, want a fresh read once the box is free (%d)", got, 2*once)
+		}
+		if got := r.host.sent(); !slices.Equal(got, []string{"paste", "enter"}) {
+			t.Errorf("the pane was sent %v, want the prompt once", got)
+		}
+	})
+}
+
+func TestAHeldPromptToFixPRsIsDroppedOnceOutOfDate(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		g := r.conflicted()
+		r.host.screen = screenFile(t, "nobox-model")
+		r.pass()
+
+		g.set(fixPR, moor.Status{State: "OPEN", Mergeable: "MERGEABLE"})
+		r.host.screen = screenFile(t, "box-idle-empty")
+		r.pass()
+		r.pass()
+
+		if got := r.host.sent(); len(got) != 0 {
+			t.Errorf("the pane was sent %v, want nothing", got)
+		}
+		if _, ok := r.s.find("pilot"); ok {
+			t.Error("the ship is still running, want it moored")
+		}
+	})
+}
+
+func TestAnUnconfirmedPromptToFixPRsIsShownAndNeitherRetypedNorMoored(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		g := r.conflicted()
+		r.host.onPaste = func(string) string { return screenFile(t, "nobox-permission") }
+
+		r.pass()
+		once := r.asked(g)
+		r.host.screen = screenFile(t, "box-idle-empty")
+		r.pass()
+		r.pass()
+
+		if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+			t.Errorf("the pane was sent %v, want the prompt once", got)
+		}
+		if got := r.asked(g); got != once {
+			t.Errorf("GitHub was asked %d times, want %d", got, once)
+		}
+		sess, ok := r.s.find("pilot")
+		if !ok {
+			t.Fatal("the ship was moored")
+		}
+		if r.s.aboutToEnd(sess) {
+			t.Error("the ship reads as about to end")
+		}
+		want := "The prompt to fix its PRs: " + unconfirmedWords
+		if i := slices.IndexFunc(r.s.List(), func(sh Ship) bool { return sh.Name == "pilot" }); i < 0 || r.s.List()[i].Unsent != want {
+			t.Errorf("the ship does not say %q", want)
+		}
+		r.hook(t, r.pane, "", "working")
+		if got := r.option(t, sessionhost.OptUnsent); got != "" {
+			t.Errorf("after its next turn starts the ship still says %q", got)
+		}
+	})
+}
+
+func TestATypedPromptKeepsAPromptThatOpenedWhileItWasTyped(t *testing.T) {
+	for name, send := range map[string]func(*testing.T, *copilotRig){
+		"return to port": func(_ *testing.T, r *copilotRig) { r.s.sendReturnPrompt("pilot") },
+		"hand to Commodore": func(t *testing.T, r *copilotRig) {
+			sess, ok := r.s.find("pilot")
+			if !ok {
+				t.Fatal("no ship")
+			}
+			e := &handEntry{id: "h1"}
+			r.s.hands.Store("pilot", e)
+			r.s.sendHandPrompt(sess, e)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				if err := r.s.setSessionOptions(r.ctx, "pilot", map[string]string{sessionhost.OptReturning: "queued", sessionhost.OptHanding: "queued"}); err != nil {
+					t.Fatal(err)
+				}
+				empty := screenFile(t, "box-idle-empty")
+				r.host.onEnter = func() string {
+					r.hook(t, r.pane, "permission:shell", "needs_you")
+					return empty
+				}
+
+				send(t, r)
+
+				if got := r.option(t, "state"); got != "needs_you" {
+					t.Errorf("the state is %q, want needs_you", got)
+				}
+				if got := r.host.sent(); len(got) != 2 || got[1] != "enter" {
+					t.Errorf("the pane was sent %v, want the prompt typed", got)
+				}
+			})
+		})
+	}
 }

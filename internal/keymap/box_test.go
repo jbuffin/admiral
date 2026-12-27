@@ -8,7 +8,7 @@ import (
 	"github.com/jbuffin/admiral/internal/keymap"
 )
 
-// Screens recorded from Copilot 1.0.109 in tmux; the -rows one is a capture with no wrapped lines joined.
+// Screens recorded from Copilot 1.0.129 in tmux; the -rows one is a capture with no wrapped lines joined.
 func TestCopilotBoxIsFoundOnlyOnAScreenThatShowsIt(t *testing.T) {
 	boxes := map[string]string{
 		"box-idle-empty.txt":           "",

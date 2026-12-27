@@ -52,6 +52,13 @@ func CopilotBox(screen string) (text string, ok bool) {
 	return strings.Join(held, "\n"), true
 }
 
+// CopilotBoxFull is whether the box fills all its rows, so it may show only the end of what it holds. The height is
+// known for a 40-row screen alone, where the one scrolled capture shows 18.
+func CopilotBoxFull(screen string) bool {
+	text, ok := CopilotBox(screen)
+	return ok && strings.Count(text, "\n")+1 == 18 && strings.Count(strings.TrimRight(screen, "\n"), "\n")+1 == 40
+}
+
 // rule is one of the full-width lines around the box, which start in column 0.
 func rule(line string) bool {
 	return utf8.RuneCountInString(line) >= 10 && strings.Trim(line, "─") == ""

@@ -26,9 +26,9 @@ func TestStateOptions(t *testing.T) {
 		{name: "needs_you without a reason, if unset, still clears it", ifUnset: true, state: "needs_you", stop: "mint-if-unset",
 			want: []Option{{Name: "reason", Unset: true}, {Name: "stop-id", IfUnset: true}, {Name: "state", Value: "needs_you"}}},
 		{name: "working clears the reason and the stop id", state: "working", stop: "unset",
-			want: []Option{{Name: "reason", Unset: true}, {Name: "stop-id", Unset: true}, {Name: "state", Value: "working"}}},
+			want: []Option{{Name: "reason", Unset: true}, {Name: "stop-id", Unset: true}, {Name: "unsent", Unset: true}, {Name: "state", Value: "working"}}},
 		{name: "working with a reason sets it and clears the stop id", reason: "why", state: "working", stop: "unset",
-			want: []Option{{Name: "reason", Value: "why"}, {Name: "stop-id", Unset: true}, {Name: "state", Value: "working"}}},
+			want: []Option{{Name: "reason", Value: "why"}, {Name: "stop-id", Unset: true}, {Name: "unsent", Unset: true}, {Name: "state", Value: "working"}}},
 		{name: "idle touches no stop id", state: "idle",
 			want: []Option{{Name: "reason", Unset: true}, {Name: "state", Value: "idle"}}},
 	} {

@@ -113,7 +113,12 @@ func isHarnessCommand(r *http.Request, text string) bool {
 	if _, acting := actor.FleetOf(r.Context()); !acting {
 		return false
 	}
-	t := strings.TrimSpace(text)
+	return runsAsCommand(text)
+}
+
+// runsAsCommand looks at what a paste would type, which has no control character for a command to hide behind.
+func runsAsCommand(text string) bool {
+	t := strings.TrimSpace(sessionhost.PastedText(text, true))
 	return strings.HasPrefix(t, "/") || strings.HasPrefix(t, "!")
 }
 

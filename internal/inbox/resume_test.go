@@ -3,8 +3,10 @@ package inbox
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -123,5 +125,30 @@ func TestPendingResumeWaitsWhileShipsAreNotKnown(t *testing.T) {
 	}
 	if f.pending() != 1 {
 		t.Errorf("pending = %d, want the entry kept", f.pending())
+	}
+}
+
+func TestAResumeThatMayNotHaveArrivedIsSaidAndNeverTypedAgain(t *testing.T) {
+	f := newResumeFixture(t)
+	typed := 0
+	f.s.TypeResume = func(string, string) (bool, bool, error) { typed++; return true, true, keymap.ErrUnconfirmed }
+	var said []string
+	f.s.Unsent = func(session string, why error) { said = append(said, session+": "+why.Error()) }
+	if _, err := f.s.Kept.QueueResume("s1:k", "s1", "Finish it"); err != nil {
+		t.Fatal(err)
+	}
+	f.s.addResumes("")
+	f.s.addResumes("")
+	if typed != 1 || f.pending() != 0 {
+		t.Errorf("typed %d times with %d pending, want once and none", typed, f.pending())
+	}
+	if want := []string{"s1: " + keymap.ErrUnconfirmed.Error()}; !slices.Equal(said, want) {
+		t.Errorf("told %q, want %q", said, want)
+	}
+}
+
+func TestATextThatWouldTypeAsNothingIsNotTypable(t *testing.T) {
+	if Typable("\u0080\u009b") {
+		t.Error("control characters alone read as typable")
 	}
 }

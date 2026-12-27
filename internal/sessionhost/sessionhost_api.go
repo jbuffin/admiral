@@ -378,7 +378,7 @@ func StateOptions(reason string, ifUnset bool, state string) []Option {
 	case "needs_you":
 		opts = append(opts, Option{Name: OptStopID, Value: NewStopID(), IfUnset: ifUnset})
 	case "working":
-		opts = append(opts, Option{Name: OptStopID, Unset: true})
+		opts = append(opts, Option{Name: OptStopID, Unset: true}, Option{Name: OptUnsent, Unset: true})
 	}
 	return append(opts, Option{Name: "state", Value: state})
 }

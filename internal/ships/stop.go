@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -81,7 +80,7 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 			return &StopRefused{"a finished turn takes text, not a choice"}
 		case !inbox.Typable(text):
 			return &StopRefused{"the text is empty or holds a control character, so it can't be typed at a prompt"}
-		case via != "" && (strings.HasPrefix(strings.TrimSpace(text), "/") || strings.HasPrefix(strings.TrimSpace(text), "!")):
+		case via != "" && runsAsCommand(text):
 			return &StopRefused{"AdmiralBot may give a ship a prompt, never a harness command: the text can't start with / or !"}
 		case len(text) > sessionhost.MaxPaste:
 			return &StopRefused{fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste)}

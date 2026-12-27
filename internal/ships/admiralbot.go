@@ -309,6 +309,18 @@ func (s *Service) deliverMessage(name string) {
 	} else if !stopStillOpen(live, live, answered) {
 		return
 	}
+	typing := botMessageLead + msg.Text
+	// A nudge or notice asks for work, not an answer.
+	if !msg.Nudge && !msg.Notice {
+		typing += botMessageReply
+	}
+	// Looked at first: a held message is then never saved as delivered and back again.
+	if sess.Options["harness"] == "copilot" && !s.copilotFree(ctx, pane, name, typing) {
+		if s.deliveryFailed(name, keymap.ErrHeld) {
+			s.statusChanged(msg.Fleet)
+		}
+		return
+	}
 	done := s.answeringStop(ctx, target{pane: pane, needsYou: true, harness: sess.Options["harness"]}, live, actor.Via)
 	// Saved as delivered before it is typed: a crash or a failed save from here on can't type it twice.
 	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
@@ -316,11 +328,6 @@ func (s *Service) deliverMessage(name string) {
 		s.keepWaiting(name, msg.ID)
 		done(false)
 		return
-	}
-	typing := botMessageLead + msg.Text
-	// A nudge or notice asks for work, not an answer.
-	if !msg.Nudge && !msg.Notice {
-		typing += botMessageReply
 	}
 	_, typed, err := s.TypeResume(name, typing)
 	// A chat read while it was being typed saw it as delivered, so a new failure tells the chat too.

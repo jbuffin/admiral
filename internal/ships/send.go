@@ -5,10 +5,12 @@ package ships
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -30,11 +32,10 @@ type CopilotPane interface {
 
 // TypeIntoCopilot types text into a Copilot pane and presses Enter once, so long as ready finds its message box.
 // typed says whether the pane got any of it; a nil error says Enter was pressed, not that Copilot took the message.
-func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.PaneID, text string, paste bool, ready func(context.Context) (box string, ok bool)) (typed bool, err error) {
+func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.PaneID, text string, paste bool, ready func(context.Context) (screen string, ok bool)) (typed bool, err error) {
 	text = sessionhost.PastedText(text, true)
-	box, ok := ready(ctx)
-	// A box that already holds the text was left by a send that stopped before Enter.
-	if !ok || box != "" && squash(box) != squash(text) {
+	box, ok := readBox(ctx, ready)
+	if !ok || !boxTakes(box, text) {
 		return false, keymap.ErrHeld
 	}
 	typedNow := box == ""
@@ -50,15 +51,17 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 		}
 	}
 	screen := paneIO{capture: func(ctx context.Context) (string, error) { return host.Capture(ctx, pane) }}
+	var took string
 	landed, err := screen.waitFor(ctx, func(at string) bool {
 		held, ok := keymap.CopilotBox(at)
-		return ok && boxTook(held, text, typedNow, pasted)
+		took = held
+		return ok && boxTook(held, text, typedNow && keymap.CopilotBoxFull(at), pasted)
 	}, stepWait)
 	if err != nil || !landed {
 		return true, keymap.ErrUnconfirmed
 	}
 	// A prompt can have opened while the text went in.
-	if held, ok := ready(ctx); !ok || !boxTook(held, text, typedNow, pasted) {
+	if held, ok := readBox(ctx, ready); !ok || held != took {
 		return true, keymap.ErrUnconfirmed
 	}
 	if err := host.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
@@ -69,13 +72,38 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 
 // sendCopilot is TypeIntoCopilot for a ship or boat, under the pane's lock, which the caller holds.
 func (s *Service) sendCopilot(ctx context.Context, pane sessionhost.PaneID, session, crew, text string, paste bool) (typed bool, err error) {
-	return TypeIntoCopilot(ctx, s.Host, pane, text, paste, func(ctx context.Context) (string, bool) {
+	typed, err = TypeIntoCopilot(ctx, s.Host, pane, text, paste, func(ctx context.Context) (string, bool) {
 		return s.copilotReady(ctx, pane, session, crew)
 	})
+	return typed, err
 }
 
-// copilotReady is what the message box of a Copilot pane holds; ok is false when a prompt is open or Admiral can't tell.
-func (s *Service) copilotReady(ctx context.Context, pane sessionhost.PaneID, session, crew string) (box string, ok bool) {
+func readBox(ctx context.Context, ready func(context.Context) (string, bool)) (box string, ok bool) {
+	screen, ok := ready(ctx)
+	if !ok {
+		return "", false
+	}
+	return keymap.CopilotBox(screen)
+}
+
+// boxTakes is whether the text can go into a box holding this; one already holding it was left by a send that stopped
+// before Enter.
+func boxTakes(box, text string) bool {
+	return box == "" || squash(box) == squash(sessionhost.PastedText(text, true))
+}
+
+// copilotFree is whether the pane's message box can be seen and would take the text.
+func (s *Service) copilotFree(ctx context.Context, pane sessionhost.PaneID, session, text string) bool {
+	screen, ok := s.copilotReady(ctx, pane, session, "")
+	if !ok {
+		return false
+	}
+	box, ok := keymap.CopilotBox(screen)
+	return ok && boxTakes(box, text)
+}
+
+// copilotReady is a Copilot pane's screen; ok is false when a prompt is open or Admiral can't tell.
+func (s *Service) copilotReady(ctx context.Context, pane sessionhost.PaneID, session, crew string) (screen string, ok bool) {
 	if _, open, err := s.copilotPrompt(ctx, pane, session, crew); err != nil || open {
 		return "", false
 	}
@@ -83,18 +111,19 @@ func (s *Service) copilotReady(ctx context.Context, pane sessionhost.PaneID, ses
 	if err != nil {
 		return "", false
 	}
-	return keymap.CopilotBox(screen)
+	_, ok = keymap.CopilotBox(screen)
+	return screen, ok
 }
 
 var collapsedPaste = regexp.MustCompile(`^\[Paste #\d+ - (\d+) lines\]$`)
 
 // boxTook is whether the box shows the text typed into it.
-func boxTook(box, text string, typedNow, pasted bool) bool {
+func boxTook(box, text string, scrolled, pasted bool) bool {
 	if squash(box) == squash(text) {
 		return true
 	}
-	// Text taller than the box's room shows its last rows alone, which text only partly landed would not.
-	if typedNow && strings.Contains(box, "\n") && strings.HasSuffix(squash(text), squash(box)) {
+	// A full box shows the last rows alone of text taller than it.
+	if scrolled && strings.HasSuffix(squash(text), squash(box)) {
 		return true
 	}
 	// Copilot writes a command's arguments hint after it.
@@ -122,6 +151,61 @@ func (s *Service) confirmCopilot(ctx context.Context, pane sessionhost.PaneID, t
 		return nil
 	}
 	return keymap.ErrUnconfirmed
+}
+
+// stopMark is which stop a pane waits at, as its own options say.
+type stopMark struct{ state, reason, id string }
+
+func (s *Service) stopAt(ctx context.Context, pane sessionhost.PaneID) (at stopMark, err error) {
+	if at.state, err = s.readPaneOption(ctx, pane, "state"); err != nil {
+		return at, err
+	}
+	if at.reason, err = s.readPaneOption(ctx, pane, "reason"); err != nil {
+		return at, err
+	}
+	at.id, err = s.readPaneOption(ctx, pane, sessionhost.OptStopID)
+	return at, err
+}
+
+// stopOpenedSince is whether the pane waits on a stop it did not at before, so nothing typed since may clear it.
+func (s *Service) stopOpenedSince(ctx context.Context, pane sessionhost.PaneID, before stopMark) bool {
+	now, err := s.stopAt(ctx, pane)
+	return err != nil || now.state == "needs_you" && now != before
+}
+
+// copilotStopBefore goes before a prompt typed at a Copilot ship; opened then says a prompt of its own has come up.
+func (s *Service) copilotStopBefore(name string) (opened func(context.Context) bool) {
+	sess, ok := s.find(name)
+	if !ok || sess.Options["harness"] != "copilot" {
+		return func(context.Context) bool { return false }
+	}
+	pane := sessionhost.PaneID(sess.PaneID)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	before, readErr := s.stopAt(ctx, pane)
+	return func(ctx context.Context) bool { return readErr == nil && s.stopOpenedSince(ctx, pane, before) }
+}
+
+// noteUnsent shows on the ship why a prompt Admiral typed by itself may not have reached it, until its next turn.
+func (s *Service) noteUnsent(name, what string, why error) {
+	sess, ok := s.find(name)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// On the pane, where the hook that starts a turn unsets it.
+	note := []sessionhost.Option{{Name: sessionhost.OptUnsent, Value: what + ": " + why.Error()}}
+	if err := s.Host.SetOptions(ctx, sessionhost.PaneTarget(sessionhost.PaneID(sess.PaneID)), note); err != nil {
+		fmt.Fprintf(s.log(), "admiral: ship %s: %s: %v\n", name, what, err)
+	}
+	_ = s.Host.SyncSession(ctx, name)
+	s.broadcast()
+}
+
+// NoteUnsentAnswers is noteUnsent for the answers typed at a ship from the Inbox.
+func (s *Service) NoteUnsentAnswers(session string, why error) {
+	s.noteUnsent(session, "Your Inbox answers", why)
 }
 
 // answeringStop goes before an input that answers the ship's stop, and what it returns after, told whether it was sent.

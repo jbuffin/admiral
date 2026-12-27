@@ -76,13 +76,13 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 	return target{}, false
 }
 
-// sendMessage sends the engineer's message to a ship or boat and marks the stop it answers.
-func (s *Service) sendMessage(ctx context.Context, t target, session, text, via string) error {
+// sendMessage sends the engineer's message to a ship or boat and marks the stop it answers; seen then clears needs you.
+func (s *Service) sendMessage(ctx context.Context, t target, session, text, via string) (seen func() error, err error) {
 	if t.harness != "copilot" {
 		done := s.answeringStop(ctx, t, "", via)
 		err := s.Host.PasteMessage(ctx, t.pane, text)
 		done(err == nil)
-		return err
+		return t.clearSeen, err
 	}
 	mu := s.paneLock(t.pane)
 	mu.Lock()
@@ -92,12 +92,22 @@ func (s *Service) sendMessage(ctx context.Context, t target, session, text, via 
 		written = s.CopilotDelivery(session, t.crew)
 	}
 	done := s.answeringStop(ctx, t, "", via)
-	_, err := s.sendCopilot(ctx, t.pane, session, t.crew, text, true)
+	before, readErr := s.stopAt(ctx, t.pane)
+	_, err = s.sendCopilot(ctx, t.pane, session, t.crew, text, true)
 	if err == nil {
 		err = s.confirmCopilot(ctx, t.pane, text, written)
 	}
 	done(err == nil)
-	return err
+	// Delivery is waited for, so a prompt may have opened by now: only the stop read before the input is cleared.
+	return func() error {
+		if readErr != nil {
+			return nil
+		}
+		if now, err := s.stopAt(ctx, t.pane); err != nil || now != before {
+			return nil
+		}
+		return t.clearSeen()
+	}, err
 }
 
 func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
@@ -133,7 +143,8 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent message.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if err := s.sendMessage(ctx, t, session, text, viaOf(r)); err != nil {
+	seen, err := s.sendMessage(ctx, t, session, text, viaOf(r))
+	if err != nil {
 		why := "could not send the message: " + err.Error()
 		if errors.Is(err, keymap.ErrHeld) || errors.Is(err, keymap.ErrUnconfirmed) {
 			why = err.Error()
@@ -141,7 +152,7 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, why)
 		return
 	}
-	if err := t.clearSeen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
+	if err := seen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}

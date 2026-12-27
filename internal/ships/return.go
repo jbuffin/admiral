@@ -128,9 +128,11 @@ func (s *Service) advanceScouts() {
 // sendReturnPrompt types the prompt, then marks the pane working before it marks the prompt sent, so no pass sees a
 // sent ship still at the stop the prompt ended.
 func (s *Service) sendReturnPrompt(name string) {
+	opened := s.copilotStopBefore(name)
 	_, typed, err := s.TypeResume(name, ReturnPrompt)
 	if errors.Is(err, keymap.ErrUnconfirmed) {
 		// Marked sent, a ship still at this stop would be stopped and its worktree removed.
+		s.noteUnsent(name, "Return to port", err)
 		s.cancelReturn(name, err)
 		return
 	}
@@ -139,7 +141,9 @@ func (s *Service) sendReturnPrompt(name string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setShipWorking(ctx, name)
+	if !opened(ctx) {
+		_ = s.setShipWorking(ctx, name)
+	}
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
