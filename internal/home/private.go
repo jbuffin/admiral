@@ -3,6 +3,7 @@ package home
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // guard is what keeping the home to its owner asks of the system.
@@ -14,6 +15,8 @@ type guard struct {
 	above   func(dir, target string) (user string, parents []parent, err error)
 	private func(target string) (bool, error)
 	set     func(target string) error
+	// codex says the process runs as an account of Codex's Windows sandbox.
+	codex func() bool
 }
 
 const elsewhere = "set ADMIRAL_HOME to a folder inside your user profile, on an NTFS drive"
@@ -91,27 +94,64 @@ func (p parent) allowsOthers(user string, more uint32) bool {
 	})
 }
 
+// isCodexAccount is whether name is one of the accounts Codex's elevated Windows sandbox runs commands as.
+func isCodexAccount(name string) bool {
+	return strings.EqualFold(name, "CodexSandboxOffline") || strings.EqualFold(name, "CodexSandboxOnline")
+}
+
+func unchecked(named string, err error) error {
+	return fmt.Errorf("cannot check who may open %s: %w: %s", named, err, elsewhere)
+}
+
+// codexRefused is for Codex's sandbox account, which moving the home would not help; cause is nil when
+// the owner was read.
+func codexRefused(named string, cause error) error {
+	said := "Codex is running this command as another Windows account, so Admiral refused to open " + named
+	const approve = "approve the command to run outside Codex's sandbox"
+	if cause != nil {
+		return fmt.Errorf("%s: %w: %s", said, cause, approve)
+	}
+	return fmt.Errorf("%s: %s", said, approve)
+}
+
+// usersOwn is the folder dir leads to, refused unless it is the user's.
+func usersOwn(named, dir string, g guard) (string, error) {
+	target, err := g.target(dir)
+	mine := false
+	if err == nil {
+		mine, err = g.owned(target)
+	}
+	switch {
+	case err == nil && mine:
+		return target, nil
+	case g.codex():
+		return "", codexRefused(named, err)
+	case err != nil:
+		return "", unchecked(named, err)
+	}
+	return "", fmt.Errorf("%s is owned by another account, so Admiral left it alone: %s", named, elsewhere)
+}
+
+// refuseCodex is usersOwn asked only of Codex's sandbox account.
+func refuseCodex(named, dir string, g guard) error {
+	if !g.codex() {
+		return nil
+	}
+	_, err := usersOwn(named, dir, g)
+	return err
+}
+
 // keepPrivate refuses the home at dir unless it is the user's, nobody else can swap it and only its
 // owners may open it, setting its access list only when that is wrong. Messages name it named.
 func keepPrivate(named, dir string, g guard) error {
-	unchecked := func(err error) error {
-		return fmt.Errorf("cannot check who may open %s: %w: %s", named, err, elsewhere)
-	}
-	target, err := g.target(dir)
-	if err != nil {
-		return unchecked(err)
-	}
 	// Before any write: someone else's folder is left as it is.
-	mine, err := g.owned(target)
+	target, err := usersOwn(named, dir, g)
 	if err != nil {
-		return unchecked(err)
-	}
-	if !mine {
-		return fmt.Errorf("%s is owned by another account, so Admiral left it alone: %s", named, elsewhere)
+		return err
 	}
 	user, parents, err := g.above(dir, target)
 	if err != nil {
-		return unchecked(err)
+		return unchecked(named, err)
 	}
 	for _, p := range parents {
 		if p.openToOthers(user) {
@@ -130,7 +170,7 @@ func keepPrivate(named, dir string, g guard) error {
 		}
 	}
 	if err != nil {
-		return unchecked(err)
+		return unchecked(named, err)
 	}
 	return nil
 }

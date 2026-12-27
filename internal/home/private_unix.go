@@ -20,3 +20,6 @@ func prepare(dir string) error {
 
 // Replaceable is asked only for Windows' service.
 func Replaceable(...string) ([]string, error) { return nil, nil }
+
+// CodexRefusal is nil here: Codex runs commands as another account only on Windows.
+func CodexRefusal(string) error { return nil }
