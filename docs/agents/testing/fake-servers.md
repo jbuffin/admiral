@@ -2,7 +2,7 @@
 
 The fake Copilot's `--ui-server` and the fake Codex's app-server. Read this before writing a test that reads either harness's argv or needs its live observer. The rest of the fake harness is in [`fakes.md`](fakes.md).
 
-A Copilot ship or crew boat on the fake always launches with `--ui-server --port <n>`: the fake exits 0 for `--ui-server --port <n> --version`, Admiral's support check.
+A Copilot ship or crew boat on the fake launches with `--ui-server --port <n>` except on Windows: the fake exits 0 for `--ui-server --port <n> --version`, Admiral's support check.
 
 - The check cannot be switched per test: Admiral runs it in its own process, without the dock's env, on the resolved `fake.sh`.
 - By default nothing listens on that port. A dock env `FAKE_UI_SERVER=protocol` makes the pane's fake serve it (`e2e/fakeharness/uiserver.py`, on 127.0.0.1), listening before the first cue, for a test that needs the live observer.

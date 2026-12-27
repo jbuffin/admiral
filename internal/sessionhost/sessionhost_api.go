@@ -166,6 +166,8 @@ type Ops interface {
 	HasSession(ctx context.Context, name string) (bool, error)
 	// SetOptions applies the writes in the caller's order as one unit. It stops at the first failing write and keeps the earlier ones: there is no rollback. A batch too big for one invocation is a *LimitError and applies nothing.
 	SetOptions(ctx context.Context, target Target, opts []Option) error
+	// SetPaneOptionsIf is SetOptions on a pane, applied only while each held name still reads as given, "" for unset. Nothing lands between the comparison and the writes.
+	SetPaneOptionsIf(ctx context.Context, pane PaneID, held map[string]string, opts []Option) (bool, error)
 	// ReadOption is the option's value on the target, "" when unset; a session target reads it as the session's active pane sees it, so a pane's own value wins.
 	ReadOption(ctx context.Context, target Target, name string) (string, error)
 	// ReadSession fills Session.Socket.

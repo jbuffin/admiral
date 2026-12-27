@@ -37,4 +37,6 @@ On Windows the server, the CLI and `admiral hook` reach the `admiral host` proce
 
 The number is bumped for what is added after the first release that ships a host; anything added before it is protocol 1. So `shutdown`, with an optional `only_if_empty`, is part of protocol 1. With `only_if_empty` the host decides under its own lock and counts starts and kills under way, so a launch cannot slip between the check and the exit. A client sends `shutdown` to a host below `minHostProtocol` too.
 
+`set_options_if` is protocol 2, and `minHostProtocol` is 2 from the start: no release shipped a host without it.
+
 A hook may also read on its connection, and write more than once, within the same 5 s; a host never hangs up after a hook's first `setOptions` batch.

@@ -8,6 +8,7 @@ const (
 	OpCancel               = "cancel"
 	OpSetOptions           = "set_options"
 	OpSetPaneBatches       = "set_pane_batches"
+	OpSetOptionsIf         = "set_options_if"
 	OpReadOption           = "read_option"
 	OpReadOptions          = "read_options"
 	OpReadOwnOption        = "read_own_option"
@@ -55,23 +56,24 @@ const Socket = "host"
 
 // Request is every field a request can carry beside id and op; an operation reads only its own.
 type Request struct {
-	Session  string       `json:"session,omitempty"`
-	Pane     string       `json:"pane,omitempty"`
-	Name     string       `json:"name,omitempty"`
-	Names    []string     `json:"names,omitempty"`
-	Options  []Option     `json:"options,omitempty"`
-	Batches  []Batch      `json:"batches,omitempty"`
-	Spec     *SessionSpec `json:"spec,omitempty"`
-	PaneSpec *PaneSpec    `json:"pane_spec,omitempty"`
-	Reason   string       `json:"reason,omitempty"`
-	GraceMS  int64        `json:"grace_ms,omitempty"`
-	Cols     int          `json:"cols,omitempty"`
-	Rows     int          `json:"rows,omitempty"`
-	Memo     *SizeMemo    `json:"memo,omitempty"`
-	Text     string       `json:"text,omitempty"`
-	KeepLF   bool         `json:"keep_lf,omitempty"`
-	Bytes    []byte       `json:"bytes,omitempty"`
-	Key      string       `json:"key,omitempty"`
+	Session  string            `json:"session,omitempty"`
+	Pane     string            `json:"pane,omitempty"`
+	Name     string            `json:"name,omitempty"`
+	Names    []string          `json:"names,omitempty"`
+	Options  []Option          `json:"options,omitempty"`
+	Batches  []Batch           `json:"batches,omitempty"`
+	Held     map[string]string `json:"held,omitempty"`
+	Spec     *SessionSpec      `json:"spec,omitempty"`
+	PaneSpec *PaneSpec         `json:"pane_spec,omitempty"`
+	Reason   string            `json:"reason,omitempty"`
+	GraceMS  int64             `json:"grace_ms,omitempty"`
+	Cols     int               `json:"cols,omitempty"`
+	Rows     int               `json:"rows,omitempty"`
+	Memo     *SizeMemo         `json:"memo,omitempty"`
+	Text     string            `json:"text,omitempty"`
+	KeepLF   bool              `json:"keep_lf,omitempty"`
+	Bytes    []byte            `json:"bytes,omitempty"`
+	Key      string            `json:"key,omitempty"`
 	// OnlyIfEmpty keeps a host that holds a session or is at work on one.
 	OnlyIfEmpty bool `json:"only_if_empty,omitempty"`
 }
@@ -86,6 +88,7 @@ type Reply struct {
 	Sessions    []Session         `json:"sessions,omitempty"`
 	PID         int               `json:"pid,omitempty"`
 	Found       bool              `json:"found,omitempty"`
+	Wrote       bool              `json:"wrote,omitempty"`
 	// Started is a process's creation time in Unix nanoseconds.
 	Started int64     `json:"started,omitempty"`
 	Cols    int       `json:"cols,omitempty"`

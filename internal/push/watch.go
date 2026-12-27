@@ -55,11 +55,13 @@ type Watcher struct {
 	sinks    []Sink
 	now      func() time.Time
 	cards    Cards
+	told     Announcements
 
 	mu         sync.Mutex
 	shipsSeen  bool
 	asking     map[string]bool   // ship or crew boat -> waiting on a question or approval
 	askedCard  map[string]string // asking ship -> the card its stop posts, so a new stop pushes again
+	announced  map[string]string // ship or crew boat -> the terminal prompt last announced
 	anchored   map[string]bool
 	ready      map[string]bool
 	polled     map[string]bool // moored ship -> its PRs have been polled since Admiral started
@@ -151,6 +153,18 @@ func (w *Watcher) WithCards(c Cards) *Watcher {
 	return w
 }
 
+// Announcements remembers, past a restart, the terminal prompt each ship or boat last announced.
+type Announcements interface {
+	Announced(session, crew, stop string) bool
+	Announce(session, crew, stop string)
+}
+
+// WithAnnouncements has a terminal prompt that opened while Admiral was down alert once.
+func (w *Watcher) WithAnnouncements(a Announcements) *Watcher {
+	w.told, w.announced = a, map[string]string{}
+	return w
+}
+
 // WithClock replaces the clock NotStartedPushWait is measured on.
 func (w *Watcher) WithClock(now func() time.Time) *Watcher {
 	w.now = now
@@ -208,7 +222,7 @@ func asks(reason string) bool {
 	switch {
 	case reason == "question", reason == "permission", reason == "bell", reason == "not_started",
 		strings.HasPrefix(reason, "permission:"),
-		reason == "notification:permission_prompt", reason == "notification:elicitation_dialog":
+		reason == "notification:permission_prompt", reason == "notification:elicitation_dialog", reason == "notification:terminal_wait":
 		return true
 	}
 	return false
@@ -225,6 +239,17 @@ func askText(reason string) string {
 		return "needs you"
 	}
 	return "has a question"
+}
+
+// terminalText never calls a prompt a question: a permission can be in front of one, where Enter approves it.
+func terminalText(t *ships.TerminalWait) string {
+	if t.Uncertain {
+		return "may be waiting in its terminal"
+	}
+	if t.Permission {
+		return "needs your approval in its terminal"
+	}
+	return "is waiting in its terminal"
 }
 
 func (w *Watcher) Ships(list []ships.Ship) {
@@ -244,6 +269,14 @@ func (w *Watcher) Ships(list []ships.Ship) {
 		}
 	}
 	late := false
+	// A terminal prompt is news until it has been announced, however long it has waited.
+	terminal := func(key string, ev Event, stop string) {
+		asking[key] = true
+		if stop != "" && w.announced[key] != stop {
+			w.announced[key], ev.stop = stop, stop
+			events = append(events, ev)
+		}
+	}
 	note := func(seen map[string]bool, now map[string]bool, key string, ev Event) {
 		now[key] = true
 		if !first && !late && !seen[key] {
@@ -263,9 +296,17 @@ func (w *Watcher) Ships(list []ships.Ship) {
 			if w.cards != nil {
 				ev.Card, ev.Choices = w.cards.ForShip(sh)
 			}
-			askedCard[sh.Session] = ev.Card
+			id := ev.Card
+			if sh.Terminal != nil {
+				ev.Text, ev.Target, id = terminalText(sh.Terminal), TargetTerminal, sh.StopID
+			}
+			askedCard[sh.Session] = id
+			if sh.Terminal != nil && w.told != nil {
+				terminal(sh.Session, ev, sh.StopID)
+				break
+			}
 			// A new stop under the same tag replaces the earlier notification, which names a card that is gone.
-			if prev, was := w.askedCard[sh.Session]; was && prev != ev.Card && !first {
+			if prev, was := w.askedCard[sh.Session]; was && prev != id && !first {
 				asking[sh.Session] = true
 				events = append(events, ev)
 			} else {
@@ -298,7 +339,24 @@ func (w *Watcher) Ships(list []ships.Ship) {
 			}
 			ev := base
 			ev.Kind, ev.Key, ev.Text, ev.Crew = ShipQuestion, sh.Session+"/"+b.Name, b.Name+" "+askText(b.Reason), b.Name
-			note(w.asking, asking, sh.Session+"/"+b.Name, ev)
+			key := sh.Session + "/" + b.Name
+			if b.Terminal == nil {
+				note(w.asking, asking, key, ev)
+				continue
+			}
+			ev.Text, ev.Target = b.Name+" "+terminalText(b.Terminal), TargetTerminal
+			if w.told != nil {
+				terminal(key, ev, b.StopID)
+				continue
+			}
+			askedCard[key] = b.StopID
+			// The stop id comes with the first transcript read, so an empty one is no earlier prompt.
+			if prev := w.askedCard[key]; prev != "" && prev != b.StopID && b.StopID != "" && !first {
+				asking[key] = true
+				events = append(events, ev)
+			} else {
+				note(w.asking, asking, key, ev)
+			}
 		}
 	}
 	w.askedCard = askedCard
@@ -328,7 +386,12 @@ func (w *Watcher) Ships(list []ships.Ship) {
 	w.snapshot(list, items, both)
 	w.sendClears(cleared)
 	for _, ev := range events {
-		w.emit(ev, &w.pushedShips)
+		if ev.stop == "" {
+			w.emit(ev, &w.pushedShips)
+		} else if !w.told.Announced(ev.Session, ev.Crew, ev.stop) {
+			w.emit(ev, &w.pushedShips)
+			w.told.Announce(ev.Session, ev.Crew, ev.stop)
+		}
 	}
 	w.settle(both)
 }

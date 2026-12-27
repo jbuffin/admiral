@@ -15,6 +15,7 @@ import { ReadyToMerge, StatusGlyph } from './StatusGlyph';
 import type { Ship } from './api';
 import { shipPath, shipKey } from './shipAddress';
 import { StationPill } from './StationPill';
+import { ShipTerminalWaits } from './TerminalWaiting';
 import { offlineStation } from './shipsLink';
 
 function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: number; label: ComponentChildren }) {
@@ -90,6 +91,8 @@ function ShipRow({ ship, bar, now, label }: { ship: Ship; bar: string; now: numb
           <span class="ship-age">{shipRowAge(ship, now)}</span>
         </div>
       </div>
+      {/* Outside the covering link, so its button takes its own taps. */}
+      <ShipTerminalWaits ship={ship} />
     </li>
   );
 }

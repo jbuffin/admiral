@@ -664,6 +664,7 @@ func serve(args []string) error {
 		return true
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
+	pushFeed.Watcher.WithAnnouncements(shipService)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadFor("") }, Complete: sessionHost.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
@@ -920,6 +921,7 @@ func serve(args []string) error {
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerPrompts = convService.OpenPermissions
 	shipService.ServerOvertaken = convService.Overtaken
+	shipService.TranscriptPrompts = convService.TranscriptPrompts
 	shipService.ServerItemSettled = convService.ItemSettled
 	shipService.PermissionOpen = convService.PermissionPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)

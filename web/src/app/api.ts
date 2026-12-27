@@ -154,7 +154,19 @@ export interface FixOffer {
 }
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
+/** A prompt Admiral can't answer, so it waits in the terminal. */
+export interface TerminalWait {
+  permission: boolean;
+  /** Set when Admiral can't read what Copilot is doing, so it may not be waiting at all. */
+  uncertain?: boolean;
+  /** What each open permission asks: a command, file, URL or path. */
+  asks?: string[];
+  question?: string;
+  choices?: string[];
+}
+
 export interface Ship {
+  terminal?: TerminalWait;
   /** Set while the harness's command sandbox is on. */
   sandbox?: { platform: string; cause?: 'saved' | 'policy' };
   /** The 32-hex ID of the station the ship runs on. */
@@ -269,6 +281,8 @@ export type CrewAccess = 'readonly-sandbox' | 'readonly-tools' | 'writer' | 'unk
 
 export interface CrewBoat {
   name: string;
+  terminal?: TerminalWait;
+  stop_id?: string;
   role?: string;
   /** What it may write, from its launch flags; a station that doesn't say leaves it out, which reads as unknown. */
   access?: CrewAccess;

@@ -49,6 +49,30 @@ test('an answer the server refuses clears the card, and the next prompt shows it
   expect(screen.getByText('Bash needs your permission')).toBeTruthy();
 });
 
+test('an answer refused as the terminal’s says why and keeps the card', async () => {
+  const code = 'answer_in_terminal';
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const posts: string[] = [];
+  vi.stubGlobal('fetch', vi.fn(async (_path: string, init: RequestInit) => {
+    posts.push(String(init.body));
+    return posts.length > 1 ? new Response('{}') : new Response(JSON.stringify({ error: 'several prompts are open', code }), { status: 409 });
+  }));
+  const openTerminal = vi.fn();
+  render(<AnswerCardView card={permission(`kept-${code}`)} ship={{ session: `card-kept-${code}` }} openTerminal={openTerminal} />);
+
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+  // Past the spinner's minimum.
+  await act(async () => void (await vi.advanceTimersByTimeAsync(3000)));
+  expect(screen.getByRole('alert').textContent).toBe('several prompts are open');
+  fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }));
+  expect(openTerminal).toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Allow once' }));
+  await act(async () => void (await vi.advanceTimersByTimeAsync(0)));
+
+  expect(posts).toEqual([posts[0], posts[0]]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
 const station = 'b'.repeat(32);
 const tick = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const bash = (done: boolean, approving: boolean) => ({ id: 'c1', kind: 'tool_call' as const, tool: { name: 'Bash', done, approving } });

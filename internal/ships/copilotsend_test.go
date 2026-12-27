@@ -18,6 +18,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
@@ -206,6 +207,39 @@ func TestAMessageToACopilotShipIsHeldUnlessItsMessageBoxIsReady(t *testing.T) {
 					t.Errorf("the pane was sent %v, want nothing", got)
 				}
 				r.unanswered(t)
+			})
+		})
+	}
+}
+
+// Without a server an open request holds the message; when the prompts can't be read, the screen decides.
+func TestACopilotMessageWithoutAServerGoesByTheTranscriptThenTheScreen(t *testing.T) {
+	open := conversation.Prompts{Known: true, Open: []conversation.Prompt{{Request: "r"}}}
+	for name, c := range map[string]struct {
+		prompts conversation.Prompts
+		screen  string
+		sent    bool
+	}{
+		"a request is open":                  {open, "", false},
+		"a request is open among unread":     {conversation.Prompts{Open: open.Open}, "", false},
+		"unknown, at the message box":        {conversation.Prompts{}, "", true},
+		"unknown, at a picker":               {conversation.Prompts{}, "nobox-model", false},
+		"none open, whatever the tail shows": {conversation.Prompts{Known: true}, "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.s.TranscriptPrompts = func(string, string) (conversation.Prompts, bool) { return c.prompts, true }
+				r.s.CopilotPromptOpen = func(string) bool { return true }
+				if c.screen != "" {
+					r.host.screen = screenFile(t, c.screen)
+				}
+
+				code, body := r.post("/messages", "carry on")
+
+				if got := len(r.host.sent()) > 0; got != c.sent || (code == http.StatusOK) != c.sent {
+					t.Errorf("answered %d %s and typed %v, want typed = %v", code, body, r.host.sent(), c.sent)
+				}
 			})
 		})
 	}

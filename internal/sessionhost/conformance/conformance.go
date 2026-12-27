@@ -67,7 +67,7 @@ type tier struct {
 	run  func(*testing.T, Factory, string)
 }
 
-var modelTiers = []tier{{"options", options}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}}
+var modelTiers = []tier{{"options", options}, {"options-if", optionsIf}, {"events", events}, {"lifecycle", lifecycle}, {"errors", errorCases}, {"routing", routing}, {"ops", ops}, {"panes", panes}}
 
 // Run is every tier: the Model's, then the Terminal's.
 func Run(t *testing.T, factory Factory) {

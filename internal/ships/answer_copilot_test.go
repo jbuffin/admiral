@@ -42,6 +42,12 @@ func newAnswerPane(t *testing.T, harness string, questions []conversation.Item) 
 // newPaneRunning is newAnswerPane with the pane's own command, given the file it should log its keys to.
 func newPaneRunning(t *testing.T, harness string, questions []conversation.Item, command func(stdin string) string) *answerPane {
 	t.Helper()
+	// A Copilot pane here was launched as a server; only a server's prompt takes an answer.
+	return newLaunchedPane(t, harness, questions, harness == "copilot", command)
+}
+
+func newLaunchedPane(t *testing.T, harness string, questions []conversation.Item, served bool, command func(stdin string) string) *answerPane {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("needs tmux: skipped under -short")
 	}
@@ -59,8 +65,12 @@ func newPaneRunning(t *testing.T, harness string, questions []conversation.Item,
 		t.Fatal("the host never read the sessions")
 	}
 	stdin := filepath.Join(dir, "stdin")
+	launch := []string{"new-session", "-d", "-s", "alpha", command(stdin)}
+	if served {
+		launch = append(launch[:4], "sh", "-c", command(stdin), "sh", "--ui-server")
+	}
 	for _, args := range [][]string{
-		{"new-session", "-d", "-s", "alpha", command(stdin)},
+		launch,
 		{"set-option", "-t", "alpha", "@admiral-name", "alpha"},
 		{"set-option", "-t", "alpha", "@admiral-harness", harness},
 	} {

@@ -17,7 +17,8 @@ import { REMOVED_FOLD } from './itemActions';
 import { bridgeSearch } from './peekLink';
 import { keyAction, keyHint } from './peekKeys';
 import { peekKey } from './peekLink';
-import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, titleLines } from './inboxRow';
+import { entryAge, fleetLabel, rowShip, rowShipTitle, rowTitle, rowVerb, rowVia, stopWait, titleLines } from './inboxRow';
+import { openShipTerminal, TerminalWaiting } from './TerminalWaiting';
 import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
@@ -54,6 +55,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
   // An item whose ship is gone still says which station it is on.
   const on = ship ?? (e.station && !isLocal(e) ? e : undefined);
   const shipTitle = rowShipTitle(e);
+  const wait = stopWait(e, ship);
   const title = rowTitle(e);
   const age = entryAge(e, now);
   const search = fleetSearch.value;
@@ -151,6 +153,11 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
           {body}
         </a>
       )}
+      {wait ? (
+        <div class="inbox-body">
+          <TerminalWaiting wait={wait} openTerminal={() => openShipTerminal(ship!, e.crew?.name)} />
+        </div>
+      ) : null}
     </li>
   );
 }
