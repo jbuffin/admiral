@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"sync"
@@ -78,6 +79,7 @@ type Auth struct {
 	peers        func(context.Context) ([]TailnetPeer, error)
 	apiVersions  []int
 	peerURL      func(dnsName string) string
+	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
 	// discoveryDeadline bounds the list of machines to add.
 	discoveryDeadline time.Duration
 	spread            spreader // guarded by mu

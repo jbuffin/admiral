@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -42,6 +43,11 @@ func WithPeerURL(base func(dnsName string) string) Option {
 			a.peerURL = base
 		}
 	}
+}
+
+// WithDial gives how a connection to another station is made.
+func WithDial(dial func(ctx context.Context, network, addr string) (net.Conn, error)) Option {
+	return func(a *Auth) { a.dial = dial }
 }
 
 // A redirect is never followed, so a code and a token reach only the station named.

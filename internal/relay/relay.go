@@ -3,6 +3,7 @@ package relay
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -76,6 +77,8 @@ type Relay struct {
 	AfterFunc func(time.Duration, func()) (stop func())
 	// SelfName is this station's name.
 	SelfName func() string
+	// Dial makes each connection to a station; nil means the system's own.
+	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// OfflineAfter is how long a station is unreachable before it counts as offline; zero means the default.
 	OfflineAfter time.Duration
 	// Changed is called, with no lock held, when any station's ships change.
