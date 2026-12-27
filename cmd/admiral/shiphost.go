@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/jbuffin/admiral/internal/bridge"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -47,6 +48,28 @@ func (h shipHost) wire(l *launcher.Launcher) {
 	// With nothing to run on there are no fleet servers, so no fleet chat is looked for on one.
 	if h.available() {
 		l.Fleets = h.sessions
+	}
+}
+
+// start runs the host and returns once it takes a launch, so that Admiral serves none it would refuse for being early.
+func (h shipHost) start(ctx context.Context, background *sync.WaitGroup) {
+	if h.run == nil {
+		return
+	}
+	returned := make(chan struct{})
+	background.Add(1)
+	go func() {
+		defer background.Done()
+		defer close(returned)
+		h.run(ctx)
+	}()
+	// A session host's calls wait for Run themselves.
+	if s, ok := h.sessions.(interface{ Started() <-chan struct{} }); ok {
+		select {
+		case <-s.Started():
+		case <-returned:
+		case <-ctx.Done():
+		}
 	}
 }
 
