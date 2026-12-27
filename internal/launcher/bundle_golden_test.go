@@ -65,6 +65,20 @@ func TestMacAndLinuxClaudeSettingsAreUnchanged(t *testing.T) {
 	}
 }
 
+func TestMacAndLinuxCopilotHooksAreUnchanged(t *testing.T) {
+	t.Parallel()
+	for _, goos := range []string{"darwin", "linux"} {
+		t.Run(goos, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			if err := writeBundle(goos, home); err != nil {
+				t.Fatal(err)
+			}
+			wantGolden(t, filepath.Join(copilotPluginDir(home), "hooks.json"), "copilot-hooks.json")
+		})
+	}
+}
+
 func TestRestrictedShipsKeepTheMacAndLinuxHooks(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("testdata", "golden", "claude-settings.json"))

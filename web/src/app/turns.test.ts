@@ -19,6 +19,10 @@ describe('toolRowLabel', () => {
 });
 
 describe('toolRowLabel for Copilot', () => {
+  it('counts the shell it has on Windows as a command', () => {
+    expect(toolRowLabel(60_000, ['powershell', 'powershell'])).toBe('Worked for 1m · ran 2 commands');
+  });
+
   it('folds its lowercase tool names with the same verbs as Claude', () => {
     expect(toolRowLabel(360_000, [...times('view', 2), ...times('bash', 2), 'edit', 'create'])).toBe('Worked for 6m · read 2 files, ran 2 commands, edited 2 files');
   });

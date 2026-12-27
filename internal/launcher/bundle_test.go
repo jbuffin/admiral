@@ -16,7 +16,7 @@ func TestBundleRegistersSubagentEvents(t *testing.T) {
 		}
 		return string(raw)
 	}
-	claude, copilot, codex := asJSON(claudeSettings("darwin", "")), asJSON(copilotHooks()), strings.Join(codexFlags(), " ")
+	claude, copilot, codex := asJSON(claudeSettings("darwin", "")), asJSON(copilotHooks("darwin", "")), strings.Join(codexFlags(), " ")
 	for _, c := range []struct{ harness, bundle, event string }{
 		{"claude", claude, "SubagentStart"}, {"claude", claude, "SubagentStop"},
 		{"copilot", copilot, "subagentStart"}, {"copilot", copilot, "subagentStop"},
@@ -168,7 +168,7 @@ func TestCodexAndCopilotChatBundlesCarryNoClaudeOnlyBackstop(t *testing.T) {
 	for _, f := range codexFlags() {
 		codex.WriteString(f + "\n")
 	}
-	raw, err := json.Marshal(copilotHooks())
+	raw, err := json.Marshal(copilotHooks("darwin", ""))
 	if err != nil {
 		t.Fatal(err)
 	}
