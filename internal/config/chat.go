@@ -79,6 +79,9 @@ func (m *Manager) SetChatProbe(p ChatProbe) {
 	m.cur.ChatProbe = p
 }
 
+// CodexChatNeedsDeveloperMode is why a Windows station that can't link the Codex login offers no Codex chat.
+const CodexChatNeedsDeveloperMode = "The Codex chat needs Windows Developer Mode: turn it on in Settings → System → For developers."
+
 // DeveloperMode reads whether Windows Developer Mode is on; an error means it could not be read.
 type DeveloperMode func() (on bool, err error)
 
@@ -148,7 +151,7 @@ func (c *Config) chatHarnessOption(f Fleet, harness string) ChatHarnessOption {
 			return o
 		}
 		if !on {
-			o.Reason = "The Codex chat needs Windows Developer Mode: turn it on in Settings → System → For developers."
+			o.Reason = CodexChatNeedsDeveloperMode
 			return o
 		}
 	}
