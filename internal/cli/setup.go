@@ -377,7 +377,7 @@ func (s *session) mergeDock(dock, given *config.Object, harness string, added bo
 	}
 	v, dir, _ := config.IdentityVar(harness)
 	if harness == "claude" {
-		// Claude Code on macOS keys its login to an explicit folder, so only one somebody chose is written.
+		// Set, even to ~/.claude, it moves Claude Code's .claude.json and macOS login, so only a chosen one is written.
 		if dir = inherited(v); !added || dir == "" {
 			return nil
 		}

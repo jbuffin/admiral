@@ -21,6 +21,9 @@ func identityStation(t *testing.T, fleets string) (admiralDir string) {
 	testexe.SetHome(t, t.TempDir())
 	t.Setenv("ADMIRAL_HOME", admiralDir)
 	t.Setenv("PATH", "")
+	isFile := hostIsFile
+	t.Cleanup(func() { hostIsFile = isFile })
+	hostIsFile = func(string) bool { return true } // a Git Bash on any Windows runner
 	for _, k := range []string{"CLAUDE_CONFIG_DIR", "CODEX_HOME"} {
 		t.Setenv(k, "")
 		if err := os.Unsetenv(k); err != nil {
