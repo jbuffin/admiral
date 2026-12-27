@@ -120,6 +120,7 @@ func (s *Service) releaseRules() {
 	defer s.mu.Unlock()
 	for k := range s.links {
 		s.releaseLocked(k, unrule)
+		s.releaseLocked(k, unstop)
 	}
 }
 

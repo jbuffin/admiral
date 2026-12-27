@@ -601,6 +601,8 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keys answer one prompt, so with another open the stop is that one's.
+	another := req.Card == "permission" && t.crew == "" && t.harness == "copilot" && s.ServerPromptsOpen != nil && s.ServerPromptsOpen(session) > 1
 	if !served {
 		keys, plan, why := s.answerKeys(ctx, t, session, req)
 		if why != "" {
@@ -641,7 +643,10 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			// Keys answered whichever prompt was in front, so a repeat of this item must not type them again.
 			s.sentAnswers.put(session, req.Item, handleRequest, conversation.AnswerOutcome{Status: conversation.Answered})
 		}
-		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", false); err != nil {
+		if another {
+			undo()
+		}
+		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", another); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}

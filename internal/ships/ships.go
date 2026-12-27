@@ -320,6 +320,12 @@ type Service struct {
 	ServerItemSettled func(session, itemID string) bool
 	// ServerPermissionOpen says whether a permission prompt other than the one named is open on the ship's server.
 	ServerPermissionOpen func(session, except string) bool
+	// ServerPromptsOpen counts the permission prompts Admiral hasn't answered on the ship's server.
+	ServerPromptsOpen func(session string) int
+	// ServerOvertaken names a permission prompt still open after something beside it finished, under a mark that is new each time.
+	ServerOvertaken func(session string) (mark int64, requestID string, ok bool)
+	keyedPast       sync.Map // by session: the mark a keystroke has seen
+	restored        sync.Map // by ruledPane: the restoredStop
 	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
 	ServerAnswerWait time.Duration
 	Outcomes         *outcomes.Writer
@@ -828,6 +834,7 @@ func (s *Service) Run(ctx context.Context) {
 			s.baselineAll()
 		}
 		s.clearLateRuleStops()
+		s.restoreOvertakenStops()
 		s.observe(ctx)
 		changed = s.checkLaunches(ctx) || changed
 		s.advanceReturns()
@@ -1687,6 +1694,7 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 	if !ok {
 		return Ship{}, ErrNotFound
 	}
+	s.keyed(session) // before the write, so no restore comes between
 	switch status(sess, time.Now()) {
 	case StatusAnchored, StatusSailingOff:
 		return s.ship(sess), ErrExited

@@ -41,6 +41,7 @@ type ServerReader struct {
 	ours         map[string]bool     // requests Answer got the server to take
 	closed       []string            // permission requests closed since TerminalClosed last looked
 	asked        []string            // permission requests asked since Asked last looked
+	overtaken    int64               // 0 unless an open permission prompt has been overtaken
 	moved        chan struct{}
 }
 
@@ -83,6 +84,8 @@ func (r *ServerReader) feed(session string, msg []byte) {
 	defer r.mu.Unlock()
 	r.promptEvent(ev.Type, ev.Data)
 	switch ev.Type {
+	case "tool.execution_complete":
+		r.callFinished(ev.Data)
 	case "assistant.message_delta":
 		var d copilotData
 		// A subagent's text folds into its parent's tool call, as in the file.
@@ -111,7 +114,12 @@ func (r *ServerReader) feed(session string, msg []byte) {
 		if json.Unmarshal(ev.Data, &d) == nil {
 			delete(r.live, d.MessageID)
 		}
-	case "assistant.turn_end", "abort", "session.error":
+	case "abort", "session.shutdown":
+		if ev.AgentID == "" {
+			r.turnAborted()
+		}
+		clear(r.live)
+	case "assistant.turn_end", "session.error":
 		// Text that never got its final message is not held; the tab keeps what it showed.
 		clear(r.live)
 	}

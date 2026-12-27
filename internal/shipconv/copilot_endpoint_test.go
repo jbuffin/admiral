@@ -105,6 +105,8 @@ func endpointPane(t *testing.T, f *fixture) *endpointShip {
 		ServerHandle:         f.svc.OpenHandleOfItem,
 		ServerAnswer:         f.svc.Answer,
 		ServerPermissionOpen: f.svc.PermissionOpen,
+		ServerPromptsOpen:    f.svc.PermissionsOpen,
+		ServerOvertaken:      f.svc.Overtaken,
 		ServerItemSettled:    f.svc.ItemSettled,
 		ServerAnswerWait:     5 * time.Second}
 	mux := http.NewServeMux()

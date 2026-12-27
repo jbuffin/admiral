@@ -916,6 +916,8 @@ func serve(args []string) error {
 	shipService.CopilotPromptOpen = convService.CopilotPromptOpen
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
+	shipService.ServerPromptsOpen = convService.PermissionsOpen
+	shipService.ServerOvertaken = convService.Overtaken
 	shipService.ServerItemSettled = convService.ItemSettled
 	shipService.PermissionOpen = convService.PermissionPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)
