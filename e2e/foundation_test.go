@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/url"
 	"os"
@@ -79,7 +80,7 @@ func TestS2_NonLocalNeedsToken(t *testing.T) {
 	t.Run("no token", func(t *testing.T) {
 		resp, body := get(t, base+"/classic/", nil)
 		if resp.StatusCode != 401 || !strings.Contains(resp.Header.Get("Content-Type"), "text/html") ||
-			!strings.Contains(body, unauthorizedPage) {
+			!strings.Contains(html.UnescapeString(body), unauthorizedPage) {
 			t.Fatalf("GET /classic/ = %d %s %q, want 401 text/html containing %q", resp.StatusCode, resp.Header.Get("Content-Type"), body, unauthorizedPage)
 		}
 		// The redirect holds no data, so a new device lands on the shell's pair screen.
@@ -90,7 +91,7 @@ func TestS2_NonLocalNeedsToken(t *testing.T) {
 	})
 	t.Run("wrong token", func(t *testing.T) {
 		resp, body := get(t, base+"/classic/?token=nope", nil)
-		if resp.StatusCode != 401 || !strings.Contains(body, unauthorizedPage) {
+		if resp.StatusCode != 401 || !strings.Contains(html.UnescapeString(body), unauthorizedPage) {
 			t.Fatalf("wrong token: %d %q, want 401 with %q", resp.StatusCode, body, unauthorizedPage)
 		}
 		// The shell ignores the query's token, so the redirect carrying it opens nothing.
