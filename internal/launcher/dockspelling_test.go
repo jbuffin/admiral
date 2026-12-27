@@ -81,7 +81,7 @@ func (sessionEnv) ReadSessionEnv(_ context.Context, _, name string) (string, err
 func TestACopilotBoatKeepsTheDocksHomesWhateverTheirSpellingOnWindows(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, fold bool) {
 		dock := config.Harness{Env: map[string]string{"home": "/dock", "copilot_home": "/dock/copilot"}}
-		got, err := copilotBoatDock(context.Background(), sessionEnv{}, "s", dock, nil)
+		got, err := copilotBoatDock(context.Background(), sessionEnv{}, "s", dock, nil, "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -110,7 +110,7 @@ func TestTheDocksOwnCompactWindowStandsWhateverItsSpellingOnWindows(t *testing.T
 // An empty value would send IdentityDir to the server's own variable.
 func TestACopilotBoatWithNoCopilotHomeGetsTheDefaultOne(t *testing.T) {
 	onEachSystem(t, func(t *testing.T, fold bool) {
-		got, err := copilotBoatDock(context.Background(), emptySessionEnv{}, "s", config.Harness{}, nil)
+		got, err := copilotBoatDock(context.Background(), emptySessionEnv{}, "s", config.Harness{}, nil, "linux")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -125,5 +125,35 @@ type emptySessionEnv struct {
 }
 
 func (emptySessionEnv) ReadSessionEnv(context.Context, string, string) (string, error) {
+	return "", nil
+}
+
+// Copilot on Windows keeps its home in USERPROFILE, which the dock may set and the launch may clear.
+func TestACopilotBoatsHomeFollowsTheDocksProfileAndNeverAClearedOne(t *testing.T) {
+	dock := config.Harness{Env: map[string]string{"USERPROFILE": "/dock"}}
+	got, err := copilotBoatDock(context.Background(), sessionEnv{}, "s", dock, nil, "windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dir := config.IdentityDir("copilot", got.Env); got.Env["HOME"] != "/dock" {
+		t.Errorf("HOME = %q (Copilot home %q), want the dock's profile", got.Env["HOME"], dir)
+	}
+	got, err = copilotBoatDock(context.Background(), profileOnly{}, "s", config.Harness{}, []string{"USERPROFILE"}, "windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Env["HOME"] != "" {
+		t.Errorf("HOME = %q, want none from a cleared USERPROFILE", got.Env["HOME"])
+	}
+}
+
+type profileOnly struct {
+	sessionhost.Ops
+}
+
+func (profileOnly) ReadSessionEnv(_ context.Context, _, name string) (string, error) {
+	if name == "USERPROFILE" {
+		return "/session/profile", nil
+	}
 	return "", nil
 }

@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jbuffin/admiral/internal/computer"
-	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,7 +32,7 @@ func TestMain(m *testing.M) {
 		os.Exit(runFakeGH(server))
 	}
 	if os.Getenv(paneStandIn) != "" {
-		_, _ = io.Copy(io.Discard, os.Stdin)
+		runPaneStandIn()
 		os.Exit(0)
 	}
 	autopilotgate.SetPlatform("darwin")

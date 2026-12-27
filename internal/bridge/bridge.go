@@ -34,6 +34,8 @@ type Service struct {
 
 	// Host serves every pane; without it no bridge can be joined.
 	Host sessionhost.SessionHost
+	// Unavailable is why the session host cannot be readied; nil where it can.
+	Unavailable error
 	// Setup is optional and serves the setup terminal, watched like a ship but never listed as one.
 	Setup   *SetupCommand
 	setupMu sync.Mutex

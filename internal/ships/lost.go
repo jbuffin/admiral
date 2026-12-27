@@ -158,7 +158,7 @@ func (s *Service) backfillLaunch(ctx context.Context, sess sessionhost.Session, 
 	// A killed ship's row outlives its record until the host reads the kill.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if live, err := sessionhost.OpenAt(s.Launcher.Tmux, sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
+	if live, err := s.Launcher.OpsOn(sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
 		skip[sess.Socket] = err != nil
 		return
 	}
@@ -319,7 +319,7 @@ func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
-		has, err := sessionhost.OpenAt(s.Launcher.Tmux, r.Socket).HasSession(check, r.Session)
+		has, err := s.Launcher.OpsOn(r.Socket).HasSession(check, r.Session)
 		cancel()
 		skip[r.Socket] = err != nil
 		if err != nil || has {
@@ -345,6 +345,11 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 	if r.Ended {
 		s.recordsMu.Unlock()
 		return s.forgetLost(r)
+	}
+	// A session host that exited reads as empty, which alone does not say its ships are lost.
+	if s.Launcher.Pipe {
+		s.recordsMu.Unlock()
+		return false
 	}
 	// Whole seconds, as the log writes them, so a restart can tell the line is there.
 	r.LostAt = time.Now().UTC().Truncate(time.Second)

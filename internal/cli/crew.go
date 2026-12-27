@@ -7,18 +7,22 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/hostpipe"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -31,7 +35,10 @@ const (
 // which drops an Enter that arrives with the paste (research: crew-boats).
 const codexEnterPause = 300 * time.Millisecond
 
-// Crew talks to the ship's tmux server directly and needs no Admiral server; close asks a running one first.
+// pipeHosted is true where ships run on a session host; a var so a test can take that path.
+var pipeHosted = runtime.GOOS == "windows"
+
+// Crew talks to the ship's session host directly and needs no Admiral server; close asks a running one first.
 func Crew(args []string, std IO) error {
 	if len(args) == 0 {
 		return usagef("%s", Usage("crew"))
@@ -53,7 +60,41 @@ type crewShip struct {
 	session string
 	tmux    string
 	sock    string
+	ops     sessionhost.Ops
 	l       *launcher.Launcher
+}
+
+// boats is the crew of the ship.
+func (c *crewShip) boats() ([]sessionhost.Crew, error) {
+	if !c.l.Pipe {
+		return sessionhost.ReadCrew(c.tmux, c.sock, c.session)
+	}
+	s, err := c.ops.ReadSession(context.Background(), c.session)
+	return s.Crew, err
+}
+
+// server names what a failed call reached.
+func (c *crewShip) server() string {
+	if c.l.Pipe {
+		return "the session host"
+	}
+	return "tmux"
+}
+
+// crewHost reaches the session host of the pane this runs in, else the home's at dir.
+func crewHost(dir string) (sessionhost.Ops, error) {
+	open := func(pipe string) (sessionhost.Ops, error) {
+		return sessionhost.NewPipeHost(func(ctx context.Context) (net.Conn, error) {
+			ctx, cancel := hostBound(ctx, hostConnect)
+			defer cancel()
+			return dialPipe(ctx, pipe)
+		}, Version)
+	}
+	if sessionhost.InPipePane() {
+		ops, _, err := sessionhost.OpenFromEnv(open)
+		return ops, err
+	}
+	return open(hostpipe.PipeName(dir))
 }
 
 // crewTarget finds the home as the guard does: ADMIRAL_HOME, or the one
@@ -74,12 +115,20 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The pane's own tmux, which a new boat's pane then carries.
-	host, tmux, err := sessionhost.OpenHomeFromEnv(dir)
+	pipe := pipeHosted || sessionhost.InPipePane()
+	var host sessionhost.Ops
+	var tmux string
+	sock := filepath.Join(dir, "tmux.sock")
+	if pipe {
+		host, err = crewHost(dir)
+		sock = pipeproto.Socket
+	} else {
+		// The pane's own tmux, which a new boat's pane then carries.
+		host, tmux, err = sessionhost.OpenHomeFromEnv(dir)
+	}
 	if err != nil {
 		return nil, err
 	}
-	sock := filepath.Join(dir, "tmux.sock")
 	session := env
 	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
 	sessions, rerr := host.ReadSessions(context.Background())
@@ -113,7 +162,11 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 		return nil, err
 	}
 	// The one server, whose pane ids are tmux's own, as ReadCrew spells them.
-	l := &launcher.Launcher{Tmux: tmux, Socket: sock, Home: dir, Ops: sessionhost.OpenAt(tmux, sock),
+	ops := host
+	if !pipe {
+		ops = sessionhost.OpenAt(tmux, sock)
+	}
+	l := &launcher.Launcher{Tmux: tmux, Pipe: pipe, Socket: sock, Home: dir, Ops: ops,
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
 		},
@@ -123,7 +176,7 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	if l.Config, err = crewConfig(); err != nil {
 		return nil, err
 	}
-	return &crewShip{session: session, tmux: tmux, sock: sock, l: l}, nil
+	return &crewShip{session: session, tmux: tmux, sock: sock, ops: ops, l: l}, nil
 }
 
 func crewConfig() (func() *config.Config, error) {
@@ -135,7 +188,7 @@ func crewConfig() (func() *config.Config, error) {
 }
 
 func (c *crewShip) find(name string) (sessionhost.Crew, error) {
-	boats, err := sessionhost.ReadCrew(c.tmux, c.sock, c.session)
+	boats, err := c.boats()
 	if err != nil {
 		return sessionhost.Crew{}, fmt.Errorf("could not read the crew of %s: %w", c.session, err)
 	}
@@ -269,20 +322,20 @@ func crewSend(args []string, std IO) error {
 
 func (c *crewShip) submit(boat sessionhost.Crew, text string) error {
 	ctx := context.Background()
-	ops := sessionhost.OpenAt(c.tmux, c.sock)
+	ops := c.ops
 	pane := sessionhost.PaneID(boat.PaneID)
 	if err := ops.Paste(ctx, pane, text, false); err != nil {
 		said := tmuxSaid(err)
 		if errors.Is(err, sessionhost.ErrTextNotLoaded) {
-			return fmt.Errorf("tmux could not load the text: %s", said)
+			return fmt.Errorf("%s could not load the text: %s", c.server(), said)
 		}
-		return fmt.Errorf("tmux could not paste into %s: %s", boat.Name, said)
+		return fmt.Errorf("%s could not paste into %s: %s", c.server(), boat.Name, said)
 	}
 	if boat.Harness == "codex" {
 		time.Sleep(codexEnterPause)
 	}
 	if err := ops.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
-		return fmt.Errorf("tmux could not press Enter in %s: %s", boat.Name, tmuxSaid(err))
+		return fmt.Errorf("%s could not press Enter in %s: %s", c.server(), boat.Name, tmuxSaid(err))
 	}
 	return nil
 }
@@ -322,7 +375,7 @@ func crewList(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	boats, err := sessionhost.ReadCrew(c.tmux, c.sock, c.session)
+	boats, err := c.boats()
 	if err != nil {
 		return fmt.Errorf("could not read the crew of %s: %w", c.session, err)
 	}
@@ -379,7 +432,7 @@ func crewClose(args []string, std IO) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := c.l.CloseCrew(ctx, boat); err != nil {
-		return fmt.Errorf("tmux could not close %s: %s", boat.Name, err)
+		return fmt.Errorf("%s could not close %s: %s", c.server(), boat.Name, err)
 	}
 	return nil
 }

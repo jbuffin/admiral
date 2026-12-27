@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"tuios.dev/vt"
 
@@ -202,17 +203,28 @@ func (r *rig) join(pane sessionhost.PaneID, need string) *viewer {
 
 func (v *viewer) readUntil(what string, cond func(string) bool) {
 	v.r.t.Helper()
+	last := time.Now()
 	for !cond(v.got.String()) {
 		select {
 		case b, ok := <-v.Output():
 			if !ok {
-				v.r.t.Fatalf("Output closed before %s; it gave %q", what, v.got.String())
+				v.r.t.Fatalf("Output closed before %s; it gave %s", what, ends(v.got.String()))
 			}
 			v.got.Write(b)
+			last = time.Now()
 		case <-v.r.ctx.Done():
-			v.r.t.Fatalf("no output by the deadline: %s; Output gave %q", what, v.got.String())
+			// A short silence is a reader that fell behind, a long one output that stopped coming.
+			v.r.t.Fatalf("no output by the deadline: %s; the last came %v ago; Output gave %s", what, time.Since(last), ends(v.got.String()))
 		}
 	}
+}
+
+// ends is both ends of a long output, quoted.
+func ends(s string) string {
+	if len(s) <= 600 {
+		return strconv.Quote(s)
+	}
+	return fmt.Sprintf("%d bytes, %q ... %q", len(s), s[:200], s[len(s)-400:])
 }
 
 var (
@@ -245,6 +257,18 @@ func highest(s string) int {
 // replayed is the text of a terminal that drew the snapshot and then got the output, as a viewer's does.
 // ConPTY redraws cells rather than copying bytes, so the bytes alone repeat text.
 func replayed(snap sessionhost.PaneSnapshot, output string) string {
+	term := drawn(snap)
+	_, _ = term.Write([]byte(output))
+	var text strings.Builder
+	for i := range term.ScrollbackLen() {
+		text.WriteString(strings.TrimRight(term.ScrollbackLine(i).String(), " "))
+	}
+	text.WriteString(shown(term))
+	return text.String()
+}
+
+// drawn is a terminal that has drawn the snapshot.
+func drawn(snap sessionhost.PaneSnapshot) *vt.Emulator {
 	term := vt.NewEmulator(snap.Size.Cols, snap.Size.Rows)
 	var draw strings.Builder
 	draw.WriteString(strings.ReplaceAll(snap.Scrollback, "\n", "\r\n"))
@@ -260,15 +284,28 @@ func replayed(snap sessionhost.PaneSnapshot, output string) string {
 			draw.WriteRune(text[len(text)-1])
 		}
 	}
-	_, _ = term.Write([]byte(draw.String() + output))
+	_, _ = term.Write([]byte(draw.String()))
+	return term
+}
+
+// shown is the text on the terminal's screen, its rows run together.
+func shown(term *vt.Emulator) string {
 	var text strings.Builder
-	for i := range term.ScrollbackLen() {
-		text.WriteString(strings.TrimRight(term.ScrollbackLine(i).String(), " "))
-	}
 	for _, row := range strings.Split(term.String(), "\n") {
 		text.WriteString(strings.TrimRight(row, " "))
 	}
 	return text.String()
+}
+
+// screenShows is a readUntil condition on the screen of a viewer's terminal. It draws only what is new each time:
+// redrawing all of it for every chunk is quadratic, and a reader that once fell behind never caught up.
+func screenShows(snap sessionhost.PaneSnapshot, cond func(string) bool) func(string) bool {
+	term, fed := drawn(snap), 0
+	return func(output string) bool {
+		_, _ = term.Write([]byte(output[fed:]))
+		fed = len(output)
+		return cond(shown(term))
+	}
 }
 
 func terminal(t *testing.T, factory Factory, bot string) {
@@ -280,9 +317,14 @@ func terminal(t *testing.T, factory Factory, bot string) {
 		v := r.join(s.pane, "the snapshot and the stream")
 		snap := v.Snapshot()
 		at := highest(snap.Screen)
-		v.readUntil("counting that went on after the Join", func(out string) bool { return highest(replayed(snap, out)) >= at+100 })
+		defer func() {
+			if t.Failed() {
+				t.Logf("the pane program stopped counting at %q", s.lines("stopped "))
+			}
+		}()
+		v.readUntil("counting that went on after the Join", screenShows(snap, func(screen string) bool { return highest(screen) >= at+100 }))
 		s.do("stop")
-		v.readUntil("the end of the counting", func(out string) bool { return strings.Contains(replayed(snap, out), "<end>") })
+		v.readUntil("the end of the counting", screenShows(snap, func(screen string) bool { return strings.Contains(screen, "<end>") }))
 
 		if len(counts(snap.Scrollback)) == 0 {
 			t.Errorf("the snapshot's scrollback has none of the counting: %q", snap.Scrollback)

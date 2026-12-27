@@ -3,11 +3,13 @@ package hostpipe
 import (
 	"context"
 	"fmt"
+	"log"
 	"os"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/conptyhost"
 	"github.com/jbuffin/admiral/internal/home"
+	"github.com/jbuffin/admiral/internal/permlog"
 )
 
 // Run is the admiral host process: it serves the home's pipe until told to shut down. A nonzero ready is a
@@ -20,6 +22,10 @@ func Run(ctx context.Context, version string, ready uintptr) error {
 	l, err := Listen(dir)
 	if err != nil {
 		return fmt.Errorf("serve the session host's pipe, which another host may hold: %w", err)
+	}
+	// A new host numbers its panes from the start again. Only the pipe's winner clears, before anything can launch.
+	if err := os.RemoveAll(permlog.OpenDir(dir)); err != nil {
+		log.Printf("forget the last host's open prompts: %v", err)
 	}
 	h := conptyhost.NewConPTY(version)
 	h.SetPipe(PipeName(dir))

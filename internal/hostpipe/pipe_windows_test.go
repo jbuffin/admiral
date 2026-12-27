@@ -11,6 +11,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"unsafe"
@@ -18,6 +19,7 @@ import (
 	winio "github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 
+	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -302,6 +304,26 @@ func TestAHostThatHasExitedIsNoHost(t *testing.T) {
 		if gone != nil {
 			_ = gone.Close()
 		}
+	}
+}
+
+func TestANewHostForgetsTheLastOnesOpenPrompts(t *testing.T) {
+	dir := testHome(t)
+	open := filepath.Join(dir, permlog.Dir, ".open")
+	if err := os.MkdirAll(open, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// The new host numbers its panes from the start again, so this would be taken for its own pane's prompt.
+	if err := os.WriteFile(filepath.Join(open, "1"), []byte("[]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	conn, err := New(windowsSystem(dir), self(t), "test").DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := os.Stat(filepath.Join(open, "1")); !os.IsNotExist(err) {
+		t.Errorf("the last host's open prompt is still there (%v)", err)
 	}
 }
 
