@@ -54,16 +54,6 @@ Browser to server, JSON text frames:
 | `{"type":"visible","visible":false}` | The tab is hidden: it stops receiving output and can't become active. `true` makes it rejoin like a joining browser. |
 | `{"type":"input","data":"..."}` | Bytes for the pane, exactly as given. Each input clears needs you first, unless it holds only [terminal reports](#terminal-reports), then the session host sends it to the pane byte for byte. |
 
-### Terminal reports
-
-An `input` made only of what a terminal sends without an answer from the person goes to the pane like any other and leaves needs you set. Exited and gone ships and crew boats get the same replies as for any input. The reports, in the forms xterm.js sends:
-
-- mouse reports (motion, press, release, wheel): SGR (`ESC [ <`), and the older `ESC [ M` with three characters;
-- focus reports (`ESC [ I`, `ESC [ O`);
-- replies to a program's queries: cursor position, device attributes and status, mode, window size, color and status string. A cursor position in row 1, columns 2 to 16, has the bytes of F3 with a modifier, so it counts as a key.
-
-One `input` may hold several. Anything else in it, a report cut short included, makes it a key, and nothing is carried over from one `input` to the next. In the alternate screen of a program with no mouse mode, xterm.js sends the wheel as arrow keys, which count as keys.
-
 Server to browser:
 
 | message | meaning |
@@ -84,3 +74,13 @@ The order's web URL rides the ship as `url` (the twelfth session option, `@admir
 When the server goes away an open bridge keeps its last screen, dims, says "Reconnecting…", disables input and queues nothing. The page's own socket and the bridge retry after 1 s, doubling to 10 s, and the bridge rejoins as a new browser. Browsers don't expose why a WebSocket handshake failed, so each failed reconnect asks `GET /api/ships` (a v1 client asks `GET /api/v1/ships`): a 401 stops every retry and shows "Open the URL Admiral printed"; a ship missing from the list closes the bridge.
 
 The terminal is xterm.js (MIT) with the fit and WebGL addons, loaded when the first bridge opens.
+
+### Terminal reports
+
+An `input` made only of what a terminal sends without an answer from the person goes to the pane like any other and leaves needs you set. Exited and gone ships and crew boats get the same replies as for any input. The reports, in the forms xterm.js sends:
+
+- mouse reports (motion, press, release, wheel): SGR (`ESC [ <`), and the older `ESC [ M` with three characters;
+- focus reports (`ESC [ I`, `ESC [ O`);
+- replies to a program's queries: cursor position, device attributes and status, mode, window size, color and status string. A cursor position in row 1, columns 2 to 16, has the bytes of F3 with a modifier, so it counts as a key.
+
+One `input` may hold several. Anything else in it, a report cut short included, makes it a key, and nothing is carried over from one `input` to the next. In the alternate screen of a program with no mouse mode, xterm.js sends the wheel as arrow keys, which count as keys.
