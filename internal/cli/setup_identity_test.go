@@ -240,10 +240,14 @@ func TestSetupCountsAStoredDockWithoutAFolderAsUsingBoth(t *testing.T) {
 
 func TestFleetEditAcceptsAFleetThatSharesNoFolder(t *testing.T) {
 	ownFolder := `"home":{"name":"Home","claude":{"executable":"` + identityNowhere + `","env":{"CLAUDE_CONFIG_DIR":"~/.claude-home"}}}`
+	plainDefault := strings.Replace(ownFolder, "~/.claude-home", "~/.claude", 1)
 	for name, c := range map[string]struct{ fleets, edit string }{
 		"the only fleet":           {bareFleet, "work"},
 		"the one without a folder": {bareFleet + "," + ownFolder, "work"},
 		"the one with a folder":    {bareFleet + "," + ownFolder, "home"},
+		// Stored before the two counted as shared, so an edit that moves neither still saves.
+		"the plain default beside one without": {bareFleet + "," + plainDefault, "home"},
+		"the one without beside plain default": {bareFleet + "," + plainDefault, "work"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			identityStation(t, c.fleets)
@@ -253,5 +257,17 @@ func TestFleetEditAcceptsAFleetThatSharesNoFolder(t *testing.T) {
 				t.Errorf("fleet edit %s: %v\n%s", c.edit, err, out.String())
 			}
 		})
+	}
+}
+
+func TestFleetEditRefusesAMoveOntoAFolderAStoredDockMayUse(t *testing.T) {
+	identityStation(t, bareFleet+`,"home":{"name":"Home","claude":{"executable":"`+identityNowhere+`","env":{"CLAUDE_CONFIG_DIR":"~/.claude-home"}}}`)
+	t.Setenv("CLAUDE_CONFIG_DIR", "~/.claude-other")
+	for _, edit := range [][]string{{"--env", "claude=CLAUDE_CONFIG_DIR=~/.claude"}, {"--unset-env", "claude=CLAUDE_CONFIG_DIR"}} {
+		var out bytes.Buffer
+		err := Fleet(append([]string{"edit", "home"}, edit...), IO{In: strings.NewReader(""), Out: &out, Err: &out})
+		if err == nil || !strings.Contains(err.Error(), "give each fleet its own") {
+			t.Errorf("fleet edit home %v = %v; want the shared folder refused", edit, err)
+		}
 	}
 }

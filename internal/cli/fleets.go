@@ -40,7 +40,13 @@ func newPlan(dir string, fleets *config.Object, touched []string, ask *remoteAsk
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseShared(cfg, touched); err != nil {
+	stored := &config.Config{}
+	if len(before) > 0 {
+		if stored, err = config.Parse(before); err != nil {
+			return nil, err
+		}
+	}
+	if err := refuseShared(cfg, stored, touched); err != nil {
 		return nil, err
 	}
 	p.before, p.after, p.cfg = before, after, cfg
@@ -68,9 +74,9 @@ func (p *plan) write(dir string) error {
 	return config.SetSetup(dir, p.keys())
 }
 
-// Fleets that leave the variable unset run on the inherited folder or the harness default, so
-// config.IdentityDirs counts both and two that could meet on one are refused.
-func refuseShared(cfg *config.Config, touched []string) error {
+// A dock naming no Claude folder may run on the inherited one or the default, so a new or moved
+// dock may take neither; docks stored as they are keep passing, so unrelated edits still save.
+func refuseShared(cfg, stored *config.Config, touched []string) error {
 	isTouched := map[string]bool{}
 	for _, k := range touched {
 		isTouched[k] = true
@@ -80,13 +86,17 @@ func refuseShared(cfg *config.Config, touched []string) error {
 			continue
 		}
 		for _, ha := range a.Harnesses {
-			dirsA := config.IdentityDirs(ha.Name, ha.Env)
 			for _, b := range cfg.Fleets {
 				hb, ok := b.Harness(ha.Name)
 				if b.Key == a.Key || !ok {
 					continue
 				}
-				for _, dirB := range config.IdentityDirs(ha.Name, hb.Env) {
+				dirs := config.IdentityDirs
+				if sameFolderVars(stored, a.Key, ha) && sameFolderVars(stored, b.Key, hb) {
+					dirs = func(h string, env map[string]string) []string { return []string{config.IdentityDir(h, env)} }
+				}
+				dirsA := dirs(ha.Name, ha.Env)
+				for _, dirB := range dirs(ha.Name, hb.Env) {
 					same := func(dirA string) bool { return config.SameIdentityDir(dirB, dirA) }
 					if i := slices.IndexFunc(dirsA, same); i >= 0 {
 						return fmt.Errorf("fleets %s and %s would both run %s with the identity directory %s; give each fleet its own",
@@ -97,6 +107,17 @@ func refuseShared(cfg *config.Config, touched []string) error {
 		}
 	}
 	return nil
+}
+
+// sameFolderVars reports whether the stored dock picks its folder the way this one does.
+func sameFolderVars(stored *config.Config, fleet string, dock config.Harness) bool {
+	v, _, _ := config.IdentityVar(dock.Name)
+	for _, f := range stored.Fleets {
+		if old, ok := f.Harness(dock.Name); f.Key == fleet && ok {
+			return old.Env[v] == dock.Env[v] && old.Env["HOME"] == dock.Env["HOME"]
+		}
+	}
+	return false
 }
 
 func dockOf(fleet *config.Object, harness string) (*config.Object, error) {
