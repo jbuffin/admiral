@@ -103,8 +103,8 @@ func unchecked(named string, err error) error {
 	return fmt.Errorf("cannot check who may open %s: %w: %s", named, err, elsewhere)
 }
 
-// codexRefused is for Codex's sandbox account, which moving the home would not help; cause is nil when
-// the owner was read.
+// codexRefused is for Codex's sandbox account, which moving the home would not help; cause is what failed,
+// nil when the owner was read.
 func codexRefused(named string, cause error) error {
 	said := "Codex is running this command as another Windows account, so Admiral refused to open " + named
 	const approve = "approve the command to run outside Codex's sandbox"
@@ -130,6 +130,14 @@ func usersOwn(named, dir string, g guard) (string, error) {
 		return "", unchecked(named, err)
 	}
 	return "", fmt.Errorf("%s is owned by another account, so Admiral left it alone: %s", named, elsewhere)
+}
+
+// createFailed is the error for a home that could not be made or looked at, before keepPrivate ran.
+func createFailed(dir string, err error, g guard) error {
+	if g.codex() {
+		return codexRefused(dir, err)
+	}
+	return fmt.Errorf("create %s: %w", dir, err)
 }
 
 // refuseCodex is usersOwn asked only of Codex's sandbox account.

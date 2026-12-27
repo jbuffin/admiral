@@ -176,6 +176,28 @@ func TestACommandThatNeverOpensTheHomeIsRefusedOnlyAsCodexsAccountOnAnothersHome
 	}
 }
 
+// The sandbox account may be unable even to look at the home, which fails before the owner is read.
+func TestAHomeCodexsAccountCannotMakeOrLookAtGetsTheCodexRefusal(t *testing.T) {
+	denied := errors.New("mkdir " + theHome + ": access is denied")
+	err := createFailed(theHome, denied, (&folder{codex: true}).guard())
+	for _, s := range []string{"Codex is running this command as another Windows account", "Admiral refused to open " + theHome, "outside Codex's sandbox"} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("the error %q does not say %q", err, s)
+		}
+	}
+	if !errors.Is(err, denied) {
+		t.Errorf("the error %q does not carry its cause", err)
+	}
+}
+
+func TestAHomeAnotherAccountCannotMakeSaysWhyAsBefore(t *testing.T) {
+	denied := errors.New("access is denied")
+	err := createFailed(theHome, denied, (&folder{}).guard())
+	if want := "create " + theHome + ": access is denied"; err.Error() != want || !errors.Is(err, denied) {
+		t.Errorf("the error = %q, want %q", err, want)
+	}
+}
+
 func TestOnlyCodexsSandboxAccountsAreTakenForCodex(t *testing.T) {
 	for name, want := range map[string]bool{
 		"CodexSandboxOffline": true, "codexsandboxoffline": true, "CodexSandboxOnline": true, "CODEXSANDBOXONLINE": true,

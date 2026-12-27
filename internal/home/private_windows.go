@@ -35,7 +35,7 @@ func prepare(dir string) error {
 		err = create(at)
 	}
 	if err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
+		return createFailed(dir, err, system)
 	}
 	return keepPrivate(dir, at, system)
 }

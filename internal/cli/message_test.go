@@ -202,6 +202,28 @@ func TestAShipInCodexsSandboxSaysSoAndSendsNothing(t *testing.T) {
 	}
 }
 
+// The ship's fleet is behind the pipe, which refuses Codex's account.
+func TestCampaignsLinkInCodexsSandboxSaysSoWhenItCannotTellTheFleet(t *testing.T) {
+	ship := asCampaignShip(t, "")
+	refusal, asked := asCodexSandbox(t)
+	err, out, _ := runCampaigns("link", followedIssue)
+	if err == nil || err.Error() != refusal.Error() || out != "" {
+		t.Errorf("link = %v, printed %q; want the Codex refusal and nothing printed", err, out)
+	}
+	if len(*asked) != 1 || (*asked)[0] != ship.home {
+		t.Errorf("asked about %v, want the ship's home %q", *asked, ship.home)
+	}
+}
+
+func TestCampaignsLinkInCodexsSandboxStillPrintsTheLinkForANamedFleet(t *testing.T) {
+	asCampaignShip(t, "")
+	asCodexSandbox(t)
+	err, out, _ := runCampaigns("link", "--fleet", "work", followedIssue)
+	if err != nil || !strings.HasPrefix(out, "/app/orders?fleet=work&") {
+		t.Errorf("link --fleet = %v, printed %q; want the link", err, out)
+	}
+}
+
 func TestTheMessageUsageSaysHowToSendTextThatHoldsHelpFlag(t *testing.T) {
 	if u := Usage("message"); !strings.Contains(u, "--help") {
 		t.Errorf("usage of message = %q, want it to say how to send text holding --help", u)

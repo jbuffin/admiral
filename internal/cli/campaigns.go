@@ -145,6 +145,8 @@ func campaignsLink(args []string, std IO) error {
 		if dir, ship := shipDir(); dir != "" {
 			if f, ok := shipFleet(dir, ship); ok {
 				*fleet = f.Key
+			} else if err := codexRefusal(dir); err != nil {
+				return err
 			}
 		}
 	}
