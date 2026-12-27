@@ -940,19 +940,19 @@ func TestATypedPromptKeepsAPromptThatOpenedWhileItWasTyped(t *testing.T) {
 	}
 }
 
-// winScreen is a pane as Copilot draws it on Windows, beside the sidebar when the footer says so.
+// winScreen is a pane as Copilot draws it on Windows.
 func winScreen(height int, footer string, rows ...string) string {
 	lines := []string{"╻" + strings.Repeat("▄", 60)}
 	for _, row := range rows {
 		lines = append(lines, strings.TrimRight("┃ "+row, " "))
 	}
 	lines = append(lines, "╹"+strings.Repeat("▀", 60), footer)
-	if strings.Contains(footer, "sidebar ·") && !strings.Contains(footer, "open sidebar") {
-		for i := range lines {
-			lines[i] = "        │" + lines[i]
-		}
-	}
 	return strings.Repeat("\n", height-len(lines)) + strings.Join(lines, "\n")
+}
+
+// bySidebar is the pane with Copilot's sidebar open to its left.
+func bySidebar(screen string) string {
+	return "        │" + strings.ReplaceAll(screen, "\n", "\n        │")
 }
 
 const (
@@ -960,6 +960,10 @@ const (
 	winShellFooter   = " ← open sidebar · Shell · Manual Approval  · esc exit shell"
 	winSidebarFooter = " ← use sidebar · → close sidebar"
 	winWorkingFooter = " ◎ Working · 109 B ctrl+c interrupt"
+	winFocusedFooter = " → focus timeline"
+	winPlanFooter    = " ← open sidebar · Plan · Manual Approval · / commands"
+	winAutoFooter    = " ← open sidebar · Autopilot · Manual Approval · / commands"
+	winShellWorking  = " Shell · Manual Approval · ◎ Working · 97 B ctrl+c interrupt"
 )
 
 func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
@@ -971,22 +975,23 @@ func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
 	for chunk := range slices.Chunk(words, 10) {
 		rows = append(rows, strings.Join(chunk, " "))
 	}
-	for name, tc := range map[string]struct {
-		text, footer string
-		shown        []string
-	}{
-		"a short message":                  {"say only the word ok", winFooter, []string{"say only the word ok"}},
-		"beside the sidebar":               {"say only the word ok", winSidebarFooter, []string{"say only the word ok"}},
-		"while Copilot works":              {"say only the word ok", winWorkingFooter, []string{"say only the word ok"}},
-		"one that scrolls a 24-row screen": {strings.Join(words, " "), winFooter, rows[len(rows)-10:]},
+	const said = "say only the word ok"
+	box := func(footer string, rows ...string) string { return winScreen(24, footer, rows...) }
+	beside := func(footer string, rows ...string) string { return bySidebar(box(footer, rows...)) }
+	for name, tc := range map[string]struct{ text, before, pasted, after string }{
+		"a short message": {said, box(winFooter, ""), box(winFooter, said), box(winFooter, "")},
+		// Copilot drops the sidebar's words from the footer once the box holds text.
+		"beside the sidebar":               {said, beside(winSidebarFooter, ""), beside(winFooter, said), beside(winSidebarFooter, "")},
+		"beside a sidebar, then working":   {said, beside(winSidebarFooter, ""), beside(winFooter, said), beside(winWorkingFooter, "")},
+		"while Copilot works":              {said, box(winWorkingFooter, ""), box(winWorkingFooter, said), box(winWorkingFooter, "")},
+		"one that scrolls a 24-row screen": {strings.Join(words, " "), box(winFooter, ""), box(winFooter, rows[len(rows)-10:]...), box(winFooter, "")},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := newCopilotRig(t)
-				empty := winScreen(24, tc.footer, "")
-				r.host.screen = empty
-				r.host.onPaste = func(string) string { return winScreen(24, tc.footer, tc.shown...) }
-				r.host.onEnter = func() string { return empty }
+				r.host.screen = tc.before
+				r.host.onPaste = func(string) string { return tc.pasted }
+				r.host.onEnter = func() string { return tc.after }
 
 				code, body := r.post("/messages", tc.text)
 
@@ -1001,20 +1006,48 @@ func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
 	}
 }
 
+// A send that stopped before Enter leaves its text in the box.
+func TestTheSameTextLeftInABoxThatNamesItsModeIsSent(t *testing.T) {
+	for name, left := range map[string]string{
+		"beside the sidebar": bySidebar(winScreen(24, winFooter, "dir")),
+		"in Plan mode":       winScreen(24, winPlanFooter, "dir"),
+		"in Autopilot mode":  winScreen(24, winAutoFooter, "dir"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.screen = left
+				r.host.onEnter = func() string { return winScreen(24, winFooter, "") }
+
+				code, body := r.post("/messages", "dir")
+
+				if code >= 300 || !slices.Equal(r.host.sent(), []string{"enter"}) {
+					t.Errorf("answered %d %s having sent %v, want one Enter", code, body, r.host.sent())
+				}
+			})
+		})
+	}
+}
+
 func TestAMessageThatCouldRunAsAShellLineIsHeld(t *testing.T) {
 	for name, tc := range map[string]struct{ text, screen string }{
-		"an empty box in shell mode":            {"dir", winScreen(24, winShellFooter, "Execute shell command")},
-		"shell mode already holding that text":  {"dir", winScreen(24, winShellFooter, "dir")},
-		"text already in a box by the sidebar":  {"dir", winScreen(24, winSidebarFooter, "dir")},
-		"text already under no mode":            {"dir", winScreen(24, winWorkingFooter, "dir")},
-		"a message that starts shell mode":      {"!dir", winScreen(24, winFooter, "")},
-		"one behind spaces, beside the sidebar": {"  !dir", winScreen(24, winSidebarFooter, "")},
+		"an empty box in shell mode":           {"dir", winScreen(24, winShellFooter, "Execute shell command")},
+		"an empty shell box by the sidebar":    {"dir", bySidebar(winScreen(24, winSidebarFooter, "Execute shell command"))},
+		"shell mode already holding that text": {"dir", winScreen(24, winShellFooter, "dir")},
+		"shell mode by the sidebar":            {"dir", bySidebar(winScreen(24, winShellWorking, "dir"))},
+		// Text with the sidebar's own words under it is a half-drawn screen that says no mode.
+		"text already under the sidebar's words": {"dir", bySidebar(winScreen(24, winSidebarFooter, "dir"))},
+		"text already under no mode":             {"dir", winScreen(24, winWorkingFooter, "dir")},
+		"the sidebar holding the keys":           {"dir", bySidebar(winScreen(24, winFocusedFooter, ""))},
+		"work beside the sidebar":                {"dir", bySidebar(winScreen(24, winSidebarFooter+" · ◎ Working ctrl+c interrupt", ""))},
+		"a message that starts shell mode":       {"!dir", winScreen(24, winFooter, "")},
+		"one behind spaces, beside the sidebar":  {"  !dir", bySidebar(winScreen(24, winSidebarFooter, ""))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := newCopilotRig(t)
 				r.host.screen = tc.screen
-				r.host.onPaste = func(string) string { return winScreen(24, winSidebarFooter, strings.TrimSpace(tc.text)) }
+				r.host.onPaste = func(string) string { return winScreen(24, winFooter, strings.TrimSpace(tc.text)) }
 
 				code, body := r.post("/messages", tc.text)
 
@@ -1029,21 +1062,32 @@ func TestAMessageThatCouldRunAsAShellLineIsHeld(t *testing.T) {
 	}
 }
 
-func TestABoxThatTurnsIntoShellModeAsTheTextGoesInGetsNoEnter(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := newCopilotRig(t)
-		r.host.screen = winScreen(24, winFooter, "")
-		r.host.onPaste = func(string) string { return winScreen(24, winShellFooter, "dir") }
+func TestABoxThatStopsBeingAMessageBoxAsTheTextGoesInGetsNoEnter(t *testing.T) {
+	beside := func(footer, row string) string { return bySidebar(winScreen(24, footer, row)) }
+	for name, tc := range map[string]struct{ before, pasted string }{
+		"into shell mode":                     {winScreen(24, winFooter, ""), winScreen(24, winShellFooter, "dir")},
+		"into shell mode by the sidebar":      {beside(winSidebarFooter, ""), beside(winShellWorking, "dir")},
+		"the keys going to the sidebar":       {beside(winSidebarFooter, ""), beside(winFocusedFooter, "dir")},
+		"no mode named beside the sidebar":    {beside(winSidebarFooter, ""), beside(winSidebarFooter, "dir")},
+		"work that names no mode by the side": {beside(winSidebarFooter, ""), beside(winWorkingFooter, "dir")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.screen = tc.before
+				r.host.onPaste = func(string) string { return tc.pasted }
 
-		code, body := r.post("/messages", "dir")
+				code, body := r.post("/messages", "dir")
 
-		if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
-			t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
-		}
-		if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
-			t.Errorf("the pane was sent %v, want the paste and no Enter", got)
-		}
-	})
+				if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+					t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+				}
+				if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+					t.Errorf("the pane was sent %v, want the paste and no Enter", got)
+				}
+			})
+		})
+	}
 }
 
 func TestAHeldReturnPromptSaysWhyOnceAndIsTriedAgain(t *testing.T) {

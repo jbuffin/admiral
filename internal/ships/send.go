@@ -155,10 +155,7 @@ func squash(s string) string { return strings.Join(strings.Fields(s), "") }
 // pending message leaves too, or a new prompt of its text in the transcript. A slash command writes no prompt.
 func (s *Service) confirmCopilot(ctx context.Context, pane sessionhost.PaneID, text string, written func(string) bool) error {
 	screen := paneIO{capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, pane) }}
-	empty, err := screen.waitFor(ctx, func(at string) bool {
-		held, ok := keymap.CopilotBox(at)
-		return ok && held == ""
-	}, stepWait)
+	empty, err := screen.waitFor(ctx, keymap.CopilotBoxEmptied, stepWait)
 	if err == nil && empty || written != nil && written(text) {
 		return nil
 	}

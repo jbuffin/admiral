@@ -116,7 +116,7 @@ func TestCopilotBoxIsReadInBothDrawings(t *testing.T) {
 			"two footer rows":   {change: func(d *drawn) { d.footer = []string{namedFooter, " ? help"} }},
 			"sidebar at 80":     {change: func(d *drawn) { d.sidebar, d.footer = 28, []string{sidebarFooter} }, sidebar: true},
 			"sidebar at 120":    {change: func(d *drawn) { d.sidebar, d.width, d.footer = 28, 120, []string{sidebarFooter} }, sidebar: true},
-			"text by a sidebar": {change: func(d *drawn) { d.sidebar, d.content, d.footer = 28, []string{"one", "two"}, []string{sidebarFooter} }, sidebar: true, want: "one\ntwo"},
+			"text by a sidebar": {change: func(d *drawn) { d.sidebar, d.content, d.footer = 28, []string{"one", "two"}, []string{namedFooter} }, want: "one\ntwo"},
 			"scrolled at 24":    {change: scrolled(24, 10), want: strings.Repeat("w\n", 9) + "w", full: true},
 			"scrolled at 30":    {change: scrolled(30, 13), want: strings.Repeat("w\n", 12) + "w", full: true},
 			"scrolled at 40":    {change: scrolled(40, 18), want: strings.Repeat("w\n", 17) + "w", full: true},
@@ -143,6 +143,13 @@ func TestCopilotBoxIsReadInBothDrawings(t *testing.T) {
 			"model picker": func(d *drawn) {
 				d.content = []string{"Search models…"}
 				d.footer = []string{" ↑/↓ to navigate · enter to select", " ctrl+x → m manage", " esc to cancel"}
+			},
+			"text under a sidebar's words": func(d *drawn) {
+				d.sidebar, d.content, d.footer = 28, []string{"one"}, []string{sidebarFooter}
+			},
+			"focused sidebar": func(d *drawn) { d.sidebar, d.footer = 28, []string{" → focus timeline"} },
+			"work by a sidebar": func(d *drawn) {
+				d.sidebar, d.footer = 28, []string{sidebarFooter, " ◎ Working ctrl+c interrupt"}
 			},
 			"no footer": func(d *drawn) { d.footer = nil },
 		} {
@@ -184,6 +191,10 @@ func TestCopilotModeIsHiddenOnlyWhereNothingSaysIt(t *testing.T) {
 		"a block box while Copilot works": {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: working}, true},
 		"a ruled box while Copilot works": {drawn{width: 80, height: 24, content: []string{"dir"}, footer: working}, false},
 		"a block box that says its mode":  {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: []string{namedFooter}}, false},
+		"a block box in Plan mode":        {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: []string{" Plan · Manual Approval"}}, false},
+		"a block box in Autopilot mode":   {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: []string{" Autopilot · Manual Approval"}}, false},
+		"a sidebar over an empty box":     {drawn{width: 80, height: 24, sidebar: 28, content: []string{""}, footer: []string{sidebarFooter}}, true},
+		"a sidebar over a named mode":     {drawn{width: 80, height: 24, sidebar: 28, content: []string{"dir"}, footer: []string{namedFooter}}, false},
 	} {
 		if got := keymap.CopilotModeHidden(c.box.screen()); got != c.hidden {
 			t.Errorf("%s: hidden %v, want %v", name, got, c.hidden)

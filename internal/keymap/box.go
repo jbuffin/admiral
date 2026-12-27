@@ -16,14 +16,20 @@ var (
 // CopilotBox is what Copilot's message box holds on a pane's screen; ok is false for any screen without the box.
 // Its dialogs, pickers and question form draw no such box. Shell mode draws the same one, and is no message box.
 func CopilotBox(screen string) (text string, ok bool) {
-	box, ok := readCopilotBox(screen)
+	box, ok := readCopilotBox(screen, false)
 	return strings.Join(box.rows, "\n"), ok
 }
 
+// CopilotBoxEmptied is whether the box holds nothing after an Enter, when who has the keys no longer matters.
+func CopilotBoxEmptied(screen string) bool {
+	box, ok := readCopilotBox(screen, true)
+	return ok && strings.Join(box.rows, "\n") == ""
+}
+
 // CopilotModeHidden is whether the screen has a box it doesn't name the mode of: one beside the sidebar, or one drawn
-// without ❯ over a footer that says no mode, as while Copilot works.
+// without ❯, over a footer that says no mode.
 func CopilotModeHidden(screen string) bool {
-	box, ok := readCopilotBox(screen)
+	box, ok := readCopilotBox(screen, false)
 	return ok && box.modeHidden
 }
 
@@ -33,7 +39,7 @@ const measuredRows = 20
 // CopilotBoxFull is whether the box fills all its rows, so it may show only the end of what it holds. Copilot's box
 // scrolls at half the pane's rows less two, and both session hosts capture every row, the footer on the last.
 func CopilotBoxFull(screen string) bool {
-	box, ok := readCopilotBox(screen)
+	box, ok := readCopilotBox(screen, false)
 	rows := strings.Count(strings.TrimSuffix(screen, "\n"), "\n") + 1
 	return ok && rows >= measuredRows && len(box.rows) == rows/2-2
 }
@@ -45,7 +51,7 @@ type copilotBox struct {
 
 // readCopilotBox finds either drawing of the box, ─ rules around a ❯ or a ┃ side between ╻▄ and ╹▀, with one or two
 // footer rows under it.
-func readCopilotBox(screen string) (copilotBox, bool) {
+func readCopilotBox(screen string, entered bool) (copilotBox, bool) {
 	var lines [][]rune
 	for _, line := range strings.Split(screen, "\n") {
 		lines = append(lines, []rune(strings.TrimRight(line, " \r")))
@@ -65,11 +71,20 @@ func readCopilotBox(screen string) (copilotBox, bool) {
 		if !ok || slices.Equal(rows, []string{"Execute shell command"}) {
 			continue
 		}
-		if words, ok := messageFooter(lines[bottom+1:], col); ok {
-			// Without the sidebar ❯ marks the mode in the ruled drawing; the block one only names it in the footer.
-			hidden := col > 0 || block && !slices.Contains(words, "Interactive")
-			return copilotBox{rows: rows, modeHidden: hidden}, true
+		words, footer := readFooter(lines[bottom+1:], col)
+		// Footer words differ by approval mode, so only shell mode is refused by name.
+		if slices.Contains(words, "Shell") {
+			continue
 		}
+		named := slices.ContainsFunc(words, func(w string) bool { return slices.Contains(messageModes, w) })
+		// Beside the sidebar a footer that names no mode takes an empty box alone: before Enter, one with the focus
+		// and no work, which could be hiding shell mode.
+		empty := strings.Join(rows, "\n") == ""
+		if col > 0 && !named && !(empty && (entered || strings.Contains(footer, "use sidebar") && !working(footer))) {
+			continue
+		}
+		// Without the sidebar ❯ marks the mode in the ruled drawing; the block one only names it in the footer.
+		return copilotBox{rows: rows, modeHidden: (col > 0 || block) && !named}, true
 	}
 	return copilotBox{}, false
 }
@@ -136,19 +151,25 @@ func ruledRows(above [][]rune, col int) (rows []string, ok bool) {
 	return rows, true
 }
 
-// messageFooter is the first word of each part of the rows under the box, and whether they leave it a message box.
-// Footer words differ by approval mode, so only shell mode is refused, and beside the sidebar only the focus being on
-// the box.
-func messageFooter(footer [][]rune, col int) (words []string, ok bool) {
+// The footer's names for the modes where Enter sends a message.
+var messageModes = []string{"Interactive", "Plan", "Autopilot"}
+
+// readFooter is the rows under the box right of the sidebar, and the first word of each of their parts.
+func readFooter(lines [][]rune, col int) (words []string, footer string) {
 	var under []string
-	for _, line := range footer {
+	for _, line := range lines {
 		under = append(under, string(line[min(col, len(line)):]))
 	}
-	text := strings.Join(under, "·")
-	for _, part := range strings.Split(text, "·") {
+	footer = strings.Join(under, "·")
+	for _, part := range strings.Split(footer, "·") {
 		if fields := strings.Fields(part); len(fields) > 0 {
 			words = append(words, fields[0])
 		}
 	}
-	return words, !slices.Contains(words, "Shell") && (col == 0 || strings.Contains(text, "use sidebar"))
+	return words, footer
+}
+
+// working is whether the footer shows a turn under way, by its status mark or its interrupt key.
+func working(footer string) bool {
+	return strings.ContainsAny(footer, "○◎●") || strings.Contains(footer, "interrupt")
 }
