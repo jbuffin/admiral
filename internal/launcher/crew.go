@@ -72,6 +72,10 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	shipOpt := func(name string) (string, error) {
 		v, err := ops.ReadSessionOption(ctx, req.Session, name)
 		if err != nil {
+			// Nothing was asked of an outdated host, so the ship may well be there.
+			if lerr := OutdatedRefusal(err); lerr != nil {
+				return "", lerr
+			}
 			return "", fmt.Errorf("no ship session %s: %w", req.Session, err)
 		}
 		return v, nil

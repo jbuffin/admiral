@@ -57,21 +57,36 @@ type AwaitHostFunc func(ctx context.Context) (status int, msg string)
 type refusedError struct {
 	status int
 	msg    string
+	cause  string
 }
 
 func (e *refusedError) Error() string { return e.msg }
 
-var errStaleEvents = &refusedError{http.StatusConflict, "the item's events are not the ones the request names"}
+var errStaleEvents = &refusedError{status: http.StatusConflict, msg: "the item's events are not the ones the request names"}
+
+// hostRefusal comes before a launch of any proposal, so nothing waits or is written for one that cannot run.
+func (s *Service) hostRefusal(ctx context.Context) error {
+	if s.HostRefusal == nil {
+		return nil
+	}
+	if lerr := s.HostRefusal(ctx); lerr != nil {
+		return &refusedError{status: lerr.Status, msg: lerr.Msg, cause: lerr.Cause}
+	}
+	return nil
+}
 
 // LaunchProposalItem starts the round a proposal asks for and answers the item. The hook runs under the answer lock,
 // so a second press finds the item answered; a refused launch leaves the item to launch later. shown, when set, must be the item's event IDs.
 func (s *Service) LaunchProposalItem(ctx context.Context, id string, shown []string) (any, error) {
 	if s.LaunchProposal == nil {
-		return nil, &refusedError{http.StatusNotImplemented, "launching a proposal is not wired"}
+		return nil, &refusedError{status: http.StatusNotImplemented, msg: "launching a proposal is not wired"}
+	}
+	if err := s.hostRefusal(ctx); err != nil {
+		return nil, err
 	}
 	if s.AwaitHost != nil {
 		if status, msg := s.AwaitHost(ctx); status != 0 {
-			return nil, &refusedError{status, msg}
+			return nil, &refusedError{status: status, msg: msg}
 		}
 	}
 	var ship any
@@ -91,7 +106,7 @@ func (s *Service) LaunchProposalItem(ctx context.Context, id string, shown []str
 		}
 		got, status, msg := s.LaunchProposal(ctx, p)
 		if status != 0 {
-			return nil, nil, &refusedError{status, msg}
+			return nil, nil, &refusedError{status: status, msg: msg}
 		}
 		ship = got
 		file := map[string]any{"version": 1, "id": id, "kind": KindWakeProposal, "answered": time.Now().UTC().Format(time.RFC3339), "launched": true, "ship": p.Ship}
@@ -168,7 +183,11 @@ func Refusal(id string, err error) (status int, body map[string]any, ok bool) {
 	case errors.As(err, &partial):
 		return partial.status, map[string]any{"error": partial.msg, "parent": partial.parent, "answered": id}, true
 	case errors.As(err, &refused):
-		return refused.status, map[string]any{"error": refused.msg}, true
+		body = map[string]any{"error": refused.msg}
+		if refused.cause != "" {
+			body["cause"] = refused.cause
+		}
+		return refused.status, body, true
 	}
 	return 0, nil, false
 }

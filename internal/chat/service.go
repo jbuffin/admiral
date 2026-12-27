@@ -865,6 +865,10 @@ func (s *fleetChat) start() *launcher.Error {
 	if s.Launcher == nil || !s.hasHost() {
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: "the chat needs tmux"}
 	}
+	// Ahead of the look for the chat, which an outdated host cannot answer.
+	if lerr := s.Launcher.Outdated(context.Background()); lerr != nil {
+		return lerr
+	}
 	if there, cerr := s.exists(); there || cerr != nil {
 		return cerr
 	}
@@ -892,7 +896,7 @@ func (s *fleetChat) serveStart(w http.ResponseWriter, r *http.Request) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	if err := s.start(); err != nil {
-		writeError(w, err.Status, err.Msg)
+		writeJSON(w, err.Status, err.Body())
 		return
 	}
 	s.sync()

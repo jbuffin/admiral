@@ -1191,6 +1191,12 @@ export interface Source {
   /** The view id Orders opens on when its URL names no tab; absent when the source sets none. */
   default_tab?: string;
 }
+export interface SessionHost {
+  state: 'ok' | 'outdated' | 'down';
+  version?: string;
+  /** How many ships a restart of the host would end. */
+  ships: number;
+}
 export interface Resource {
   name: string;
   capacity: number;

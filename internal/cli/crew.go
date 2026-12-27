@@ -132,6 +132,9 @@ func crewTargetWarning(ship string, warn io.Writer) (*crewShip, error) {
 	session := env
 	// The ship's own server holds its crew: the home's station socket, or a Fleet tmux server.
 	sessions, rerr := host.ReadSessions(context.Background())
+	if lerr := launcher.OutdatedRefusal(rerr); lerr != nil {
+		return nil, lerr
+	}
 	if len(sessions) > 0 {
 		warnUnread(warn, rerr)
 	}

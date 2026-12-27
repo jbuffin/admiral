@@ -59,6 +59,8 @@ type pipeHost struct {
 	start func(context.Context) (net.Conn, error)
 	// absent is set while the dial says no host runs: the sessions are known to be none.
 	absent bool
+	// outdated is what the last dial found, when that was a host too old to use.
+	outdated *OutdatedError
 	// changed is closed and replaced when what is known changes.
 	changed chan struct{}
 	// wake ends Run's wait before the next dial.
@@ -164,6 +166,10 @@ func (h *pipeHost) connection(ctx, limited context.Context) (*pipeClient, error)
 	} else {
 		c, err = newPipeClient(greeting, conn, h.version)
 	}
+	// A caller that gave up learned nothing of the host.
+	if ctx.Err() == nil {
+		h.found(err)
+	}
 	if err != nil {
 		if greeting.Err() != nil && ctx.Err() == nil {
 			err = unavailable(pipeNoAnswer{})
@@ -178,6 +184,55 @@ func (h *pipeHost) connection(ctx, limited context.Context) (*pipeClient, error)
 	}
 	h.conn = c
 	return c, nil
+}
+
+// found records whether a dial met a host too old to use.
+func (h *pipeHost) found(err error) {
+	var old *OutdatedError
+	errors.As(err, &old)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if (old == nil) != (h.outdated == nil) || old != nil && *old != *h.outdated {
+		h.outdated = old
+		h.tell()
+	}
+}
+
+// Outdated dials if nothing is connected, so a host replaced or not yet read is judged as it is now.
+func (h *pipeHost) Outdated(ctx context.Context) error {
+	if h.AwaitRetired(ctx) != nil {
+		return nil
+	}
+	_, err := h.connection(ctx, ctx)
+	var old *OutdatedError
+	if errors.As(err, &old) {
+		return old
+	}
+	if err == nil {
+		h.redialNow()
+	}
+	return nil
+}
+
+func (h *pipeHost) redialNow() {
+	select {
+	case h.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Status is down for a host that is not there or cannot be read.
+func (h *pipeHost) Status() (HostStatus, <-chan struct{}) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	status := HostStatus{State: HostDown}
+	switch {
+	case h.outdated != nil:
+		status = HostStatus{State: HostOutdated, Version: h.outdated.Version}
+	case h.watched != nil:
+		status = HostStatus{State: HostOK, Version: h.watched.hostVersion}
+	}
+	return status, h.changed
 }
 
 func errPipeHostEnded() error { return unavailable(errors.New("the pipe host has stopped")) }
@@ -508,10 +563,14 @@ func (h *pipeHost) AwaitRead(ctx context.Context, _ string) error {
 func (h *pipeHost) await(ctx context.Context, is func() bool) error {
 	for {
 		h.mu.Lock()
-		done, changed := is(), h.changed
+		done, old, changed := is(), h.outdated, h.changed
 		h.mu.Unlock()
 		if done {
 			return nil
+		}
+		// An outdated host is never read, so waiting for it would only run out the caller's time.
+		if old != nil {
+			return old
 		}
 		select {
 		case <-changed:
@@ -538,10 +597,11 @@ func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error {
 			return unavailable(err)
 		}
 		_ = conn.Close()
-		select {
-		case h.wake <- struct{}{}:
-		default:
+		var old *OutdatedError
+		if _, err := h.connection(ctx, ctx); errors.As(err, &old) {
+			return old
 		}
+		h.redialNow()
 		return h.await(ctx, func() bool { return h.watched != nil })
 	})
 	if err != nil {

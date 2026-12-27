@@ -168,11 +168,12 @@ func TestACommodoreSpecBelowA5IsProposedWithCommodoreBelowA5(t *testing.T) {
 }
 
 func TestARefusalThatAWaitCanClearBecomesAProposalWithItsCauseAndNothingRetries(t *testing.T) {
-	for _, c := range []struct{ name, wait, reason string }{
-		{"the cap", waitCapText, "global_cap"},
-		{"the quota hold", quotaWhy, "quota_hold"},
-		{"a reserved resource", waitResourceText, "resources"},
-		{"an unknown host", waitHostText, "host_unknown"},
+	for _, c := range []struct{ name, wait, cause, reason string }{
+		{"the cap", waitCapText, launcher.CauseCap, "global_cap"},
+		{"the quota hold", quotaWhy, launcher.CauseQuota, "quota_hold"},
+		{"a reserved resource", waitResourceText, launcher.CauseResources, "resources"},
+		{"an unknown host", waitHostText, launcher.CauseHost, "host_unknown"},
+		{"an outdated host", launcher.WaitHostOutdated, launcher.CauseHostOutdated, "host_unknown"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			h, r, acts := eventRun(t, standing.Ceiling{Level: standing.A3, Restricted: standing.DraftFix}, nil)
@@ -182,7 +183,7 @@ func TestARefusalThatAWaitCanClearBecomesAProposalWithItsCauseAndNothingRetries(
 			}
 			h.ships.set(func() {
 				h.ships.launch = func(int, launcher.Request) (routines.ShipRef, *launcher.Error) {
-					return routines.ShipRef{}, &launcher.Error{Status: http.StatusConflict, Msg: c.wait, Wait: c.wait, Cause: c.reason}
+					return routines.ShipRef{}, &launcher.Error{Status: http.StatusConflict, Msg: c.wait, Wait: c.wait, Cause: c.cause}
 				}
 			})
 			h.sched.HandleEvent(evFrom("Eng"))

@@ -54,3 +54,17 @@ func TestSetupStartsAHostAndRunsAgainOnceItHasFinished(t *testing.T) {
 		t.Errorf("start again = %s, %d hosts started", got, pipe.Starts())
 	}
 }
+
+func TestSetupOnAnOutdatedHostSaysSo(t *testing.T) {
+	pipe := hosttest.New(t)
+	pipe.Outdate("0.9.0")
+	mux := http.NewServeMux()
+	(&Service{Host: pipe.Server(t), Socket: pipeproto.Socket, Setup: &SetupCommand{Exe: "admiral", Home: t.TempDir()}}).Routes(mux)
+
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/setup", nil))
+
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"cause":"host_outdated"`) || pipe.Starts() != 0 {
+		t.Errorf("POST /api/setup = %d %s, %d hosts started", rec.Code, rec.Body, pipe.Starts())
+	}
+}

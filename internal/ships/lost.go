@@ -346,11 +346,6 @@ func (s *Service) lose(seen moor.LaunchRecord) bool {
 		s.recordsMu.Unlock()
 		return s.forgetLost(r)
 	}
-	// A session host that exited reads as empty, which alone does not say its ships are lost.
-	if s.Launcher.Pipe {
-		s.recordsMu.Unlock()
-		return false
-	}
 	// Whole seconds, as the log writes them, so a restart can tell the line is there.
 	r.LostAt = time.Now().UTC().Truncate(time.Second)
 	r.Resuming, r.ResumeStopped, r.FailedExit = time.Time{}, false, nil

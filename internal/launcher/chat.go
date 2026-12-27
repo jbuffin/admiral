@@ -245,6 +245,9 @@ func (l *Launcher) StartChat(key string) error {
 	if !l.HasHost() {
 		return l.NoHost("the chat cannot run")
 	}
+	if lerr := l.Outdated(context.Background()); lerr != nil {
+		return lerr
+	}
 	cfg := l.Config()
 	fleet, dock, rerr := ChatDock(cfg, key)
 	if rerr != nil {

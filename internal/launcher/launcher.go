@@ -280,7 +280,7 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
-	case CauseClosedURLs, CauseNoConversation:
+	case CauseClosedURLs, CauseNoConversation, CauseHostOutdated:
 		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
@@ -295,12 +295,14 @@ func (e *Error) Body() map[string]string {
 
 // Why a launch was refused, for a caller that handles each differently.
 const (
-	CauseCap         = "global_cap"
-	CauseQuota       = "quota_hold"
-	CauseResources   = "resources"
-	CauseHost        = "host_unknown"
-	CauseRoutineHeld = "routine_busy"
-	CauseIssueHeld   = "issue_held"
+	CauseCap       = "global_cap"
+	CauseQuota     = "quota_hold"
+	CauseResources = "resources"
+	CauseHost      = "host_unknown"
+	// CauseHostOutdated is a session host too old to use, which only restarting it clears.
+	CauseHostOutdated = "host_outdated"
+	CauseRoutineHeld  = "routine_busy"
+	CauseIssueHeld    = "issue_held"
 	// CauseAlreadyLaunched: the commitment, chat message or order already has a ship, so a held copy of it has nothing left to start.
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
@@ -637,6 +639,9 @@ func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *E
 func (l *Launcher) Launch(req Request) (*Launched, error) {
 	if !l.HasHost() {
 		return nil, l.NoHost("ships cannot be launched")
+	}
+	if lerr := l.Outdated(context.Background()); lerr != nil {
+		return nil, lerr
 	}
 	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
@@ -1003,6 +1008,9 @@ func (l *Launcher) startOn(fleet string) (string, *Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
+		if lerr := OutdatedRefusal(err); lerr != nil {
+			return "", lerr
+		}
 		what := "the fleet's tmux server"
 		if l.Pipe {
 			what = "the session host"
@@ -1039,6 +1047,9 @@ func (l *Launcher) viewReady(fleet string) *Error {
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
+		if lerr := OutdatedRefusal(err); lerr != nil {
+			return lerr
+		}
 		what := "its tmux servers"
 		if l.Pipe {
 			what = "the session host"
@@ -1740,4 +1751,27 @@ func ContextFile(home, session string) (path string, ok bool) {
 		return "", false
 	}
 	return strings.TrimSuffix(report, ".json") + ".context.md", true
+}
+
+// WaitHostOutdated is what held work says it waits for. It names no version or count, so holding it again is no news.
+const WaitHostOutdated = "Waiting for the session host to be restarted"
+
+const hostOutdatedMsg = "the session host is from an older version of Admiral and cannot be used: restart the session host, which ends the ships running on it"
+
+// OutdatedRefusal is the refusal for an err that found a session host too old to use, else nil.
+func OutdatedRefusal(err error) *Error {
+	var old *sessionhost.OutdatedError
+	if !errors.As(err, &old) {
+		return nil
+	}
+	return &Error{Status: http.StatusConflict, Msg: hostOutdatedMsg, Wait: WaitHostOutdated, Cause: CauseHostOutdated}
+}
+
+// Outdated refuses what needs a session host when the one there is too old to use. It asks the host if none is
+// connected, so it holds before the first read.
+func (l *Launcher) Outdated(ctx context.Context) *Error {
+	if !l.Pipe {
+		return nil
+	}
+	return OutdatedRefusal(sessionhost.Outdated(ctx, l.Fleets))
 }

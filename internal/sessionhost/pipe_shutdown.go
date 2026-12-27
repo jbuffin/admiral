@@ -23,7 +23,7 @@ func ShutdownHost(ctx context.Context, conn net.Conn, version string, onlyIfEmpt
 }
 
 func shutdown(conn net.Conn, version string, onlyIfEmpty bool) error {
-	if _, err := handshake(conn, version); err != nil {
+	if _, _, err := handshake(conn, version); err != nil {
 		return err
 	}
 	request := map[string]any{"id": 1, "op": pipeproto.OpShutdown}

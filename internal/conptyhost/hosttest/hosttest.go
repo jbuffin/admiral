@@ -4,12 +4,14 @@ package hosttest
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net"
 	"sync"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/conptyhost"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 // Host stands in for the pipe a session host listens on.
@@ -20,6 +22,8 @@ type Host struct {
 	wg     sync.WaitGroup
 	dieOn  string
 	fail   error
+	// old is the version of a host too old to use that serves the pipe, "" for none.
+	old string
 }
 
 // New is a pipe with no host on it; the test's end stops whatever was started.
@@ -41,6 +45,9 @@ func (h *Host) Dial(context.Context) (net.Conn, error) {
 	if h.fail != nil {
 		return nil, h.fail
 	}
+	if h.old != "" {
+		return h.dialOld(h.old), nil
+	}
 	if h.host == nil {
 		return nil, sessionhost.ErrNoHost
 	}
@@ -52,6 +59,40 @@ func (h *Host) Dial(context.Context) (net.Conn, error) {
 		host.ServeConn(context.Background(), dyingConn{server, h})
 	}()
 	return client, nil
+}
+
+// dialOld answers the hello as a host of protocol 0 would; the caller holds mu.
+func (h *Host) dialOld(version string) net.Conn {
+	client, server := net.Pipe()
+	h.wg.Add(1)
+	go func() {
+		defer h.wg.Done()
+		defer server.Close()
+		if _, err := pipeproto.ReadMessage(server); err != nil {
+			return
+		}
+		body, err := json.Marshal(map[string]any{"op": pipeproto.OpHello, "protocol": 0, "version": version})
+		if err == nil {
+			_ = pipeproto.WriteFrame(server, pipeproto.KindJSON, body)
+		}
+	}()
+	return client
+}
+
+// Outdate ends any host and puts one too old to use, of this version, on the pipe.
+func (h *Host) Outdate(version string) {
+	h.Exit()
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.old = version
+}
+
+// Update ends the outdated host and leaves a usable one serving the pipe.
+func (h *Host) Update() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.old = ""
+	h.host = conptyhost.NewPlain("test")
 }
 
 // FailDials makes every dial fail with err, or none with nil.
@@ -104,7 +145,7 @@ func (h *Host) dies(sent []byte) bool {
 // Start runs a host if none is running, and dials it.
 func (h *Host) Start(ctx context.Context) (net.Conn, error) {
 	h.mu.Lock()
-	if h.host == nil {
+	if h.host == nil && h.old == "" {
 		h.host = conptyhost.NewPlain("test")
 		h.starts++
 	}
