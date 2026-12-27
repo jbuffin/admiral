@@ -14,6 +14,12 @@ export function handFailure(ship: Ship): string {
   return ship.hand_failed ?? '';
 }
 
+/** Why a prompt Admiral typed by itself may not have reached a live ship. */
+export function unsentNote(ship: Ship): string {
+  if (ship.status === 'anchored' || ship.status === 'sailing_off') return '';
+  return ship.unsent ?? '';
+}
+
 /** The body the route takes: the GitHub issue, or the engineer's own words. */
 export function handBody(kind: 'issue' | 'other', text: string) {
   return kind === 'issue' ? { kind } : { kind, text: text.trim() };

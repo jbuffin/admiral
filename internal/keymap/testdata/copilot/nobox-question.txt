@@ -1,0 +1,40 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+      Jan     Feb       Mar     Apr     May       Jun                                                                  ┃
+      □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                              ┃
+   M  □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+      □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+   W  □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+      □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+   F  □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+      □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □ □                                                                ┃
+      Less □ ▤ ▦ ▩ ■  More                                                                                             ┃
+                                                                                                                       ┃
+                                                                                                                       ┃
+   Active account (credentials & quota) octocat (GitHub)                                                               ┃
+                                                                                                                       ┃
+   Current session · all accounts used                                                                                 ┃
+   Changes    +0 -0                                                                                                    ┃
+   AI Credits 00.00 (0m 0s)                                                                                            ┃
+   Tokens     ↑ 000.0k (000.0k cached, 00.0k written) • ↓ 0.0k (000 reasoning)                                         ┃
+     GitHub Copilot • Example Model 0 ↑ 000.0k (000.0k cached, 00.0k written) • ↓ 0.0k (000 reasoning) • 00.00 AIC     ┃
+                                                                                                                       ┃
+   Active account/provider usage                                                                                       ┃
+   Plan       ■■■■■■■■■■■■■■■■■■■■ 00% used • resets in 0 days                                                         ┃
+              00,000 / 00,000 AIC                                                                                      ┃
+                                                                                                                       ┃
+ ❯ Use the ask_user tool to ask me: red or blue? Offer those two choices.                                        02:21 ┃
+                                                                                                                       ┃
+ ○ Asking user Red or blue?                                                                                        18s ┃
+                                                                                                                       ┃
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Copilot needs information.                                                                                             
+ Red or blue?                                                                                                           
+
+ Color:
+ ❯ red
+   blue
+   Other (type your answer)
+
+ ↑/↓ select · enter accept · ctrl+d decline · esc cancel                                                                
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────

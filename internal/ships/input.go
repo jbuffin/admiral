@@ -76,6 +76,41 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 	return target{}, false
 }
 
+// sendMessage sends the engineer's message to a ship or boat and marks the stop it answers; seen then clears needs you.
+func (s *Service) sendMessage(ctx context.Context, t target, session, text, via string) (seen func() error, err error) {
+	if t.harness != "copilot" {
+		done := s.answeringStop(ctx, t, "", via)
+		err := s.Host.PasteMessage(ctx, t.pane, text)
+		done(err == nil)
+		return t.clearSeen, err
+	}
+	mu := s.paneLock(t.pane)
+	mu.Lock()
+	defer mu.Unlock()
+	var written func(string) bool
+	if s.CopilotDelivery != nil {
+		written = s.CopilotDelivery(session, t.crew)
+	}
+	done := s.answeringStop(ctx, t, "", via)
+	before, readErr := s.stopAt(ctx, t.pane)
+	_, err = s.sendCopilot(ctx, t.pane, session, t.crew, text, true)
+	if err == nil {
+		err = s.confirmCopilot(ctx, t.pane, text, written)
+	}
+	done(err == nil)
+	// Delivery is waited for, so a prompt may have opened by now: only the stop read before the input is cleared.
+	return func() error {
+		// From working there is nothing to clear, and clearing would count an overtaken prompt as seen.
+		if readErr != nil || before.state == "working" {
+			return nil
+		}
+		if now, err := s.stopAt(ctx, t.pane); err != nil || now != before {
+			return nil
+		}
+		return t.clearSeen()
+	}, err
+}
+
 func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Text string `json:"text"`
@@ -109,13 +144,16 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent message.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.Host.PasteMessage(ctx, t.pane, text); err != nil {
-		undo()
-		writeError(w, http.StatusBadGateway, "could not send the message: "+err.Error())
+	seen, err := s.sendMessage(ctx, t, session, text, viaOf(r))
+	if err != nil {
+		why := "could not send the message: " + err.Error()
+		if errors.Is(err, keymap.ErrHeld) || errors.Is(err, keymap.ErrUnconfirmed) {
+			why = err.Error()
+		}
+		writeError(w, http.StatusBadGateway, why)
 		return
 	}
-	if err := t.clearSeen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
+	if err := seen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -241,7 +279,7 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent command.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	state, open, err := s.copilotPrompt(ctx, t.pane, session)
+	state, open, err := s.copilotPrompt(ctx, t.pane, session, "")
 	launched := ""
 	if err == nil {
 		launched, err = s.readPaneOption(ctx, t.pane, "launched")
@@ -272,7 +310,7 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 		typed, err = pane.waitFor(ctx, sandboxOffTyped, stepWait)
 	}
 	if err == nil && typed {
-		_, open, err = s.copilotPrompt(ctx, t.pane, session)
+		_, open, err = s.copilotPrompt(ctx, t.pane, session, "")
 	}
 	switch {
 	case err != nil:
@@ -305,8 +343,8 @@ func sandboxOffTyped(screen string) bool {
 	return last == sandboxOffCommand
 }
 
-// copilotPrompt reads the pane's state and whether Enter there could answer a prompt.
-func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, session string) (state string, open bool, err error) {
+// copilotPrompt reads the pane's state and whether Enter there could answer a prompt; crew names a boat of the ship.
+func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, session, crew string) (state string, open bool, err error) {
 	// The poll cache can trail a hook, so the pane's own options are read.
 	state, err = s.readPaneOption(ctx, pane, "state")
 	if err != nil {
@@ -318,8 +356,8 @@ func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, se
 	}
 	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
 	return state, state == "needs_you" && reason != "stop" ||
-		s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
-		s.Questions != nil && len(s.Questions(session, "")) > 0, nil
+		crew == "" && s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
+		s.Questions != nil && len(s.Questions(session, crew)) > 0, nil
 }
 
 // sandboxedSince is whether this launch, not an earlier one of the same conversation, ran a call in the sandbox.

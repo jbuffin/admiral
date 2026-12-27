@@ -202,6 +202,8 @@
 #                  Every byte read is appended to `stdin` while the later cues run, so a
 #                  `wait <name>` then `event SessionStart ...` can follow input. Without
 #                  it the recorder starts only after the cues end, as below.
+#   copilotbox     like `record`, and also draws Copilot's message box, holding what has been read since the last CR.
+#                  Needs perl; put it first, as `record` is, since later output would push the box up.
 #   mcp <name>     needs python3: waits for the file <name> in the recording directory
 #                  holding {"name": <tool>, "arguments": {...}}, makes that one tools/call through
 #                  the first server of the --mcp-config in its argv (Codex: the `-c mcp_servers.<name>.*`
@@ -262,6 +264,9 @@
 #                  Copilot only, needs jq, under FAKE_UI_SERVER=protocol: appends a bash call's start and its
 #                  permission.requested for <command> to events.jsonl with no completion, and hands the request to the
 #                  fake ui-server, which holds it until it is answered (ids `fake-perm-call` and `fake-perm-request`).
+#   completed <id> ...
+#                  Copilot only, needs jq: appends each call's tool.execution_complete line, ending the
+#                  pending question of `ask` (fake-ask-call) or `form`.
 #   copilothook <event> <json>
 #                  Copilot only, needs jq: runs the commands of the plugin's hooks.json (the
 #                  --plugin-dir in argv) for <event>, <json> on stdin, as Copilot's hook stdin reads
@@ -1240,6 +1245,17 @@ if [ -n "$FAKE_CUE" ] && [ -f "$FAKE_CUE" ]; then
 			recorder=$!
 			: >"$d/recording"
 			;;
+		copilotbox)
+			stty raw -echo <&3 2>/dev/null
+			cat -u <&3 | tee -a "$d/stdin" | perl -e '$| = 1; my $rule = "\xe2\x94\x80" x 40; my $t = "";
+				sub draw { print "\e[2J\e[H$rule\r\n\xe2\x9d\xaf $t\r\n$rule\r\n / commands" }
+				draw(); while (sysread(STDIN, my $b, 4096)) {
+					$b =~ s/\e\[[0-9;?]*[ -\/]*[\@-~]//g;
+					for (split /(\r)/, $b) { if ($_ eq "\r") { $t = "" } else { $t .= $_ } }
+					draw() }' &
+			recorder=$!
+			: >"$d/recording"
+			;;
 		wait)
 			while [ ! -e "$d/$arg" ]; do sleep 0.1; done
 			;;
@@ -1480,6 +1496,22 @@ EOF5
 			[ -n "$COPILOT_HOME" ] || { echo "prompted cue: COPILOT_HOME is unset" | tee "$d/events-error" >&2; exit 1; }
 			mkdir -p "$COPILOT_HOME/session-state/$sid"
 			jq -cn --arg t "$arg" '{type: "user.message", id: ("fake-echo-" + ($t | length | tostring)), parentId: null, timestamp: (now | todate), data: {content: $t}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			;;
+		completed)
+			# Copilot only: the tool.execution_complete lines of the calls named, which end their pending questions.
+			sid=""
+			prev=""
+			for a in "$@"; do
+				[ "$prev" = "--session-id" ] && sid=$a
+				prev=$a
+			done
+			case "$sid" in
+			"" | */*) echo "completed cue: no usable --session-id in argv" | tee "$d/events-error" >&2; exit 1 ;;
+			esac
+			[ -n "$COPILOT_HOME" ] || { echo "completed cue: COPILOT_HOME is unset" | tee "$d/events-error" >&2; exit 1; }
+			for call in $arg; do
+				jq -cn --arg c "$call" '{type: "tool.execution_complete", id: ("fake-done-" + $c), parentId: null, timestamp: (now | todate), data: {toolCallId: $c, success: true}}' >>"$COPILOT_HOME/session-state/$sid/events.jsonl"
+			done
 			;;
 		copilothook)
 			# Copilot only: run the hook commands of the plugin's hooks.json for <event> <json>, the payload on stdin,

@@ -205,3 +205,11 @@ test('leaving a local route marks the local stop seen though a remote ship share
   await act(() => view.unmount());
   await vi.waitFor(() => expect(server.sent).toContain('POST /api/v1/ships/s-1/seen'));
 });
+
+test('a ship says why a prompt Admiral typed may not have reached it', async () => {
+  stubStations();
+  await load();
+  const unsent = 'Return to port: Delivery unconfirmed. Check the Terminal tab before sending again.';
+  show('/app/ships/s-1', [ship(SELF, 's-1', 'Nearby', { unsent })]);
+  expect(within(main()).getByText(unsent)).toBeTruthy();
+});

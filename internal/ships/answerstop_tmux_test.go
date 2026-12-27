@@ -188,6 +188,21 @@ func TestAnswerStopRefusesAnAnswerTheStopCannotTakeAndSendsNothing(t *testing.T)
 	})
 }
 
+// copilotBoxCommand stands in for Copilot's message box: it draws what it has read since the last Enter in the box,
+// keeps what was sent above it, and logs every byte to the file it is given.
+func copilotBoxCommand(log string) string {
+	return `stty raw -echo; exec perl -e '$|=1; open(L,">>",$ARGV[0]); my $r="─"x40; my($t,$sent)=("","");
+		sub draw { print "\e[2J\e[H$sent$r\r\n❯ ", join("\r\n  ", $t =~ /.{1,70}/g), "\r\n$r\r\n / commands" }
+		print "\e[?1049h"; draw(); while (sysread(STDIN,$b,4096)) { syswrite(L,$b); $b =~ s/\e\[20[01]~//g;
+		for (split /(\r)/, $b) { if ($_ eq "\r") { $sent .= "$t\r\n"; $t="" } else { $t .= $_ } } draw() }' ` + log
+}
+
+// newCopilotBoxPane is newAnswerPane for a Copilot ship that is sent messages.
+func newCopilotBoxPane(t *testing.T) *answerPane {
+	t.Helper()
+	return newPaneRunning(t, "copilot", nil, copilotBoxCommand)
+}
+
 func TestAnAnswerThroughAnyShipsRouteMarksTheStopAnsweredByTheEngineer(t *testing.T) {
 	t.Parallel()
 	routes := map[string]struct{ reason, path, body string }{
@@ -198,7 +213,7 @@ func TestAnAnswerThroughAnyShipsRouteMarksTheStopAnsweredByTheEngineer(t *testin
 	}
 	for name, rt := range routes {
 		t.Run(name, func(t *testing.T) {
-			p := newAnswerPane(t, "copilot", nil)
+			p := newCopilotBoxPane(t)
 			p.needsYou(rt.reason)
 			id := p.stopID()
 			rec := httptest.NewRecorder()

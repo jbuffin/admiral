@@ -20,6 +20,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -329,14 +330,21 @@ func (s *Service) sendHandPrompt(sess sessionhost.Session, e *handEntry) {
 	dir, _ := s.handDir(name)
 	ref := filepath.Join(dir, handRefFile)
 	_ = os.Remove(ref)
-	_, typed, _ := s.TypeResume(name, handPrompt(e, ref))
+	opened := s.copilotStopBefore(name)
+	_, typed, err := s.TypeResume(name, handPrompt(e, ref))
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		s.failHand(sess, e, err.Error())
+		return
+	}
 	if !typed {
 		return // the next pass tries again while the turn is still over
 	}
 	e.sent.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setShipWorking(ctx, name)
+	if !opened(ctx) {
+		_ = s.setShipWorking(ctx, name)
+	}
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptHanding: "sent"})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()

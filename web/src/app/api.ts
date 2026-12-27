@@ -198,6 +198,7 @@ export interface Ship {
   commodore_reason?: string;
   // Why the last hand failed on a ship that stayed live, until the next hand starts.
   hand_failed?: string;
+  unsent?: string;
   // The skill the ship was launched with; null when none.
   skill?: string | null;
   // `commodore` on a Commodore ship.

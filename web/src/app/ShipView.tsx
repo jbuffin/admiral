@@ -24,7 +24,7 @@ import { useSeenOnLeave } from './seen';
 import { autoMergeInHead, NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
-import { handAction, handFailure } from './hand';
+import { handAction, handFailure, unsentNote } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
 import { lostGoneTitle, LostNotes } from './lostActions';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
@@ -324,6 +324,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         {!moored && handFailure(ship) ? (
           <p class="note warn hand-note">{`Not handed to Commodore: ${handFailure(ship)}`}</p>
         ) : null}
+        {!moored && unsentNote(ship) ? <p class="note warn hand-note">{unsentNote(ship)}</p> : null}
       </div>
       <UsageRow ship={ship} />
       <SandboxWarning ship={ship} />

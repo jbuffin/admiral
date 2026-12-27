@@ -153,7 +153,7 @@ func TestARefusedQuestionAnswerMarksNoStopAnswered(t *testing.T) {
 
 func TestNextUnderTheAdmiralBotTokenMarksTheStopAnsweredViaAdmiralBot(t *testing.T) {
 	t.Parallel()
-	p := newAnswerPane(t, "copilot", nil)
+	p := newCopilotBoxPane(t)
 	p.needsYou("stop")
 	id := p.stopID()
 	if code, msg := p.postAs("work", "/next", `{"text":"now the docs"}`); code != http.StatusOK {

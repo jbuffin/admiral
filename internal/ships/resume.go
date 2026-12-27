@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
@@ -13,7 +14,8 @@ const enterPause = 300 * time.Millisecond
 
 // TypeResume types only while the ship needs you because its turn ended (reason
 // `stop`), never into a crew boat. One line goes in literally, so a slash command
-// runs; more lines go as one bracketed paste.
+// runs; more lines go as one bracketed paste. A Copilot ship's text waits, held,
+// while another input to the pane is under way or its message box can't be seen.
 func (s *Service) TypeResume(session, text string) (afloat, typed bool, err error) {
 	sess, ok, err := s.findOne(session)
 	if err != nil {
@@ -33,12 +35,24 @@ func (s *Service) TypeResume(session, text string) (afloat, typed bool, err erro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	typed, err = s.typeAtPrompt(ctx, sessionhost.PaneID(sess.PaneID), sh.Harness, text)
+	if sh.Harness == "copilot" {
+		mu := s.paneLock(sessionhost.PaneID(sess.PaneID))
+		// Not waited for: callers hold locks of their own, and try again.
+		if !mu.TryLock() {
+			return true, false, keymap.ErrHeld
+		}
+		defer mu.Unlock()
+	}
+	typed, err = s.typeAtPrompt(ctx, sessionhost.PaneID(sess.PaneID), session, sh.Harness, text)
 	return true, typed, err
 }
 
 // typeAtPrompt types text into the pane's prompt and submits it. typed is true once the text is in the prompt, even when Enter failed: typing it again would double it.
-func (s *Service) typeAtPrompt(ctx context.Context, pane sessionhost.PaneID, harness, text string) (typed bool, err error) {
+// A Copilot caller holds the pane's lock.
+func (s *Service) typeAtPrompt(ctx context.Context, pane sessionhost.PaneID, session, harness, text string) (typed bool, err error) {
+	if harness == "copilot" {
+		return s.sendCopilot(ctx, pane, session, "", text, strings.Contains(text, "\n"))
+	}
 	if !strings.Contains(text, "\n") {
 		err = s.Host.SendText(ctx, pane, text)
 	} else {
