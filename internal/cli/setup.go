@@ -164,7 +164,9 @@ func identityInUse(cfg *config.Config) map[string]string {
 	used := map[string]string{}
 	for _, f := range cfg.Fleets {
 		for _, h := range f.Harnesses {
-			used[h.Name+"\x00"+config.IdentityDir(h.Name, h.Env)] = f.Key
+			for _, dir := range config.IdentityDirs(h.Name, h.Env) {
+				used[h.Name+"\x00"+dir] = f.Key
+			}
 		}
 	}
 	return used
@@ -755,7 +757,15 @@ func (s *session) askFleet(in *bufio.Reader, key string, taken map[string]string
 			dock.Set("env", env.JSON())
 		}
 		docks[h] = dock
-		taken[h+"\x00"+expandTilde(dirAnswer, s.det.Home)] = key
+		used := []string{dirAnswer}
+		if _, written := env.Get(v); !written && h == "claude" {
+			used = append(used, def, shell)
+		}
+		for _, dir := range used {
+			if dir != "" {
+				taken[h+"\x00"+expandTilde(dir, s.det.Home)] = key
+			}
+		}
 	}
 
 	if len(s.det.Suggested) > 0 {

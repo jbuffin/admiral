@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/jbuffin/admiral/internal/config"
@@ -67,8 +68,8 @@ func (p *plan) write(dir string) error {
 	return config.SetSetup(dir, p.keys())
 }
 
-// config.IdentityDir falls back to Admiral's environment and then the harness
-// default, so two fleets that leave the variable unset share it and are refused.
+// Fleets that leave the variable unset run on the inherited folder or the harness default, so
+// config.IdentityDirs counts both and two that could meet on one are refused.
 func refuseShared(cfg *config.Config, touched []string) error {
 	isTouched := map[string]bool{}
 	for _, k := range touched {
@@ -79,14 +80,18 @@ func refuseShared(cfg *config.Config, touched []string) error {
 			continue
 		}
 		for _, ha := range a.Harnesses {
-			dirA := config.IdentityDir(ha.Name, ha.Env)
+			dirsA := config.IdentityDirs(ha.Name, ha.Env)
 			for _, b := range cfg.Fleets {
-				if b.Key == a.Key {
+				hb, ok := b.Harness(ha.Name)
+				if b.Key == a.Key || !ok {
 					continue
 				}
-				if hb, ok := b.Harness(ha.Name); ok && config.SameIdentityDir(config.IdentityDir(ha.Name, hb.Env), dirA) {
-					return fmt.Errorf("fleets %s and %s would both run %s with the identity directory %s; give each fleet its own",
-						a.Key, b.Key, ha.Name, dirA)
+				for _, dirB := range config.IdentityDirs(ha.Name, hb.Env) {
+					same := func(dirA string) bool { return config.SameIdentityDir(dirB, dirA) }
+					if i := slices.IndexFunc(dirsA, same); i >= 0 {
+						return fmt.Errorf("fleets %s and %s would both run %s with the identity directory %s; give each fleet its own",
+							a.Key, b.Key, ha.Name, dirsA[i])
+					}
 				}
 			}
 		}

@@ -214,3 +214,44 @@ func TestSetupAtThePromptKeepsAStoredDockOffADetectedFolder(t *testing.T) {
 	askSetup(t, "work", "")
 	wantClaudeDir(t, dir, "work", "")
 }
+
+// The first fleet may run on the plain default or on the shell's folder, whichever the server holds.
+func TestSetupCountsAStoredDockWithoutAFolderAsUsingBoth(t *testing.T) {
+	station := func(t *testing.T) string {
+		dir := identityStation(t, bareFleet)
+		t.Setenv("CLAUDE_CONFIG_DIR", "~/.claude-other")
+		return dir
+	}
+	t.Run("Enter gives the second fleet its own", func(t *testing.T) {
+		dir := station(t)
+		askSetup(t, "home", "")
+		wantClaudeDir(t, dir, "home", "~/.claude-home")
+	})
+	for _, folder := range []string{"~/.claude", "~/.claude-other"} {
+		t.Run("the answers name "+folder, func(t *testing.T) {
+			station(t)
+			out, err := answerSetup(t, `"home":{"name":"Home","claude":{"executable":"`+identityNowhere+`","env":{"CLAUDE_CONFIG_DIR":"`+folder+`"}}}`)
+			if err == nil || !strings.Contains(err.Error(), "give each fleet its own") {
+				t.Errorf("Setup = %v, output %q; want the shared folder refused", err, out)
+			}
+		})
+	}
+}
+
+func TestFleetEditAcceptsAFleetThatSharesNoFolder(t *testing.T) {
+	ownFolder := `"home":{"name":"Home","claude":{"executable":"` + identityNowhere + `","env":{"CLAUDE_CONFIG_DIR":"~/.claude-home"}}}`
+	for name, c := range map[string]struct{ fleets, edit string }{
+		"the only fleet":           {bareFleet, "work"},
+		"the one without a folder": {bareFleet + "," + ownFolder, "work"},
+		"the one with a folder":    {bareFleet + "," + ownFolder, "home"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			identityStation(t, c.fleets)
+			t.Setenv("CLAUDE_CONFIG_DIR", "~/.claude-other")
+			var out bytes.Buffer
+			if err := Fleet([]string{"edit", c.edit, "--color", "#123456"}, IO{In: strings.NewReader(""), Out: &out, Err: &out}); err != nil {
+				t.Errorf("fleet edit %s: %v\n%s", c.edit, err, out.String())
+			}
+		})
+	}
+}
