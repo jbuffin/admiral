@@ -49,6 +49,7 @@ The merged message also has `offline`, listing only the paired stations that are
 - The version is checked when the 30 seconds end, and an answer starts another 30.
 - A station whose subscription keeps failing while it answers its version is not marked offline for that and keeps its last ships; one offline since a restart of this Admiral stays so until it sends a `ships` message.
 - A station whose version answer shares no API version with this Admiral is offline at once, and is not subscribed to until it does.
+- An offline station whose name [can't be looked up](#reaching-another-station-by-name) has the lookup reason as its `reason`. This Admiral keeps trying, and the reason goes once a probe gets an address. Such an outage adds no `went offline` Inbox line; if the name is then looked up and the station still does not answer, the line is added then. A known API version reason is kept over it.
 - `seen` is when the last message arrived from the station on that subscription; after a restart of this Admiral it starts from the stored time. It is omitted if this Admiral has none.
 - `reason` is present only for a different API version, and names the older of the two stations.
 
@@ -1558,6 +1559,10 @@ A 403, a 409, or a 400 for the body or the ID, spends no code.
 
 The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade.
 
+### Reaching another station by name
+
+Every call this Admiral makes to another station looks its tailnet name up first. When that lookup fails, it connects to the addresses `tailscale status` lists for that exact DNS name, with the URL, TLS name and `Host` unchanged. When the status can't be read or doesn't list the name, the call fails with `can't look up <DNS name> · check Tailscale on this computer`: the lookup reason.
+
 ### `POST /api/v1/stations`
 
 This Mac pairs with another station. A request from this Mac or from a paired device may call it; a station token gets 403.
@@ -1568,7 +1573,7 @@ This Mac pairs with another station. A request from this Mac or from a paired de
 
 `name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns. It also queues its links and its recent launch stations, an empty set of either included, as a `station-links` and a `station-recents` change for the station it added.
 
-Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code.
+Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code. A version call whose name [can't be looked up](#reaching-another-station-by-name) is refused with the lookup reason alone, and so is a pair call, with 502.
 
 Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labeled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join`, the links or the recent stations for the new station could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
@@ -1654,7 +1659,7 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
 Each `GET` asks every paired station it has a token for, all at once, within 2.5 seconds in total: its `GET /api/version`, then its summary when it shares an API version and has `station-status`.
 
 - `online` is false when the station did not answer its version in time, or shares no API version with this Mac. `version`, `ships` and `fleets` are then the last it gave, kept across restarts (`""`, 0 and `[]` if it never answered). Removing the station forgets them.
-- `reason` is there only for a station that answered with no shared API version: `on a different API version · update <name>`, naming the older of the two. This listing's `online` is asked afresh on each `GET`, so it can be false before the `ships` message lists the station under `offline`, and, after a restart of this Mac, true while the message still does.
+- `reason` is there only for a station that answered with no shared API version, `on a different API version · update <name>`, naming the older of the two, or one whose name [can't be looked up](#reaching-another-station-by-name), the lookup reason. This listing's `online` is asked afresh on each `GET`, so it can be false before the `ships` message lists the station under `offline`, and, after a restart of this Mac, true while the message still does.
 - A station that answers its version but whose summary then fails or does not arrive in time is online: its `version` is current, `missing` still names what that version lacks, and `ships` and `fleets` are the last known.
 - `lastSeen` is when the station last answered, or last used its token here.
 - `missing` names the capabilities the online station's own list lacks, in this order: `station-status`, `station-load`, then the others this station advertises in `GET /api/version` in its order, then `fleet-relay` when this station does not advertise it. `station-status`, `station-load` and `fleet-relay` count even when this station does not advertise them. A page can disable what needs them; a name the page has no label for is left out of what it shows. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.
@@ -1693,7 +1698,7 @@ A paired station's load, asked from it. Behind the same auth as the other routes
 | --- | --- |
 | 404 | No paired station has the ID (this station's own included) |
 | 501 | The station lacks `station-load`: `{"error", "missing": ["station-load"]}` |
-| 502 | It did not answer in time, shares no API version, answered an error or answered something that is not JSON |
+| 502 | It did not answer in time, [can't be looked up](#reaching-another-station-by-name), shares no API version, answered an error or answered something that is not JSON |
 | 503 | Its token has not arrived |
 
 ### `PATCH /api/v1/stations/<id>`
@@ -1780,7 +1785,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
 | 404 | `<id>` is neither this station nor a paired one; `<session>`, `<name>` or `<item>` is `.` or `..`; `<session>` is `_admiral` on a ship route, or `<item>` is `_admiral` in any case; or the route or method is not in the table |
 | 413 | The body for a paired station is over the route's cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap. A merge-guarded route the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over the route's cap. A merge-guarded route the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, so there is no token to call it with; or `<id>` is this station and it cannot serve the route yet (the `error` says which) |
 | 504 | No answer within 20 seconds, or within 3 minutes for a ship's `answer`, `answer-review`, `fix`, `rereview`, `commodore`, `wake`, `stop` and `return`, an item's `submit`, `discard`, `consolidation`, `launch` and `create`, and the merge-guarded routes |
 
@@ -1813,7 +1818,7 @@ A `dirs` body for a paired station that has a non-empty `source` or `order_id` n
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one, the route or method is not in the table (the Commodore install is [a fleet's route](#a-fleets-routes-on-another-station-apiv1stationsidroute), not one of these), or the order a `dirs` body names is unknown |
 | 413 | A `dirs` body for a paired station is over its cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the route's cap |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over the route's cap |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its launch orders yet |
 | 504 | No answer within 20 seconds |
 
@@ -1876,7 +1881,7 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 404 | `<id>` is neither this station nor a paired one, this station has no fleet `fleet`, or the order is unknown |
 | 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the new link would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
 | 413 | The body is over the cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over 1 MiB. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over 1 MiB. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
 | 504 | No answer within 3 minutes. The launch may still have run there, and the ship then appears in the ship list; no link is made |
 
@@ -1910,7 +1915,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | 403 | A paired station called, reads included; or a merge-guarded route failed the merge check |
 | 404 | `<id>` is neither this station nor a paired one; a path value is `.` or `..`; or the route is not listed (405 when only the method is not) |
 | 413 | The body for a paired station is over the cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, answered over the route's cap, answered `plugins/<name>/icon` with anything but those images or a JSON error, or answered a merge-guarded route with its own merge-guard 403 (`<name> refused this merge; it may need an update`, or `refused this change to its risk acceptance` from a station too old to take one) |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, answered over the route's cap, answered `plugins/<name>/icon` with anything but those images or a JSON error, or answered a merge-guarded route with its own merge-guard 403 (`<name> refused this merge; it may need an update`, or `refused this change to its risk acceptance` from a station too old to take one) |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve its fleets yet |
 | 504 | No answer in time |
 
@@ -1930,7 +1935,7 @@ A `fleet-launch` for a paired station with `auto_merge: true`, in any letter cas
 | 403 | A paired station called; or a body asking for auto-merge failed this station's merge check |
 | 404 | `<id>` is neither this station nor a paired one |
 | 413 | The body for a paired station is over the cap or could not be read |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the cap. A launch with `auto_merge` the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over the cap. A launch with `auto_merge` the station answered with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
 | 504 | No answer in time. A launch may still have run there |
 
@@ -1951,7 +1956,7 @@ For a paired station, this Admiral calls its `/api/v1/<route>` with that station
 | --- | --- |
 | 403 | A paired station called, reads included; or a `POST` failed the merge check |
 | 404 | `<id>` is neither this station nor a paired one; or the path is not listed (405 when only the method is not) |
-| 502 | The station is offline, answered 401 or 403 to this Admiral's token, or answered over the cap. A `POST` the station answered with its own merge-guard 403 says `<name> needs an update for this` |
+| 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over the cap. A `POST` the station answered with its own merge-guard 403 says `<name> needs an update for this` |
 | 503 | The station hasn't finished joining, or `<id>` is this station and it cannot serve the route yet |
 | 504 | No answer in time. A `POST` may still have been taken there |
 

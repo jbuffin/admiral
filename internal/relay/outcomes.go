@@ -36,7 +36,7 @@ func (r *Relay) Outcomes(ctx context.Context, id, ship string) ([]json.RawMessag
 		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+station.Token)
-	resp, err := stationClient.Do(req)
+	resp, err := r.client().Do(req)
 	if err != nil {
 		return nil, err
 	}

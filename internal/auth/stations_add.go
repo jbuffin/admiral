@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/station"
+	"github.com/jbuffin/admiral/internal/tailscale"
 )
 
 // The whole add, so the CLI, which waits longer, hears how it ended.
@@ -50,11 +51,15 @@ func WithDial(dial func(ctx context.Context, network, addr string) (net.Conn, er
 	return func(a *Auth) { a.dial = dial }
 }
 
-// A redirect is never followed, so a code and a token reach only the station named.
-var stationClient = &http.Client{
-	// Calls come only when a person adds or lists stations, or a change is due, so no idle connection is kept.
-	Transport:     &http.Transport{DisableKeepAlives: true},
-	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+// newStationClient calls other stations through dial, nil meaning the system's own. It follows no redirect, so a code
+// and a token reach only the station named.
+func newStationClient(dial func(ctx context.Context, network, addr string) (net.Conn, error)) *http.Client {
+	return &http.Client{
+		// Calls come only when a person adds or lists stations, or a change is due, so no idle connection is kept.
+		// A custom dial would otherwise turn HTTP/2 off.
+		Transport:     &http.Transport{DisableKeepAlives: true, DialContext: dial, ForceAttemptHTTP2: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
 }
 
 type addRefusal struct {
@@ -261,6 +266,8 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 		return no
 	}
 	switch {
+	case errors.As(err, new(*tailscale.LookupError)):
+		return notAdmiral("%v", err)
 	case err != nil:
 		return notAdmiral("%s is not reachable as Admiral: %v", dns, err)
 	case status != http.StatusOK:
@@ -289,6 +296,9 @@ func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []
 	}
 	unsure := a.mayHavePaired()
 	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members})
+	if errors.As(err, new(*tailscale.LookupError)) {
+		return no(http.StatusBadGateway, err.Error())
+	}
 	if err != nil {
 		return no(http.StatusBadGateway, fmt.Sprintf("no answer from %s: %v%s", dns, err, unsure))
 	}
@@ -332,8 +342,12 @@ func (a *Auth) callStation(ctx context.Context, method, dns, token, path string,
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := stationClient.Do(req)
+	resp, err := a.client.Do(req)
 	if err != nil {
+		// Its text is the whole reason, without the request around it.
+		if lookup := (*tailscale.LookupError)(nil); errors.As(err, &lookup) {
+			return 0, nil, lookup
+		}
 		if errors.Is(err, context.DeadlineExceeded) {
 			return 0, nil, errors.New("timed out")
 		}

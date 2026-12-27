@@ -103,6 +103,9 @@ type Relay struct {
 	// Deadline applies those two to a forwarded call or a bridge or conversation dial; nil means context.WithTimeout, and a test can expire it without a clock.
 	Deadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
+	dialing sync.Once
+	dialed  *http.Client
+
 	mu      sync.Mutex
 	feeds   map[string]*stationFeed
 	bridges map[*relayedBridge]struct{}
@@ -116,6 +119,20 @@ type Relay struct {
 var stationClient = &http.Client{
 	Transport:     &http.Transport{},
 	CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+}
+
+// client is the one every call to a station goes through, so their connections are pooled together.
+func (r *Relay) client() *http.Client {
+	r.dialing.Do(func() {
+		r.dialed = stationClient
+		if r.Dial != nil {
+			c := *stationClient
+			// A custom dial would otherwise turn HTTP/2 off.
+			c.Transport = &http.Transport{DialContext: r.Dial, ForceAttemptHTTP2: true}
+			r.dialed = &c
+		}
+	})
+	return r.dialed
 }
 
 // Run keeps a subscription to every paired station until ctx ends.
