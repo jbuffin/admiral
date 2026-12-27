@@ -337,6 +337,23 @@ func TestAListedStationThatRefusesTheConnectionIsNoLookupError(t *testing.T) {
 	}
 }
 
+func TestARefusedConnectionAfterAWorkingLookupReadsNoStatus(t *testing.T) {
+	a := &addresses{open: func(context.Context, string) error { return errRefused }}
+	d := &Dialer{
+		Lookup: func(context.Context, string) ([]string, error) { return []string{"100.64.0.11"}, nil },
+		Peers: func(context.Context) ([]Peer, error) {
+			t.Error("tailscale status was read")
+			return nil, nil
+		},
+		Dial: a.dial,
+	}
+	err := dial(testContext(t), d, stationName+":443")
+	var lookup *LookupError
+	if !errors.Is(err, errRefused) || errors.As(err, &lookup) {
+		t.Errorf("dial: %v, want the address's own error", err)
+	}
+}
+
 // The limits are tested on a fake clock, with no real socket inside the bubble.
 
 func TestANameLookupOverOneSecondCountsAsFailed(t *testing.T) {

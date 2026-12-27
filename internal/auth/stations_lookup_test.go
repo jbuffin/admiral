@@ -64,8 +64,8 @@ func TestAddStationPairsAComputerReachedByAddress(t *testing.T) {
 func (b *adder) wantLookupRefusal(rec *httptest.ResponseRecorder) {
 	b.t.Helper()
 	b.wantRefused(rec)
-	if got := errorText(b.t, rec); !strings.Contains(got, lookupReason) || strings.Contains(got, `"http`) {
-		b.t.Errorf("error %q, want %q with no request URL", got, lookupReason)
+	if got := errorText(b.t, rec); got != lookupReason {
+		b.t.Errorf("error %q, want %q", got, lookupReason)
 	}
 }
 

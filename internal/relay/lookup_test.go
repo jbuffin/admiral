@@ -28,6 +28,7 @@ type names struct {
 	addr    string
 	failing bool
 	refused int
+	made    int
 	conns   []net.Conn
 }
 
@@ -41,6 +42,7 @@ func (n *names) dial(ctx context.Context, network, _ string) (net.Conn, error) {
 	c, err := (&net.Dialer{}).DialContext(ctx, network, n.addr)
 	if err == nil {
 		n.conns = append(n.conns, c)
+		n.made++
 	}
 	return c, err
 }
@@ -66,6 +68,12 @@ func (n *names) failures() int {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	return n.refused
+}
+
+func (n *names) successes() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.made
 }
 
 func (n *names) over(r *relay.Relay) { r.Dial = n.dial }
@@ -204,13 +212,46 @@ func TestTheOfflineLineHeldBackForALookupIsAddedOnceWhenTheStationStillDoesNotAn
 
 	lr.mac.goDark()
 	n.work()
-	lr.at(3 * time.Minute)
+	// One retry at a time: the line comes with the first that gets through, with no further wait.
+	for before := n.successes(); n.successes() == before; lr.settle() {
+		if !lr.clock.fireNext(epoch.Add(3 * time.Minute)) {
+			t.Fatal("nothing was retried once lookup worked")
+		}
+	}
+	lr.eventually("the held-back line", func() bool { return len(lr.told()) > 0 })
 	lr.wantReason("lookup working, station down", "")
 	lr.wantTold("lookup working, station down", "offline")
 	lr.at(20 * time.Minute)
 	lr.wantTold("later retries", "offline")
 	if got := lr.lines(); len(got) != 1 {
 		t.Errorf("%d offline lines, want one", len(got))
+	}
+}
+
+func TestAnOutageThatHasItsLineGetsNoSecondOneForALookup(t *testing.T) {
+	t.Parallel()
+	lr, n := newLookupRig(t, "", false, nil)
+	lr.waitHeld(aID + "/saltpaw")
+	lr.mac.goDark()
+	lr.at(30 * time.Second)
+	lr.eventually("the offline call", func() bool { return len(lr.told()) == 1 })
+
+	n.fail()
+	lr.at(5 * time.Minute)
+	lr.wantReason("the lookup failing too", lookupReason)
+	n.work()
+	lr.at(10 * time.Minute)
+	lr.wantReason("lookup working, station still down", "")
+	lr.wantTold("lookup working, station still down", "offline")
+}
+
+func TestAStationsOutcomesAreReadThroughDial(t *testing.T) {
+	t.Parallel()
+	p := newPeer(t, http.StatusOK, `{"outcomes":[{"ship":"far gull","event":"ended"}]}`)
+	r := outcomesRelay(testnet.DroppedURL(t))
+	r.Dial = (&names{addr: strings.TrimPrefix(p.url, "http://")}).dial
+	if got, err := r.Outcomes(context.Background(), aID, "far gull"); err != nil || len(got) != 1 {
+		t.Errorf("Outcomes = %s, %v, want the station's record", got, err)
 	}
 }
 
