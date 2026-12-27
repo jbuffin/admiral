@@ -74,7 +74,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is in progress, and no release carries a Windows zip yet. For a release that does, run this in a PowerShell that is not elevated:
+Windows support is new, and only some releases carry a Windows zip: Windows builds are published by hand and can trail the Mac release. Once one does, run this in a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex

@@ -79,23 +79,23 @@ func TestPackagingWindowsReleaseZips(t *testing.T) {
 
 	for arch, machine := range map[string]uint16{"amd64": pe.IMAGE_FILE_MACHINE_AMD64, "arm64": pe.IMAGE_FILE_MACHINE_ARM64} {
 		t.Run(arch, func(t *testing.T) {
-			top := "admiral-" + releaseVer + "-windows-" + arch
-			path := filepath.Join(dist, top+".zip")
+			name := "admiral-" + releaseVer + "-windows-" + arch
+			path := filepath.Join(dist, name+".zip")
 			files := zipFiles(t, path)
 
 			sum, err := os.ReadFile(path + ".sha256")
-			if want := sha256Hex(t, path) + "  " + top + ".zip\n"; err != nil || string(sum) != want {
+			if want := sha256Hex(t, path) + "  " + name + ".zip\n"; err != nil || string(sum) != want {
 				t.Errorf("checksum file is %q (%v), want %q", sum, err, want)
 			}
-			for _, name := range []string{"admiral.exe", "admiralw.exe", "LICENSE", "THIRD_PARTY_NOTICES"} {
-				if len(files[top+"/"+name]) == 0 {
-					t.Errorf("zip has no %s/%s; entries: %v", top, name, keys(files))
+			for _, file := range []string{"admiral.exe", "admiralw.exe", "LICENSE", "THIRD_PARTY_NOTICES"} {
+				if len(files["admiral/"+file]) == 0 {
+					t.Errorf("zip has no admiral/%s; entries: %v", file, keys(files))
 				}
 			}
-			isProgram(t, files[top+"/admiral.exe"], "admiral.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_CUI)
+			isProgram(t, files["admiral/admiral.exe"], "admiral.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_CUI)
 			// The GUI subsystem keeps the logon task from opening a console window.
-			isProgram(t, files[top+"/admiralw.exe"], "admiralw.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
-			if !bytes.Contains(files[top+"/admiral.exe"], []byte(releaseVer)) {
+			isProgram(t, files["admiral/admiralw.exe"], "admiralw.exe", machine, pe.IMAGE_SUBSYSTEM_WINDOWS_GUI)
+			if !bytes.Contains(files["admiral/admiral.exe"], []byte(releaseVer)) {
 				t.Errorf("admiral.exe does not contain the version %q", releaseVer)
 			}
 		})
