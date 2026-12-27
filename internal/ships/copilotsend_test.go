@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/http/httptest"
@@ -9,8 +10,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
@@ -527,7 +530,12 @@ func (r *copilotRig) hook(t *testing.T, pane sessionhost.PaneID, reason, state s
 
 func (r *copilotRig) boat(t *testing.T) sessionhost.PaneID {
 	t.Helper()
-	pane, err := r.host.StartPane(r.ctx, "pilot", sessionhost.PaneSpec{Name: "scout", Harness: "copilot", Dir: t.TempDir(), Env: map[string]string{"PATH": "/bin"}, Command: []string{"copilot"}})
+	return r.boatOf(t, "copilot")
+}
+
+func (r *copilotRig) boatOf(t *testing.T, harness string) sessionhost.PaneID {
+	t.Helper()
+	pane, err := r.host.StartPane(r.ctx, "pilot", sessionhost.PaneSpec{Name: "scout", Harness: harness, Dir: t.TempDir(), Env: map[string]string{"PATH": "/bin"}, Command: []string{"copilot"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,21 +545,38 @@ func (r *copilotRig) boat(t *testing.T) sessionhost.PaneID {
 // Delivery is waited for, so the turn the message started may already wait on a prompt of its own.
 func TestASentMessageClearsOnlyTheStopItWasTypedAt(t *testing.T) {
 	for name, tc := range map[string]struct {
-		working, boat, permission bool
-		want                      string
+		working, boat, permission, unmarked bool
+		harness, want                       string
 	}{
 		"the stop it answered":                    {want: "working"},
 		"a prompt opened after a stop":            {permission: true, want: "needs_you"},
 		"a prompt opened mid-turn":                {working: true, permission: true, want: "needs_you"},
 		"a prompt opened on a boat":               {boat: true, permission: true, want: "needs_you"},
 		"the stop a boat was at is still cleared": {boat: true, want: "working"},
+		"an idle ship no hook has marked":         {unmarked: true, want: "working"},
+		"a Codex ship at a stop":                  {harness: "codex", want: "working"},
+		"a Codex boat at a stop":                  {harness: "codex", boat: true, want: "working"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				r := newCopilotRig(t)
 				pane, path := r.pane, "/messages"
+				if tc.harness != "" && !tc.boat {
+					if err := r.s.Host.SetOptions(r.ctx, sessionhost.Target{Session: "pilot"}, []sessionhost.Option{{Name: "harness", Value: tc.harness}}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if tc.unmarked {
+					r.hook(t, pane, "", "")
+					if err := r.s.Host.SetOptions(r.ctx, sessionhost.Target{Session: "pilot"}, []sessionhost.Option{
+						{Name: "state"}, {Name: "reason"}, {Name: "launched", Value: time.Now().Add(-time.Hour).Format(time.RFC3339)},
+						{Name: "activity", Value: time.Now().Format(time.RFC3339)},
+					}); err != nil {
+						t.Fatal(err)
+					}
+				}
 				if tc.boat {
-					pane, path = r.boat(t), "/crew/scout/messages"
+					pane, path = r.boatOf(t, cmp.Or(tc.harness, "copilot")), "/crew/scout/messages"
 					r.hook(t, pane, "stop", "needs_you")
 				}
 				if tc.working {
@@ -576,6 +601,37 @@ func TestASentMessageClearsOnlyTheStopItWasTypedAt(t *testing.T) {
 			})
 		})
 	}
+}
+
+// A second prompt can open beside an answered one while the send is waiting for delivery.
+func TestAMessageToAWorkingShipLeavesAnOvertakenPromptToBeRaised(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		overtaken := new(atomic.Int64)
+		r.s.ServerOvertaken = func(string) (int64, string, bool) {
+			mark := overtaken.Load()
+			return mark, "req-2", mark != 0
+		}
+		r.hook(t, r.pane, "", "working")
+		empty := screenFile(t, "box-idle-empty")
+		r.host.onEnter = func() string {
+			overtaken.Store(1)
+			r.hook(t, r.pane, "", "working")
+			return empty
+		}
+
+		if code, body := r.post("/messages", "carry on"); code != http.StatusOK {
+			t.Fatalf("answered %d %s, want 200", code, body)
+		}
+		if err := r.s.Host.SyncSession(r.ctx, "pilot"); err != nil {
+			t.Fatal(err)
+		}
+		r.s.restoreOvertakenStops()
+
+		if got := r.option(t, "state"); got != "needs_you" {
+			t.Errorf("the state is %q, want needs_you for the open prompt", got)
+		}
+	})
 }
 
 func TestAnActorsAnswerCannotHideACommandBehindAControlCharacter(t *testing.T) {

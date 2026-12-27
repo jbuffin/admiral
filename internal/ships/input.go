@@ -100,7 +100,8 @@ func (s *Service) sendMessage(ctx context.Context, t target, session, text, via 
 	done(err == nil)
 	// Delivery is waited for, so a prompt may have opened by now: only the stop read before the input is cleared.
 	return func() error {
-		if readErr != nil {
+		// From working there is nothing to clear, and clearing would count an overtaken prompt as seen.
+		if readErr != nil || before.state == "working" {
 			return nil
 		}
 		if now, err := s.stopAt(ctx, t.pane); err != nil || now != before {
