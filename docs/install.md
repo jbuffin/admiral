@@ -54,7 +54,7 @@ The script never runs a package manager or `sudo`. It warns, with the command fo
 
 ### Risks to accept on Linux
 
-Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks you to accept that once per fleet, harness and platform, as it does on a Mac. The Linux list holds the risks Admiral itself knows of and three whose cause doesn't depend on the OS: Copilot writers run without an OS sandbox, Copilot's read-only teammates can write through `git log --output`, and Codex's allow rules run outside a read-only boat. Nobody has run the sandbox probes on Linux yet; a risk comes off the list only if a probe shows Linux doesn't have it. A fleet that accepted the earlier, shorter Linux list is asked again for the added ones.
+Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks you to accept that once per fleet, harness and platform, as it does on a Mac. The Linux list holds the risks Admiral itself knows of and three whose cause doesn't depend on the OS: Copilot writers run without an OS sandbox, Copilot's read-only teammates can write through `git log --output`, and Codex's allow rules run outside a read-only boat. Probes and hand checks on Ubuntu 24.04 in December 2026 took none of them off the list, and Codex's own sandbox does confine its writers on Linux, so that risk isn't on Codex's list. A risk comes off only if a probe shows Linux doesn't have it. A fleet that accepted the earlier, shorter Linux list is asked again for the added ones.
 
 ### Where Linux differs
 
