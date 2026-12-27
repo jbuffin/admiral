@@ -51,12 +51,13 @@ func (s *Service) reconcileStops(reads map[string]ruleRead) {
 		if _, ok := stopped[k]; ok || !l.stopped {
 			continue
 		}
+		pending, caughtUp := l.reader.PromptsRead()
 		switch {
 		case live[k] != l.of.launched:
-		case l.reader.PermissionPending():
+		case pending:
 			l.lostAt = time.Time{}
 			continue
-		case l.reader.CaughtUp():
+		case caughtUp:
 		default:
 			// No prompt is held because nothing is read: give the server this long to be read again.
 			if l.lostAt.IsZero() {

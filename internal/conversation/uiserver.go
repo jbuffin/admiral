@@ -302,11 +302,12 @@ func (r *ServerReader) catchUp() {
 	r.dropped = nil
 }
 
-// CaughtUp says whether the connection that is up has listed what was open when it was made.
-func (r *ServerReader) CaughtUp() bool {
+// PromptsRead is PermissionPending, and whether the connection that is up has listed what was open when it was made.
+// They are read together, so a reconnect between two reads cannot look like a server with nothing open.
+func (r *ServerReader) PromptsRead() (pending, caughtUp bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.caughtUp
+	return r.permissionPending(), r.caughtUp
 }
 
 // nextApplied is closed once the reader has applied the next frame from the server.
