@@ -150,3 +150,59 @@ func envOfDump(dump string) map[string]string {
 	}
 	return env
 }
+
+// A tmux server keeps the environment it was started with, a Claude folder included.
+func TestShipsAndCrewBoatsGetNoClaudeFolderOnlyARunningServerHolds(t *testing.T) {
+	clearClaudeSessionVars(t)
+	unsetClaudeFolder(t)
+	p := newPinRig(t, nil)
+	for _, h := range p.l.Config().Fleets[0].Harnesses {
+		delete(h.Env, "CLAUDE_CONFIG_DIR")
+	}
+	p.ship(t)
+	poisonClaudeFolder(t, p.l.Tmux, p.l.Socket)
+
+	ship, boat := p.shipAndBoat(t)
+	out, err := p.l.Launch(Request{Fleet: "work", Harness: "codex", Dir: p.work, Skill: Skill{Kind: "none"}})
+	if err != nil {
+		t.Fatalf("Launch: %v", err)
+	}
+	p.recorded(t, "codex")
+	if err := p.l.LaunchCrew(CrewRequest{Session: out.Session, Name: "scout", Harness: "claude", Dir: p.work, Prompt: "boat job"}); err != nil {
+		t.Fatalf("LaunchCrew: %v", err)
+	}
+
+	for pane, env := range map[string]map[string]string{"ship": ship, "crew boat": boat, "Claude boat of a Codex ship": p.recorded(t, "claude")} {
+		if v, ok := env["CLAUDE_CONFIG_DIR"]; ok {
+			t.Errorf("the %s got CLAUDE_CONFIG_DIR=%q, want it unset", pane, v)
+		}
+	}
+}
+
+func TestFleetChatGetsNoClaudeFolderOnlyARunningServerHolds(t *testing.T) {
+	clearClaudeSessionVars(t)
+	unsetClaudeFolder(t)
+	c := newChatRun(t)
+	poisonClaudeFolder(t, c.tmux, c.sock)
+
+	_, dump := c.start(t)
+
+	if v, ok := envOfDump(dump)["CLAUDE_CONFIG_DIR"]; ok {
+		t.Errorf("the fleet chat got CLAUDE_CONFIG_DIR=%q, want it unset", v)
+	}
+}
+
+func unsetClaudeFolder(t *testing.T) {
+	t.Helper()
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func poisonClaudeFolder(t *testing.T, tmux, sock string) {
+	t.Helper()
+	if out, err := exec.Command(tmux, "-S", sock, "set-environment", "-g", "CLAUDE_CONFIG_DIR", "server-global").CombinedOutput(); err != nil {
+		t.Fatalf("set-environment -g: %v: %s", err, out)
+	}
+}

@@ -205,6 +205,8 @@ func keepSet(unset map[string]bool, env map[string]string) {
 
 var chatVar = regexp.MustCompile(`^ADMIRAL_[A-Za-z0-9_]+$`)
 
+const claudeFolderVar = "CLAUDE_CONFIG_DIR"
+
 // chatEnv turns a ship's environment into the chat's, and returns the names to unset on its session.
 func chatEnv(env map[string]string, home, fleet, harness, port string) map[string]bool {
 	unset := map[string]bool{}
@@ -214,6 +216,7 @@ func chatEnv(env map[string]string, home, fleet, harness, port string) map[strin
 	for _, k := range sessionhost.ClaudeSessionVars {
 		unset[k] = true
 	}
+	unset[claudeFolderVar] = true // a tmux server may hold one no dock names; keepSet spares a real one
 	for _, k := range chatDropped {
 		unset[k] = true
 		childenv.Delete(env, k)

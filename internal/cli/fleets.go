@@ -139,8 +139,7 @@ func splitPair(flagName, s string) (harness, rest string, err error) {
 	return harness, rest, nil
 }
 
-// withIdentity names the identity directory explicitly because nothing clears an
-// inherited variable (ADR 0010).
+// withIdentity puts the identity variable first in the dock's env unless it has one.
 func withIdentity(dock *config.Object, harness, dir string) error {
 	env, err := envOf(dock)
 	if err != nil {
