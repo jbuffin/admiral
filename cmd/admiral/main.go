@@ -1051,6 +1051,8 @@ func serve(args []string) error {
 	supervisor.Start(bg)
 	go pushFeed.Run(bg)
 	convService.StartLive(bg)
+	// Before anything below can launch or serve.
+	shipsOn.start(bg, &background)
 	// The ships' run stops first and the log closes next, while the host is
 	// still up, so a written `ended` can still set its marker.
 	shipsCtx, stopShips := context.WithCancel(bg)
@@ -1090,7 +1092,7 @@ func serve(args []string) error {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
 	if shipsOn.run != nil {
-		runs = append(runs, shipsOn.run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+		runs = append(runs, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
 	if hostReport != nil {
 		runs = append(runs, hostReport.Run)

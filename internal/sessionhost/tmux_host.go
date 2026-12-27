@@ -222,6 +222,16 @@ func (h *tmuxHost) Run(ctx context.Context) {
 	wg.Wait()
 }
 
+// Started closes once Run has got far enough for EnsureFleet not to refuse; it waits on no server.
+func (h *tmuxHost) Started() <-chan struct{} {
+	if h.set == nil {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	return h.set.entered
+}
+
 // Sync reads the station and every server that is up, all at once so a hung one delays no other's read.
 func (h *tmuxHost) Sync(ctx context.Context) error {
 	if h.missing {
