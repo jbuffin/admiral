@@ -959,6 +959,7 @@ const (
 	winFooter        = " Interactive · Manual Approval · @ files/sessions · # issues"
 	winShellFooter   = " ← open sidebar · Shell · Manual Approval  · esc exit shell"
 	winSidebarFooter = " ← use sidebar · → close sidebar"
+	winWorkingFooter = " ◎ Working · 109 B ctrl+c interrupt"
 )
 
 func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
@@ -976,6 +977,7 @@ func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
 	}{
 		"a short message":                  {"say only the word ok", winFooter, []string{"say only the word ok"}},
 		"beside the sidebar":               {"say only the word ok", winSidebarFooter, []string{"say only the word ok"}},
+		"while Copilot works":              {"say only the word ok", winWorkingFooter, []string{"say only the word ok"}},
 		"one that scrolls a 24-row screen": {strings.Join(words, " "), winFooter, rows[len(rows)-10:]},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -1004,6 +1006,7 @@ func TestAMessageThatCouldRunAsAShellLineIsHeld(t *testing.T) {
 		"an empty box in shell mode":            {"dir", winScreen(24, winShellFooter, "Execute shell command")},
 		"shell mode already holding that text":  {"dir", winScreen(24, winShellFooter, "dir")},
 		"text already in a box by the sidebar":  {"dir", winScreen(24, winSidebarFooter, "dir")},
+		"text already under no mode":            {"dir", winScreen(24, winWorkingFooter, "dir")},
 		"a message that starts shell mode":      {"!dir", winScreen(24, winFooter, "")},
 		"one behind spaces, beside the sidebar": {"  !dir", winScreen(24, winSidebarFooter, "")},
 	} {
@@ -1024,6 +1027,23 @@ func TestAMessageThatCouldRunAsAShellLineIsHeld(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestABoxThatTurnsIntoShellModeAsTheTextGoesInGetsNoEnter(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.host.screen = winScreen(24, winFooter, "")
+		r.host.onPaste = func(string) string { return winScreen(24, winShellFooter, "dir") }
+
+		code, body := r.post("/messages", "dir")
+
+		if code != http.StatusBadGateway || !strings.Contains(body, unconfirmedWords) {
+			t.Errorf("answered %d %s, want 502 and %q", code, body, unconfirmedWords)
+		}
+		if got := r.host.sent(); !slices.Equal(got, []string{"paste"}) {
+			t.Errorf("the pane was sent %v, want the paste and no Enter", got)
+		}
+	})
 }
 
 func TestAHeldReturnPromptSaysWhyOnceAndIsTriedAgain(t *testing.T) {
@@ -1054,6 +1074,9 @@ func TestAHeldReturnPromptSaysWhyOnceAndIsTriedAgain(t *testing.T) {
 
 		if got := r.host.sent(); !slices.Equal(got, []string{"text", "enter"}) {
 			t.Errorf("the pane was sent %v, want the prompt once", got)
+		}
+		if got := r.option(t, sessionhost.OptUnsent); got != "" {
+			t.Errorf("the ship still says %q after the prompt went in", got)
 		}
 	})
 }

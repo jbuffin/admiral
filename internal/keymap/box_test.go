@@ -127,9 +127,9 @@ func TestCopilotBoxIsReadInBothDrawings(t *testing.T) {
 			c.change(&d)
 			screen := d.screen()
 			got, ok := keymap.CopilotBox(screen)
-			if !ok || got != c.want || keymap.CopilotBoxFull(screen) != c.full || keymap.CopilotSidebar(screen) != c.sidebar {
+			if !ok || got != c.want || keymap.CopilotBoxFull(screen) != c.full || keymap.CopilotModeHidden(screen) != c.sidebar {
 				t.Errorf("block %v, %s: box %q, %v, full %v, sidebar %v; want %q, full %v, sidebar %v", block, name,
-					got, ok, keymap.CopilotBoxFull(screen), keymap.CopilotSidebar(screen), c.want, c.full, c.sidebar)
+					got, ok, keymap.CopilotBoxFull(screen), keymap.CopilotModeHidden(screen), c.want, c.full, c.sidebar)
 			}
 		}
 		for name, change := range map[string]func(*drawn){
@@ -172,5 +172,21 @@ func scrolled(height, rows int) func(*drawn) {
 	return func(d *drawn) {
 		d.height = height
 		d.content = strings.Split(strings.Repeat("w\n", rows-1)+"w", "\n")
+	}
+}
+
+func TestCopilotModeIsHiddenOnlyWhereNothingSaysIt(t *testing.T) {
+	working := []string{" ◎ Working · 109 B ctrl+c interrupt"}
+	for name, c := range map[string]struct {
+		box    drawn
+		hidden bool
+	}{
+		"a block box while Copilot works": {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: working}, true},
+		"a ruled box while Copilot works": {drawn{width: 80, height: 24, content: []string{"dir"}, footer: working}, false},
+		"a block box that says its mode":  {drawn{block: true, width: 80, height: 24, content: []string{"dir"}, footer: []string{namedFooter}}, false},
+	} {
+		if got := keymap.CopilotModeHidden(c.box.screen()); got != c.hidden {
+			t.Errorf("%s: hidden %v, want %v", name, got, c.hidden)
+		}
 	}
 }

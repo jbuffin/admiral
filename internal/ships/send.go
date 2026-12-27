@@ -76,8 +76,8 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 	if held, ok := keymap.CopilotBox(at); !ok || held != took {
 		return true, keymap.ErrUnconfirmed
 	}
-	// The sidebar can have opened over a box that already held the text.
-	if !typedNow && keymap.CopilotSidebar(at) {
+	// The mode can have left the screen over a box that already held the text.
+	if !typedNow && keymap.CopilotModeHidden(at) {
 		return true, keymap.ErrUnconfirmed
 	}
 	if err := host.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
@@ -95,13 +95,13 @@ func (s *Service) sendCopilot(ctx context.Context, pane sessionhost.PaneID, sess
 }
 
 // boxTakes is the screen's message box and whether the text can go into it; one already holding the text was left by a
-// send that stopped before Enter. Beside the sidebar nothing says such text is no shell line.
+// send that stopped before Enter. A screen that names no mode doesn't say such text is no shell line.
 func boxTakes(screen, text string) (box string, ok bool) {
 	box, ok = keymap.CopilotBox(screen)
 	if !ok || box == "" {
 		return box, ok
 	}
-	return box, !keymap.CopilotSidebar(screen) && squash(box) == squash(sessionhost.PastedText(text, true))
+	return box, !keymap.CopilotModeHidden(screen) && squash(box) == squash(sessionhost.PastedText(text, true))
 }
 
 // copilotFree is whether the pane's message box can be seen and would take the text.

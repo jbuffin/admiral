@@ -20,10 +20,11 @@ func CopilotBox(screen string) (text string, ok bool) {
 	return strings.Join(box.rows, "\n"), ok
 }
 
-// CopilotSidebar is whether the box stands beside the open sidebar, whose footer names no mode.
-func CopilotSidebar(screen string) bool {
+// CopilotModeHidden is whether the screen has a box it doesn't name the mode of: one beside the sidebar, or one drawn
+// without ❯ over a footer that says no mode, as while Copilot works.
+func CopilotModeHidden(screen string) bool {
 	box, ok := readCopilotBox(screen)
-	return ok && box.sidebar
+	return ok && box.modeHidden
 }
 
 // The fewest pane rows a box's height was measured at.
@@ -38,8 +39,8 @@ func CopilotBoxFull(screen string) bool {
 }
 
 type copilotBox struct {
-	rows    []string
-	sidebar bool
+	rows       []string
+	modeHidden bool
 }
 
 // readCopilotBox finds either drawing of the box, ─ rules around a ❯ or a ┃ side between ╻▄ and ╹▀, with one or two
@@ -54,14 +55,20 @@ func readCopilotBox(screen string) (copilotBox, bool) {
 	}
 	for bottom := len(lines) - 2; bottom >= 0 && bottom >= len(lines)-3; bottom-- {
 		var rows []string
-		col, ok := edge(lines[bottom], '╹', '▀')
-		if ok {
+		col, block := edge(lines[bottom], '╹', '▀')
+		ok := block
+		if block {
 			rows, ok = blockRows(lines[:bottom], col)
 		} else if col, ok = edge(lines[bottom], '─', '─'); ok {
 			rows, ok = ruledRows(lines[:bottom], col)
 		}
-		if ok && messageFooter(lines[bottom+1:], col) && !slices.Equal(rows, []string{"Execute shell command"}) {
-			return copilotBox{rows: rows, sidebar: col > 0}, true
+		if !ok || slices.Equal(rows, []string{"Execute shell command"}) {
+			continue
+		}
+		if words, ok := messageFooter(lines[bottom+1:], col); ok {
+			// Without the sidebar ❯ marks the mode in the ruled drawing; the block one only names it in the footer.
+			hidden := col > 0 || block && !slices.Contains(words, "Interactive")
+			return copilotBox{rows: rows, modeHidden: hidden}, true
 		}
 	}
 	return copilotBox{}, false
@@ -129,18 +136,19 @@ func ruledRows(above [][]rune, col int) (rows []string, ok bool) {
 	return rows, true
 }
 
-// messageFooter is whether the rows under the box leave it a message box. Footer words differ by approval mode, so
-// only shell mode is looked for, and beside the sidebar only the focus being on the box.
-func messageFooter(footer [][]rune, col int) bool {
+// messageFooter is the first word of each part of the rows under the box, and whether they leave it a message box.
+// Footer words differ by approval mode, so only shell mode is refused, and beside the sidebar only the focus being on
+// the box.
+func messageFooter(footer [][]rune, col int) (words []string, ok bool) {
 	var under []string
 	for _, line := range footer {
 		under = append(under, string(line[min(col, len(line)):]))
 	}
 	text := strings.Join(under, "·")
 	for _, part := range strings.Split(text, "·") {
-		if words := strings.Fields(part); len(words) > 0 && words[0] == "Shell" {
-			return false
+		if fields := strings.Fields(part); len(fields) > 0 {
+			words = append(words, fields[0])
 		}
 	}
-	return col == 0 || strings.Contains(text, "use sidebar")
+	return words, !slices.Contains(words, "Shell") && (col == 0 || strings.Contains(text, "use sidebar"))
 }
