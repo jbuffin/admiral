@@ -330,6 +330,19 @@ func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed
 	return changed
 }
 
+// loseStopped brings back, as lost, a ship Admiral stopped to start again and could not.
+func (s *Service) loseStopped(r moor.LaunchRecord) {
+	s.recordsMu.Lock()
+	r.LostAt = time.Now().UTC().Truncate(time.Second)
+	r.Resuming, r.ResumeStopped, r.FailedExit = time.Time{}, false, nil
+	err := s.saveLaunch(r)
+	s.recordsMu.Unlock()
+	if err == nil {
+		s.recordLoss(r)
+		s.broadcast()
+	}
+}
+
 // lose takes a ship whose session went: an ended or moored one just goes, any other is now lost.
 func (s *Service) lose(seen moor.LaunchRecord) bool {
 	if _, moored := s.mooredRecord(seen.Session); moored {

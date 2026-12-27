@@ -997,6 +997,11 @@ export function restartAdmiral(): Promise<Result<unknown>> {
   return call('POST', '/update/restart', undefined, mergeToken());
 }
 
+/** Ends an outdated session host and every program in it, answering once it has gone. */
+export function restartSessionHost(): Promise<Result<unknown>> {
+  return call('POST', '/session-host/restart', undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+}
+
 export const shipsSocketUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/v1`;
 
 const PROXY_DOWN = new Set([502, 503, 504]);

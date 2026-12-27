@@ -54,6 +54,8 @@ func TestTheServerOnASessionHostRetiresTheOldOneAndStartsNoneUntilAsked(t *testi
 	}
 }
 
+func (p pipeStandIn) Restart(context.Context) error { return nil }
+
 // slowRetire is a client whose old host ends only when the test lets its Retire go.
 type slowRetire struct {
 	*hosttest.Host
@@ -65,6 +67,8 @@ func (c slowRetire) DialOrStart(ctx context.Context) (net.Conn, error) {
 	c.once.Do(func() { close(c.dialed) })
 	return c.Start(ctx)
 }
+
+func (c slowRetire) Restart(context.Context) error { return nil }
 
 func (c slowRetire) Retire(context.Context) error {
 	close(c.entered)

@@ -66,3 +66,11 @@ Building the host process changed these points of the decision.
 - **The host never exits for being idle.** When the server starts and the running host was started from a different executable than the server's own copy, the server sends `shutdown` with `only_if_empty` and starts its own host when one is next needed. A host that holds sessions is kept.
 - **The pipe's owner is checked.** A client requires the pipe to be owned by its own user. A pipe owned by another account, or one the user may not open, means the client can't tell what is running; it is never read as no host.
 - **Two starts may race.** The host that does not get the pipe exits, and both starters use the one that did.
+
+## Amendment (2026-12-25): a closing host
+
+A host told to stop gives up its pipe before it ends its programs, so for a while there is no pipe and the process still runs.
+
+- The server that was connected to it reads that as closing, not as no host: nothing is started beside it, and a start is refused with a message that says to try again.
+- A hand to Commodore stops the ship before it starts it again. If the relaunch is refused for a closing host, it waits for the host to go and tries once more, and if that fails the ship is lost and can be resumed.
+- A server that first starts while another process's old host is still closing holds no handle to it, so it sees no host and can start a second one beside it. This stays: the gap lasts as long as the old host takes to end its programs.

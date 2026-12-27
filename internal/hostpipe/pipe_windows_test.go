@@ -13,12 +13,15 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 	"unsafe"
 
 	winio "github.com/Microsoft/go-winio"
 	"golang.org/x/sys/windows"
 
+	"github.com/jbuffin/admiral/internal/conptyhost"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -29,6 +32,8 @@ func TestMain(m *testing.M) {
 		case "host":
 			ready, _ := strconv.ParseUint(os.Args[len(os.Args)-1], 10, strconv.IntSize)
 			exitOn(Run(context.Background(), "test", uintptr(ready)))
+		case "closing":
+			exitOn(closingHost())
 		case "starter":
 			exitOn(starter())
 		case "pane":
@@ -63,6 +68,127 @@ func starter() error {
 	fmt.Println("started")
 	_, err = io.Copy(io.Discard, in)
 	return err
+}
+
+// closingHost is a host that, once it has given up its pipe, does not exit until told to on stdin.
+func closingHost() error {
+	dir := os.Getenv("ADMIRAL_HOME")
+	l, err := Listen(dir)
+	if err != nil {
+		return err
+	}
+	h := conptyhost.NewConPTY("test")
+	h.SetPipe(PipeName(dir))
+	fmt.Println("listening")
+	if err := Serve(context.Background(), l, h, time.After); err != nil {
+		return err
+	}
+	fmt.Println("closed")
+	_, err = bufio.NewReader(os.Stdin).ReadString('\n')
+	return err
+}
+
+// waited says when a Wait that means to block has begun.
+type waited struct {
+	Process
+	waiting chan<- struct{}
+}
+
+func (p waited) Wait(ctx context.Context) error {
+	if ctx.Err() == nil {
+		select {
+		case p.waiting <- struct{}{}:
+		default:
+		}
+	}
+	return p.Process.Wait(ctx)
+}
+
+func TestRestartOutlastsAClosingHostAndNoneIsStartedBesideIt(t *testing.T) {
+	dir := testHome(t)
+	old := exec.Command(self(t), "closing")
+	old.Stderr = os.Stderr
+	in, err := old.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := old.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = old.Process.Kill()
+		_ = old.Wait()
+	})
+	lines := bufio.NewReader(out)
+	said := func(want string) {
+		t.Helper()
+		if line, err := lines.ReadString('\n'); err != nil || strings.TrimSpace(line) != want {
+			t.Fatalf("the old host said %q (%v), want %q", line, err, want)
+		}
+	}
+	said("listening")
+	exited, err := windows.OpenProcess(windows.SYNCHRONIZE, false, uint32(old.Process.Pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(exited)
+
+	waiting := make(chan struct{}, 1)
+	system := windowsSystem(dir)
+	system.Server = func(conn net.Conn) (Process, error) {
+		host, err := serverOf(conn)
+		if err != nil {
+			return nil, err
+		}
+		return waited{host, waiting}, nil
+	}
+	launches := 0
+	launchHost := system.Launch
+	system.Launch = func(ctx context.Context, exe string) error {
+		launches++
+		return launchHost(ctx, exe)
+	}
+	client := New(system, self(t), "test")
+	restarted := make(chan error, 1)
+	go func() { restarted <- client.Restart(context.Background()) }()
+	said("closed")
+	select {
+	case <-waiting:
+	case err := <-restarted:
+		t.Fatalf("Restart = %v before the old host had exited", err)
+	}
+
+	if conn, err := client.DialOrStart(t.Context()); !errors.Is(err, sessionhost.ErrHostClosing) {
+		t.Errorf("DialOrStart = %v, want ErrHostClosing", err)
+		if conn != nil {
+			_ = conn.Close()
+		}
+	}
+	if launches != 0 {
+		t.Errorf("%d hosts started beside one that had not exited", launches)
+	}
+
+	if _, err := io.WriteString(in, "go\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-restarted; err != nil {
+		t.Fatalf("Restart = %v", err)
+	}
+	if got, err := windows.WaitForSingleObject(exited, 0); err != nil || got != windows.WAIT_OBJECT_0 {
+		t.Errorf("the old host had not exited when Restart returned (%d, %v)", got, err)
+	}
+	conn, err := client.DialOrStart(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if launches != 1 {
+		t.Errorf("%d hosts started, want one", launches)
+	}
 }
 
 // testHome is a home whose host, if the test leaves one, ends with the test.

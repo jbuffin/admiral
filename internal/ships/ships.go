@@ -335,6 +335,9 @@ type Service struct {
 	worktreesMu  sync.Mutex
 	worktrees    map[string]worktreesEntry
 
+	// hostGone bounds a hand's wait for a closing host; a test ends it on a signal. Nil waits hostGoneWithin.
+	hostGone func() (context.Context, context.CancelFunc)
+
 	findingsOnce  sync.Once
 	findingsStore *findings.Store
 	findingsHome  string

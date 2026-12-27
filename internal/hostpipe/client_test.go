@@ -35,9 +35,12 @@ type machine struct {
 	launched []string
 	start    func(*machine) error
 	killed   int
-	waiting  chan struct{}
-	bound    chan time.Time
-	conns    sync.WaitGroup
+	// unkillable is a process that outlasts being terminated; killErr refuses to terminate it.
+	unkillable bool
+	killErr    error
+	waiting    chan struct{}
+	bound      chan time.Time
+	conns      sync.WaitGroup
 }
 
 func newMachine(t *testing.T) *machine {
@@ -59,6 +62,13 @@ func (m *machine) run(image string, serve func(net.Conn)) (exit func()) {
 			close(exited)
 		})
 	}
+}
+
+// unlisten is a host giving up its pipe while its process lives on.
+func (m *machine) unlisten() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.serve = nil
 }
 
 // host runs a real host core from image, which exits once asked to.
@@ -147,6 +157,10 @@ func (p *process) Wait(ctx context.Context) error {
 		return nil
 	default:
 	}
+	// A look that waits for nothing is no one waiting.
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	p.m.waiting <- struct{}{}
 	select {
 	case <-p.exited:
@@ -158,6 +172,9 @@ func (p *process) Wait(ctx context.Context) error {
 
 func (p *process) Kill() error {
 	p.m.killed++
+	if p.m.killErr != nil || p.m.unkillable {
+		return p.m.killErr
+	}
 	p.once.Do(func() {
 		p.m.mu.Lock()
 		p.m.serve = nil
@@ -590,5 +607,143 @@ func (o olderHost) serve(conn net.Conn) {
 	}
 	if send(reply) && o.then != nil {
 		o.then()
+	}
+}
+
+// awaited returns once the client waits on a process, and fails the test if done comes first.
+func (m *machine) awaited(done <-chan error) {
+	m.t.Helper()
+	select {
+	case <-m.waiting:
+	case err := <-done:
+		m.t.Fatalf("Restart returned %v without waiting for the host", err)
+	}
+}
+
+// closing is a client that has reached a host which then gave up its pipe without exiting.
+func closing(t *testing.T) (m *machine, c *Client, exit func()) {
+	t.Helper()
+	m = newMachine(t)
+	exit = m.run("x", func(conn net.Conn) { _ = conn.Close() })
+	m.start = func(m *machine) error { m.host("y"); return nil }
+	c = New(m.system(), "copy.exe", "v")
+	reached(t, c)
+	m.unlisten()
+	return m, c, exit
+}
+
+func stillClosing(t *testing.T, err error) {
+	t.Helper()
+	if !errors.Is(err, sessionhost.ErrHostClosing) || errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("err = %v, want ErrHostClosing and not ErrNoHost", err)
+	}
+}
+
+func TestAHostStillClosingIsNotNoHostAndNoneIsStartedBesideIt(t *testing.T) {
+	m, c, exit := closing(t)
+	_, err := c.Dial(t.Context())
+	stillClosing(t, err)
+	_, err = c.DialOrStart(t.Context())
+	stillClosing(t, err)
+	if len(m.launched) != 0 {
+		t.Fatalf("launched %q beside a host that had not exited", m.launched)
+	}
+
+	exit()
+	if _, err := c.Dial(t.Context()); !errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("after it exited Dial = %v, want ErrNoHost", err)
+	}
+}
+
+func TestAHostThatGoesBeforeItsProcessCanBeHadIsStillClosing(t *testing.T) {
+	m, c, _ := closing(t)
+	m.mu.Lock()
+	m.serve, m.gone = func(conn net.Conn) { _ = conn.Close() }, true
+	m.mu.Unlock()
+	// The dial connects and the pipe is gone before its process is asked for.
+	conn, host, err := c.serving(t.Context())
+	stillClosing(t, err)
+	if conn != nil || host != nil {
+		t.Errorf("serving = %v, %v, want neither", conn, host)
+	}
+}
+
+func TestAHostBeingTerminatedIsStillClosing(t *testing.T) {
+	m := newMachine(t)
+	m.stuck, m.unkillable = true, true
+	m.host("x")
+	c := New(m.system(), "copy.exe", "v")
+	reached(t, c)
+	m.mu.Lock()
+	m.frozen = true
+	m.mu.Unlock()
+	ctx, giveUp := context.WithCancel(t.Context())
+	defer giveUp()
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(ctx) }()
+	<-m.dialing
+	m.bound <- time.Now()
+	// The bound is spent, so the one wait that blocks is the one after terminating it.
+	m.awaited(done)
+
+	m.mu.Lock()
+	m.frozen, m.serve = false, nil
+	m.mu.Unlock()
+	_, err := c.Dial(t.Context())
+	stillClosing(t, err)
+
+	// One that could not be ended is still held.
+	giveUp()
+	if err := <-done; err == nil {
+		t.Error("Restart of a host that did not end = nil")
+	}
+	_, err = c.Dial(t.Context())
+	stillClosing(t, err)
+}
+
+func TestRestartWaitsOutAHostStillClosing(t *testing.T) {
+	m, c, exit := closing(t)
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(t.Context()) }()
+	m.awaited(done)
+	exit()
+	if err := <-done; err != nil || m.killed != 0 {
+		t.Errorf("Restart = %v with %d terminated, want nil and none", err, m.killed)
+	}
+}
+
+func TestRestartTerminatesAHostStillClosingAtTheBound(t *testing.T) {
+	m, c, _ := closing(t)
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(t.Context()) }()
+	m.awaited(done)
+	m.bound <- time.Now()
+	if err := <-done; err != nil || m.killed != 1 {
+		t.Errorf("Restart = %v with %d terminated, want nil and one", err, m.killed)
+	}
+}
+
+// A closing host that still has a client answers a new dial "busy" until the dial times out.
+func TestADialThatTimesOutWhileRestartEndsTheHostIsStillClosing(t *testing.T) {
+	m := newMachine(t)
+	m.stuck = true
+	m.host("x")
+	c := New(m.system(), "copy.exe", "v")
+	done := make(chan error, 1)
+	go func() { done <- c.Restart(t.Context()) }()
+	m.awaited(done)
+	m.mu.Lock()
+	m.dialErr = context.DeadlineExceeded
+	m.mu.Unlock()
+
+	_, err := c.Dial(t.Context())
+	stillClosing(t, err)
+
+	m.bound <- time.Now()
+	if err := <-done; err != nil {
+		t.Fatalf("Restart = %v", err)
+	}
+	if _, err := c.Dial(t.Context()); errors.Is(err, sessionhost.ErrHostClosing) {
+		t.Errorf("Dial once it had gone = %v, want the dial's own error", err)
 	}
 }

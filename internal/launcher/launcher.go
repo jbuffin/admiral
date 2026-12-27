@@ -1758,8 +1758,16 @@ const WaitHostOutdated = "Waiting for the session host to be restarted"
 
 const hostOutdatedMsg = "the session host is from an older version of Admiral and cannot be used: restart the session host, which ends the ships running on it"
 
-// OutdatedRefusal is the refusal for an err that found a session host too old to use, else nil.
+// WaitHostClosing is what held work says it waits for while a session host that was told to stop has not gone.
+const WaitHostClosing = "Waiting for the session host to close"
+
+const hostClosingMsg = "the session host is still closing: try again in a moment"
+
+// OutdatedRefusal is the refusal for an err that found a session host too old to use or still closing, else nil.
 func OutdatedRefusal(err error) *Error {
+	if errors.Is(err, sessionhost.ErrHostClosing) && !errors.Is(err, sessionhost.ErrHostOutdated) {
+		return &Error{Status: http.StatusServiceUnavailable, Msg: hostClosingMsg, Wait: WaitHostClosing, Cause: CauseHost}
+	}
 	var old *sessionhost.OutdatedError
 	if !errors.As(err, &old) {
 		return nil
