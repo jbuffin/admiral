@@ -50,7 +50,11 @@ case "$1" in --version) echo "2.1.300 (Claude Code)"; exit 0;; esac
 n=1; while ! mkdir "` + rec + `/slot-$n" 2>/dev/null; do n=$((n+1)); done
 env > "` + rec + `/env-$n.tmp" && mv "` + rec + `/env-$n.tmp" "` + rec + `/env-$n"
 printf '%s\0' "$@" > "` + rec + `/argv-$n.tmp" && mv "` + rec + `/argv-$n.tmp" "` + rec + `/argv-$n"
-while [ ! -s "` + rec + `/exit" ]; do sleep 0.1; done
+# A test can swap the program on screen for the command it leaves in "box", once.
+while [ ! -s "` + rec + `/exit" ]; do
+	if [ -s "` + rec + `/box" ]; then cmd=$(cat "` + rec + `/box"); rm "` + rec + `/box"; exec sh -c "$cmd"; fi
+	sleep 0.1
+done
 exit "$(cat "` + rec + `/exit")"
 `
 }

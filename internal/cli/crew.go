@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/hostpipe"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -349,6 +350,20 @@ func (c *crewShip) submit(boat sessionhost.Crew, text string) error {
 	ctx := context.Background()
 	ops := c.ops
 	pane := sessionhost.PaneID(boat.PaneID)
+	if boat.Harness == "copilot" {
+		// No server here to ask about open prompts, so the screen alone says.
+		typed, err := ships.TypeIntoCopilot(ctx, ops, pane, text, true, func(ctx context.Context) (string, bool) {
+			screen, err := ops.Capture(ctx, pane)
+			if err != nil {
+				return "", false
+			}
+			return keymap.CopilotBox(screen)
+		})
+		if err != nil && !typed && !errors.Is(err, keymap.ErrHeld) {
+			return fmt.Errorf("%s could not paste into %s: %s", c.server(), boat.Name, tmuxSaid(err))
+		}
+		return err
+	}
 	if err := ops.Paste(ctx, pane, text, false); err != nil {
 		said := tmuxSaid(err)
 		if errors.Is(err, sessionhost.ErrTextNotLoaded) {

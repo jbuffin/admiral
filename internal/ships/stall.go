@@ -71,7 +71,7 @@ func (st *stall) observe(in stallSight, now time.Time, wait time.Duration) (stal
 		switch in.nudge {
 		case state.MessageDelivered:
 			st.msg, st.typed, st.nudges, st.since = "", true, st.nudges+1, now
-		case state.MessageUndelivered:
+		case state.MessageUndelivered, state.MessageUnconfirmed:
 			st.msg, st.spent = "", true
 		}
 	}

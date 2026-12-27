@@ -52,7 +52,7 @@ func (s *Service) markBotMessages(session, crew string, items []conversation.Ite
 		}
 		delivered := slices.ContainsFunc(stored(), func(m state.AdmiralBotMessage) bool {
 			// A harness may trim what was typed.
-			return m.Status == state.MessageDelivered && strings.TrimSpace(m.Text) == strings.TrimSpace(words)
+			return (m.Status == state.MessageDelivered || m.Status == state.MessageUnconfirmed) && strings.TrimSpace(m.Text) == strings.TrimSpace(words)
 		})
 		if !delivered && !s.botResumed(session, it.At) {
 			continue

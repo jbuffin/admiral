@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/state"
 )
@@ -216,7 +217,8 @@ func (s *Service) typeResume(key string, r state.Resume) int {
 		if ferr := s.Kept.FinishResume(key); ferr != nil {
 			fmt.Fprintf(os.Stderr, "admiral: ship %s: its resume cannot be marked done: %v\n", r.Session, ferr)
 		}
-		if s.Outcomes != nil {
+		// A text that may not have arrived is not typed again, and not reported as resumed.
+		if s.Outcomes != nil && !errors.Is(err, keymap.ErrUnconfirmed) {
 			s.Outcomes.Enqueue(outcomes.Record{Ship: r.Session, Event: "resumed", Fields: map[string]any{"live": true}}, nil)
 		}
 		return liveTyped

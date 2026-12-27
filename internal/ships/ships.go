@@ -297,6 +297,9 @@ type Service struct {
 	SandboxedAt func(session string) time.Time
 	// CopilotPromptOpen is whether a Copilot ship's server or transcript shows a prompt that Enter could answer.
 	CopilotPromptOpen func(session string) bool
+	// CopilotDelivery notes the prompts a Copilot ship's or boat's transcript holds; what it returns says whether one
+	// of that text has been written since.
+	CopilotDelivery func(session, crew string) (written func(text string) bool)
 	// Candidates gives the PR URLs a ship and its crew boats printed in tool results, in order of first appearance.
 	// It must not be called under mooredMu: it re-enters Get.
 	Candidates func(session string) []string

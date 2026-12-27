@@ -2,11 +2,13 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -126,7 +128,12 @@ func (s *Service) advanceScouts() {
 // sendReturnPrompt types the prompt, then marks the pane working before it marks the prompt sent, so no pass sees a
 // sent ship still at the stop the prompt ended.
 func (s *Service) sendReturnPrompt(name string) {
-	_, typed, _ := s.TypeResume(name, ReturnPrompt)
+	_, typed, err := s.TypeResume(name, ReturnPrompt)
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		// Marked sent, a ship still at this stop would be stopped and its worktree removed.
+		s.cancelReturn(name, err)
+		return
+	}
 	if !typed {
 		return // the next pass tries again while the turn is still over
 	}
@@ -134,6 +141,16 @@ func (s *Service) sendReturnPrompt(name string) {
 	defer cancel()
 	_ = s.setShipWorking(ctx, name)
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
+	_ = s.Host.SyncSession(ctx, name)
+	s.broadcast()
+}
+
+// cancelReturn takes the ship off its return, so the prompt is not typed again.
+func (s *Service) cancelReturn(name string, why error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	fmt.Fprintf(s.log(), "admiral: ship %s: its return to port is canceled: %v\n", name, why)
+	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: ""})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
 }

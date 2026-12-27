@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -248,18 +249,26 @@ func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, s
 		s.rearm(sess, st)
 		return true
 	}
-	undo := s.markStopAnswered(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true}, "", "")
+	done := s.answeringStop(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true, harness: cur.Options["harness"]}, "", "")
 	_, typed, err := s.TypeResume(sess.Name, prompt)
+	done(typed && err == nil)
+	// Nothing was typed, so the ship is neither moored nor counted as prompted: a later pass tries again.
+	if errors.Is(err, keymap.ErrHeld) {
+		s.rearm(sess, st)
+		return true
+	}
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to fix its PRs before it moors: %v\n", sess.Name, err)
 	}
-	if !typed || err != nil {
-		undo()
+	unconfirmed := errors.Is(err, keymap.ErrUnconfirmed)
+	if !unconfirmed && (!typed || err != nil) {
 		return false
 	}
 	s.mooredMu.Lock()
 	rs := s.runState(sess)
-	rs.resolvePrompts++
+	if !unconfirmed {
+		rs.resolvePrompts++
+	}
 	rs.resolveStop = sess.Options[sessionhost.OptStopID]
 	s.mooredMu.Unlock()
 	s.rearm(sess, st)

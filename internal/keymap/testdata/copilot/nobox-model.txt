@@ -1,0 +1,40 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+                                                                                                                       ┃
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+   Get 30% off Copilot Fusion usage through December 31, 2026.                                                        
+
+   Copilot Fusion chooses models and workflows based on your task. Learn more                                         
+
+   Optimize for                                                                                                       
+     Standard — Prioritizes versatile models for efficient everyday coding.                                           
+     High — Prioritizes capable models for challenging tasks and deeper reasoning.                                    
+     Max — Prioritizes the most capable models for the most demanding tasks and complex reasoning.                    
+
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Session only. Copilot Fusion chooses a model; it does not change Autopilot or Assisted Permissions. Use `/config
+ model` for future sessions.               
+
+                                Tier                                                                                  ┃
+ ❯ Copilot Fusion               ← Standard →                                                                          ┃
+                                                                                                                      ┃
+                                Context    Reasoning   Status                                                         ┃
+   Local and self-hosted                                                                                              ┃
+   local:0b-example             000K       —           Discovered                                                     ┃
+   local:0b                     000K       —           Discovered                                                     ┃
+                                                                                                                      ┃
+   Recommended models                                                                                                 ┃
+   MAI Code 2 *                 922K       Medium                                                                     ┃
+   MAI Code 2 Flash *           922K       Medium                                                                     ┃
+   Claude Sonnet 5.5 (default)  200K       Medium                                                                     ┃
+   GPT-6.2 Sol                  272K       Medium                                                                     ┃
+   GPT-6.3 Astra                272K       Medium                                                                     ┃
+   GPT-6.1 Terra                272K       Medium                                                                     ┃
+   GPT-6 Luna                   272K       Medium                                                                     ┃
+
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ❯  Search models…                                                                                                      
+ ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ↑/↓ to navigate · ←/→ routing profile · shift+tab group: recommended · ctrl+r rescan providers · ctrl+x → a add ·      
+ ctrl+x → m manage · enter to select · esc to cancel                                                                   

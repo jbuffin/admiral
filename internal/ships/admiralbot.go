@@ -15,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/brief"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
@@ -308,12 +309,12 @@ func (s *Service) deliverMessage(name string) {
 	} else if !stopStillOpen(live, live, answered) {
 		return
 	}
-	undo := s.markStopAnswered(ctx, target{pane: pane, needsYou: true}, live, actor.Via)
+	done := s.answeringStop(ctx, target{pane: pane, needsYou: true, harness: sess.Options["harness"]}, live, actor.Via)
 	// Saved as delivered before it is typed: a crash or a failed save from here on can't type it twice.
 	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
 		s.deliveryFailed(name, err)
 		s.keepWaiting(name, msg.ID)
-		undo()
+		done(false)
 		return
 	}
 	typing := botMessageLead + msg.Text
@@ -329,9 +330,17 @@ func (s *Service) deliverMessage(name string) {
 	} else {
 		s.deliverErrs.Delete(name)
 	}
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		done(false)
+		if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageUnconfirmed); err != nil {
+			s.deliveryFailed(name, err)
+		}
+		s.statusChanged(msg.Fleet)
+		return
+	}
+	done(typed)
 	if !typed {
 		s.keepWaiting(name, msg.ID)
-		undo()
 		if said {
 			s.statusChanged(msg.Fleet)
 		}

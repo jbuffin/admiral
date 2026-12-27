@@ -456,6 +456,50 @@ func (s *Service) CopilotPromptOpen(session string) bool {
 	return r.ApprovalPending()
 }
 
+// CopilotDelivery notes the prompts in a Copilot ship's or boat's transcript; written says whether one of that text
+// has been added since.
+func (s *Service) CopilotDelivery(session, crew string) (written func(text string) bool) {
+	before := map[string]bool{}
+	for _, it := range s.prompts(session, crew) {
+		before[it.ID] = true
+	}
+	return func(text string) bool {
+		for _, it := range s.prompts(session, crew) {
+			// The transcript reader trims a prompt and cuts a long one short.
+			got, cut := strings.CutSuffix(it.Text, "…")
+			want := strings.TrimSpace(text)
+			if !before[it.ID] && (strings.TrimSpace(it.Text) == want || cut && strings.HasPrefix(want, got)) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// prompts is the prompts of the transcript's tail, none when it can't be read.
+func (s *Service) prompts(session, crew string) []conversation.Item {
+	loc, ok, none := s.locateBoat(session, crew)
+	if !ok || none {
+		return nil
+	}
+	f, info, _, err := loc.open(true)
+	if err != nil || f == nil {
+		return nil
+	}
+	defer f.Close()
+	r := conversation.NewReader(conversation.Options{Harness: loc.harness})
+	if _, err := r.Refresh(f, info); err != nil {
+		return nil
+	}
+	var out []conversation.Item
+	for _, it := range r.Items() {
+		if it.Kind == conversation.KindUser {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 // MayAnswer is whether the client of a Codex ship or boat may answer its app-server; live is false with none connected.
 func (s *Service) MayAnswer(session, crew string) (may, live bool) {
 	s.mu.Lock()

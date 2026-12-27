@@ -16,6 +16,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -68,7 +69,7 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "ship "+session+" is mid-turn or waiting on something else, so its turn has not ended")
 		return
 	}
-	undo := s.markStopAnswered(r.Context(), target{pane: sessionhost.PaneID(sess.PaneID), needsYou: true}, "", viaOf(r))
+	done := s.answeringStop(r.Context(), target{pane: sessionhost.PaneID(sess.PaneID), needsYou: true, harness: sess.Options["harness"]}, "", viaOf(r))
 	fields := map[string]any{"live": true}
 	var sent *conversation.Sent
 	if words := strings.TrimSpace(body.Text); viaOf(r) != "" {
@@ -82,15 +83,19 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		fields["sent"] = sent
 		written = func(error) { s.dropBotSend(session, *sent) }
 	}
-	if typed {
+	unconfirmed := errors.Is(err, keymap.ErrUnconfirmed)
+	done(typed && !unconfirmed)
+	switch {
+	case unconfirmed:
+		// The held send stays, so a message that did arrive is still shown as the actor's.
+	case typed:
 		s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(fields, viaOf(r))}, written)
-	} else {
-		undo()
-		if sent != nil {
-			s.dropBotSend(session, *sent)
-		}
+	case sent != nil:
+		s.dropBotSend(session, *sent)
 	}
 	switch {
+	case unconfirmed || errors.Is(err, keymap.ErrHeld):
+		writeError(w, http.StatusBadGateway, err.Error())
 	case err != nil && !typed:
 		writeError(w, http.StatusInternalServerError, "the text could not be typed: "+err.Error())
 	case !typed:

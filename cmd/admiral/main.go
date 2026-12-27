@@ -914,6 +914,7 @@ func serve(args []string) error {
 	shipService.ServerAnswer = convService.Answer
 	shipService.Approving = convService.ApprovalPending
 	shipService.CopilotPromptOpen = convService.CopilotPromptOpen
+	shipService.CopilotDelivery = convService.CopilotDelivery
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerItemSettled = convService.ItemSettled
