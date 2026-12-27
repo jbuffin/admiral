@@ -100,10 +100,10 @@ func TestEachRiskIsWordedForItsHarness(t *testing.T) {
 		role: {"A crew member's role is only a label",
 			"Launching a boat as a reviewer doesn't make it read-only. Read-only comes only from the flags its launcher passes."},
 		reads: {"Codex's sandbox can read Admiral's home",
-			"Codex's Windows sandbox can read Admiral's home folder, which holds your settings, saved credentials, tokens, chats and logs, and what a command prints goes to the model. Admiral refuses sandboxed commands that try to control it, but not ones you approve to run outside the sandbox."},
+			"Codex's Windows sandbox can read Admiral's home, including saved credentials, tokens, chats and logs. Command output reaches the model. Admiral refuses sandboxed callers to its local API. Commands you approve outside the sandbox run with your permissions."},
 	}
 	codexWindowsWriter := [2]string{"Admiral doesn't make sure writers are sandboxed",
-		"On Windows only Codex's own sandbox keeps a ship or crew boat that writes to its checkout, and Admiral neither turns it on nor checks it. With it off, or for a command that runs outside it, any file your user account can change is within reach."}
+		"Admiral doesn't enable or verify Codex's Windows sandbox. Even with it on, commands in its `unelevated` mode can delete files outside the checkout. Starting Codex in your profile folder can leave lasting write access to AppData. Outside the sandbox, commands have your permissions."}
 	names := map[string]string{"copilot": "Copilot", "codex": "Codex"}
 	for _, c := range lists {
 		risks := riskaccept.Risks(c.harness, c.platform)

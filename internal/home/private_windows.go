@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jbuffin/admiral/internal/pathid"
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 const inherit = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
@@ -25,7 +26,7 @@ const (
 	deniedCallbackObjectAce = 12
 )
 
-var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set, codex: codex}
+var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set, codex: codex, restricted: proctree.Restricted}
 
 // prepare makes dir if it is missing and closes it to other accounts.
 func prepare(dir string) error {
@@ -227,6 +228,9 @@ var userProfile = func() (string, error) {
 	defer token.Close()
 	return token.GetUserProfileDirectory()
 }
+
+// UserProfile is the user's profile folder.
+func UserProfile() (string, error) { return userProfile() }
 
 // Replaceable names what of the programs, their folders and the folders above, another account can change.
 func Replaceable(programs ...string) ([]string, error) {

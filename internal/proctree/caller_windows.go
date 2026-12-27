@@ -80,6 +80,12 @@ func ownToken(token windows.Token) (bool, error) {
 	return ownProgram(t, self.User.Sid.String()), nil
 }
 
+// Restricted says whether this process runs under a token with restricting SIDs, as a sandbox makes.
+func Restricted() bool {
+	t, err := readToken(windows.GetCurrentProcessToken())
+	return err == nil && t.Restricted
+}
+
 func readToken(token windows.Token) (processToken, error) {
 	var t processToken
 	user, err := token.GetTokenUser()

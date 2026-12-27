@@ -57,10 +57,10 @@ var table = []struct {
 		[]string{"copilot/darwin", "copilot/windows", "copilot/linux"}},
 	// Codex has a Windows sandbox of its own, so its row says what Admiral leaves to it.
 	{Risk{"writer-no-sandbox", "Admiral doesn't make sure writers are sandboxed",
-		"On Windows only Codex's own sandbox keeps a ship or crew boat that writes to its checkout, and Admiral neither turns it on nor checks it. With it off, or for a command that runs outside it, any file your user account can change is within reach."},
+		"Admiral doesn't enable or verify Codex's Windows sandbox. Even with it on, commands in its `unelevated` mode can delete files outside the checkout. Starting Codex in your profile folder can leave lasting write access to AppData. Outside the sandbox, commands have your permissions."},
 		[]string{"codex/windows"}},
 	{Risk{"codex-reads-home", "Codex's sandbox can read Admiral's home",
-		"Codex's Windows sandbox can read Admiral's home folder, which holds your settings, saved credentials, tokens, chats and logs, and what a command prints goes to the model. Admiral refuses sandboxed commands that try to control it, but not ones you approve to run outside the sandbox."},
+		"Codex's Windows sandbox can read Admiral's home, including saved credentials, tokens, chats and logs. Command output reaches the model. Admiral refuses sandboxed callers to its local API. Commands you approve outside the sandbox run with your permissions."},
 		[]string{"codex/windows"}},
 	{Risk{"readonly-git-output", "A read-only teammate can still write a file",
 		"Reviewers and scouts are read-only because of the tools they're given, not a sandbox. `git log --output=<file>` gets through that list and writes the file."},

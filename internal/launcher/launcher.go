@@ -584,6 +584,10 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 		if err := codexDockRefusal(fleet, dock); err != nil {
 			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
 		}
+		profile, _ := userProfile()
+		if err := codexProfileRefusal(goos, profile, req.Dir, slices.Concat(dock.Args, memberArgs, req.ExtraArgs)); err != nil {
+			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
+		}
 	}
 	if req.Restricted != "" {
 		if lerr := checkRestricted(req, dock); lerr != nil {

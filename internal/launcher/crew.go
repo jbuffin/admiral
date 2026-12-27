@@ -174,6 +174,10 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		if err := codexDockRefusal(fleet, dock); err != nil {
 			return err
 		}
+		profile, _ := userProfile()
+		if err := codexProfileRefusal(l.hostOS(), profile, dir, slices.Concat(dock.Args, req.Args)); err != nil {
+			return err
+		}
 	}
 	// Read from the boat's own flags, never Admiral's, and before Codex is wrapped.
 	actx := ArgsContextFor(l.Home, l.Config().Fleets, fleet, req.Harness)

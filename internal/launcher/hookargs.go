@@ -122,8 +122,11 @@ func configKey(key string) string {
 	}, key)
 }
 
-// codexSets says whether args already give Codex the config key, or a key under it.
-func codexSets(args []string, key string) bool {
+// codexConfig is one -c/--config of the args; key is as configKey reads it, value is as written.
+type codexConfig struct{ key, value string }
+
+func codexConfigArgs(args []string) []codexConfig {
+	var set []codexConfig
 	for i, a := range args {
 		var kv string
 		switch {
@@ -136,12 +139,17 @@ func codexSets(args []string, key string) bool {
 		default:
 			continue
 		}
-		k, _, _ := strings.Cut(kv, "=")
-		if k = configKey(k); k == key || strings.HasPrefix(k, key+".") {
-			return true
-		}
+		key, value, _ := strings.Cut(kv, "=")
+		set = append(set, codexConfig{configKey(key), value})
 	}
-	return false
+	return set
+}
+
+// codexSets says whether args already give Codex the config key, or a key under it.
+func codexSets(args []string, key string) bool {
+	return slices.ContainsFunc(codexConfigArgs(args), func(c codexConfig) bool {
+		return c.key == key || strings.HasPrefix(c.key, key+".")
+	})
 }
 
 // codexDockArgRefused judges a Codex dock's args for the pane wrapper: only what breaks the

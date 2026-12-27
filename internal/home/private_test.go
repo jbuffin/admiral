@@ -3,6 +3,8 @@ package home
 
 import (
 	"errors"
+	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"testing"
@@ -16,7 +18,7 @@ const (
 
 // folder is a home as the system would report it; keeps is whether what set writes is still there afterwards.
 type folder struct {
-	foreign, private, keeps, codex                 bool
+	foreign, private, keeps, codex, restricted     bool
 	targetErr, ownerErr, aboveErr, readErr, setErr error
 	above                                          []parent
 	sets                                           []string
@@ -24,11 +26,13 @@ type folder struct {
 
 func (f *folder) guard() guard {
 	return guard{
-		target:  func(dir string) (string, error) { return dir, f.targetErr },
-		owned:   func(string) (bool, error) { return !f.foreign, f.ownerErr },
-		codex:   func() bool { return f.codex },
-		above:   func(string, string) (string, []parent, error) { return me, f.above, f.aboveErr },
-		private: func(string) (bool, error) { return f.private, f.readErr },
+		target: func(dir string) (string, error) { return dir, f.targetErr },
+		owned:  func(string) (bool, error) { return !f.foreign, f.ownerErr },
+		codex:  func() bool { return f.codex },
+		// A sandbox that runs commands as the user, with fewer rights.
+		restricted: func() bool { return f.restricted },
+		above:      func(string, string) (string, []parent, error) { return me, f.above, f.aboveErr },
+		private:    func(string) (bool, error) { return f.private, f.readErr },
 		set: func(dir string) error {
 			f.sets = append(f.sets, dir)
 			if f.setErr == nil && f.keeps {
@@ -145,6 +149,41 @@ func TestCodexsSandboxAccountIsToldToRunTheCommandOutsideTheSandbox(t *testing.T
 			}
 		})
 	}
+}
+
+// failures are each thing that can fail while the home is checked, with cause as the failure.
+func failures(cause error) map[string]*folder {
+	return map[string]*folder{
+		"the home cannot be set":    {restricted: true, setErr: cause},
+		"the list cannot be read":   {restricted: true, readErr: cause},
+		"the owner cannot be read":  {restricted: true, ownerErr: cause},
+		"the path does not resolve": {restricted: true, targetErr: cause},
+		"a folder above is unread":  {restricted: true, aboveErr: cause},
+	}
+}
+
+func TestASandboxedCommandIsToldToRunOutsideTheSandbox(t *testing.T) {
+	denied := fmt.Errorf("access is denied: %w", fs.ErrPermission)
+	want := "a sandbox may be keeping this command from " + theHome + ": approve the command to run outside the sandbox (" + denied.Error() + ")"
+	for name, f := range failures(denied) {
+		t.Run(name, func(t *testing.T) {
+			if err := keepPrivate(theHome, theHome, f.guard()); err == nil || err.Error() != want {
+				t.Errorf("the refusal = %v, want %q", err, want)
+			}
+		})
+	}
+}
+
+func TestASandboxedCommandIsNotBlamedOnTheSandboxForAnotherCause(t *testing.T) {
+	for name, f := range failures(errors.New("the drive is not there")) {
+		t.Run(name, func(t *testing.T) {
+			refusal(t, f, "the drive is not there", elsewhere)
+		})
+	}
+}
+
+func TestASandboxAsAnotherAccountIsStillToldItIsCodex(t *testing.T) {
+	refusal(t, &folder{codex: true, restricted: true, ownerErr: errors.New("access is denied")}, "Codex is running this command as another Windows account")
 }
 
 func TestAnotherAccountOutsideCodexIsToldOfTheOwnerAsBefore(t *testing.T) {

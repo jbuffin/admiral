@@ -1,7 +1,9 @@
 package home
 
 import (
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 )
@@ -17,6 +19,8 @@ type guard struct {
 	set     func(target string) error
 	// codex says the process runs as an account of Codex's Windows sandbox.
 	codex func() bool
+	// restricted is whether a sandbox has cut down the rights this process runs with.
+	restricted func() bool
 }
 
 const elsewhere = "set ADMIRAL_HOME to a folder inside your user profile, on an NTFS drive"
@@ -99,7 +103,20 @@ func isCodexAccount(name string) bool {
 	return strings.EqualFold(name, "CodexSandboxOffline") || strings.EqualFold(name, "CodexSandboxOnline")
 }
 
-func unchecked(named string, err error) error {
+// blamesSandbox is whether cause is one a restricted token gives: a refused permission.
+func blamesSandbox(cause error, g guard) bool {
+	return errors.Is(cause, fs.ErrPermission) && g.restricted()
+}
+
+// sandboxed is for a sandbox running commands as the user, which moving the home would not help.
+func sandboxed(named string, cause error) error {
+	return fmt.Errorf("a sandbox may be keeping this command from %s: approve the command to run outside the sandbox (%w)", named, cause)
+}
+
+func unchecked(named string, err error, g guard) error {
+	if blamesSandbox(err, g) {
+		return sandboxed(named, err)
+	}
 	return fmt.Errorf("cannot check who may open %s: %w: %s", named, err, elsewhere)
 }
 
@@ -127,7 +144,7 @@ func usersOwn(named, dir string, g guard) (string, error) {
 	case g.codex():
 		return "", codexRefused(named, err)
 	case err != nil:
-		return "", unchecked(named, err)
+		return "", unchecked(named, err, g)
 	}
 	return "", fmt.Errorf("%s is owned by another account, so Admiral left it alone: %s", named, elsewhere)
 }
@@ -159,7 +176,7 @@ func keepPrivate(named, dir string, g guard) error {
 	}
 	user, parents, err := g.above(dir, target)
 	if err != nil {
-		return unchecked(named, err)
+		return unchecked(named, err, g)
 	}
 	for _, p := range parents {
 		if p.openToOthers(user) {
@@ -169,6 +186,9 @@ func keepPrivate(named, dir string, g guard) error {
 	private, err := g.private(target)
 	if err == nil && !private {
 		if err := g.set(target); err != nil {
+			if blamesSandbox(err, g) {
+				return sandboxed(named, err)
+			}
 			return fmt.Errorf("cannot keep other accounts out of %s: %w: %s", named, err, elsewhere)
 		}
 		// Read back: a drive can accept a list and drop it.
@@ -178,7 +198,7 @@ func keepPrivate(named, dir string, g guard) error {
 		}
 	}
 	if err != nil {
-		return unchecked(named, err)
+		return unchecked(named, err, g)
 	}
 	return nil
 }
