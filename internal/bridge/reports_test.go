@@ -138,6 +138,27 @@ func (r *stopRig) read() (string, error) {
 	}
 }
 
+// refusal is the reply to an input the pane must not get, or a failure as soon as it does.
+func (r *stopRig) refusal() (string, error) {
+	r.t.Helper()
+	var data string
+	var err error
+	replied := make(chan struct{})
+	go func() {
+		data, err = r.read()
+		close(replied)
+	}()
+	select {
+	case got := <-r.sent:
+		r.t.Fatalf("the pane got %q", got)
+	case <-replied:
+		if len(r.sent) != 0 {
+			r.t.Fatalf("the pane got %q", <-r.sent)
+		}
+	}
+	return data, err
+}
+
 // delivered is what reached the pane; a stop it cleared was cleared before.
 func (r *stopRig) delivered(data string) {
 	r.t.Helper()
@@ -173,7 +194,8 @@ var terminalReports = map[string]string{
 	"window size":              "\x1b[8;20;80t",
 	"color":                    "\x1b]11;rgb:0000/0000/0000\x1b\\",
 	"palette color":            "\x1b]4;1;rgb:cdcd/0000/0000\x1b\\",
-	"status string":            "\x1bP1$r0m\x1b\\",
+	"status strings": "\x1bP1$r0m\x1b\\\x1bP1$r0\"q\x1b\\\x1bP1$r61;1\"p\x1b\\" +
+		"\x1bP1$r1;24r\x1b\\\x1bP1$r2 q\x1b\\\x1bP0$r\x1b\\",
 }
 
 func TestInputThatIsOnlyTerminalReportsReachesThePaneAndClearsNoStop(t *testing.T) {
@@ -199,6 +221,7 @@ func TestInputThatHoldsAKeyClearsTheStop(t *testing.T) {
 		"a key then a report":         "y\x1b[<35;10;5M",
 		"a partial report":            "\x1b[<35;10",
 		"an old report cut by return": "\x1b[MC*\r",
+		"text shaped as a status":     "\x1bP1$ry\x1b\\",
 		"shift F3":                    "\x1b[1;2R",
 		"every modifier with F3":      "\x1b[1;16R",
 	} {
@@ -229,12 +252,9 @@ func TestAReportToAnExitedShipIsRefused(t *testing.T) {
 			r.delivered("\x1b[I") // the join has finished once an input is through
 			r.ships.set(func() { exit(r.ships) })
 			r.input("\x1b[<35;10;5M")
-			got, err := r.read()
+			got, err := r.refusal()
 			if want := `{"reason":"anchored","type":"refused"}`; got != want {
 				t.Errorf("the reply is %s (%v), want %s", got, err, want)
-			}
-			if len(r.sent) != 0 {
-				t.Errorf("an exited ship's pane got %q", <-r.sent)
 			}
 		})
 	}
@@ -245,11 +265,8 @@ func TestAReportToAShipThatIsGoneClosesTheBridge(t *testing.T) {
 	r.delivered("\x1b[I") // the join has finished once an input is through
 	r.ships.set(func() { r.ships.missing = true })
 	r.input("\x1b[<35;10;5M")
-	data, err := r.read()
+	data, err := r.refusal()
 	if status := websocket.CloseStatus(err); status != websocket.StatusGoingAway {
 		t.Fatalf("read = %q, close status %d (%v), want the bridge closed as ended", data, status, err)
-	}
-	if len(r.sent) != 0 {
-		t.Errorf("a gone ship's pane got %q", <-r.sent)
 	}
 }

@@ -21,5 +21,5 @@ var reportsOnly = regexp.MustCompile(`^(?:` +
 	`\x1b\[[468];\d+;\d+t|` +
 	// Color and status string replies.
 	`\x1b\](?:1[012]|4;\d+);rgb:[0-9a-f]+/[0-9a-f]+/[0-9a-f]+\x1b\\|` +
-	`\x1bP[01]\$r[\x20-\x7e]*\x1b\\` +
+	`\x1bP(?:0\$r|1\$r(?:0m|[01]"q|61;1"p|\d+;\d+r|[1-6] q))\x1b\\` +
 	`)+$`).MatchString
