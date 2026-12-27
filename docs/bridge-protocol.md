@@ -36,7 +36,7 @@ A refused handshake is a plain HTTP answer with `{"error"}`:
 | 401 | A paired station called, so a call is never relayed twice (auth answers with its HTML page, not `{"error"}`; the relay's own 403 is a second layer behind it) |
 | 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the ship's station has no such ship or crew boat; `<session>` starts with `_`; or the fleet's station has no running chat session for `<fleet>` |
 | 426 | The request is not a WebSocket upgrade (the ship's station is not dialled) |
-| 502 | The ship's station is offline, answered 401 or 403 to the token, or redirected (redirects are not followed) |
+| 502 | The ship's station is offline or [can't be looked up](api.md#reaching-another-station-by-name), answered 401 or 403 to the token, or redirected (redirects are not followed) |
 | 503 | The station hasn't finished joining; or `<id>` is this station and it cannot serve its ships yet |
 | 504 | The ship's station did not answer within 20 seconds |
 

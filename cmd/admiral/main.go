@@ -607,6 +607,7 @@ func serve(args []string) error {
 		}
 		return vapidKey.Public()
 	}
+	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
 	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update"}
@@ -627,7 +628,7 @@ func serve(args []string) error {
 				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
 			}
 			return s
-		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
+		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
 		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
 			err := cfg.SetHomeStation(stationID)
 			if errors.Is(err, config.ErrConflict) {
@@ -979,6 +980,7 @@ func serve(args []string) error {
 		s.Modules = append(s.Modules, hostReport)
 	}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}

@@ -129,7 +129,7 @@ func (r *Relay) dialStation(ctx context.Context, station auth.PairedStation, tar
 	defer cancel()
 	// Only the token: the browser's Origin would be refused there, and its cookies are this Admiral's.
 	return websocket.Dial(ctx, strings.TrimSuffix(station.URL, "/")+target, &websocket.DialOptions{
-		HTTPClient: stationClient,
+		HTTPClient: r.client(),
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + station.Token}},
 	})
 }

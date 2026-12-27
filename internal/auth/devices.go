@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -78,6 +80,8 @@ type Auth struct {
 	peers        func(context.Context) ([]TailnetPeer, error)
 	apiVersions  []int
 	peerURL      func(dnsName string) string
+	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
+	client       *http.Client
 	// discoveryDeadline bounds the list of machines to add.
 	discoveryDeadline time.Duration
 	spread            spreader // guarded by mu
@@ -182,6 +186,7 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	for _, o := range opts {
 		o(a)
 	}
+	a.client = newStationClient(a.dial)
 	if a.start.IsZero() {
 		a.start = a.now()
 	}
