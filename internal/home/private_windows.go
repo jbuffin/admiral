@@ -25,7 +25,7 @@ const (
 	deniedCallbackObjectAce = 12
 )
 
-var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set}
+var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set, codex: codex}
 
 // prepare makes dir if it is missing and closes it to other accounts.
 func prepare(dir string) error {
@@ -35,7 +35,7 @@ func prepare(dir string) error {
 		err = create(at)
 	}
 	if err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
+		return createFailed(dir, err, system)
 	}
 	return keepPrivate(dir, at, system)
 }
@@ -80,6 +80,31 @@ func currentUser() (string, error) {
 		return "", err
 	}
 	return user.User.Sid.String(), nil
+}
+
+// accountName reads only the process's own token, which a sandboxed process can always do.
+func accountName() (string, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	name, _, _, err := user.User.Sid.LookupAccount("")
+	return name, err
+}
+
+func codex() bool {
+	name, err := accountName()
+	return err == nil && isCodexAccount(name)
+}
+
+// CodexRefusal is the error to give when this process is Codex's sandbox account and the home at dir is
+// not its own, and nil otherwise. It makes and changes nothing, for commands that never open the home.
+func CodexRefusal(dir string) error {
+	at, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	return refuseCodex(dir, at, system)
 }
 
 // ownersOnly is what a new home gets: the user as owner, even from an elevated prompt, and a list that

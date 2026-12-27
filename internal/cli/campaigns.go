@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/campaigns"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/home"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -144,6 +145,8 @@ func campaignsLink(args []string, std IO) error {
 		if dir, ship := shipDir(); dir != "" {
 			if f, ok := shipFleet(dir, ship); ok {
 				*fleet = f.Key
+			} else if err := codexRefusal(dir); err != nil {
+				return err
 			}
 		}
 	}
@@ -167,6 +170,9 @@ func shipDir() (dir, ship string) {
 	return dir, ship
 }
 
+// codexRefusal is a seam so tests can stand in for Codex's sandbox account.
+var codexRefusal = home.CodexRefusal
+
 // campaignHome never falls back to admiralHome inside a ship, which would create ~/.admiral.
 func campaignHome() (dir, fleet string, err error) {
 	if os.Getenv("ADMIRAL_SHIP") == "" {
@@ -176,6 +182,10 @@ func campaignHome() (dir, fleet string, err error) {
 	dir, ship := shipDir()
 	if dir == "" {
 		return "", "", errors.New("this ship's Admiral home is unknown: ADMIRAL_REPORT is not set")
+	}
+	// Before the pipe, which refuses that account and whose error shipFleet drops.
+	if err := codexRefusal(dir); err != nil {
+		return "", "", err
 	}
 	if f, ok := shipFleet(dir, ship); ok {
 		fleet = f.Key

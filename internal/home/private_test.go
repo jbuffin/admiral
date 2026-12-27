@@ -16,7 +16,7 @@ const (
 
 // folder is a home as the system would report it; keeps is whether what set writes is still there afterwards.
 type folder struct {
-	foreign, private, keeps                        bool
+	foreign, private, keeps, codex                 bool
 	targetErr, ownerErr, aboveErr, readErr, setErr error
 	above                                          []parent
 	sets                                           []string
@@ -26,6 +26,7 @@ func (f *folder) guard() guard {
 	return guard{
 		target:  func(dir string) (string, error) { return dir, f.targetErr },
 		owned:   func(string) (bool, error) { return !f.foreign, f.ownerErr },
+		codex:   func() bool { return f.codex },
 		above:   func(string, string) (string, []parent, error) { return me, f.above, f.aboveErr },
 		private: func(string) (bool, error) { return f.private, f.readErr },
 		set: func(dir string) error {
@@ -118,6 +119,93 @@ func TestARefusalNamesTheHomeAsConfigured(t *testing.T) {
 	err := keepPrivate(`\admiral`, theHome, f.guard())
 	if err == nil || !strings.Contains(err.Error(), `\admiral is owned`) || strings.Contains(err.Error(), theHome) {
 		t.Errorf("the refusal %q does not name the configured path", err)
+	}
+}
+
+func TestCodexsSandboxAccountIsToldToRunTheCommandOutsideTheSandbox(t *testing.T) {
+	unread := errors.New("access is denied")
+	for name, f := range map[string]*folder{
+		"the home is another account's": {foreign: true},
+		"the owner cannot be read":      {ownerErr: unread},
+		"the path does not resolve":     {targetErr: unread},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f.codex, f.keeps = true, true
+			says := []string{"Codex is running this command as another Windows account", "Admiral refused", "outside Codex's sandbox"}
+			if f.ownerErr != nil || f.targetErr != nil {
+				says = append(says, unread.Error())
+			}
+			refusal(t, f, says...)
+			err := keepPrivate(theHome, theHome, f.guard())
+			if strings.Contains(err.Error(), "ADMIRAL_HOME") || strings.Contains(err.Error(), "\n") {
+				t.Errorf("the refusal %q advises moving the home, or is more than one line", err)
+			}
+			if len(f.sets) != 0 {
+				t.Errorf("set %v on a home that is refused", f.sets)
+			}
+		})
+	}
+}
+
+func TestAnotherAccountOutsideCodexIsToldOfTheOwnerAsBefore(t *testing.T) {
+	f := &folder{foreign: true, keeps: true}
+	err := keepPrivate(theHome, theHome, f.guard())
+	want := theHome + " is owned by another account, so Admiral left it alone: " + elsewhere
+	if err == nil || err.Error() != want {
+		t.Errorf("the refusal = %v, want %q", err, want)
+	}
+}
+
+func TestACommandThatNeverOpensTheHomeIsRefusedOnlyAsCodexsAccountOnAnothersHome(t *testing.T) {
+	for name, c := range map[string]struct {
+		f       folder
+		refused bool
+	}{
+		"Codex on another account's home": {folder{codex: true, foreign: true}, true},
+		"Codex on a home it owns":         {folder{codex: true}, false},
+		"another account outside Codex":   {folder{foreign: true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := refuseCodex(theHome, theHome, c.f.guard()); (err != nil) != c.refused {
+				t.Errorf("refuseCodex = %v, want refused %v", err, c.refused)
+			}
+			if len(c.f.sets) != 0 {
+				t.Errorf("set %v", c.f.sets)
+			}
+		})
+	}
+}
+
+// The sandbox account may be unable even to look at the home, which fails before the owner is read.
+func TestAHomeCodexsAccountCannotMakeOrLookAtGetsTheCodexRefusal(t *testing.T) {
+	denied := errors.New("mkdir " + theHome + ": access is denied")
+	err := createFailed(theHome, denied, (&folder{codex: true}).guard())
+	for _, s := range []string{"Codex is running this command as another Windows account", "Admiral refused to open " + theHome, "outside Codex's sandbox"} {
+		if !strings.Contains(err.Error(), s) {
+			t.Errorf("the error %q does not say %q", err, s)
+		}
+	}
+	if !errors.Is(err, denied) {
+		t.Errorf("the error %q does not carry its cause", err)
+	}
+}
+
+func TestAHomeAnotherAccountCannotMakeSaysWhyAsBefore(t *testing.T) {
+	denied := errors.New("access is denied")
+	err := createFailed(theHome, denied, (&folder{}).guard())
+	if want := "create " + theHome + ": access is denied"; err.Error() != want || !errors.Is(err, denied) {
+		t.Errorf("the error = %q, want %q", err, want)
+	}
+}
+
+func TestOnlyCodexsSandboxAccountsAreTakenForCodex(t *testing.T) {
+	for name, want := range map[string]bool{
+		"CodexSandboxOffline": true, "codexsandboxoffline": true, "CodexSandboxOnline": true, "CODEXSANDBOXONLINE": true,
+		"codex": false, "CodexSandboxUsers": false, "alex": false, "": false,
+	} {
+		if got := isCodexAccount(name); got != want {
+			t.Errorf("isCodexAccount(%q) = %v, want %v", name, got, want)
+		}
 	}
 }
 

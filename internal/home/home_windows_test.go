@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -27,6 +28,18 @@ func userSID(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return user.User.Sid.String()
+}
+
+// Codex's sandbox account is known by the name on the process's token.
+func TestTheAccountNameIsTheTokensUsers(t *testing.T) {
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := accountName()
+	if want := current.Username[strings.LastIndex(current.Username, `\`)+1:]; err != nil || !strings.EqualFold(name, want) {
+		t.Errorf("accountName() = %q, %v, want %q", name, err, want)
+	}
 }
 
 // setList replaces path's access list; an empty sddl leaves a NULL list, which lets everyone in.
