@@ -21,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/hostpipe"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -91,10 +92,31 @@ func crewHost(dir string) (sessionhost.Ops, error) {
 		}, Version)
 	}
 	if sessionhost.InPipePane() {
-		ops, _, err := sessionhost.OpenFromEnv(open)
+		ops, _, err := sessionhost.OpenFromEnv(func(pipe string) (sessionhost.Ops, error) {
+			if err := ownHome(pipe); err != nil {
+				return nil, err
+			}
+			return open(pipe)
+		})
 		return ops, err
 	}
 	return open(hostpipe.PipeName(dir))
+}
+
+// ownHome refuses a pane whose config would come from another home than the one whose host holds it.
+func ownHome(pipe string) error {
+	// A pane started before its host set this may have none, or one spelled from another folder.
+	dir := os.Getenv("ADMIRAL_HOME")
+	if !filepath.IsAbs(dir) {
+		return nil
+	}
+	if _, err := pathid.Resolve(dir); err != nil {
+		return nil
+	}
+	if hostpipe.PipeName(dir) != pipe {
+		return fmt.Errorf("ADMIRAL_HOME is %s, but this pane runs on another home's session host; set it to the home of the server that started the pane", dir)
+	}
+	return nil
 }
 
 // crewTarget finds the home as the guard does: ADMIRAL_HOME, or the one

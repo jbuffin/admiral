@@ -43,6 +43,7 @@ func runPaneStandIn() {
 	_, _ = io.Copy(to, os.Stdin)
 }
 
+// testPipe is the pipe of a home no test uses, for a test that reads none.
 const testPipe = `\\.\pipe\admiral-0123456789abcdef`
 
 type pipeRig struct {

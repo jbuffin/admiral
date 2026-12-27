@@ -18,6 +18,7 @@ type Host struct {
 	// after times the host's waits, so a test can hold and end them.
 	after   func(time.Duration) <-chan time.Time
 	version string
+	home    string
 	locator string // a pane's ADMIRAL_SESSION_HOST; empty leaves it as asked
 	spawn   Spawner
 
@@ -161,3 +162,6 @@ func head(msg map[string]json.RawMessage) (op string, id *uint64) {
 func refusal(id *uint64, code, message string) errorReply {
 	return errorReply{ID: id, Error: pipeproto.Error{Code: code, Message: message}}
 }
+
+// SetHome sets the absolute home every pane is told. Call it before the host serves a connection.
+func (h *Host) SetHome(dir string) { h.home = dir }

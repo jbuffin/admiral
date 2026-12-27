@@ -126,3 +126,30 @@ func TestOptionsNobodyCouldSetLaterStartNothing(t *testing.T) {
 		t.Error("a refused start left a session behind")
 	}
 }
+
+func TestEveryPaneIsToldTheHostsHomeOverItsRequest(t *testing.T) {
+	h, started := spawns(t)
+	h.SetHome("/homes/mine")
+	w := attach(t, h)
+	// Windows compares names without regard to case.
+	theirs := map[string]string{"PATH": "/bin", "admiral_home": "elsewhere"}
+	panes := []answered{
+		w.sent(1, "start_session", map[string]any{"spec": map[string]any{"name": "a", "argv": []string{"x"}, "env": theirs}}),
+		w.sent(2, "start_pane", map[string]any{"session": "a", "pane_spec": map[string]any{"name": "b", "command": []string{"x"},
+			"env": theirs, "unset": []string{"ADMIRAL_HOME"}}}),
+	}
+	for i, a := range panes {
+		if a.Error != nil {
+			t.Fatalf("pane %d: %s", i, a.Error.Message)
+		}
+		env := (<-started).Env
+		for name, v := range env {
+			if strings.EqualFold(name, "ADMIRAL_HOME") && name != "ADMIRAL_HOME" {
+				t.Errorf("pane %d also has %s=%q", i, name, v)
+			}
+		}
+		if env["ADMIRAL_HOME"] != "/homes/mine" {
+			t.Errorf("pane %d: ADMIRAL_HOME = %q, want the host's home", i, env["ADMIRAL_HOME"])
+		}
+	}
+}

@@ -218,14 +218,19 @@ func (h *Host) discard(proc Process) {
 	})
 }
 
-// told is env with the pane's own id and the host's locator, over any the request carried; Windows reads names in any case.
+// told is env with the pane's own id and the host's locator and home, over any the request carried; Windows reads names in any case.
 func (h *Host) told(env map[string]string, num int) map[string]string {
 	out := map[string]string{sessionhost.PaneEnv: fmt.Sprintf("%%%d", num)}
 	if h.locator != "" {
 		out[sessionhost.SessionHostEnv] = h.locator
 	}
+	if h.home != "" {
+		out["ADMIRAL_HOME"] = h.home
+	}
 	for k, v := range env {
 		ours := strings.EqualFold(k, sessionhost.PaneEnv) || h.locator != "" && strings.EqualFold(k, sessionhost.SessionHostEnv)
+		// A pane's commands find their config by it, so it names the home whose host they reach.
+		ours = ours || h.home != "" && strings.EqualFold(k, "ADMIRAL_HOME")
 		if !ours {
 			out[k] = v
 		}

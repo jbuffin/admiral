@@ -46,7 +46,7 @@ func spawnConPTY(c Command) (Process, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Never nil, which would hand the program the host's environment.
+	// All the program gets: conpty reads a missing Env as empty, not as the host's.
 	env := []string{}
 	for _, k := range slices.Sorted(maps.Keys(c.Env)) {
 		env = append(env, k+"="+c.Env[k])
