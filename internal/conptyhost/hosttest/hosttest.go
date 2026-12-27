@@ -287,8 +287,10 @@ func (h *Host) Start(ctx context.Context) (net.Conn, error) {
 		case h.refused <- struct{}{}:
 		default:
 		}
+		h.mu.Unlock()
+		return nil, sessionhost.ErrHostClosing
 	}
-	if h.host == nil && h.old == "" && !h.closing {
+	if h.host == nil && h.old == "" {
 		h.host, h.gone = conptyhost.NewPlain("test"), make(chan struct{})
 		h.starts++
 	}
