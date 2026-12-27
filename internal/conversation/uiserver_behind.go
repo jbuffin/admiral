@@ -10,8 +10,7 @@ import (
 // overtakings numbers them across readers, so a number seen on one connection never comes back on the next.
 var overtakings atomic.Int64
 
-// Overtaken names a permission prompt still waiting after another prompt or a tool call finished beside it. The mark
-// is new each time that happens again.
+// Overtaken names a permission prompt still waiting after something finished beside it; each time gets a new mark.
 func (r *ServerReader) Overtaken() (mark int64, requestID string, ok bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

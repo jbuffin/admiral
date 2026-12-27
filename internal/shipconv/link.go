@@ -1,7 +1,6 @@
 package shipconv
 
-// The one connection to each --ui-server, held by the conversation's watch, by the rules for a ship they
-// could answer, and by a permission stop.
+// The one connection to each --ui-server, held by the conversation's watch, the allow rules and a permission stop.
 
 import (
 	"context"

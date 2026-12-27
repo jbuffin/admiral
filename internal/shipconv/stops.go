@@ -1,7 +1,6 @@
 package shipconv
 
-// A Copilot ship stopped on a permission prompt is connected to, watched or not: only its server shows a second
-// prompt that the first one's hook hides.
+// A permission stop connects even an unwatched ship: only the server shows a second prompt the first one's hook hides.
 
 import (
 	"time"
@@ -11,8 +10,7 @@ import (
 
 const permissionStopReason = "notification:permission_prompt"
 
-// reconcileStops holds the connection from a permission stop until no prompt is left open, past the hook or
-// keystroke that clears the stop.
+// reconcileStops keeps the connection past the hook or keystroke that clears the stop, until no prompt is open.
 func (s *Service) reconcileStops(reads map[string]ruleRead) {
 	if s.Ships == nil {
 		return

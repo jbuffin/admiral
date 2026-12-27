@@ -82,6 +82,16 @@ func TestAKeysAnswerWithASecondPromptOpenKeepsTheStop(t *testing.T) {
 			if state, reason := e.option("state"), e.option("reason"); state != "needs_you" || reason != permissionReason {
 				t.Errorf("pane = %s %s, want the second prompt's stop", state, reason)
 			}
+			if choice == "allow" {
+				return
+			}
+			// Copilot cancels the other prompt of a reject.
+			for id, result := range map[string]string{"req-1": "denied-interactively-by-user", "req-2": "cancelled"} {
+				e.peer.send(map[string]any{"jsonrpc": "2.0", "method": "session.event", "params": map[string]any{"sessionId": sid, "event": map[string]any{
+					"type": "permission.completed", "id": "done-" + id, "timestamp": "2026-01-02T03:04:09.000Z",
+					"data": map[string]any{"requestId": id, "result": map[string]any{"kind": result}}}}})
+			}
+			eventually(t, "the ship to sit at its prompt", func() bool { return e.option("state") == "needs_you" && e.option("reason") == "stop" })
 		})
 	}
 }
@@ -101,8 +111,7 @@ func TestAStopRestoredForASecondPromptClearsWhenThatPromptIsAnswered(t *testing.
 	eventually(t, "the stop to clear", func() bool { return e.option("state") == "working" })
 }
 
-// Rejecting one prompt cancels the other and aborts the turn, and runs no hook. No key passes through Admiral here,
-// as with a terminal attached outside it.
+// A reject cancels both prompts and runs no hook; no key passes through Admiral, as in a terminal attached outside it.
 func TestRejectingTheFirstPromptInTheTerminalEndsAtTheHarnessPrompt(t *testing.T) {
 	e := promptTwoPrompts(t)
 	for i, result := range []string{"denied-interactively-by-user", "cancelled"} {
