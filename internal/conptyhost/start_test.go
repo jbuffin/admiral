@@ -33,6 +33,45 @@ func (w *wire) sent(id int, op string, fields map[string]any) answered {
 	return a
 }
 
+func TestAPaneStartsWithoutTheVariablesItsSpecUnsets(t *testing.T) {
+	h, started := spawns(t)
+	w := attach(t, h)
+	session := map[string]string{"PATH": "/bin", "FROM_SESSION": "1", "EMPTY": ""}
+	if a := w.sent(1, "start_session", map[string]any{"spec": map[string]any{"name": "a", "argv": []string{"x"}, "env": session}}); a.Error != nil {
+		t.Fatalf("start_session: %s", a.Error.Message)
+	}
+	<-started
+	start := func(id int, spec map[string]any) map[string]string {
+		spec["command"] = []string{"x"}
+		a := w.sent(id, "start_pane", map[string]any{"session": "a", "pane_spec": spec})
+		if a.Error != nil {
+			t.Fatalf("start_pane: %s", a.Error.Message)
+		}
+		return (<-started).Env
+	}
+
+	env := start(2, map[string]any{"name": "b", "env": map[string]string{"PATH": "/bin", "FROM_REQUEST": "2"},
+		"unset": []string{"FROM_SESSION", "FROM_REQUEST", "ADMIRAL_PANE", "NEVER_SET"}})
+
+	for _, name := range []string{"FROM_SESSION", "FROM_REQUEST"} {
+		if v, ok := env[name]; ok {
+			t.Errorf("the pane was started with %s=%q, which its spec unsets", name, v)
+		}
+	}
+	if v, ok := env["EMPTY"]; !ok || v != "" {
+		t.Errorf("an empty variable nothing unset reads %q, %t; want it kept", v, ok)
+	}
+	if env["ADMIRAL_PANE"] == "" {
+		t.Error("a spec unset the pane's own id")
+	}
+	if got := w.sent(3, "read_session_env", map[string]any{"session": "a", "name": "FROM_SESSION"}).Value; got != "1" {
+		t.Errorf("the session's environment reads %q after a pane unset it, want it kept", got)
+	}
+	if got := start(4, map[string]any{"name": "c", "env": map[string]string{"PATH": "/bin"}})["FROM_SESSION"]; got != "1" {
+		t.Errorf("the next pane reads %q, want the session's", got)
+	}
+}
+
 func TestEveryPaneIsToldItsOwnId(t *testing.T) {
 	h, started := spawns(t)
 	w := attach(t, h)

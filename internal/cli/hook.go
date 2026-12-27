@@ -29,7 +29,9 @@ func Hook(args []string, std IO) error {
 		return nil
 	}
 	// A missing tmux fails each call below by itself, and the permission log is kept without it.
-	ops, id, err := sessionhost.OpenFromEnv()
+	run := startPaneRun()
+	defer run.end(std.Err)
+	ops, id, err := sessionhost.OpenFromEnv(run.open)
 	pane := string(id)
 	if err != nil {
 		warnLocator(std.Err, err)
@@ -91,8 +93,10 @@ func Hook(args []string, std IO) error {
 		recordPermission(pane, args[0], p)
 	}
 	if ops != nil {
-		// No deadline: the harness bounds its own hook.
-		_ = ops.SetPaneBatches(context.Background(), append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...))
+		// No deadline on a tmux: the harness bounds its own hook.
+		ctx, cancel := run.bound(0)
+		defer cancel()
+		run.note(ops.SetPaneBatches(ctx, append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...)))
 	}
 	return nil
 }
@@ -122,16 +126,18 @@ func paneReason(pane string) string {
 	return strings.TrimSpace(out)
 }
 
-// paneRead runs one read of the pane's host, each within a deadline of its own.
+// paneRead runs one call on the pane's host: on a tmux each within a deadline of its own.
 func paneRead[T any](read func(context.Context, sessionhost.Ops) (T, error)) (T, error) {
-	ops, _, err := sessionhost.OpenFromEnv()
+	ops, _, err := sessionhost.OpenFromEnv(running.open)
 	if err != nil {
 		var none T
 		return none, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionhost.CurrentDeadline)
+	ctx, cancel := running.bound(sessionhost.CurrentDeadline)
 	defer cancel()
-	return read(ctx, ops)
+	v, err := read(ctx, ops)
+	running.note(err)
+	return v, err
 }
 
 // ownOption does not fall back to the window's and the session's option.

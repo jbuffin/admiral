@@ -126,6 +126,7 @@ type PaneSpec struct {
 	Access      string            `json:"access,omitempty"`
 	LaunchArgs  []string          `json:"launch_args,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
+	Unset       []string          `json:"unset,omitempty"`
 	Command     []string          `json:"command"`
 	PaneOptions [][2]string       `json:"pane_options,omitempty"`
 }

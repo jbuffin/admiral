@@ -28,10 +28,10 @@ const (
 // adviseTimeout is a var so a test can shorten it.
 var adviseTimeout = time.Minute
 
-// shipFleet finds a live ship's fleet, which only its tmux session option holds. It is a
+// shipFleet finds a live ship's fleet, which only its session option holds. It is a
 // seam so unit tests need no tmux.
 var shipFleet = func(dir, ship string) (config.Fleet, bool) {
-	key, err := sessionhost.Open(dir, nil).ReadSessionOption(context.Background(), ship, "fleet")
+	key, err := shipFleetKey(dir, ship)
 	if err != nil || key == "" {
 		return config.Fleet{}, false
 	}
@@ -44,6 +44,23 @@ var shipFleet = func(dir, ship string) (config.Fleet, bool) {
 		return config.Fleet{}, false
 	}
 	return cfg.Fleet(key)
+}
+
+func shipFleetKey(dir, ship string) (string, error) {
+	if !sessionhost.InPipePane() {
+		return sessionhost.Open(dir, nil).ReadSessionOption(context.Background(), ship, "fleet")
+	}
+	run := startPaneRun()
+	defer run.end(os.Stderr)
+	ops, _, err := sessionhost.OpenFromEnv(run.open)
+	if err != nil {
+		return "", err
+	}
+	ctx, cancel := run.bound(0)
+	defer cancel()
+	key, err := ops.ReadSessionOption(ctx, ship, "fleet")
+	run.note(err)
+	return key, err
 }
 
 const adviseSchema = `{"type":"object","properties":{"stakes":{"type":"string","enum":["low","high"]},"reason":{"type":"string","maxLength":300}},"required":["stakes","reason"],"additionalProperties":false}`

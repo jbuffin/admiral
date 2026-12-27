@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"github.com/jbuffin/admiral/internal/computer"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -30,6 +31,10 @@ import (
 func TestMain(m *testing.M) {
 	if server := os.Getenv("ADMIRAL_FAKE_GH"); server != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "gh" {
 		os.Exit(runFakeGH(server))
+	}
+	if os.Getenv(paneStandIn) != "" {
+		_, _ = io.Copy(io.Discard, os.Stdin)
+		os.Exit(0)
 	}
 	autopilotgate.SetPlatform("darwin")
 	computer.SetGOOS("darwin")
