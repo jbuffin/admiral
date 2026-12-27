@@ -731,10 +731,6 @@ func TestAHeldPromptToFixPRsReadsGitHubOnceUntilTheBoxIsFree(t *testing.T) {
 		if got := r.host.sent(); len(got) != 0 {
 			t.Errorf("the pane was sent %v, want nothing", got)
 		}
-		sess, _ := r.s.find("pilot")
-		if r.s.aboutToEnd(sess) {
-			t.Error("the ship reads as about to end, which keeps AdmiralBot's messages waiting")
-		}
 
 		r.host.screen = screenFile(t, "box-idle-empty")
 		r.pass()
@@ -747,6 +743,48 @@ func TestAHeldPromptToFixPRsReadsGitHubOnceUntilTheBoxIsFree(t *testing.T) {
 			t.Errorf("the pane was sent %v, want the prompt once", got)
 		}
 	})
+}
+
+func TestAParkedPromptToFixPRsKeepsNoAdmiralBotMessageWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		r.conflicted()
+		r.reported(t)
+		r.host.screen = screenFile(t, "nobox-model")
+		r.pass()
+		if err := r.s.State.AddAdmiralBotMessage("pilot", "", "m1", "carry on", r.s.now()); err != nil {
+			t.Fatal(err)
+		}
+		r.host.screen = screenFile(t, "box-idle-empty")
+		r.host.onEnter = func() string { return screenFile(t, "box-idle-empty") }
+
+		r.s.advanceMessages()
+		r.s.settleWG.Wait()
+
+		if got := r.s.State.AdmiralBotMessages("pilot")[0].Status; got != state.MessageDelivered {
+			t.Errorf("the message is %q once the box is free, want delivered", got)
+		}
+	})
+}
+
+// reported gives the ship the report its open PRs were read from.
+func (r *copilotRig) reported(t *testing.T) {
+	t.Helper()
+	_, path, _, ok := r.s.shipFiles("pilot")
+	if !ok {
+		t.Fatal("the ship has no files")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("done"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stamp, ok := r.s.stampOf("pilot")
+	if !ok {
+		t.Fatal("no report")
+	}
+	r.s.open["pilot"].stamp = stamp
 }
 
 func TestAHeldPromptToFixPRsIsDroppedOnceOutOfDate(t *testing.T) {
