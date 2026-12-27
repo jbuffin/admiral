@@ -1,10 +1,16 @@
 # Session host protocol
 
-The messages between the session host process and what connects to it: the server, the CLI and `admiral hook`. The decision and its reasons are [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md). The frames and message shapes are in `internal/sessionhost/pipeproto`, the client in `internal/sessionhost/pipe_*.go` and the host in `internal/conptyhost`.
+The messages between the session host process and what connects to it: the server, the CLI and `admiral hook`. The decision and its reasons are [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md). The frames and message shapes are in `internal/sessionhost/pipeproto`, the client in `internal/sessionhost/pipe_*.go`, the host in `internal/conptyhost`, and the named pipe and the `admiral host` process in `internal/hostpipe`.
 
-The protocol number is **1**. It has sessions, panes, options, events and joins. Nothing in Admiral connects to a host yet.
+The protocol number is **1**. It has sessions, panes, options, events, joins and `shutdown`. The server does not use the host yet.
 
 A host outlives the server that started it, and its upgrades, so what is written here binds every later Admiral. The protocol only grows.
+
+## The pipe
+
+A home's host serves `\\.\pipe\admiral-<id>`, `<id>` being 16 hex digits from the SHA-256 of the home's absolute path with symlinks resolved. Its access list is protected and has one entry, the user's SID, and the user is its owner. It refuses remote clients and a second listener. A client dials with anonymous impersonation. Before it sends a byte it requires the pipe's owner to be its own user, and the pipe's integrity label to be at its own token's level or above; a pipe with no label counts as medium.
+
+No pipe is `ErrNoHost`, and only then may a host be started. A pipe owned by another account, one the client may not open, or one labeled below the client is `ErrNotOurHost`.
 
 ## Frames
 
@@ -41,7 +47,7 @@ and the host answers:
 
 Neither carries an `id`. `version` is the sender's Admiral version and `pid` the host's process. A host answers a request sent before `hello` with `bad_request` and closes the connection.
 
-`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added. The server keeps `minHostProtocol`, today 1. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host. A host newer than the server is fine.
+`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added after the first release that ships a host; what was added before it, `shutdown` included, is protocol 1. The server keeps `minHostProtocol`, today 1. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host. A host newer than the server is fine.
 
 ## Requests and replies
 
@@ -97,10 +103,11 @@ A host is one server: every pane id is `%N@host`, `N` counts up and is never reu
 | `subscribe`, `sync` | | |
 | `join` | `pane` | the pane's stream, see [Joins](#joins) |
 | `cancel` | `request`; no `id` | none |
+| `shutdown` | `only_if_empty` | the host then exits, see [Shutdown](#shutdown) |
 
 An option is `name` with `value`, `if_unset` or `unset`; names have no `@admiral-` prefix. The nested shapes are the types in `pipeproto/wire.go`.
 
-`start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`, and `ADMIRAL_PANE`: nothing is taken from the host's own. `ADMIRAL_PANE` is the new pane's `%N`, with no `@host`, over any value the request carried; the session's stored `env` does not hold it. Options given to `start_session` or `start_pane` are checked as `set_options` checks them, before anything starts.
+`start_session` takes `spec.fleet` and starts the session on this host all the same, because one server holds every fleet. A `spec.env` value over 15,000 bytes with its name is a `limit` error and starts nothing. A pane's environment is what the request carries, plus the session's `env` for `start_pane`, and `ADMIRAL_PANE` and `ADMIRAL_SESSION_HOST`: nothing is taken from the host's own. `ADMIRAL_PANE` is the new pane's `%N`, with no `@host`, and `ADMIRAL_SESSION_HOST` is the host's own pipe as `pipe:<name>`, each over any value the request carried; the session's stored `env` holds neither. Options given to `start_session` or `start_pane` are checked as `set_options` checks them, before anything starts.
 
 A host on Windows takes an environment name in any case: it merges, unsets, requires `PATH` and reads `session` `env` that way, and a pane gets one value per name. A ConPTY host looks a bare program name up with the pane's `PATH` and `PATHEXT`, and refuses a batch file.
 
@@ -121,6 +128,12 @@ Each pane has one queue of input and one writer, so the bytes of two requests ne
 `end_harness` sets the session option `stopped-by` to `reason`, and the pane option `stopped-how` to `closed` when the program ended within `grace_ms` of being asked to close, or to `terminated` when the host had to terminate it, a close that failed included. The option is there by the time the pane reads as dead. A program that ends by itself, `kill_pane` and `kill_session` leave none.
 
 `{"op": "cancel", "request": 7}` says the client no longer waits for request 7. It has no `id` and no reply of its own. Input still waiting leaves the queue and is never written; input whose bytes have started goes on. Request 7 is still answered once. A `cancel` for an id the host does not hold is ignored. Losing the connection cancels its waiting input the same way.
+
+## Shutdown
+
+`{"id": 1, "op": "shutdown", "only_if_empty": true}` ends the host and every pane in it. The host answers first, then closes. With `only_if_empty` it stays, and answers `not_empty`, when it holds a session or has a start or a kill under way. It decides under the lock its starts take, and refuses every start after agreeing.
+
+A client may send `shutdown` to a host below `minHostProtocol`, on the connection whose `hello` showed it to be outdated. A client that replaces or restarts a host then waits for the process that serves the pipe, which it asks Windows for, to exit.
 
 ## Events
 
@@ -157,8 +170,9 @@ A request the host cannot give an id to is refused without one.
 | `pane_gone` | no such pane | `ErrPaneGone` |
 | `pane_dead` | the pane's program has ended | `ErrPaneDead` |
 | `session_exists` | the host already holds a session of that name | `ErrSessionExists` |
+| `not_empty` | `shutdown` with `only_if_empty` found the host in use | `ErrHostNotEmpty` |
 | `limit` | the request or its reply is too big; `message` only | `*LimitError` |
-| `unknown_op` | the host does not know the operation | `ErrHostOutdated` |
+| `unknown_op` | the host does not know the operation | `ErrHostOutdated`, or `ErrNoShutdown` for `shutdown` |
 | `bad_request` | the request is wrong | an error with the message |
 | `failed` | the host could not do it | an error with the message |
 
@@ -203,4 +217,4 @@ A BEL sets the pane's `bell` option to a new value, which subscribers see as a `
 - Requests and replies gain optional fields, and readers ignore fields they do not know.
 - An operation never changes meaning: a new meaning takes a new name.
 - Error codes are only added.
-- A new operation, or an optional field that changes behavior, bumps `protocol`. For an operation added after protocol 1, the server records which protocol introduced it.
+- A new operation, or an optional field that changes behavior, added after the first release that ships a host bumps `protocol`; what was added before it, `shutdown` included, is protocol 1. For an operation added after protocol 1, the server records which protocol introduced it.

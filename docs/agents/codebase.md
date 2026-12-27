@@ -13,6 +13,7 @@ Where things are. Read the area file for the part you are changing; `packages.md
 ## Areas
 
 - [Package map](codebase/packages.md): every Go package and top-level directory and what it owns. Read it to find where a change goes.
+- [The Windows session host](codebase/windows-session-host.md): the `admiral host` process, its pipe, starting and replacing it, its executable copy. Read before changing `internal/hostpipe` or `internal/conptyhost`.
 - [Ships, routes and mooring](codebase/ships-and-moor.md): ship routes, statuses, mooring, the moored poll, merge, update branch, ready for review, chained PRs. Read before changing a ship route, `internal/ships` or `internal/moor`.
 - [Hooks and the autopilot guard](codebase/hooks-and-guard.md): `admiral hook`, `admiral guard pretooluse` and the env every ship gets. Read before changing `internal/cli/hook.go`, `guard*.go` or the launcher bundle.
 - [Launching ships](codebase/launch.md): clone on launch, crew-member launches, the ship cap, locked resources, worktrees, restricted temp dirs. Read before changing `internal/launcher`.

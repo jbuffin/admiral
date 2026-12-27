@@ -199,6 +199,8 @@ func run(args []string) error {
 		return cli.MCP(args[1:], std)
 	case "mcp-probe":
 		return cli.MCPProbe(args[1:], std)
+	case "host":
+		return cli.Host(args[1:], version, std)
 	case "codex-pane":
 		return cli.CodexPane(args[1:], std)
 	case "copilot-pane":

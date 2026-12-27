@@ -22,6 +22,9 @@ const (
 
 const locatorScheme = "tmux:"
 
+// PipeLocator is SessionHostEnv's value in a pane of the host that serves pipe.
+func PipeLocator(pipe string) string { return "pipe:" + locatorEscaper.Replace(pipe) }
+
 // ':' separates the locator's two fields, so both escape it, and '%' with it.
 var locatorEscaper = strings.NewReplacer("%", "%25", ":", "%3A")
 

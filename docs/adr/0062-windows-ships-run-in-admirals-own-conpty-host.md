@@ -56,3 +56,13 @@ The rest of that ticket's answer is easy to change and lives in its resolution.
   - Lines still on their way when a pane grows can be lost if the output that holds them positions the cursor, if the pane grows again before its repaint, or if it gets narrower as it gets taller. One grow loses at most as many lines as the rows it grew by. Before the host scrolled them off, real conhost lost 1 line in each of 10 grows made while its program printed; these remaining cases are not measured.
   - A viewer attached while its pane grows can miss, in its own scrollback, the lines still on their way, because the new size reaches it before them. Joining again gets them.
 - **A pane's input and output are UTF-8.** Windows gives a program U+FFFD for input that is not UTF-8, so such sequences are lost. The oldest mouse encoding past column 95 is one.
+
+## Amendment (2026-12-25)
+
+Building the host process changed these points of the decision.
+
+- **The copy is named for its content.** The host runs from `$ADMIRAL_HOME\host\admiral-<version>-<hash>.exe`, the hash being the first 8 hex digits of the executable's SHA-256, so two builds that report one version never share a file. The copy is a real file, not a link. Admiral tries to delete every other copy when it makes one and after it replaces a host, and ignores the ones Windows still holds.
+- **Breakaway is asked for, not required.** A job that allows no breakaway refuses the whole start, and Task Scheduler's is one, so the server then starts the host without the flag. The host gets null standard handles.
+- **The host never exits for being idle.** When the server starts and the running host was started from a different executable than the server's own copy, the server sends `shutdown` with `only_if_empty` and starts its own host when one is next needed. A host that holds sessions is kept.
+- **The pipe's owner is checked.** A client requires the pipe to be owned by its own user. A pipe owned by another account, or one the user may not open, means the client can't tell what is running; it is never read as no host.
+- **Two starts may race.** The host that does not get the pipe exits, and both starters use the one that did.

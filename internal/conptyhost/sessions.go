@@ -163,7 +163,7 @@ var errClosing = errors.New("sessionhost: the host is closing")
 
 // newPane starts a program in a pane no session holds yet. The caller holds mu, which is let go while the program starts.
 func (h *Host) newPane(session, dir string, argv []string, env map[string]string) (*pane, error) {
-	if h.closed {
+	if h.closed || h.ending {
 		return nil, errClosing
 	}
 	if h.spawn == nil {
@@ -176,7 +176,7 @@ func (h *Host) newPane(session, dir string, argv []string, env map[string]string
 	// The caller adds the pane to its session before letting mu go again.
 	h.starting[id] = session
 	defer delete(h.starting, id)
-	command := Command{Argv: argv, Dir: dir, Env: told(env, num), Size: defaultSize}
+	command := Command{Argv: argv, Dir: dir, Env: h.told(env, num), Size: defaultSize}
 	// Close waits for a program still starting.
 	h.wg.Add(1)
 	defer h.wg.Done()
@@ -218,11 +218,15 @@ func (h *Host) discard(proc Process) {
 	})
 }
 
-// told is env with the pane's own id, over any the request carried; Windows reads names in any case.
-func told(env map[string]string, num int) map[string]string {
+// told is env with the pane's own id and the host's locator, over any the request carried; Windows reads names in any case.
+func (h *Host) told(env map[string]string, num int) map[string]string {
 	out := map[string]string{sessionhost.PaneEnv: fmt.Sprintf("%%%d", num)}
+	if h.locator != "" {
+		out[sessionhost.SessionHostEnv] = h.locator
+	}
 	for k, v := range env {
-		if !strings.EqualFold(k, sessionhost.PaneEnv) {
+		ours := strings.EqualFold(k, sessionhost.PaneEnv) || h.locator != "" && strings.EqualFold(k, sessionhost.SessionHostEnv)
+		if !ours {
 			out[k] = v
 		}
 	}

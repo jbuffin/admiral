@@ -46,7 +46,7 @@ type pipeClient struct {
 // newPipeClient says hello on conn; ctx bounds the handshake alone.
 func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeClient, error) {
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
-	err := handshake(conn, version)
+	err := greetUsable(conn, version)
 	if !stop() {
 		err = ctx.Err()
 	}
@@ -66,28 +66,34 @@ func newPipeClient(ctx context.Context, conn net.Conn, version string) (*pipeCli
 	return c, nil
 }
 
-func handshake(conn net.Conn, version string) error {
+// greetUsable is handshake with a host too old to use refused.
+func greetUsable(conn net.Conn, version string) error {
+	protocol, err := handshake(conn, version)
+	if err == nil && protocol < minHostProtocol {
+		return fmt.Errorf("%w: it speaks protocol %d, and %d is the oldest usable", ErrHostOutdated, protocol, minHostProtocol)
+	}
+	return err
+}
+
+// handshake says hello and returns the protocol the host speaks, whether or not this client can use it.
+func handshake(conn net.Conn, version string) (protocol int, err error) {
 	body, err := json.Marshal(map[string]any{"op": pipeproto.OpHello, "protocol": pipeproto.Protocol, "version": version})
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := pipeproto.WriteFrame(conn, pipeproto.KindJSON, body); err != nil {
-		return unavailable(err)
+		return 0, unavailable(err)
 	}
 	reply, err := pipeproto.ReadMessage(conn)
 	if err != nil {
-		return unavailable(err)
+		return 0, unavailable(err)
 	}
 	if err := replyError(reply); err != nil {
-		return err
+		return 0, err
 	}
-	var protocol int
 	// A reply with no protocol is below every minimum.
 	_ = json.Unmarshal(reply["protocol"], &protocol)
-	if protocol < minHostProtocol {
-		return fmt.Errorf("%w: it speaks protocol %d, and %d is the oldest usable", ErrHostOutdated, protocol, minHostProtocol)
-	}
-	return nil
+	return protocol, nil
 }
 
 func unavailable(cause error) error { return fmt.Errorf("%w: %w", ErrHostUnavailable, cause) }
@@ -205,6 +211,8 @@ func replyError(reply map[string]json.RawMessage) error {
 		sentinel = ErrPaneDead
 	case pipeproto.CodeSessionExists:
 		sentinel = ErrSessionExists
+	case pipeproto.CodeNotEmpty:
+		sentinel = ErrHostNotEmpty
 	case pipeproto.CodeUnknownOp:
 		sentinel = ErrHostOutdated
 	case pipeproto.CodeLimit:
