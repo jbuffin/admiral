@@ -34,8 +34,16 @@ type CopilotPane interface {
 // typed says whether the pane got any of it; a nil error says Enter was pressed, not that Copilot took the message.
 func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.PaneID, text string, paste bool, ready func(context.Context) (screen string, ok bool)) (typed bool, err error) {
 	text = sessionhost.PastedText(text, true)
-	box, ok := readBox(ctx, ready)
-	if !ok || !boxTakes(box, text) {
+	// A leading ! turns the box into shell mode, where Enter runs the text as a command.
+	if strings.HasPrefix(strings.TrimSpace(text), "!") {
+		return false, keymap.ErrHeld
+	}
+	shown, ok := ready(ctx)
+	if !ok {
+		return false, keymap.ErrHeld
+	}
+	box, ok := boxTakes(shown, text)
+	if !ok {
 		return false, keymap.ErrHeld
 	}
 	typedNow := box == ""
@@ -61,7 +69,15 @@ func TypeIntoCopilot(ctx context.Context, host CopilotPane, pane sessionhost.Pan
 		return true, keymap.ErrUnconfirmed
 	}
 	// A prompt can have opened while the text went in.
-	if held, ok := readBox(ctx, ready); !ok || held != took {
+	at, ok := ready(ctx)
+	if !ok {
+		return true, keymap.ErrUnconfirmed
+	}
+	if held, ok := keymap.CopilotBox(at); !ok || held != took {
+		return true, keymap.ErrUnconfirmed
+	}
+	// The sidebar can have opened over a box that already held the text.
+	if !typedNow && keymap.CopilotSidebar(at) {
 		return true, keymap.ErrUnconfirmed
 	}
 	if err := host.SendKey(ctx, pane, sessionhost.KeyEnter); err != nil {
@@ -78,18 +94,14 @@ func (s *Service) sendCopilot(ctx context.Context, pane sessionhost.PaneID, sess
 	return typed, err
 }
 
-func readBox(ctx context.Context, ready func(context.Context) (string, bool)) (box string, ok bool) {
-	screen, ok := ready(ctx)
-	if !ok {
-		return "", false
+// boxTakes is the screen's message box and whether the text can go into it; one already holding the text was left by a
+// send that stopped before Enter. Beside the sidebar nothing says such text is no shell line.
+func boxTakes(screen, text string) (box string, ok bool) {
+	box, ok = keymap.CopilotBox(screen)
+	if !ok || box == "" {
+		return box, ok
 	}
-	return keymap.CopilotBox(screen)
-}
-
-// boxTakes is whether the text can go into a box holding this; one already holding it was left by a send that stopped
-// before Enter.
-func boxTakes(box, text string) bool {
-	return box == "" || squash(box) == squash(sessionhost.PastedText(text, true))
+	return box, !keymap.CopilotSidebar(screen) && squash(box) == squash(sessionhost.PastedText(text, true))
 }
 
 // copilotFree is whether the pane's message box can be seen and would take the text.
@@ -98,8 +110,8 @@ func (s *Service) copilotFree(ctx context.Context, pane sessionhost.PaneID, sess
 	if !ok {
 		return false
 	}
-	box, ok := keymap.CopilotBox(screen)
-	return ok && boxTakes(box, text)
+	_, ok = boxTakes(screen, text)
+	return ok
 }
 
 // copilotReady is a Copilot pane's screen; ok is false when a prompt is open or Admiral can't tell.
@@ -123,7 +135,7 @@ func boxTook(box, text string, scrolled, pasted bool) bool {
 		return true
 	}
 	// A full box shows the last rows alone of text taller than it.
-	if scrolled && strings.HasSuffix(squash(text), squash(box)) {
+	if scrolled && squash(box) != "" && strings.HasSuffix(squash(text), squash(box)) {
 		return true
 	}
 	// Copilot writes a command's arguments hint after it.

@@ -137,6 +137,9 @@ func (s *Service) sendReturnPrompt(name string) {
 		return
 	}
 	if !typed {
+		if errors.Is(err, keymap.ErrHeld) {
+			s.noteHeldReturn(name, err)
+		}
 		return // the next pass tries again while the turn is still over
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -147,6 +150,14 @@ func (s *Service) sendReturnPrompt(name string) {
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
+}
+
+// noteHeldReturn says why the ship is still returning, once: every pass tries the prompt again.
+func (s *Service) noteHeldReturn(name string, why error) {
+	const what = "Return to port"
+	if sess, ok := s.find(name); ok && sess.Options[sessionhost.OptUnsent] != what+": "+why.Error() {
+		s.noteUnsent(name, what, why)
+	}
 }
 
 // cancelReturn takes the ship off its return, so the prompt is not typed again.

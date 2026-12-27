@@ -3,6 +3,7 @@ package ships
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -36,6 +37,7 @@ type copilotScreen struct {
 	sessionhost.SessionHost
 	mu      sync.Mutex
 	screen  string
+	notes   int
 	calls   []string
 	onPaste func(text string) string
 	onEnter func() string
@@ -936,4 +938,140 @@ func TestATypedPromptKeepsAPromptThatOpenedWhileItWasTyped(t *testing.T) {
 			})
 		})
 	}
+}
+
+// winScreen is a pane as Copilot draws it on Windows, beside the sidebar when the footer says so.
+func winScreen(height int, footer string, rows ...string) string {
+	lines := []string{"╻" + strings.Repeat("▄", 60)}
+	for _, row := range rows {
+		lines = append(lines, strings.TrimRight("┃ "+row, " "))
+	}
+	lines = append(lines, "╹"+strings.Repeat("▀", 60), footer)
+	if strings.Contains(footer, "sidebar ·") && !strings.Contains(footer, "open sidebar") {
+		for i := range lines {
+			lines[i] = "        │" + lines[i]
+		}
+	}
+	return strings.Repeat("\n", height-len(lines)) + strings.Join(lines, "\n")
+}
+
+const (
+	winFooter        = " Interactive · Manual Approval · @ files/sessions · # issues"
+	winShellFooter   = " ← open sidebar · Shell · Manual Approval  · esc exit shell"
+	winSidebarFooter = " ← use sidebar · → close sidebar"
+)
+
+func TestAMessageIsSentIntoTheWindowsBox(t *testing.T) {
+	var words []string
+	for i := range 200 {
+		words = append(words, fmt.Sprintf("w%04d", i))
+	}
+	var rows []string
+	for chunk := range slices.Chunk(words, 10) {
+		rows = append(rows, strings.Join(chunk, " "))
+	}
+	for name, tc := range map[string]struct {
+		text, footer string
+		shown        []string
+	}{
+		"a short message":                  {"say only the word ok", winFooter, []string{"say only the word ok"}},
+		"beside the sidebar":               {"say only the word ok", winSidebarFooter, []string{"say only the word ok"}},
+		"one that scrolls a 24-row screen": {strings.Join(words, " "), winFooter, rows[len(rows)-10:]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				empty := winScreen(24, tc.footer, "")
+				r.host.screen = empty
+				r.host.onPaste = func(string) string { return winScreen(24, tc.footer, tc.shown...) }
+				r.host.onEnter = func() string { return empty }
+
+				code, body := r.post("/messages", tc.text)
+
+				if code >= 300 {
+					t.Errorf("answered %d %s, want it sent", code, body)
+				}
+				if got := r.host.sent(); !slices.Equal(got, []string{"paste", "enter"}) {
+					t.Errorf("the pane was sent %v, want the paste and one Enter", got)
+				}
+			})
+		})
+	}
+}
+
+func TestAMessageThatCouldRunAsAShellLineIsHeld(t *testing.T) {
+	for name, tc := range map[string]struct{ text, screen string }{
+		"an empty box in shell mode":            {"dir", winScreen(24, winShellFooter, "Execute shell command")},
+		"shell mode already holding that text":  {"dir", winScreen(24, winShellFooter, "dir")},
+		"text already in a box by the sidebar":  {"dir", winScreen(24, winSidebarFooter, "dir")},
+		"a message that starts shell mode":      {"!dir", winScreen(24, winFooter, "")},
+		"one behind spaces, beside the sidebar": {"  !dir", winScreen(24, winSidebarFooter, "")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r := newCopilotRig(t)
+				r.host.screen = tc.screen
+				r.host.onPaste = func(string) string { return winScreen(24, winSidebarFooter, strings.TrimSpace(tc.text)) }
+
+				code, body := r.post("/messages", tc.text)
+
+				if code != http.StatusBadGateway || !strings.Contains(body, heldWords) {
+					t.Errorf("answered %d %s, want 502 and %q", code, body, heldWords)
+				}
+				if got := r.host.sent(); len(got) != 0 {
+					t.Errorf("the pane was sent %v, want nothing", got)
+				}
+			})
+		})
+	}
+}
+
+func TestAHeldReturnPromptSaysWhyOnceAndIsTriedAgain(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newCopilotRig(t)
+		if err := r.s.setSessionOptions(r.ctx, "pilot", map[string]string{sessionhost.OptReturning: "queued"}); err != nil {
+			t.Fatal(err)
+		}
+		empty := r.host.screen
+		r.host.screen = screenFile(t, "nobox-permission")
+
+		r.s.sendReturnPrompt("pilot")
+		r.s.sendReturnPrompt("pilot")
+
+		if got, want := r.option(t, sessionhost.OptUnsent), "Return to port: "+heldWords; got != want {
+			t.Errorf("the ship says %q, want %q", got, want)
+		}
+		if got := r.host.noted(); got != 1 {
+			t.Errorf("the note was written %d times, want once", got)
+		}
+		sess, ok := r.s.find("pilot")
+		if !ok || sess.Options[sessionhost.OptReturning] != "queued" {
+			t.Errorf("the ship's return is %q, %v; want it still queued", sess.Options[sessionhost.OptReturning], ok)
+		}
+		r.host.screen = empty
+
+		r.s.sendReturnPrompt("pilot")
+
+		if got := r.host.sent(); !slices.Equal(got, []string{"text", "enter"}) {
+			t.Errorf("the pane was sent %v, want the prompt once", got)
+		}
+	})
+}
+
+// noted is how many times a note of an unsent prompt was written.
+func (c *copilotScreen) noted() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.notes
+}
+
+func (c *copilotScreen) SetOptions(ctx context.Context, target sessionhost.Target, options []sessionhost.Option) error {
+	for _, o := range options {
+		if o.Name == sessionhost.OptUnsent {
+			c.mu.Lock()
+			c.notes++
+			c.mu.Unlock()
+		}
+	}
+	return c.SessionHost.SetOptions(ctx, target, options)
 }
