@@ -301,6 +301,7 @@ func (a *Auth) closeSockets(id string) {
 }
 
 // authenticate returns the device id when the token is a paired device's and the request came in by the route that device paired on.
+// A device with no login paired over the LAN or from this computer, and works on both.
 func (a *Auth) authenticate(token string, rt route) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -314,7 +315,7 @@ func (a *Auth) authenticate(token string, rt route) (string, bool) {
 			found = d
 		}
 	}
-	if found == nil || found.ThisMac || found.Login != rt.login || (rt.kind != pathLAN && rt.kind != pathTailnet) {
+	if found == nil || found.ThisMac || found.Login != rt.login || (rt.kind != pathLAN && rt.kind != pathTailnet && rt.kind != pathStranger) {
 		return "", false
 	}
 	if now := a.now(); now.Sub(found.LastSeen) > touchEvery {

@@ -24,27 +24,40 @@ type shipsBody struct {
 }
 
 // probe checks the server's `home` field because another Admiral may hold the port.
-func probe(port, dir string) (shipsBody, bool) {
+func probe(port, dir string) (shipsBody, error) {
+	none := fmt.Errorf("no running Admiral for this home on port %s", port)
 	base, err := loopbackURL(port)
 	if err != nil {
-		return shipsBody{}, false
+		return shipsBody{}, none
 	}
 	client := &http.Client{Timeout: time.Second}
 	resp, err := client.Get(base + "/api/ships")
 	if err != nil {
-		return shipsBody{}, false
+		return shipsBody{}, none
 	}
 	defer resp.Body.Close()
+	// A 401 names no home, so this can't say whose Admiral it is.
+	if serverRefuses && resp.StatusCode == http.StatusUnauthorized {
+		return shipsBody{}, fmt.Errorf("the Admiral on port %s likely doesn't trust this program (%w), as it does one that runs sandboxed or as another user. Try again. In a Codex ship, approve the command to run it outside the sandbox", port, errRefused)
+	}
 	var body shipsBody
 	ok := resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&body) == nil && body.Home == home.ID(dir)
-	return body, ok
+	if !ok {
+		return body, none
+	}
+	return body, nil
 }
 
 // readShips prefers the running server so the status matches the dashboard, and
 // falls back to tmux with the server down.
 func readShips(port, dir string, warn io.Writer) (list []ships.Ship, running bool, err error) {
-	if body, ok := probe(port, dir); ok {
+	body, err := probe(port, dir)
+	if err == nil {
 		return body.Ships, true, nil
+	}
+	// A refused program is not to get the same list another way.
+	if errors.Is(err, errRefused) {
+		return nil, false, err
 	}
 	list, err = shipsFromTmux(dir, warn)
 	return list, false, err

@@ -24,6 +24,8 @@ type PaneProcess struct {
 type TCPRow struct {
 	Local, Remote netip.AddrPort
 	PID           int
+	// Connected is when the connection was made, as a FILETIME; 0 when the table read doesn't say.
+	Connected uint64
 }
 
 // AcceptedOwner judges the process that accepted the connection from client to 127.0.0.1:port.
@@ -36,6 +38,19 @@ func AcceptedOwner(rows []TCPRow, port int, client netip.AddrPort, pane PaneProc
 		}
 	}
 	return OwnerUnknown
+}
+
+// clientProcess is the row of the client's end of the connection from client to server,
+// and false unless exactly one row is, naming a process.
+func clientProcess(rows []TCPRow, client, server netip.AddrPort) (TCPRow, bool) {
+	var row TCPRow
+	found := 0
+	for _, r := range rows {
+		if unmapped(r.Local) == unmapped(client) && unmapped(r.Remote) == unmapped(server) {
+			row, found = r, found+1
+		}
+	}
+	return row, found == 1 && row.PID > 0
 }
 
 // unmapped writes an IPv4 address the same whether the IPv4 or the IPv6 table held it.

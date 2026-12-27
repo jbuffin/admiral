@@ -507,7 +507,7 @@ func TestAddStationSavesAfterItsCallerGivesUp(t *testing.T) {
 	r.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
-	go func() { defer close(done); b.h.ServeHTTP(rec, r) }()
+	go func() { defer close(done); b.h.ServeHTTP(rec, known(r)) }()
 	select {
 	case <-arrived:
 	case <-done:

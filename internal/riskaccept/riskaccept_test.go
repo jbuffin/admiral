@@ -20,6 +20,7 @@ const (
 	codexRu = "readonly-codex-rules"
 	advisor = "advisor-not-consulted"
 	role    = "role-is-label"
+	reads   = "codex-reads-home"
 )
 
 var lists = []struct {
@@ -29,7 +30,7 @@ var lists = []struct {
 	{"copilot", "darwin", []string{guard, writer, gitOut, advisor, role}},
 	{"copilot", "windows", []string{guard, writer, advisor, role}},
 	{"codex", "darwin", []string{guard, codexRu, advisor, role}},
-	{"codex", "windows", []string{guard, writer, codexRu, advisor, role}},
+	{"codex", "windows", []string{guard, writer, reads, codexRu, advisor, role}},
 	// Linux adds the three risks whose cause does not depend on the OS, until a probe on Linux proves otherwise.
 	{"copilot", "linux", []string{guard, writer, gitOut, advisor, role}},
 	{"codex", "linux", []string{guard, codexRu, advisor, role}},
@@ -98,7 +99,11 @@ func TestEachRiskIsWordedForItsHarness(t *testing.T) {
 			"Under autopilot, a Claude ship asks the advisor before it takes the default on a low-stakes call. A {H} ship takes the default on its own. High-stakes calls still come to your Inbox."},
 		role: {"A crew member's role is only a label",
 			"Launching a boat as a reviewer doesn't make it read-only. Read-only comes only from the flags its launcher passes."},
+		reads: {"Codex's sandbox can read Admiral's home",
+			"Codex's Windows sandbox can read Admiral's home folder, which holds your settings, saved credentials, tokens, chats and logs, and what a command prints goes to the model. Admiral refuses sandboxed commands that try to control it, but not ones you approve to run outside the sandbox."},
 	}
+	codexWindowsWriter := [2]string{"Admiral doesn't make sure writers are sandboxed",
+		"On Windows only Codex's own sandbox keeps a ship or crew boat that writes to its checkout, and Admiral neither turns it on nor checks it. With it off, or for a command that runs outside it, any file your user account can change is within reach."}
 	names := map[string]string{"copilot": "Copilot", "codex": "Codex"}
 	for _, c := range lists {
 		risks := riskaccept.Risks(c.harness, c.platform)
@@ -106,7 +111,11 @@ func TestEachRiskIsWordedForItsHarness(t *testing.T) {
 			t.Errorf("Risks(%s, %s) has %d risks, want %d", c.harness, c.platform, len(risks), len(c.ids))
 		}
 		for _, r := range risks {
-			title, wording := words[r.ID][0], strings.ReplaceAll(words[r.ID][1], "{H}", names[c.harness])
+			say := words[r.ID]
+			if r.ID == writer && c.harness == "codex" && c.platform == "windows" {
+				say = codexWindowsWriter
+			}
+			title, wording := say[0], strings.ReplaceAll(say[1], "{H}", names[c.harness])
 			if r.Title != title || r.Wording != wording {
 				t.Errorf("%s/%s %s = %q, %q; want %q, %q", c.harness, c.platform, r.ID, r.Title, r.Wording, title, wording)
 			}
@@ -132,7 +141,7 @@ func TestAnAcceptCoversOnlyItsFleetHarnessAndPlatform(t *testing.T) {
 	want(t, state(t, s, "work", "codex", "darwin"), true)
 	want(t, state(t, s, "home", "codex", "darwin"), false, guard, codexRu, advisor, role)
 	want(t, state(t, s, "work", "copilot", "darwin"), false, guard, writer, gitOut, advisor, role)
-	want(t, state(t, s, "work", "codex", "windows"), false, guard, writer, codexRu, advisor, role)
+	want(t, state(t, s, "work", "codex", "windows"), false, guard, writer, reads, codexRu, advisor, role)
 }
 
 func TestAPassingGuardProbeDropsTheGuardRiskAndALaterFailureAsksAgain(t *testing.T) {

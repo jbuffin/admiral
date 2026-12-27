@@ -11,10 +11,11 @@ import (
 
 var getExtendedTCPTable = windows.NewLazySystemDLL("iphlpapi.dll").NewProc("GetExtendedTcpTable")
 
-// The TCP_TABLE_CLASS values that carry the owning process.
+// The TCP_TABLE_CLASS values that carry the owning process; the module one also says when a connection was made.
 const (
-	tableListeners   = 3
-	tableConnections = 4
+	tableListeners         = 3
+	tableConnections       = 4
+	tableModuleConnections = 7
 )
 
 // ConnectionOwner is AcceptedOwner over the machine's own TCP table and processes.
@@ -55,6 +56,18 @@ func parentIn(parents map[int]int) func(int) (int, bool) {
 	return func(pid int) (int, bool) { n, ok := parents[pid]; return n, ok }
 }
 
+func ownerModuleConnections() ([]TCPRow, error) {
+	v4, err := rawTCPTable(windows.AF_INET, tableModuleConnections)
+	if err != nil {
+		return nil, err
+	}
+	v6, err := rawTCPTable(windows.AF_INET6, tableModuleConnections)
+	if err != nil {
+		return nil, err
+	}
+	return ownerModuleRows(v4, v6), nil
+}
+
 // tcpTable is the rows of one class of the IPv4 and the IPv6 table.
 func tcpTable(class uintptr) ([]TCPRow, error) {
 	v4, err := rawTCPTable(windows.AF_INET, class)
@@ -67,7 +80,7 @@ func tcpTable(class uintptr) ([]TCPRow, error) {
 	}
 	var rows []TCPRow
 	// MIB_TCPROW_OWNER_PID: state, local address and port, remote address and port, process.
-	for b := range tableRows(v4, 24) {
+	for b := range tableRows(v4, 4, 24) {
 		rows = append(rows, TCPRow{
 			Local:  addrPort(b[4:8], b[8:]),
 			Remote: addrPort(b[12:16], b[16:]),
@@ -75,7 +88,7 @@ func tcpTable(class uintptr) ([]TCPRow, error) {
 		})
 	}
 	// MIB_TCP6ROW_OWNER_PID: local address, scope and port, the same for remote, state, process.
-	for b := range tableRows(v6, 56) {
+	for b := range tableRows(v6, 4, 56) {
 		rows = append(rows, TCPRow{
 			Local:  addrPort(b[0:16], b[20:]),
 			Remote: addrPort(b[24:40], b[44:]),
@@ -83,27 +96,6 @@ func tcpTable(class uintptr) ([]TCPRow, error) {
 		})
 	}
 	return rows, nil
-}
-
-// tableRows walks a table: a row count, then rows of size bytes.
-func tableRows(table []byte, size int) func(func([]byte) bool) {
-	return func(yield func([]byte) bool) {
-		if len(table) < 4 {
-			return
-		}
-		n := int(binary.LittleEndian.Uint32(table))
-		for b := table[4:]; n > 0 && len(b) >= size; n, b = n-1, b[size:] {
-			if !yield(b[:size]) {
-				return
-			}
-		}
-	}
-}
-
-// addrPort reads a row's address and port, both in network order.
-func addrPort(addr, port []byte) netip.AddrPort {
-	a, _ := netip.AddrFromSlice(addr)
-	return netip.AddrPortFrom(a, binary.BigEndian.Uint16(port))
 }
 
 func rawTCPTable(family, class uintptr) ([]byte, error) {

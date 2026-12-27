@@ -8,6 +8,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/actorwire"
+	"github.com/jbuffin/admiral/internal/auth"
 )
 
 // The server's guard takes the chat service's "a turn that can't act is running" lookup from its Deps.
@@ -30,7 +31,7 @@ func TestTheServersGuardRefusesWritesDuringATurnThatCantActForThatFleetOnly(t *t
 		req.Host = "127.0.0.1:7420"
 		req.Header.Set(actor.Header, "tok-"+fleet)
 		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 		return rec
 	}
 	if rec := as("work", "POST", "/api/chat/notes"); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "ask_question") {

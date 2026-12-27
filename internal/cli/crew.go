@@ -465,8 +465,12 @@ func crewClose(args []string, std IO) error {
 		return err
 	}
 	// A running Admiral stops pushing the boat's conversation only when it does the close itself.
-	if base, _, err := serverFor(defaultPort(), c.l.Home); err == nil {
+	base, _, err := serverFor(defaultPort(), c.l.Home)
+	if err == nil {
 		_, err = sendJSON("POST", base, "/api/ships/"+url.PathEscape(c.session)+"/crew/"+url.PathEscape(boat.Name)+"/close", nil)
+		return err
+	}
+	if errors.Is(err, errRefused) {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

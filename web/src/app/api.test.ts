@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance, setMergeMethod } from './api';
+import { call, changeLink, fetchFleetsView, fetchStackShape, linkFleets, linkStack, mergeShip, probeShips, refreshSource, sourceAddress, saveDefaultFleet, saveHomeStation, unlink, campaignLaunchPath, createCampaign, fetchCampaign, fetchCampaigns, fetchFleetRepos, fetchModulePage, fetchSchema, fetchSources, getNotes, iconSrc, launchInFleet, launchShip, launchListsPath, muteRoutine, promoteRoutineRun, runModuleAction, saveStandingOrders, searchCampaigns, answerNeedCard, createRoutine, saveRoutine, deleteRoutine, setRoutineOn, sendChatMessage, setFleetHoldFire, acceptRisks, withdrawRisks, fetchRiskAcceptance, setMergeMethod, restartStation, setAutoMerge } from './api';
 import { thisStation } from './shipAddress';
 
 const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status }));
@@ -153,7 +153,7 @@ describe('call timeout', () => {
   });
 
   it('gives the long routes their own limit and leaves the quick ones at the default', async () => {
-    vi.stubGlobal('document', { querySelector: () => null });
+    vi.stubGlobal('document', { querySelector: () => ({ content: 'fake-merge-token' }) });
     const limits: [string, () => Promise<unknown>, string][] = [
       ['mergeShip', () => mergeShip({ session: 's1' }), '3 min'],
       ['linkStack', () => linkStack({ session: 's1' }), '3 min'],
@@ -533,5 +533,30 @@ describe('setMergeMethod', () => {
     vi.stubGlobal('document', { querySelector: () => null });
     answer(409, { error: 'the repository does not allow squash' });
     expect(await setMergeMethod({ session: 'mm-4' }, 'squash')).toMatchObject({ ok: false, status: 409, error: 'the repository does not allow squash' });
+  });
+});
+
+describe('a merge action from a page served without the token', () => {
+  it('asks the server for it once, and after a refused ask still sends the action', async () => {
+    vi.stubGlobal('document', { querySelector: () => null });
+    let give = false;
+    const seen: [string, string | null][] = [];
+    vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
+      const token = new Headers(init.headers).get('X-Admiral-Merge-Token');
+      seen.push([url, token]);
+      if (url === '/api/v1/merge-token') return give ? new Response('{"token":"fake-merge-token"}') : new Response('{"error":"no"}', { status: 403 });
+      return token ? new Response('{}') : new Response('{"error":"merging needs the shell\'s merge token"}', { status: 403 });
+    });
+
+    expect(await mergeShip({ session: 'vane' })).toMatchObject({ ok: false, error: "merging needs the shell's merge token" });
+    expect(seen.map(([url]) => url)).toEqual(['/api/v1/merge-token', '/api/v1/ships/vane/merge']);
+
+    give = true;
+    seen.length = 0;
+    const both = await Promise.all([mergeShip({ session: 'vane' }), setAutoMerge({ session: 'vane' }, true)]);
+    await restartStation('mini');
+    expect(both.map((r) => r.ok)).toEqual([true, true]);
+    expect(seen.filter(([url]) => url === '/api/v1/merge-token')).toHaveLength(1);
+    expect(seen.filter(([url]) => url !== '/api/v1/merge-token').map(([, token]) => token)).toEqual(['fake-merge-token', 'fake-merge-token', 'fake-merge-token']);
   });
 });

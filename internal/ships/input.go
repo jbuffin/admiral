@@ -207,6 +207,10 @@ func inputImages(screen string) int {
 // Claude Code reads the clipboard of the computer it runs on, so only a browser on that computer may ask: from anywhere else it would attach the wrong image.
 func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
+		if auth.PathName(r) == "" {
+			writeError(w, http.StatusForbidden, "Admiral doesn't recognize this browser, so it can't paste images from this PC's clipboard")
+			return
+		}
 		writeError(w, http.StatusForbidden, "open Admiral at localhost on the computer the ship runs on to paste images: Claude Code reads that computer's clipboard")
 		return
 	}

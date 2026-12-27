@@ -36,7 +36,9 @@ The fleet's advisor check (a judge-capable harness in the fleet), the args allow
 | id | What it is | Applies to |
 | --- | --- | --- |
 | `guard-unchecked` | Admiral's guard doesn't check its calls | Codex and Copilot, Mac and Windows |
-| `writer-no-sandbox` | Writers run without an OS sandbox | Copilot on Mac and Windows, Codex on Windows |
+| `writer-no-sandbox` | Writers run without an OS sandbox | Copilot on Mac and Windows |
+| `writer-no-sandbox` | Admiral doesn't make sure writers are sandboxed | Codex on Windows, which has a sandbox of its own that Admiral neither turns on nor checks |
+| `codex-reads-home` | Codex's sandbox can read Admiral's home ([ADR 0083](0083-on-windows-a-local-request-is-trusted-only-from-an-unsandboxed-program-of-the-user.md)) | Codex on Windows |
 | `readonly-git-output` | A read-only teammate can still write a file | Copilot on the Mac |
 | `readonly-codex-rules` | Your Codex allow rules run outside a read-only boat | Codex on Mac and Windows |
 | `advisor-not-consulted` | The advisor isn't consulted | Codex and Copilot, Mac and Windows |

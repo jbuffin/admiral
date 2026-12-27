@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
 	"github.com/jbuffin/admiral/internal/config"
+	"html"
 	"mime"
 	"net"
 	"net/http"
@@ -21,10 +22,11 @@ const cookieMaxAge = 400 * 24 * 60 * 60
 type pathKind int
 
 const (
-	pathNone    pathKind = iota // a peer and headers that fit neither route in
-	pathLocal                   // this Mac, no proxy in between
-	pathLAN                     // a LAN peer connecting directly
-	pathTailnet                 // tailscale serve: a loopback peer carrying the user's login
+	pathNone     pathKind = iota // a peer and headers that fit neither route in
+	pathLocal                    // this computer, no proxy in between, asked by a program that may be trusted
+	pathLAN                      // a LAN peer connecting directly
+	pathTailnet                  // tailscale serve: a loopback peer carrying the user's login
+	pathStranger                 // this computer, asked by a program that may not be trusted: it has to pair
 )
 
 type route struct {
@@ -41,6 +43,10 @@ func classify(r *http.Request) route {
 	proxied := hasProxyHeaders(r)
 	switch {
 	case loopback && !proxied && hostAllowed(r.Host):
+		// Asked last and only here: finding the caller costs a read of the machine's TCP table.
+		if !trustedCaller(r.Context()) {
+			return route{kind: pathStranger}
+		}
 		return route{kind: pathLocal}
 	case loopback:
 		// Decoded and trimmed here only, so the allowlist, the recorded login and the device binding agree.
@@ -105,7 +111,7 @@ func (a *Auth) CutLAN() {
 	}
 }
 
-// PathName is how the request reached Admiral: "local", "lan", "tailnet", or "" for a peer that fits none.
+// PathName is how the request reached Admiral: "local", "lan", "tailnet", or "" for none of those.
 func PathName(r *http.Request) string {
 	switch classify(r).kind {
 	case pathLocal:
@@ -118,8 +124,8 @@ func PathName(r *http.Request) string {
 	return ""
 }
 
-// IsLocal reports whether the request comes from this Mac itself: a loopback peer,
-// no proxy headers, and a Host that is one of this machine's own names.
+// IsLocal reports whether the request comes from this computer itself: a loopback peer, no proxy headers,
+// a Host that is one of this machine's own names, and on Windows a program that may be trusted.
 func IsLocal(r *http.Request) bool { return classify(r).kind == pathLocal }
 
 func hasProxyHeaders(r *http.Request) bool {
@@ -223,7 +229,7 @@ func chatBridgeFleet(path string) (string, bool) {
 func (a *Auth) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		isWS := upgradesToWebSocket(r)
-		rt := a.route(r)
+		r = pinCaller(r)
 		// https too: behind a TLS proxy the page's origin is https.
 		badOrigin := func() bool {
 			origin := r.Header.Get("Origin")
@@ -236,7 +242,7 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 				http.Error(w, "forbidden origin", http.StatusForbidden)
 				return
 			}
-			a.servePair(w, r, rt)
+			a.servePair(w, r, a.route(r))
 			return
 		}
 		// Only the versioned path: the redeem is the one station route open without a token.
@@ -259,10 +265,15 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusFound)
 			return
 		}
-		if (r.Method == http.MethodGet && installFiles[r.URL.Path]) || staticShell(r) {
+		if r.Method == http.MethodGet && installFiles[r.URL.Path] {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if staticShell(r) {
+			next.ServeHTTP(w, a.identifyPage(r))
+			return
+		}
+		rt := a.route(r)
 		if rt.kind == pathLocal {
 			if badOrigin() {
 				http.Error(w, "forbidden origin", http.StatusForbidden)
@@ -318,6 +329,28 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 		}
 		unauthorized(w, r)
 	})
+}
+
+// identifyPage names the device on a request for the shell's page, which is open to all, so KnownBrowser can answer.
+func (a *Auth) identifyPage(r *http.Request) *http.Request {
+	// Assets and the worker carry nothing that depends on who asks.
+	if r.URL.Path != "/app" && !strings.HasPrefix(r.URL.Path, "/app/") {
+		return r
+	}
+	if c, err := r.Cookie(a.cookie); err == nil {
+		if id, ok := a.authenticate(c.Value, a.route(r)); ok {
+			return r.WithContext(context.WithValue(r.Context(), ctxKey{}, id))
+		}
+	}
+	return r
+}
+
+// KnownBrowser reports whether a page request comes from a trusted local program or a paired device.
+func KnownBrowser(r *http.Request) bool {
+	if _, ok := DeviceID(r); ok {
+		return true
+	}
+	return IsLocal(r)
 }
 
 // DeviceID is the paired device that made the request; it is false on the Local route and for an unpaired caller.
@@ -399,8 +432,8 @@ func (a *Auth) setCookie(w http.ResponseWriter, r *http.Request, token string) {
 const unauthorizedPageFormat = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Admiral</title></head>
-<body style="font-family: system-ui, sans-serif; margin: 3rem 1.5rem"><p>This device isn't paired with Admiral.</p>
-<p>On %s, run <code>admiral pair</code> and open the address it prints, or <a href="/pair">enter the code</a>.</p></body></html>
+<body style="font-family: system-ui, sans-serif; margin: 3rem 1.5rem"><p>%s</p>
+<p>%s, run <code>admiral pair</code> and open the address it prints, or <a href="/pair">enter the code</a>.</p></body></html>
 `
 
 func unauthorized(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +445,11 @@ func unauthorized(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusUnauthorized)
-	_, _ = w.Write([]byte(fmt.Sprintf(unauthorizedPageFormat, computer.The(computer.GOOS()))))
+	what, where := "This device isn't paired with Admiral.", "On "+computer.The(computer.GOOS())
+	if isStranger(r) {
+		what, where = strangerSays, strangerWhere
+	}
+	_, _ = w.Write([]byte(fmt.Sprintf(unauthorizedPageFormat, html.EscapeString(what), where)))
 }
 
 // hostAllowed guards loopback peers against DNS rebinding.

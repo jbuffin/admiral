@@ -184,8 +184,8 @@ func TestAnAcceptanceMadeOnOnePlatformDoesNotCoverAStationOnAnother(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Counts || len(got.New) != 5 {
-		t.Errorf("windows station state = %+v, want all five new", got)
+	if got.Counts || len(got.New) != 6 {
+		t.Errorf("windows station state = %+v, want all six new", got)
 	}
 	if mac, err := service(home, "darwin").State("work", "codex"); err != nil || !mac.Counts {
 		t.Errorf("darwin station state = %+v, %v", mac, err)
@@ -236,7 +236,7 @@ func TestWritesForAnUnknownFleetHarnessOrPlatformAre404(t *testing.T) {
 func TestWritesForAnotherPlatformAre409AndSayWhereToAccept(t *testing.T) {
 	home := t.TempDir()
 	decode[entry](t, write(service(home, "windows"), "POST", "/api/fleets/work/risk-acceptance/codex/windows",
-		`{"ids":["guard-unchecked","writer-no-sandbox","readonly-codex-rules","advisor-not-consulted","role-is-label"]}`))
+		`{"ids":["guard-unchecked","writer-no-sandbox","codex-reads-home","readonly-codex-rules","advisor-not-consulted","role-is-label"]}`))
 	s := service(home, "darwin")
 	for _, method := range []string{"POST", "DELETE"} {
 		msg := refused(t, write(s, method, "/api/fleets/work/risk-acceptance/codex/windows", codexBody), http.StatusConflict)

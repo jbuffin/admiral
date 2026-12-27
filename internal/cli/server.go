@@ -3,12 +3,14 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"runtime"
 	"strconv"
 	"time"
 )
@@ -47,15 +49,21 @@ func loopbackURL(port string) (string, error) {
 	return u.String(), nil
 }
 
+// errRefused is a server that answered and would not serve this program.
+var errRefused = errors.New("refused")
+
+// Only Windows refuses a program on this computer; elsewhere a 401 is some other server on the port.
+var serverRefuses = runtime.GOOS == "windows"
+
 // serverFor fails when another Admiral's server holds the port.
 func serverFor(port, dir string) (string, shipsBody, error) {
 	base, err := loopbackURL(port)
 	if err != nil {
 		return "", shipsBody{}, err
 	}
-	body, ok := probe(port, dir)
-	if !ok {
-		return "", shipsBody{}, fmt.Errorf("no running Admiral for this home on port %s", port)
+	body, err := probe(port, dir)
+	if err != nil {
+		return "", shipsBody{}, err
 	}
 	return base, body, nil
 }
