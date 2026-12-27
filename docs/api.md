@@ -1698,7 +1698,7 @@ A paired station's load, asked from it. Behind the same auth as the other routes
 | --- | --- |
 | 404 | No paired station has the ID (this station's own included) |
 | 501 | The station lacks `station-load`: `{"error", "missing": ["station-load"]}` |
-| 502 | It did not answer in time, [can't be looked up](#reaching-another-station-by-name), shares no API version, answered an error or answered something that is not JSON |
+| 502 | It did not answer in time, [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), shares no API version, answered an error or answered something that is not JSON |
 | 503 | Its token has not arrived |
 
 ### `PATCH /api/v1/stations/<id>`

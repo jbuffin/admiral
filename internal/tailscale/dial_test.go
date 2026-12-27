@@ -199,6 +199,16 @@ func TestTailscaleStatusIsNotReadWhenLookupWorks(t *testing.T) {
 	}
 }
 
+// A second lookup inside the dial would have no limit and no fallback.
+func TestTheNameIsLookedUpOnceAndItsAddressDialed(t *testing.T) {
+	a := &addresses{}
+	d := &Dialer{Dial: a.dial,
+		Lookup: func(context.Context, string) ([]string, error) { return []string{"100.64.0.11"}, nil }}
+	if err := dial(testContext(t), d, stationName+":443"); err != nil || !slices.Equal(a.dialed, []string{"100.64.0.11:443"}) {
+		t.Fatalf("dial: %v, dialed %q, want the looked-up address", err, a.dialed)
+	}
+}
+
 func TestAnIPAddressNeedsNeitherLookupNorStatus(t *testing.T) {
 	for _, addr := range []string{"100.64.0.11:443", "[fd7a:115c:a1e0::11]:443"} {
 		t.Run(addr, func(t *testing.T) {

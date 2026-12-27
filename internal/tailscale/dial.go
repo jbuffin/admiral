@@ -36,19 +36,19 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	if err != nil || net.ParseIP(host) != nil {
 		return dial(ctx, network, addr)
 	}
-	if d.lookup(ctx, host) == nil {
-		return dial(ctx, network, addr)
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	name := strings.TrimSuffix(host, ".")
-	ips := d.addresses(ctx, name)
+	ips := d.lookup(ctx, host)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	if len(ips) == 0 {
-		return nil, &LookupError{Name: name}
+		name := strings.TrimSuffix(host, ".")
+		ips = d.addresses(ctx, name)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, &LookupError{Name: name}
+		}
 	}
 	for _, ip := range ips[:len(ips)-1] {
 		step, cancel := context.WithTimeout(ctx, dialStep)
@@ -61,15 +61,19 @@ func (d *Dialer) DialContext(ctx context.Context, network, addr string) (net.Con
 	return dial(ctx, network, net.JoinHostPort(ips[len(ips)-1], port))
 }
 
-func (d *Dialer) lookup(ctx context.Context, host string) error {
+// lookup is the name's addresses, none when it cannot be looked up.
+func (d *Dialer) lookup(ctx context.Context, host string) []string {
 	lookup := d.Lookup
 	if lookup == nil {
 		lookup = net.DefaultResolver.LookupHost
 	}
 	ctx, cancel := context.WithTimeout(ctx, dialStep)
 	defer cancel()
-	_, err := lookup(ctx, host)
-	return err
+	ips, err := lookup(ctx, host)
+	if err != nil {
+		return nil
+	}
+	return ips
 }
 
 // addresses are what Tailscale lists for the machine with that whole DNS name, none when its status cannot be read.

@@ -99,3 +99,11 @@ func TestAddStationSaysTheLookupFailedWhenItDoesSoBeforeTheCodeIsSent(t *testing
 	b.wantLookupRefusal(b.add("station-a"))
 	b.wantNeverRedeemed()
 }
+
+func TestAStationsLoadSaysItCannotBeLookedUp(t *testing.T) {
+	p := newStatusRig(t, auth.WithDial(noLookup))
+	rec := p.relay()
+	if got := errorText(t, rec); rec.Code != http.StatusBadGateway || got != lookupReason {
+		t.Errorf("load: %d %q, want 502 %q", rec.Code, got, lookupReason)
+	}
+}

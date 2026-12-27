@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"github.com/jbuffin/admiral/internal/stationload"
+	"github.com/jbuffin/admiral/internal/tailscale"
 )
 
 // serveStationLoad relays a paired station's load figures.
@@ -35,6 +36,8 @@ func (a *Auth) serveStationLoad(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errNoLoad):
 		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": err.Error(), "missing": []string{capLoad}})
+	case errors.As(err, new(*tailscale.LookupError)):
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 	case err != nil:
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "the station did not give its load"})
 	default:
