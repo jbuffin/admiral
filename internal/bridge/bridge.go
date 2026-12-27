@@ -433,14 +433,30 @@ func (w *watch) inputSeen() (reason string, err error) {
 	return c.State, err
 }
 
-// The needs-you state is cleared first so anyone who reads the ship after the keys arrived
+// reportSeen refuses what inputSeen would, and clears nothing: a report answers no stop.
+func (w *watch) reportSeen() (reason string, err error) {
+	st, takesInput, ok := w.state()
+	switch {
+	case !ok:
+		return "", ships.ErrNotFound
+	case !takesInput:
+		return st.Status, ships.ErrExited
+	}
+	return st.Status, nil
+}
+
+// An answer clears needs you first so anyone who reads the ship after the keys arrived
 // sees it cleared.
 func (w *watch) input(b *browser, data string) {
 	pane := b.paneID()
 	if data == "" || pane == "" {
 		return
 	}
-	reason, err := w.inputSeen()
+	seen := w.inputSeen
+	if reportsOnly(data) {
+		seen = w.reportSeen
+	}
+	reason, err := seen()
 	switch {
 	case errors.Is(err, ships.ErrExited):
 		b.send(map[string]string{"type": "refused", "reason": reason})
