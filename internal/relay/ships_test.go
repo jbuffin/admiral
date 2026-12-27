@@ -307,6 +307,31 @@ func TestAShipRouteForThisStationsOwnIDIsServedHere(t *testing.T) {
 	}
 }
 
+// A local-only route behind the relay must see who called, or a trusted browser loses it and an untrusted program gains it.
+func TestARelayedRequestKeepsWhetherItsCallerIsTrusted(t *testing.T) {
+	t.Parallel()
+	for name, trusted := range map[string]bool{"trusted": true, "untrusted": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var local, asked bool
+			bd := newBoard(t, okStation(t), func(r *relay.Relay) {
+				r.Local = http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+					asked, local = true, auth.IsLocal(req)
+				})
+			})
+			ctx := auth.WithCaller(testCtx(t), auth.Known(trusted))
+			req := httptest.NewRequestWithContext(ctx, http.MethodGet, shipRoute(selfID, "conversation"), nil)
+			req.RemoteAddr, req.Host = "127.0.0.1:50000", "127.0.0.1:7420"
+
+			bd.mux.ServeHTTP(httptest.NewRecorder(), req)
+
+			if !asked || local != trusted {
+				t.Errorf("local route asked = %v, saw a local request = %v, want %v", asked, local, trusted)
+			}
+		})
+	}
+}
+
 func TestAnOwnShipRouteWithNoLocalRoutesIsRefused(t *testing.T) {
 	t.Parallel()
 	bd := newBoard(t, okStation(t), func(r *relay.Relay) { r.Local = nil })

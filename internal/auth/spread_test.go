@@ -328,7 +328,7 @@ func (g *group) local(k, method, target string, body ...string) *httptest.Respon
 	}
 	r.RemoteAddr, r.Host = loopback, "127.0.0.1:7420"
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, r)
+	h.ServeHTTP(rec, known(r))
 	return rec
 }
 

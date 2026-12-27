@@ -458,6 +458,9 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	if !fleet.CanLaunch() {
 		return Checked{}, refuse(http.StatusBadRequest, "fleet %s has no search roots, so nothing can be launched from it", fleet.Name)
 	}
+	if err := refuseCopilotServer(goos, req.Harness, dock.Args, req.ExtraArgs); err != nil {
+		return Checked{}, asError(err)
+	}
 	skill, err := skillName(req.Skill)
 	if err != nil {
 		return Checked{}, asError(err)
@@ -584,6 +587,10 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 		if err := codexDockRefusal(fleet, dock); err != nil {
 			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
 		}
+		profile, _ := userProfile()
+		if err := codexProfileRefusal(goos, profile, req.Dir, slices.Concat(dock.Args, memberArgs, req.ExtraArgs)); err != nil {
+			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
+		}
 	}
 	if req.Restricted != "" {
 		if lerr := checkRestricted(req, dock); lerr != nil {
@@ -679,7 +686,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	argv = append(argv, sessionFlags...)
 	if len(sessionFlags) > 0 && req.Harness == "copilot" {
 		// Only a session Admiral named is observed, so the server rides with the session id.
-		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
+		argv = append(argv, uiServerLaunchFlags(req, dock, exe, l.hostOS())...)
 	}
 	prompt := askedPrompt(req, skill, memberPrompt)
 	if !req.Resume() {

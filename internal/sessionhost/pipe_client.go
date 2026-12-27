@@ -15,7 +15,7 @@ import (
 )
 
 // minHostProtocol is the oldest host the server can still launch and watch ships through.
-const minHostProtocol = 1
+const minHostProtocol = pipeproto.ProtocolSetOptionsIf
 
 // outgoing is one request's frame.
 type outgoing struct {

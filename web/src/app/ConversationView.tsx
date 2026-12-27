@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { call as request, conversationUrl, relayBudget, shipUrl, SLOW_TIMEOUT_MS, type ConversationPage, type Item } from './api';
 import type { AnswerCard } from './answerCard';
+import { TerminalWaiting } from './TerminalWaiting';
 import { answerTo, setAnswerState, startAnswer } from './answerState';
 import { usePollUntil } from './hooks/poll';
 import { hasConversationAdapter } from './conversationGate';
@@ -200,6 +201,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
         {openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
       </Card>
     );
+  if (card.kind === 'waiting') return <TerminalWaiting wait={card.wait} openTerminal={openTerminal} />;
   if (card.kind === 'terminal')
     return (
       <Card title="Answer this in the terminal">
@@ -228,8 +230,9 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
         if (note) settle({ at: 'noted', note });
         return;
       }
-      // A 409 says the pane has left this prompt; after any other failure it may still be waiting.
-      settle(res.status === 409 ? { at: 'refused' } : { at: 'held', error: res.error, approving: !!shown.call?.tool?.approving });
+      // These two refusals typed nothing at a prompt still waiting; any other 409 says the pane has left it.
+      if (res.status === 409) settle(res.code === 'answer_in_terminal' ? { at: 'failed', error: res.error } : { at: 'refused' });
+      else settle({ at: 'held', error: res.error, approving: !!shown.call?.tool?.approving });
     };
     const button = (choice: 'allow' | 'deny', label: string) => (
       <Button label={label} disabled={!!held} busy={sent && answer!.choice === choice} pending={['ship', shipKey(ship), choice, crew ?? '', shown.call?.id ?? '']} onClick={() => send(choice)} />
@@ -251,7 +254,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
           <>
             {error ? <p class="alert" role="alert">{error}</p> : null}
             {held ? <p class="muted approve-note">The answer may have landed, so check the terminal before trying again.</p> : null}
-            {held && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+            {error && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
             {server ? (
               <label class="approve-feedback">
                 <span class="muted">Reason for denying (optional)</span>
@@ -348,7 +351,7 @@ export function ConversationView(props: { conv: Conversation; harness: string; a
   const below: AnswerCard = repeats ? { kind: 'none' } : own && bare ? card : shown;
   return (
     <>
-      <ConversationBody conv={props.conv} harness={props.harness} why={why} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} goneTitle={props.goneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={openTerminal} loadOlder={props.loadOlder} />
+      <ConversationBody conv={props.conv} harness={props.harness} why={why} anchored={props.anchored} working={props.working} noneTitle={shown.kind === 'not_started' ? undefined : props.noneTitle} goneTitle={props.goneTitle} footer={props.footer} card={shown} ship={ship} crew={crew} openTerminal={shown.kind === 'waiting' ? undefined : openTerminal} loadOlder={props.loadOlder} />
       <AnswerCardView card={below} ship={ship} crew={crew} openTerminal={openTerminal} />
     </>
   );

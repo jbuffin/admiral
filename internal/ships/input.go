@@ -34,6 +34,7 @@ type target struct {
 	reason    string // the pane's own hook reason, "" unless it needs you
 	crew      string
 	clearSeen func() error
+	terminal  bool // only the pane's terminal answers its prompts
 }
 
 // notStarted: a trust dialog may be on screen, and Enter or Esc would answer it for the engineer.
@@ -62,6 +63,7 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		st := status(sess, time.Now())
 		return target{pane: pane, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
 			harness: sess.Options["harness"], needsYou: st == StatusNeedsYou, reason: reasonOf(sess),
+			terminal:  s.terminalOnly(sess.Options["harness"], sess.Options["launched"], pane),
 			clearSeen: func() error { _, err := s.InputSeen(session); return err }}, true
 	}
 	for _, c := range sess.Crew {
@@ -69,6 +71,7 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		if c.Name == name {
 			return target{pane: sessionhost.PaneID(c.PaneID), what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
 				harness: c.Harness, needsYou: c.State == sessionhost.CrewNeedsYou, reason: c.Reason, crew: name,
+				terminal:  s.terminalOnly(c.Harness, c.Launched, sessionhost.PaneID(c.PaneID)),
 				clearSeen: func() error { _, err := s.CrewInputSeen(session, c.WindowID); return err }}, true
 		}
 	}
@@ -176,7 +179,31 @@ func (s *Service) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Esc rejects an open permission, so a terminal-only pane gets it only over the message box, which no dialog draws.
+	refuse := func() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": t.what + " may be showing a prompt, which Esc would reject: press Esc in its Terminal tab", "code": "answer_in_terminal"})
+	}
+	if t.terminal {
+		open, err := s.showsPrompt(ctx, t, session)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, t.what+" could not be read: "+err.Error())
+			return
+		}
+		if open {
+			refuse()
+			return
+		}
+	}
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
+	if t.terminal {
+		// Read last, right before the key.
+		screen, err := s.Host.Capture(ctx, t.pane)
+		if _, box := keymap.CopilotBox(screen); err != nil || !box {
+			undo()
+			refuse()
+			return
+		}
+	}
 	if err := s.Host.SendKey(ctx, t.pane, sessionhost.KeyEscape); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
@@ -207,6 +234,10 @@ func inputImages(screen string) int {
 // Claude Code reads the clipboard of the computer it runs on, so only a browser on that computer may ask: from anywhere else it would attach the wrong image.
 func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
+		if auth.PathName(r) == "" {
+			writeError(w, http.StatusForbidden, "Admiral doesn't recognize this browser, so it can't paste images from this PC's clipboard")
+			return
+		}
 		writeError(w, http.StatusForbidden, "open Admiral at localhost on the computer the ship runs on to paste images: Claude Code reads that computer's clipboard")
 		return
 	}
@@ -300,6 +331,16 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	}
 	pane := paneIO{capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) }}
 	screen, err := pane.capture(ctx)
+	// A dialog the transcript and hooks have not shown yet takes the message box's place.
+	blind := func(screen string) bool {
+		_, box := keymap.CopilotBox(screen)
+		return !box
+	}
+	const unread = " may be showing a prompt: check the Terminal tab"
+	if err == nil && blind(screen) {
+		writeError(w, http.StatusConflict, t.what+unread)
+		return
+	}
 	// An attempt that stopped before Enter leaves the command typed.
 	if err == nil && !sandboxOffTyped(screen) {
 		err = s.Host.Paste(ctx, t.pane, sandboxOffCommand, true)
@@ -311,6 +352,13 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	}
 	if err == nil && typed {
 		_, open, err = s.copilotPrompt(ctx, t.pane, session, "")
+	}
+	if err == nil && typed && !open {
+		screen, err = pane.capture(ctx)
+		if err == nil && blind(screen) {
+			writeError(w, http.StatusConflict, t.what+unread)
+			return
+		}
 	}
 	switch {
 	case err != nil:
@@ -355,9 +403,13 @@ func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, se
 		return "", false, err
 	}
 	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
-	return state, state == "needs_you" && reason != "stop" ||
-		crew == "" && s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
-		s.Questions != nil && len(s.Questions(session, crew)) > 0, nil
+	open = state == "needs_you" && reason != "stop" || s.Questions != nil && len(s.Questions(session, crew)) > 0
+	if s.TranscriptPrompts != nil {
+		if p, applies := s.TranscriptPrompts(session, crew); applies {
+			return state, open || len(p.Open) > 0, nil
+		}
+	}
+	return state, open || crew == "" && s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session), nil
 }
 
 // sandboxedSince is whether this launch, not an earlier one of the same conversation, ran a call in the sandbox.
@@ -535,6 +587,9 @@ func (a answerRequest) valid() bool {
 // maxAnswerBody fits four form fields of conversation.MaxFormText multi-byte characters, each escaped.
 const maxAnswerBody = 1 << 20
 
+// answerInTerminal is what every answer to a prompt of a Copilot ship without a server gets.
+const answerInTerminal = "Admiral can't answer this Copilot ship: answer it in its terminal"
+
 // serveAnswer picks an item of the pane's permission or question menu, but only while the pane is on that very card.
 func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	var req answerRequest
@@ -557,6 +612,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
 	t, ok := s.resolve(w, session, r.PathValue("name"))
 	if !ok {
+		return
+	}
+	// Before anything is read, so nothing about the ship can open a way round.
+	if t.terminal {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": answerInTerminal, "code": "answer_in_terminal"})
 		return
 	}
 	if len(req.Fields) > 0 && t.harness != "copilot" {

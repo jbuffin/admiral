@@ -68,6 +68,9 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if status(sess, time.Now()) == StatusAnchored || live["state"] != "needs_you" || live["reason"] != a.Reason || !stopStillOpen(a.StopID, live[sessionhost.OptStopID], live[sessionhost.OptStopAnswered]) {
 		return ErrStopMoved
 	}
+	if a.Reason != "stop" && s.terminalOnly(sess.Options["harness"], sess.Options["launched"], pane) {
+		return &StopRefused{answerInTerminal}
+	}
 	via := viaOfCtx(ctx)
 	mark := a.StopID
 	if via != "" {

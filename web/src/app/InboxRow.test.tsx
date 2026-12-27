@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Entry } from './inbox';
 import { Row } from './InboxPanel';
+import { go } from './router';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -289,4 +290,18 @@ test('a seen stop row names itself seen to a reader with no visible label, and a
   const label = screen.getByText(/seen/i);
   expect(label.classList.contains('visually-hidden')).toBe(true);
   expect(screen.getByRole('link').classList.contains('inbox-seen')).toBe(true);
+});
+
+test('a stop row of a ship waiting in its terminal says so, shows what it asks and opens the terminal', () => {
+  const terminal = { permission: true, asks: ['git push'] };
+  const e = { key: 'stop:t', type: 'stop', session: 's-t', folded: null, since: 0, fleet: westwind, ship: { session: 's-t', name: 'Tern', fleet: 'zulu', status: 'needs_you', reason: 'question', crew: [], terminal } } as unknown as Entry;
+  row(e);
+  const li = screen.getByRole('listitem');
+  expect(li.textContent).toContain('needs your approval in its terminal');
+  expect(li.textContent).not.toMatch(/asked a question/i);
+  expect(li.textContent).toContain('git push');
+  fireEvent.click(screen.getByRole('button', { name: 'Open terminal' }));
+  expect(location.pathname + location.search).toBe('/app/ships/s-t?fleet=zulu&tab=terminal');
+  // The tap chose the ship's fleet, which later rows would carry.
+  go('/app/inbox', '');
 });

@@ -2,7 +2,7 @@
 
 The messages between the session host process and what connects to it: the server, the CLI and `admiral hook`. The decision and its reasons are [ADR 0066](adr/0066-the-session-host-pipe-protocol-only-adds-operations.md). The frames and message shapes are in `internal/sessionhost/pipeproto`, the client in `internal/sessionhost/pipe_*.go`, the host in `internal/conptyhost`, and the named pipe and the `admiral host` process in `internal/hostpipe`.
 
-The protocol number is **1**. It has sessions, panes, options, events, joins and `shutdown`. On Windows the server runs its ships on the host; `admiral ships`, `admiral crew` and `admiral hook` connect to it and start none.
+The protocol number is **2**. It has sessions, panes, options, events, joins and `shutdown`. On Windows the server runs its ships on the host; `admiral ships`, `admiral crew` and `admiral hook` connect to it and start none.
 
 A host outlives the server that started it, and its upgrades, so what is written here binds every later Admiral. The protocol only grows.
 
@@ -36,18 +36,18 @@ A writer sends each frame whole: frames from concurrent requests never interleav
 The client speaks first:
 
 ```json
-{"op": "hello", "protocol": 1, "version": "1.2.3"}
+{"op": "hello", "protocol": 2, "version": "1.2.3"}
 ```
 
 and the host answers:
 
 ```json
-{"op": "hello", "protocol": 1, "version": "1.2.3", "pid": 4242}
+{"op": "hello", "protocol": 2, "version": "1.2.3", "pid": 4242}
 ```
 
 Neither carries an `id`. `version` is the sender's Admiral version and `pid` the host's process. A host answers a request sent before `hello` with `bad_request` and closes the connection.
 
-`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added after the first release that ships a host; what was added before it, `shutdown` included, is protocol 1. The server keeps `minHostProtocol`, today 1. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host. A host newer than the server is fine.
+`protocol` is one integer, bumped whenever an operation, or an optional field that changes behavior, is added after the first release that ships a host; what was added before it, `shutdown` included, is protocol 1. The server keeps `minHostProtocol`, today 2. A host below it is outdated (`ErrHostOutdated`). The minimum rises only when a server can no longer launch or watch ships through an older host: without `set_options_if` a gone Copilot prompt would never settle. A host newer than the server is fine.
 
 ## Requests and replies
 
@@ -81,6 +81,7 @@ A host is one server: every pane id is `%N@host`, `N` counts up and is never reu
 | `op` | Request fields | Reply fields |
 | --- | --- | --- |
 | `set_options` | target, `options` | |
+| `set_options_if` | `pane`, `held` (each name and the value it must read, `""` for unset), `options` | `wrote`, omitted when a held value differed |
 | `set_pane_batches` | `batches`: each `pane`, `options`, `crew_only` | |
 | `read_option`, `read_options` | target, `name` or `names` | `value` or `values` |
 | `read_own_option` | `pane`, `name` | `value` |
@@ -217,4 +218,4 @@ A BEL sets the pane's `bell` option to a new value, which subscribers see as a `
 - Requests and replies gain optional fields, and readers ignore fields they do not know.
 - An operation never changes meaning: a new meaning takes a new name.
 - Error codes are only added.
-- A new operation, or an optional field that changes behavior, added after the first release that ships a host bumps `protocol`; what was added before it, `shutdown` included, is protocol 1. For an operation added after protocol 1, the server records which protocol introduced it.
+- A new operation, or an optional field that changes behavior, added after the first release that ships a host bumps `protocol`; what was added before it, `shutdown` included, is protocol 1. For an operation added after protocol 1, the server records which protocol introduced it: `set_options_if` is protocol 2. It is below `minHostProtocol`, so an older host is never asked for it.

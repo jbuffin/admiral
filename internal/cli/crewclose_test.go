@@ -42,14 +42,18 @@ func TestCrewCloseGoesThroughTheRunningServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	refusals(t, true)
+
 	for _, c := range []struct {
 		name, boat, home string
 		status           int
 		asked, open      bool
+		refused          bool
 		fails            string
 	}{
 		{name: "this home's server closes it", boat: "one", home: home.ID(dir), status: http.StatusOK, asked: true, open: true},
 		{name: "this home's server refuses", boat: "two", home: home.ID(dir), status: http.StatusInternalServerError, asked: true, open: true, fails: "tmux is stuck"},
+		{name: "the server refuses this program", boat: "four", refused: true, open: true, fails: "likely doesn't trust this program"},
 		{name: "no server of this home", boat: "three", home: home.ID(t.TempDir()), status: http.StatusOK},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -60,6 +64,10 @@ func TestCrewCloseGoesThroughTheRunningServer(t *testing.T) {
 			var asked []string
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET /api/ships", func(w http.ResponseWriter, _ *http.Request) {
+				if c.refused {
+					w.WriteHeader(http.StatusUnauthorized)
+					return
+				}
 				_ = json.NewEncoder(w).Encode(map[string]any{"ships": []any{}, "home": c.home})
 			})
 			mux.HandleFunc("POST /api/ships/{session}/crew/{name}/close", func(w http.ResponseWriter, r *http.Request) {

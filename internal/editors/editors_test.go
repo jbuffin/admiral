@@ -27,7 +27,7 @@ func get(t *testing.T, installed bool, remote string, host string, hdr map[strin
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
-	mux.ServeHTTP(rec, req)
+	mux.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/editors = %d %s, want 200", rec.Code, rec.Body)
 	}

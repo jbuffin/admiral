@@ -248,7 +248,15 @@ const (
 	OptNeedsSecs  = "needs-s"
 	OptStopSince  = "stop-since"
 	// OptStopID is the id of the prompt the pane waits on; OptStopAnswered is "<stop id> <via>" once a ships route answered it.
-	OptStopID       = "stop-id"
+	OptStopID = "stop-id"
+	// OptRaised is when a Copilot pane's prompt was raised, in Unix milliseconds, until Admiral has seen it end.
+	OptRaised = "raised-at"
+	// OptAnswered is when a Copilot pane's question was last answered, in Unix milliseconds.
+	OptAnswered = "answered-at"
+	// OptWaiting is what a Copilot pane without a server waits on in its terminal.
+	OptWaiting = "waiting"
+	// OptTold is the stop id of the terminal prompt last announced.
+	OptTold         = "announced"
 	OptStopAnswered = "stop-answered"
 	// OptReturning is "queued" until the clean-up prompt is typed, then "sent" until the ship is stopped.
 	OptReturning = "returning"

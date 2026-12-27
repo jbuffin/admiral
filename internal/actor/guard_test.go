@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/auth"
 )
 
 type rig struct {
@@ -75,7 +76,7 @@ func (r *rig) do(method, target, body, token, remote string) *httptest.ResponseR
 		req.Header.Set("Content-Type", "application/json")
 	}
 	rec := httptest.NewRecorder()
-	r.h.ServeHTTP(rec, req)
+	r.h.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 	return rec
 }
 

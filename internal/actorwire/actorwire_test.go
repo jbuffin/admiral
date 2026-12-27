@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/actorwire"
+	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -121,7 +122,7 @@ func (f *twoFleets) as(fleet, method, path, body string) *httptest.ResponseRecor
 	req.Host = "127.0.0.1:7420"
 	req.Header.Set(actor.Header, f.token[fleet])
 	rec := httptest.NewRecorder()
-	f.h.ServeHTTP(rec, req)
+	f.h.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 	return rec
 }
 
@@ -138,6 +139,15 @@ func TestTheServersGuardRefusesAnotherFleetsShipAndLetsItsOwnThrough(t *testing.
 	refusedNaming(t, f.as("work", "POST", "/api/ships/dory/dismiss", ""), "work dismissing home's ship", "home")
 	if rec := f.as("work", "POST", "/api/ships/saltpaw/dismiss", ""); rec.Code != http.StatusOK {
 		t.Errorf("work dismissing its own moored ship: %d %s; want 200", rec.Code, rec.Body)
+	}
+}
+
+func TestTheServersGuardKeepsTheMergeTokenFromAdmiralBot(t *testing.T) {
+	f := newTwoFleets(t)
+	for _, path := range []string{"/api/merge-token", "/api/v1/merge-token", "/app/"} {
+		if rec := f.as("work", "GET", path, ""); rec.Code != http.StatusForbidden {
+			t.Errorf("GET %s with an actor token: %d %s; want 403", path, rec.Code, rec.Body)
+		}
 	}
 }
 

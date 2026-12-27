@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 // spawns is a host that records the command of every program it starts.
@@ -151,5 +152,28 @@ func TestEveryPaneIsToldTheHostsHomeOverItsRequest(t *testing.T) {
 		if env["ADMIRAL_HOME"] != "/homes/mine" {
 			t.Errorf("pane %d: ADMIRAL_HOME = %q, want the host's home", i, env["ADMIRAL_HOME"])
 		}
+	}
+}
+
+// A prompt its program raises at once must not be dated before the boat's launch.
+func TestAWindowIsStampedBeforeItsProgramStarts(t *testing.T) {
+	h, _ := spawns(t)
+	w := attach(t, h)
+	if a := w.sent(1, "start_session", map[string]any{"spec": map[string]any{"name": "a", "argv": []string{"x"}, "env": map[string]string{"PATH": "/bin"}}}); a.Error != nil {
+		t.Fatalf("start_session: %s", a.Error.Message)
+	}
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	h.now = func() time.Time { return now }
+	h.spawn = func(Command) (Process, error) {
+		now = now.Add(time.Minute)
+		return newStub(), nil
+	}
+	if a := w.sent(2, "start_pane", map[string]any{"session": "a", "pane_spec": map[string]any{"name": "mate", "command": []string{"x"}, "env": map[string]string{"PATH": "/bin"}}}); a.Error != nil {
+		t.Fatalf("start_pane: %s", a.Error.Message)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if got := h.sessions["a"].panes[1].Window["launched"]; got != "2026-01-02T03:04:05Z" {
+		t.Errorf("launched = %q, want the time before the program started", got)
 	}
 }

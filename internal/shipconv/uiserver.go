@@ -90,7 +90,7 @@ func (s *Service) OpenPermissions(session string) []string {
 	return nil
 }
 
-// Overtaken is the reader's: a permission prompt still waiting after something beside it finished.
+// Overtaken names a permission prompt still waiting after something beside it finished, as the server says.
 func (s *Service) Overtaken(session string) (mark int64, requestID string, ok bool) {
 	if r := s.serverOf(session); r != nil {
 		return r.Overtaken()

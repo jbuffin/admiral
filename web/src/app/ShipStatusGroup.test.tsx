@@ -526,3 +526,16 @@ test('a drag whose group goes away leaves no lifted look or drop marker, even wh
   rerender(outside(three()));
   expect(marks()).toHaveLength(0);
 });
+
+test('a row whose ship or boat waits in its terminal says so and opens that terminal', () => {
+  const boat = { name: 'scout', harness: 'copilot', status: 'needs_you', terminal: { permission: false } } as unknown as Ship['crew'][number];
+  show([ship('tern', { status: 'needs_you', terminal: { permission: true, asks: ['git push'] }, crew: [boat] })], false, 'needs_you');
+  expect(screen.getAllByText('Copilot is waiting for you in the terminal')).toHaveLength(1);
+  expect(screen.getByText('scout: Copilot is waiting for you in the terminal')).toBeTruthy();
+  expect(screen.getByText('git push')).toBeTruthy();
+  const [own, scouts] = screen.getAllByRole('button', { name: 'Open terminal' });
+  fireEvent.click(own);
+  expect(location.pathname + location.search).toBe('/app/ships/s-tern?fleet=zulu&tab=terminal');
+  fireEvent.click(scouts);
+  expect(location.search).toBe('?fleet=zulu&tab=terminal&crew=scout');
+});

@@ -80,7 +80,7 @@ func endpointPane(t *testing.T, f *fixture) *endpointShip {
 	stdin := filepath.Join(dir, "stdin")
 	ready := filepath.Join(dir, "ready")
 	for _, args := range [][]string{
-		{"new-session", "-d", "-s", "pilot", "stty raw -echo; : > " + ready + "; exec cat > " + stdin},
+		{"new-session", "-d", "-s", "pilot", "sh", "-c", "stty raw -echo; : > " + ready + "; exec cat > " + stdin, "sh", "--ui-server"},
 		{"set-option", "-t", "pilot", "@admiral-name", "pilot"},
 		{"set-option", "-t", "pilot", "@admiral-harness", "copilot"},
 	} {

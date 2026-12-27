@@ -84,7 +84,7 @@ func greet(host net.Conn) (wireMsg, error) {
 	if _, err := readMsg(host); err != nil {
 		return nil, err
 	}
-	if err := writeMsg(host, hello(1)); err != nil {
+	if err := writeMsg(host, hello(minHostProtocol)); err != nil {
 		return nil, err
 	}
 	return readMsg(host)

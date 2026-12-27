@@ -17,6 +17,7 @@ import (
 type Host struct {
 	// after times the host's waits, so a test can hold and end them.
 	after   func(time.Duration) <-chan time.Time
+	now     func() time.Time
 	version string
 	home    string
 	locator string // a pane's ADMIRAL_SESSION_HOST; empty leaves it as asked
@@ -39,7 +40,7 @@ type Host struct {
 
 // New is a host that answers hello with the Admiral version it runs; it has no way to start a pane.
 func New(version string) *Host {
-	return &Host{after: time.After, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{},
+	return &Host{after: time.After, now: time.Now, version: version, sessions: map[string]*session{}, peers: map[*peer]struct{}{},
 		turns: turns{}, starting: map[string]string{}, asked: make(chan struct{})}
 }
 

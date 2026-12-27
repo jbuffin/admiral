@@ -395,3 +395,17 @@ describe('answerCard: Copilot forms', () => {
     expect(copilot('question', ok(form('a#0', review, { unanswerable: why }), form('a#1', review)))).toMatchObject({ kind: 'terminal', why });
   });
 });
+
+describe('answerCard: a prompt only the terminal answers', () => {
+  const wait = { permission: true, asks: ['ls'] };
+  const ship = (extra: object) => ({ harness: 'copilot', status: 'needs_you', reason: 'question', ...extra }) as unknown as Ship;
+
+  it('offers no answer for the ship, whatever its transcript still holds open', () => {
+    expect(cardFor(ship({ terminal: wait }), undefined, ok(ask('q', ['yes', 'no'])))).toEqual({ kind: 'waiting', wait });
+  });
+
+  it('reads the boat’s own wait, not its ship’s', () => {
+    const boat = { harness: 'copilot', status: 'needs_you', reason: 'question', terminal: { permission: false } } as unknown as CrewBoat;
+    expect(cardFor(ship({ terminal: wait }), boat, ok())).toEqual({ kind: 'waiting', wait: { permission: false } });
+  });
+});

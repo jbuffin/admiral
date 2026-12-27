@@ -1,6 +1,6 @@
 # 72. Allow rules also answer prompts on running ships, and a preflight can propose them
 
-Status: accepted, amends [ADR 0046](0046-allow-rules-are-admirals-added-to-ships-at-launch.md)
+Status: accepted, amends [ADR 0046](0046-allow-rules-are-admirals-added-to-ships-at-launch.md), amended by [ADR 0084](0084-copilot-runs-no-ui-server-on-windows.md): a Copilot ship on Windows can't be answered while it runs.
 
 ## Context
 

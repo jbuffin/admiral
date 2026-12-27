@@ -6,6 +6,7 @@ import { ShipOrder, ShipRepo, webUrl } from './ShipOrder';
 import { followConversation, type Conversation } from './conversation';
 import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
+import { CrewTerminalWaits } from './TerminalWaiting';
 import { hasConversationAdapter } from './conversationGate';
 import { ShipInboxCue, ShipInboxRail } from './ShipInboxRail';
 import { DraftingLine } from './DraftingLine';
@@ -367,7 +368,13 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${tab}`} class={`view-panel${tab === 'Terminal' ? ' terminal' : ''}`}>
         {tab === 'Conversation' ? (
           <>
-            {boat ? <AccessStrip boat={boat} /> : null}
+            {boat ? (
+              <AccessStrip boat={boat} />
+            ) : ship.crew.some((b) => b.terminal) ? (
+              <div class="crew-waits">
+                <CrewTerminalWaits ship={ship} open={(name) => (setCrew(name), setTab('Terminal'))} />
+              </div>
+            ) : null}
             <div class="convo-area">
               {moored && !(conv.state === 'ok' && conv.items.length > 0) ? (
                 mooredCard
@@ -435,7 +442,7 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
         {ship.status === 'standing_by' && ship.stop_since ? <p class="line">{`Last stop: ${relativeTime(ship.stop_since, now)}`}</p> : null}
         {ship.status === 'needs_you' && ship.reason ? (
           <p class="line">
-            {`Last Needs you: ${ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}
+            {`Last Needs you: ${ship.terminal ? (ship.terminal.uncertain ? 'May be waiting in its terminal' : ship.terminal.permission ? 'Needs your approval in its terminal' : 'Waiting in its terminal') : ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}
             {ship.stop_since ? ` · ${relativeTime(ship.stop_since, now)}` : ''}
           </p>
         ) : null}

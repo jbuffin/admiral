@@ -1,0 +1,8 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"7e30a763-cf2d-4ce2-af44-33c82c0817af","timestamp":"2026-12-27T16:35:44.496Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"cf839eb0-cb08-40a6-8c6b-d8c56f6539cb","timestamp":"2026-12-27T16:35:45.233Z"}
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"5e6f1a88-5f8e-44a9-b5b6-75acea18759c","timestamp":"2026-12-27T16:36:09.937Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01L3iE3o8Yqxp1yLBg3JAkUr","toolName":"powershell","arguments":{"command":"New-Item -ItemType File c7one.txt"}},"id":"048b27f7-5726-448e-9368-73a8e655cceb","timestamp":"2026-12-27T16:36:11.268Z"}
+{"type":"permission.requested","data":{"requestId":"6e0a5752-7aa5-4389-93ff-af186f97e9c1","permissionRequest":{"kind":"shell","toolCallId":"toolu_01L3iE3o8Yqxp1yLBg3JAkUr","fullCommandText":"New-Item -ItemType File c7one.txt"}},"id":"386652e6-aa95-48ae-a709-43c29a636ac2","timestamp":"2026-12-27T16:36:11.496Z"}
+{"type":"abort","data":{"reason":"user_initiated"},"id":"ffa7f919-a8d9-4558-8fca-dfe896ed95c3","timestamp":"2026-12-27T16:36:21.590Z"}
+{"type":"permission.completed","data":{"requestId":"6e0a5752-7aa5-4389-93ff-af186f97e9c1","toolCallId":"toolu_01L3iE3o8Yqxp1yLBg3JAkUr","result":{"kind":"cancelled"}},"id":"32b652cb-613e-4717-851c-acce8dfda1dc","timestamp":"2026-12-27T16:36:21.591Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"71398c06-ae9e-4f89-9294-4479fd856a3a","timestamp":"2026-12-27T16:36:21.592Z"}

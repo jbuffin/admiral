@@ -1,6 +1,6 @@
 # 72. Admiral answers Copilot prompts through its --ui-server
 
-Status: accepted. Amends [ADR 0030](0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md) (Copilot's client may reply) and [ADR 0029](0029-the-bridge-answers-simple-prompts-by-sending-the-harness-keys.md) (keys become Copilot's fallback, not its only path).
+Status: accepted. Amends [ADR 0030](0030-ship-conversations-come-from-a-first-party-adapter-per-harness.md) (Copilot's client may reply) and [ADR 0029](0029-the-bridge-answers-simple-prompts-by-sending-the-harness-keys.md) (keys become Copilot's fallback, not its only path). Amended by [ADR 0084](0084-copilot-runs-no-ui-server-on-windows.md): no `--ui-server` on Windows.
 
 ## Context
 

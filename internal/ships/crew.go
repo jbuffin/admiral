@@ -23,7 +23,10 @@ type CrewBoat struct {
 	Dir     string `json:"dir"`
 	Status  string `json:"status"`
 	Reason  string `json:"reason,omitempty"`
-	Role    string `json:"role,omitempty"`
+	// Terminal and StopID are set only on a boat whose prompt only its terminal can answer; StopID is new with each prompt.
+	Terminal *TerminalWait `json:"terminal,omitempty"`
+	StopID   string        `json:"stop_id,omitempty"`
+	Role     string        `json:"role,omitempty"`
 	// Access is what the boat may write; LaunchArgs, never nil, is what it was read from.
 	Access       string   `json:"access"`
 	LaunchArgs   []string `json:"launch_args"`
@@ -241,11 +244,15 @@ func (s *Service) CrewInputSeen(session, windowID string) (sessionhost.Crew, err
 	case sessionhost.CrewAnchored:
 		return c, ErrExited
 	case sessionhost.CrewNeedsYou:
+		if promptReason(c.Reason) && s.terminalOnly(c.Harness, c.Launched, sessionhost.PaneID(c.PaneID)) {
+			return c, nil
+		}
 		// The stamp goes first: a boat that is working with no stamp would read as not started again.
 		if err := s.stampPaneActivity(ctx, c.PaneID, time.Now()); err != nil {
 			return sessionhost.Crew{}, err
 		}
-		if err := s.setPaneState(ctx, c.PaneID, "working", ""); err != nil {
+		opts := sessionhost.StateOptions("", false, "working")
+		if err := s.Host.SetOptions(ctx, sessionhost.PaneTarget(sessionhost.PaneID(c.PaneID)), opts); err != nil {
 			return sessionhost.Crew{}, err
 		}
 		_ = s.Host.SyncSession(ctx, session)

@@ -1,0 +1,11 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"81738562-20e8-4e1d-8681-5fc2db818b3b","timestamp":"2026-12-27T16:33:54.413Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"e0520bf8-a188-45ef-bbfc-7492a95b9568","timestamp":"2026-12-27T16:33:55.237Z"}
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"faee32fb-1ca1-4877-b95b-f6c62f0740b9","timestamp":"2026-12-27T16:34:19.608Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01VABj7TXiHTvRCmEeJ5eUor","toolName":"powershell","arguments":{"command":"New-Item -ItemType File c7esc-one.txt"}},"id":"a5aec873-9c3c-4861-bb0c-929786608a8b","timestamp":"2026-12-27T16:34:21.346Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01Hp5BuWZodzwvQYDXZ4nxmg","toolName":"powershell","arguments":{"command":"New-Item -ItemType File c7esc-two.txt"}},"id":"dc859788-3b11-4239-82c9-85cc20bf4bf5","timestamp":"2026-12-27T16:34:21.347Z"}
+{"type":"permission.requested","data":{"requestId":"56d3896f-8740-4771-a2f6-6736e1788702","permissionRequest":{"kind":"shell","toolCallId":"toolu_01VABj7TXiHTvRCmEeJ5eUor","fullCommandText":"New-Item -ItemType File c7esc-one.txt"}},"id":"97425510-9751-4733-b868-31217451c4a6","timestamp":"2026-12-27T16:34:21.573Z"}
+{"type":"permission.requested","data":{"requestId":"5a5fd7cb-295e-454c-a401-b70f401ce169","permissionRequest":{"kind":"shell","toolCallId":"toolu_01Hp5BuWZodzwvQYDXZ4nxmg","fullCommandText":"New-Item -ItemType File c7esc-two.txt"}},"id":"90245ffa-03f7-443f-8c60-2b2e37fe62cc","timestamp":"2026-12-27T16:34:21.574Z"}
+{"type":"abort","data":{"reason":"user_initiated"},"id":"9e967cd4-3999-4f3d-9b1d-b98abd77c90d","timestamp":"2026-12-27T16:34:31.756Z"}
+{"type":"permission.completed","data":{"requestId":"56d3896f-8740-4771-a2f6-6736e1788702","toolCallId":"toolu_01VABj7TXiHTvRCmEeJ5eUor","result":{"kind":"cancelled"}},"id":"35b7e8e5-bfb8-4f3c-a756-e6a0e5f4b0a9","timestamp":"2026-12-27T16:34:31.758Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"e73858cb-d705-46f0-ba3f-12236391fe66","timestamp":"2026-12-27T16:34:31.759Z"}
+{"type":"permission.completed","data":{"requestId":"5a5fd7cb-295e-454c-a401-b70f401ce169","toolCallId":"toolu_01Hp5BuWZodzwvQYDXZ4nxmg","result":{"kind":"cancelled"}},"id":"6c21d1b4-96f3-467f-af52-9f6e5f542f46","timestamp":"2026-12-27T16:34:31.761Z"}

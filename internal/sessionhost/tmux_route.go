@@ -396,6 +396,15 @@ func (o tmuxOps) SetOptions(ctx context.Context, t Target, opts []Option) error 
 	return o.failed(socket, t, server.SetOptions(ctx, target, opts))
 }
 
+func (o tmuxOps) SetPaneOptionsIf(ctx context.Context, pane PaneID, held map[string]string, opts []Option) (bool, error) {
+	server, socket, target, err := o.where(ctx, PaneTarget(pane))
+	if err != nil {
+		return false, err
+	}
+	wrote, err := server.SetPaneOptionsIf(ctx, target.Pane, held, opts)
+	return wrote, o.failed(socket, PaneTarget(pane), err)
+}
+
 func (o tmuxOps) ReadOption(ctx context.Context, t Target, name string) (string, error) {
 	server, socket, target, err := o.where(ctx, t)
 	if err != nil {

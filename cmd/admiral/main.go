@@ -664,6 +664,7 @@ func serve(args []string) error {
 		return true
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
+	pushFeed.Watcher.WithAnnouncements(shipService)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadFor("") }, Complete: sessionHost.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
@@ -920,6 +921,7 @@ func serve(args []string) error {
 	shipService.ServerPermissionOpen = convService.PermissionOpen
 	shipService.ServerPrompts = convService.OpenPermissions
 	shipService.ServerOvertaken = convService.Overtaken
+	shipService.TranscriptPrompts = convService.TranscriptPrompts
 	shipService.ServerItemSettled = convService.ItemSettled
 	shipService.PermissionOpen = convService.PermissionPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)
@@ -971,7 +973,7 @@ func serve(args []string) error {
 		}
 	}
 	stationOf := func(r *http.Request) string { id, _ := auth.StationID(r); return id }
-	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: stationOf, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
+	s := &server.Server{Path: auth.PathName, Known: auth.KnownBrowser, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: stationOf, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State, Latest: latestCommodore.Latest, StationOf: stationOf}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
@@ -1137,6 +1139,7 @@ func serve(args []string) error {
 	routes := s.Handler()
 	stationRelay.Local = routes
 	srv := &http.Server{Handler: guard.Middleware(actorGuard.Middleware(routes))}
+	checkLocalCallers(srv)
 	srv.RegisterOnShutdown(func() { close(stopping) }) // a held lock would hold up the shutdown
 	lis.serveWith(srv)
 

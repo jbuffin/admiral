@@ -545,3 +545,51 @@ func TestAShipALateReadFindsIsNotNews(t *testing.T) {
 		t.Errorf("its next question pushed %d times, want 1", r.count())
 	}
 }
+
+func inTerminal(name, reason, stop string) ships.Ship {
+	sh := needsYou(name, reason)
+	sh.StopID, sh.Terminal = stop, &ships.TerminalWait{Permission: reason != "question"}
+	return sh
+}
+
+func TestAPromptOnlyTheTerminalAnswersSaysSoAndOpensTheTerminal(t *testing.T) {
+	for _, tc := range []struct{ name, reason, want string }{
+		{"a permission", "notification:permission_prompt", "needs your approval in its terminal"},
+		// A permission can follow a question's hook, so nothing may call it just a question.
+		{"a question", "question", "is waiting in its terminal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := newRig(t).started([]ships.Ship{working("Dory")}, nil)
+			r.w.Ships([]ships.Ship{inTerminal("Dory", tc.reason, "one")})
+			r.w.Ships([]ships.Ship{inTerminal("Dory", tc.reason, "one")})
+			got := r.rec.Events()
+			if r.count() != 1 {
+				t.Fatalf("events = %v, want one for one prompt", got)
+			}
+			if got[0].Event.Text != tc.want || got[0].Event.Target != push.TargetTerminal || len(got[0].Event.Choices) != 0 {
+				t.Errorf("event = %+v, want %q opening the terminal", got[0], tc.want)
+			}
+		})
+	}
+}
+
+func TestEachNewTerminalPromptAlertsOnceWithoutACard(t *testing.T) {
+	waiting := func(stop string) ships.Ship {
+		sh := needsYou("Marlin", ships.ReasonCrew)
+		sh.Crew = []ships.CrewBoat{{Name: "cook", Status: "needs_you", Reason: "permission", StopID: stop, Terminal: &ships.TerminalWait{Permission: true}}}
+		return sh
+	}
+	r := newRig(t).started([]ships.Ship{working("Dory"), working("Marlin")}, nil)
+	for _, stop := range []string{"one", "one", "two", "two"} {
+		r.w.Ships([]ships.Ship{inTerminal("Dory", "permission", stop), waiting(stop)})
+	}
+	got := r.rec.Events()
+	if r.count() != 4 {
+		t.Fatalf("events = %v, want one per prompt of the ship and of the boat", got)
+	}
+	for _, d := range got {
+		if d.Event.Target != push.TargetTerminal || d.Event.Name == "Marlin" && d.Event.Crew != "cook" {
+			t.Errorf("event = %+v", d)
+		}
+	}
+}

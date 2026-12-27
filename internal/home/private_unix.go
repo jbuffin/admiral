@@ -23,3 +23,6 @@ func Replaceable(...string) ([]string, error) { return nil, nil }
 
 // CodexRefusal is nil here: Codex runs commands as another account only on Windows.
 func CodexRefusal(string) error { return nil }
+
+// UserProfile is the user's home folder.
+func UserProfile() (string, error) { return os.UserHomeDir() }

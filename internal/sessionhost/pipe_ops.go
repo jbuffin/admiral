@@ -67,6 +67,11 @@ func (h *pipeHost) SetOptions(ctx context.Context, t Target, opts []Option) erro
 	return h.do(ctx, pipeproto.OpSetOptions, pipeproto.Request{Session: t.Session, Pane: string(t.Pane), Options: pipeOptions(opts)})
 }
 
+func (h *pipeHost) SetPaneOptionsIf(ctx context.Context, pane PaneID, held map[string]string, opts []Option) (bool, error) {
+	reply, err := h.op(ctx, pipeproto.OpSetOptionsIf, pipeproto.Request{Pane: string(pane), Held: held, Options: pipeOptions(opts)})
+	return reply.Wrote, err
+}
+
 func (h *pipeHost) SetPaneBatches(ctx context.Context, batches []PaneBatch) error {
 	req := pipeproto.Request{}
 	for _, b := range batches {

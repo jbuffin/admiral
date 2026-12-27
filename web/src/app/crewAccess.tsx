@@ -31,7 +31,7 @@ export function accessSummary(crew: CrewBoat[]): string {
   return parts.join(' · ');
 }
 
-type StateFields = Pick<CrewBoat, 'status' | 'reason' | 'exit_code' | 'exit_signal'>;
+type StateFields = Pick<CrewBoat, 'status' | 'reason' | 'exit_code' | 'exit_signal' | 'terminal'>;
 
 export function boatState(b: StateFields): { words: string; tone: 'working' | 'idle' | 'needs' | 'finished' | 'error' } {
   const chip = chipState(b);
@@ -40,6 +40,7 @@ export function boatState(b: StateFields): { words: string; tone: 'working' | 'i
     if (b.exit_code !== null) return { words: `error · exit ${b.exit_code}`, tone: 'error' };
     return { words: b.exit_signal ? killedWords(b.exit_signal) : 'error', tone: 'error' };
   }
+  if (b.terminal) return { words: b.terminal.uncertain ? 'may need you · in its terminal' : 'needs you · in its terminal', tone: 'needs' };
   if (b.status === 'needs_you') return { words: b.reason ? `needs you · ${reasonWords(b.reason)}` : 'needs you', tone: 'needs' };
   if (b.status === 'idle') return { words: 'idle', tone: 'idle' };
   return { words: 'working', tone: 'working' };

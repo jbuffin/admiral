@@ -75,6 +75,7 @@ func Hook(args []string, std IO) error {
 			own = append(own, unset(crewHeldOption)...)
 			own = append(own, unset(sessionhost.CrewDoneOption)...)
 		}
+		own = append(own, raisedStamp(args[0], p, w, now)...)
 		if w.crewHeld {
 			own = append(own, set(crewHeldOption, "1")...)
 		}
@@ -106,6 +107,25 @@ func warnLocator(w io.Writer, err error) {
 	if errors.Is(err, sessionhost.ErrLocator) {
 		_, _ = fmt.Fprintln(w, "admiral:", err)
 	}
+}
+
+// raisedStamp records when a Copilot prompt was raised, unconditionally, so an earlier prompt's end never reads as this one's.
+func raisedStamp(event string, p hookPayload, w hookWrite, now time.Time) []sessionhost.Option {
+	switch {
+	case event == "userPromptSubmitted" && w.state == "working":
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Unset: true}}
+	// An answered question may not be in the transcript yet, where it would read as one a hook hid.
+	case event == "postToolUse" && p.ToolNameCopilot == "ask_user":
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Unset: true}, {Name: sessionhost.OptAnswered, Value: strconv.FormatInt(now.UnixMilli(), 10)}}
+	case (event == "notification" || event == "preToolUse") && w.state == "needs_you":
+		at := now.UnixMilli()
+		var written int64
+		if json.Unmarshal(p.Timestamp, &written) == nil && written > 0 {
+			at = written
+		}
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Value: strconv.FormatInt(at, 10)}}
+	}
+	return nil
 }
 
 // keepsQuestion drops a subagent's working write while the pane's reason says the lead asks its own question.
@@ -185,6 +205,7 @@ type hookPayload struct {
 	ToolInput             json.RawMessage `json:"tool_input"`             // Claude Code, Codex
 	PermissionSuggestions json.RawMessage `json:"permission_suggestions"` // Claude Code: PermissionRequest
 	Cwd                   string          `json:"cwd"`
+	Timestamp             json.RawMessage `json:"timestamp"` // Copilot: Unix milliseconds
 	// A nil slice is "absent" and an empty one is `[]`: Codex's Stop sends none,
 	// which tells it from Claude's.
 	BackgroundTasks []backgroundTask `json:"background_tasks"`

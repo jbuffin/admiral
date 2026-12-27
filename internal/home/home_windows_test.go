@@ -490,3 +490,12 @@ func TestAProgramBehindAJunctionIsJudgedWhereItIs(t *testing.T) {
 		t.Errorf("open = %v, want %s", open, real)
 	}
 }
+
+func TestTheUserProfileIsNotTakenFromTheEnvironment(t *testing.T) {
+	elsewhere := t.TempDir()
+	t.Setenv("USERPROFILE", elsewhere)
+	got, err := UserProfile()
+	if err != nil || got == "" || strings.EqualFold(got, elsewhere) {
+		t.Errorf("UserProfile() = %q, %v; want the token's profile", got, err)
+	}
+}

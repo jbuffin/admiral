@@ -36,9 +36,15 @@ func created(pid int) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	defer windows.CloseHandle(h)
-	var made, exited, kernel, user windows.Filetime
-	if err := windows.GetProcessTimes(h, &made, &exited, &kernel, &user); err != nil {
+	made, err := creation(h)
+	if err != nil {
 		return time.Time{}, false
 	}
 	return time.Unix(0, made.Nanoseconds()), true
+}
+
+func creation(h windows.Handle) (windows.Filetime, error) {
+	var made, exited, kernel, user windows.Filetime
+	err := windows.GetProcessTimes(h, &made, &exited, &kernel, &user)
+	return made, err
 }

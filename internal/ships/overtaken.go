@@ -5,6 +5,7 @@ package ships
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -43,6 +44,8 @@ func (s *Service) restoreOvertakenStop(p ruledPane) {
 		seen, _ := s.keyedPast.Load(p.session)
 		return requestID, ok && seen != mark
 	}
+	// Taken before the transcript is read, so the prompt it shows open ends after it.
+	raised := time.Now().UnixMilli()
 	if _, ok := waiting(); !ok {
 		return
 	}
@@ -61,6 +64,7 @@ func (s *Service) restoreOvertakenStop(p ruledPane) {
 		return
 	}
 	opts := sessionhost.StateOptions(permissionPromptReason, false, "needs_you")
+	opts = append(opts, sessionhost.Option{Name: sessionhost.OptRaised, Value: strconv.FormatInt(raised, 10)})
 	prev, _ := s.restored.Load(p)
 	answered, err := s.readPaneOption(ctx, pane, sessionhost.OptStopAnswered)
 	if err != nil {

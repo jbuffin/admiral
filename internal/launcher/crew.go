@@ -134,6 +134,9 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	if err := RefuseHookArgs(req.Harness, req.Args); err != nil {
 		return err
 	}
+	if err := refuseCopilotServer(l.hostOS(), req.Harness, dock.Args, req.Args); err != nil {
+		return err
+	}
 	// The session's own mark decides, not the caller's environment, which a shell can change in too many ways.
 	sessionScout, err := shipOpt("scout")
 	if err != nil {
@@ -172,6 +175,10 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {
+			return err
+		}
+		profile, _ := userProfile()
+		if err := codexProfileRefusal(l.hostOS(), profile, dir, slices.Concat(dock.Args, req.Args)); err != nil {
 			return err
 		}
 	}
@@ -213,7 +220,7 @@ func (l *Launcher) LaunchCrew(req CrewRequest) error {
 		}
 		argv = append(argv, sessionFlags...)
 		if len(sessionFlags) > 0 {
-			argv = append(argv, uiServerLaunchFlags(own, dock, exe)...)
+			argv = append(argv, uiServerLaunchFlags(own, dock, exe, l.hostOS())...)
 		}
 		paneOpts = opts
 		if req.Prompt != "" {

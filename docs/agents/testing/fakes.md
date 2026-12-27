@@ -87,7 +87,7 @@ A Copilot chat on the fake: `copilot -p … --output-format json` is a fenced pr
 
 A permission prompt on the fake: a Claude ship's or crew boat's prompt is an `event PermissionRequest` cue run in its pane, answered by a later `event PostToolUse` with the same `tool_input` or refused by an `event Stop`, as in `e2e/permlog_test.go`. A `Stop` cue leaves a crew boat idle (`CrewIdle`), so to put a boat in needs-you use that `event PermissionRequest` cue (reason `permission:<Tool>`), the `hook needs_you` cue (reason `unknown`), or `tmux set -p -t <pane> @admiral-state needs_you` and `@admiral-reason permission:Bash` on the boat's pane. `hookAt` runs the hook outside the pane's environment, so it logs nothing. A Copilot prompt is the `permission <decisionSource> <command>` cue, which writes the call and both permission events to `events.jsonl`, followed by a `copilothook agentStop` cue, which the fake gives the session's id. For a Copilot prompt that stays open, use the `pending_permission` cue in [`fake-servers.md`](fake-servers.md).
 
-A Copilot ship or crew boat on the fake always launches with `--ui-server`, and a Codex one runs through `admiral codex-pane` and its app-server. Read [`fake-servers.md`](fake-servers.md) before writing a test that reads a fake's argv for either, or needs its live observer.
+A Copilot ship or crew boat on the fake launches with `--ui-server` except on Windows, and a Codex one runs through `admiral codex-pane` and its app-server. Read [`fake-servers.md`](fake-servers.md) before writing a test that reads a fake's argv for either, or needs its live observer.
 
 Tests that need orders to launch from use the test source that stores orders, not a shipped plugin.
 

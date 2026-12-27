@@ -129,6 +129,8 @@ type Ship struct {
 	StopUnknown bool `json:"-"`
 	// StopID names the one prompt the ship waits on; every needs-you write mints a new one, so two identical prompts differ. Empty while it is not known.
 	StopID string `json:"stop_id,omitempty"`
+	// Terminal is set while the ship needs you for a prompt only its terminal can answer.
+	Terminal *TerminalWait `json:"terminal,omitempty"`
 	// StopAnswered says which route answered the last stop answered, by that stop's id, set until the ship's next prompt.
 	StopAnswered *StopAnswered `json:"stop_answered,omitempty"`
 	// Seen is set while the ship needs you for a stop the engineer has looked at but not answered.
@@ -209,6 +211,8 @@ type Service struct {
 	HeldWanted func(req launcher.Request) bool
 	// riskNow is the clock a held launch is stamped by; nil is time.Now.
 	riskNow func() time.Time
+	// promptNow is the clock a gone Copilot prompt is aged by; nil is time.Now.
+	promptNow func() time.Time
 	// launchNow is the clock a ship's first launch is stamped by; nil is time.Now.
 	launchNow func() time.Time
 	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
@@ -227,6 +231,12 @@ type Service struct {
 	boatReads sync.Map
 	// answering holds one mutex per pane id, taken for the whole of an answer.
 	answering sync.Map
+	// unreadSince is when each such pane's transcript stopped being readable, by pane id.
+	unreadSince sync.Map
+	// terminalStops is what each Copilot pane without a server last waited on, by pane id.
+	terminalStops sync.Map
+	// terminalPanes remembers, by pane id and launch, whether it runs without a server.
+	terminalPanes sync.Map
 	// sentAnswers is what Admiral's own answers to Copilot permission items came to, by session and item, so a repeat never reaches the keys; a card answer is written under the pane's answer lock, a rule's answer without it.
 	sentAnswers sentAnswers
 	// ruled holds, by pane a rule answered, until when a permission stop there is taken for that answer's.
@@ -329,8 +339,11 @@ type Service struct {
 	ServerPrompts func(session string) []string
 	// ServerOvertaken names a permission prompt still open after something beside it finished, under a mark that is new each time.
 	ServerOvertaken func(session string) (mark int64, requestID string, ok bool)
-	keyedPast       sync.Map // by session: the mark a keystroke has seen
-	restored        sync.Map // by ruledPane: the restoredStop
+	// TranscriptPrompts is the permission prompts the transcript of a Copilot ship or boat has open; applies is false
+	// when it runs a server, which is asked instead.
+	TranscriptPrompts func(session, crew string) (p conversation.Prompts, applies bool)
+	keyedPast         sync.Map // by session: the mark a keystroke has seen
+	restored          sync.Map // by ruledPane: the restoredStop
 	// ServerAnswerWait bounds the server's reply to a permission answer; zero is DefaultServerAnswerWait.
 	ServerAnswerWait time.Duration
 	Outcomes         *outcomes.Writer
@@ -526,6 +539,25 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 		}
 		s.mu.Unlock()
 		sh.StopSince = since.UTC().Format(time.RFC3339Nano)
+	}
+	if sh.Status == StatusNeedsYou {
+		var stop string
+		sh.Terminal, stop = s.terminalWait(sh.Harness, sh.Launched, sh.Reason, sessionhost.PaneID(sess.PaneID))
+		// A hook mints a stop id at every write, so the record's says whether this is another prompt.
+		if stop != "" {
+			sh.StopID = stop
+		}
+	}
+	for i, b := range sh.Crew {
+		if b.Status != sessionhost.CrewNeedsYou {
+			continue
+		}
+		if t, stop := s.terminalWait(b.Harness, b.Launched, b.Reason, b.pane); t != nil {
+			sh.Crew[i].Terminal = t
+			if stop != "" {
+				sh.Crew[i].StopID = stop
+			}
+		}
 	}
 	// Only the wire counts the crew: the ship's own status stays what FromSession
 	// gives, for the CLI, the outcome log and every decision about the ship.
@@ -840,6 +872,7 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		s.clearLateRuleStops()
 		s.restoreOvertakenStops()
+		s.settleGonePrompts()
 		s.observe(ctx)
 		changed = s.checkLaunches(ctx) || changed
 		s.advanceReturns()
@@ -1700,11 +1733,16 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 		return Ship{}, ErrNotFound
 	}
 	s.keyed(session) // before the write, so no restore comes between
-	switch status(sess, time.Now()) {
+	st := status(sess, time.Now())
+	// A key is no answer: only the transcript says a terminal prompt ended.
+	if st == StatusNeedsYou && promptReason(reasonOf(sess)) && s.terminalOnly(sess.Options["harness"], sess.Options["launched"], sessionhost.PaneID(sess.PaneID)) {
+		st = StatusUnderway
+	}
+	switch st {
 	case StatusAnchored, StatusSailingOff:
 		return s.ship(sess), ErrExited
 	case StatusNeedsYou:
-		if err := s.setShipWorking(ctx, session); err != nil {
+		if err := s.typedWorking(ctx, sess); err != nil {
 			return Ship{}, err
 		}
 		_ = s.syncShip(ctx, session)
@@ -1712,6 +1750,16 @@ func (s *Service) InputSeen(session string) (Ship, error) {
 	}
 	sess, _ = s.find(session)
 	return s.ship(sess), nil
+}
+
+// typedWorking is setShipWorking for the engineer's own keys, in the same write as their mark.
+func (s *Service) typedWorking(ctx context.Context, sess sessionhost.Session) error {
+	pane, err := s.shipPane(ctx, sess.Name)
+	if err != nil {
+		return err
+	}
+	opts := sessionhost.StateOptions("", false, "working")
+	return s.Host.SetOptions(ctx, sessionhost.PaneTarget(pane), opts)
 }
 
 var ErrNotFound = errors.New("ship not found")

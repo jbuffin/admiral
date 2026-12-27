@@ -82,7 +82,7 @@ func readRequest(c io.Reader) (wireMsg, error) {
 func connected(t *testing.T, serve func(host net.Conn)) *pipeClient {
 	t.Helper()
 	conn := scripted(t, func(host net.Conn) {
-		if _, err := readMsg(host); err != nil || writeMsg(host, hello(1)) != nil {
+		if _, err := readMsg(host); err != nil || writeMsg(host, hello(minHostProtocol)) != nil {
 			return
 		}
 		serve(host)
@@ -101,7 +101,7 @@ func TestPipeClientSaysHelloFirst(t *testing.T) {
 		m, err := readMsg(host)
 		got <- m
 		if err == nil {
-			_ = writeMsg(host, hello(1))
+			_ = writeMsg(host, hello(minHostProtocol))
 		}
 	})
 	c, err := newPipeClient(t.Context(), conn, "1.2.3")
@@ -110,8 +110,8 @@ func TestPipeClientSaysHelloFirst(t *testing.T) {
 	}
 	defer c.close()
 	m := <-got
-	if m["op"] != "hello" || m["protocol"] != float64(1) || m["version"] != "1.2.3" {
-		t.Errorf("first message = %v, want hello with protocol 1 and version 1.2.3", m)
+	if m["op"] != "hello" || m["protocol"] != float64(2) || m["version"] != "1.2.3" {
+		t.Errorf("first message = %v, want hello with protocol 2 and version 1.2.3", m)
 	}
 }
 
@@ -121,8 +121,10 @@ func TestPipeClientRefusesOnlyAHostBelowMinHostProtocol(t *testing.T) {
 		want     error
 	}{
 		"below the minimum": {minHostProtocol - 1, ErrHostOutdated},
-		"the minimum":       {minHostProtocol, nil},
-		"newer":             {minHostProtocol + 5, nil},
+		// It cannot compare and write, so a gone prompt would never settle.
+		"without set_options_if": {pipeproto.ProtocolSetOptionsIf - 1, ErrHostOutdated},
+		"the minimum":            {minHostProtocol, nil},
+		"newer":                  {minHostProtocol + 5, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			conn := scripted(t, func(host net.Conn) {

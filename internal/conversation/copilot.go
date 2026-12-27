@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -29,6 +30,7 @@ type copilotLine struct {
 	Type      string          `json:"type"`
 	ID        string          `json:"id"`
 	Timestamp string          `json:"timestamp"`
+	AgentID   string          `json:"agentId"` // set on a subagent's line
 	Data      json.RawMessage `json:"data"`
 }
 
@@ -53,6 +55,7 @@ type copilotData struct {
 }
 
 type copilotCall struct {
+	agent    string
 	id       string
 	question bool
 	summary  string
@@ -68,14 +71,28 @@ type copilotDecoder struct {
 	sandboxed bool
 	// sandboxedAt is when the latest sandboxed call was written; zero once a call runs outside.
 	sandboxedAt time.Time
-	asking      map[string]bool // the ids of the permission prompts not yet completed
+	asking      []asked // the permission prompts not yet completed, oldest first
+	missed      bool    // a prompt could be open that asking does not hold
+	mark        int64
+	ended       int64
+	refused     bool
+	aborted     int64
+	went        bool
+	question    string // the ask_user call still waiting
+	asker       string // the subagent that asked it, "" for the lead
+	questionAt  int64
+	moved       int64    // when the lead last did anything
+	asks        Question // what the ask_user call asked, zero when its arguments can't be read
+	answered    int64
+	// settlers are the resume and rewind lines met, stale the ones met before the file was last rewritten.
+	settlers, stale map[string]bool
 }
 
 func newCopilotDecoder(maxOutput int) *copilotDecoder {
 	if maxOutput <= 0 {
 		maxOutput = DefaultMaxOutput
 	}
-	return &copilotDecoder{maxOutput: maxOutput, calls: map[string]copilotCall{}, asking: map[string]bool{}}
+	return &copilotDecoder{maxOutput: maxOutput, calls: map[string]copilotCall{}, settlers: map[string]bool{}}
 }
 
 // readSandbox is apart from copilotData, so telemetry of another shape cannot drop the tool's result.
@@ -100,9 +117,18 @@ func (d *copilotDecoder) readSandbox(data json.RawMessage, written string) {
 func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 	var l copilotLine
 	if json.Unmarshal(raw, &l) != nil {
+		d.missed = true
 		return nil, false
 	}
-	if l.ID == "" || l.Type == "" {
+	if l.Type == "" {
+		d.missed = true
+		return nil, true
+	}
+	// Ahead of the checks below: a request those drop would read as no prompt.
+	if l.Type == "permission.requested" || l.Type == "permission.completed" {
+		return d.permission(l), true
+	}
+	if l.ID == "" {
 		return nil, true
 	}
 	if l.Type == "tool.execution_complete" {
@@ -121,12 +147,20 @@ func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 		return []emission{{Item: it}}
 	}
 	switch l.Type {
+	case "user.message", "assistant.turn_start", "assistant.message", "tool.execution_start", "tool.execution_complete", "session.resume":
+		if l.AgentID == "" {
+			d.moved = unixMilli(l.Timestamp)
+		}
+	}
+	switch l.Type {
 	case "user.message":
 		text := strings.TrimSpace(data.Content)
 		if data.Source != "" || data.AgentTaskID != "" || text == "" {
 			return nil, true // the memory and agent lines are not the engineer's words
 		}
 		d.turnStart, d.lastTools = at, true
+		d.goesOn()
+		d.question, d.questionAt = "", 0
 		return item(Item{Kind: KindUser, Text: cutTo(text, maxText, "…")}), true
 	case "system.notification":
 		if text := strings.TrimSpace(data.Content); text != "" {
@@ -134,7 +168,14 @@ func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 		}
 	case "session.compaction_complete":
 		return item(Item{Kind: KindCompaction}), true
+	case "assistant.turn_start":
+		if l.AgentID == "" {
+			d.goesOn()
+		}
 	case "assistant.message":
+		if l.AgentID == "" {
+			d.goesOn()
+		}
 		d.lastTools = len(data.ToolRequests) > 0
 		if text := strings.TrimSpace(data.Content); text != "" {
 			return item(Item{Kind: KindAssistant, Text: cutTo(text, maxText, "…")}), true
@@ -143,19 +184,37 @@ func (d *copilotDecoder) line(raw []byte) ([]emission, bool) {
 		if !d.lastTools {
 			return d.endTurn(l, at), true
 		}
-	case "session.start", "session.resume":
-		clear(d.asking) // a prompt a killed Copilot left open is gone
+	case "session.start":
+		d.forget()
+	case "session.resume":
+		d.forget() // a prompt a killed Copilot left open is gone, so none can have been missed either
+		if d.settles(l.ID) {
+			d.missed = false
+		}
+	case "session.info":
+		if isRewind(l.Data) { // /undo cuts the file back to a point where nothing is open
+			d.forget()
+			if d.settles(l.ID) {
+				d.missed, d.aborted = false, unixMilli(l.Timestamp)
+			}
+		}
 	case "session.shutdown":
-		clear(d.asking)
+		d.forget()
 		return d.endTurn(l, at), true
 	case "abort", "session.error":
 		return d.abort(l, at), true
 	case "tool.execution_start":
+		if l.AgentID == "" {
+			d.goesOn()
+		}
 		return d.toolStart(l, data, item), true
+	case "human_response.recorded":
+		d.answer(data.ToolCallID, l.Timestamp)
 	case "tool.execution_complete":
+		d.answer(data.ToolCallID, l.Timestamp)
+		d.settle(l.Timestamp, false, func(a asked) bool { return a.call == data.ToolCallID })
+		d.finished(l.ID)
 		return d.toolComplete(data), true
-	case "permission.requested", "permission.completed":
-		return d.permission(l), true
 	}
 	return nil, true
 }
@@ -173,12 +232,28 @@ func (d *copilotDecoder) endTurn(l copilotLine, at time.Time) []emission {
 }
 
 // abort ends the open turn, which Copilot records no turn end for, and settles the calls it left running.
+// The main agent's abort leaves a subagent's prompt on screen.
 func (d *copilotDecoder) abort(l copilotLine, at time.Time) []emission {
-	out := d.endTurn(l, at)
-	clear(d.asking)
+	if l.AgentID == "" || l.AgentID == d.asker {
+		d.question, d.questionAt = "", 0
+	}
+	// A subagent's abort ends the turn only when the lead runs no call and asks nothing of its own.
+	ends := l.AgentID == "" || !d.leadRunning() && (d.question == "" || d.asker != "")
+	d.settle(l.Timestamp, true, func(a asked) bool {
+		if l.AgentID == "" {
+			return !a.subagent
+		}
+		return a.agent == l.AgentID
+	})
+	d.finished(l.ID)
+	var out []emission
+	if ends {
+		out = d.endTurn(l, at)
+		d.aborted, d.went = unixMilli(l.Timestamp), false
+	}
 	var open []copilotCall
 	for id, c := range d.calls {
-		if !c.question {
+		if !c.question && !slices.ContainsFunc(d.asking, func(a asked) bool { return a.call == id }) {
 			open = append(open, c)
 			delete(d.calls, id)
 		}
@@ -190,6 +265,15 @@ func (d *copilotDecoder) abort(l copilotLine, at time.Time) []emission {
 	return out
 }
 
+func (d *copilotDecoder) leadRunning() bool {
+	for _, c := range d.calls {
+		if !c.question && c.agent == "" {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(Item) []emission) []emission {
 	if data.ToolCallID == "" || data.ToolName == "" {
 		return nil
@@ -198,7 +282,10 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 		d.calls = map[string]copilotCall{}
 	}
 	if data.ToolName == "ask_user" {
-		if q, ok := copilotQuestion(data.Arguments); ok {
+		d.question, d.questionAt, d.asker = data.ToolCallID, unixMilli(l.Timestamp), l.AgentID
+		q, ok := copilotQuestion(data.Arguments)
+		d.asks = q
+		if ok {
 			q.Pending, q.ToolCallID = true, data.ToolCallID
 			if q.Unanswerable != "" {
 				LogUnanswerable(data.ToolCallID, q.Unanswerable)
@@ -208,7 +295,7 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 		}
 	}
 	sum := summary(data.Arguments)
-	d.calls[data.ToolCallID] = copilotCall{id: l.ID, summary: sum}
+	d.calls[data.ToolCallID] = copilotCall{id: l.ID, summary: sum, agent: l.AgentID}
 	return item(Item{Kind: KindToolCall, Tool: &ToolCall{
 		Name:    cutTo(data.ToolName, maxToolName, "…"),
 		Summary: sum,
@@ -217,31 +304,40 @@ func (d *copilotDecoder) toolStart(l copilotLine, data copilotData, item func(It
 	}})
 }
 
+type copilotPermission struct {
+	RequestID      string `json:"requestId"`
+	ToolCallID     string `json:"toolCallId"`
+	ResolvedByHook bool   `json:"resolvedByHook"`
+	Result         struct {
+		Kind string `json:"kind"`
+	} `json:"result"`
+	Req struct {
+		ToolCallID  string `json:"toolCallId"`
+		FullCommand string `json:"fullCommandText"`
+		FileName    string `json:"fileName"`
+		Path        string `json:"path"`
+		URL         string `json:"url"`
+	} `json:"permissionRequest"`
+}
+
+func readPermission(data []byte) (p copilotPermission, ok bool) {
+	return p, json.Unmarshal(data, &p) == nil
+}
+
 // permission marks the call a permission prompt is open for, so a card names it and shows what allowing approves.
 func (d *copilotDecoder) permission(l copilotLine) []emission {
-	var p struct {
-		RequestID  string `json:"requestId"`
-		ToolCallID string `json:"toolCallId"`
-		Req        struct {
-			ToolCallID  string `json:"toolCallId"`
-			FullCommand string `json:"fullCommandText"`
-			FileName    string `json:"fileName"`
-			Path        string `json:"path"`
-			URL         string `json:"url"`
-		} `json:"permissionRequest"`
+	var data struct {
+		ParentToolCallID string `json:"parentToolCallId"`
 	}
-	if json.Unmarshal(l.Data, &p) != nil {
-		return nil
-	}
-	// Kept apart from calls, which a subagent's call is never in.
+	_ = json.Unmarshal(l.Data, &data)
+	nested := data.ParentToolCallID != ""
+	id, ok := d.track(l, nested)
 	if l.Type == "permission.completed" {
-		delete(d.asking, p.RequestID)
-	} else if p.RequestID != "" && len(d.asking) < maxPending {
-		d.asking[p.RequestID] = true
+		d.finished(l.ID)
 	}
-	id := p.ToolCallID
-	if l.Type == "permission.requested" {
-		id = p.Req.ToolCallID
+	p, read := readPermission(l.Data)
+	if !ok || !read {
+		return nil
 	}
 	c, ok := d.calls[id]
 	if !ok || c.question {
