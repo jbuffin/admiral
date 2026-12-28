@@ -415,7 +415,7 @@ func (s *Set) probeAgain(ctx context.Context, sock string, last error) {
 	for {
 		var res probeResult
 		if errors.Is(last, ErrNoAnswer) {
-			s.station.stalls.mark(sock)
+			s.station.stalls.mark(sock, last)
 		}
 		if errors.Is(last, ErrNoAnswer) && !errors.Is(last, errRefusing) {
 			res, last = s.probeWaiting(ctx, sock)

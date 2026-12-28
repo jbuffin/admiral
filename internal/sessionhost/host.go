@@ -516,12 +516,13 @@ var errNoPtyStart = errors.New("tmux could not open a terminal to start its serv
 
 func (h *Host) connect(ctx context.Context) (err error) {
 	args := []string{"-f", "/dev/null", "-S", h.sock, "-u"}
-	if h.noStart {
-		args = append([]string{"-N"}, args...)
-	}
-	if err := startRefused(h.sock); err != nil {
-		h.stall()
+	served, err := guardStart(h.sock)
+	if err != nil {
+		h.stall(err)
 		return err
+	}
+	if h.noStart || served {
+		args = append([]string{"-N"}, args...)
 	}
 	cmd := exec.CommandContext(ctx, h.tmux, append(args, "-C", "new-session", "-A", "-s", Internal, "tail", "-f", "/dev/null")...)
 	cmd.Dir = filepath.Dir(h.sock)
@@ -557,13 +558,20 @@ func (h *Host) connect(ctx context.Context) (err error) {
 		h.cmdMu.Unlock()
 		// The client of a stuck server exits only once the server wakes or dies, so say so before waiting.
 		if errors.Is(err, ErrNoAnswer) {
-			h.stall()
+			h.stall(err)
 		}
 		go func() {
 			for range p.replies { // late ones would fill the channel and keep the client from exiting
 			}
 		}()
 		_ = cmd.Wait()
+		// A client that may not start a server is refused by a live one whose backlog filled up.
+		if ctx.Err() == nil && refusedText(errOut.String()) {
+			if refused := stillServed(h.sock); refused != nil {
+				h.stall(refused)
+				err = refused
+			}
+		}
 		if strings.Contains(errOut.String(), noPty) {
 			err = errors.Join(err, errNoPtyStart)
 		}
@@ -635,13 +643,13 @@ func tmuxQuote(s string) string {
 }
 
 // stall marks the server as not answering and publishes it as lost.
-func (h *Host) stall() {
+func (h *Host) stall(why error) {
 	h.pollMu.Lock() // so no read that is under way publishes after this
 	defer h.pollMu.Unlock()
 	if h.onStall != nil {
 		h.onStall()
 	}
-	h.stalls.mark(h.sock)
+	h.stalls.mark(h.sock, why)
 	h.set(nil, nil, false, false)
 }
 

@@ -240,9 +240,7 @@ func TestAServerThatStopsAnsweringIsNoticedKeepsItsShipsAndRecovers(t *testing.T
 				_, err = h.StartSession(soon, SessionSpec{Name: "new", Fleet: "beta", Dir: t.TempDir(), Argv: []string{"/bin/cat"}})
 				refused(t, "StartSession on a healthy fleet, whose name the station may hold", err)
 			}
-			if err := h.AwaitRead(soon, fleet); soon.Err() != nil {
-				t.Errorf("AwaitRead waited out the call: %v", err)
-			}
+			refused(t, "AwaitRead", h.AwaitRead(soon, fleet))
 			if after := r.fake.Calls(sock); len(after) != calls {
 				t.Errorf("a refused call started a tmux client: %q", after[calls:])
 			}
@@ -497,6 +495,25 @@ func TestARunningHostStartsNothingBesideALiveServerThatRefuses(t *testing.T) {
 			r := newStallRig(t)
 			sock := r.sock(fleet)
 			refusing(t, r.tmux, sock)
+			before := inode(t, sock)
+			// One send for each attempt that ended: the station's connects, a fleet's probes.
+			tried := make(chan struct{}, 2)
+			attempted := func(context.Context) {
+				select {
+				case tried <- struct{}{}:
+				default:
+				}
+			}
+			if fleet == "" {
+				r.host.host.HoldReconnect = attempted
+			} else {
+				probe := r.host.set.probe
+				r.host.set.probe = func(ctx context.Context, sock string) (probeResult, error) {
+					res, err := probe(ctx, sock)
+					attempted(ctx)
+					return res, err
+				}
+			}
 			r.run()
 
 			if fleet != "" {
@@ -507,7 +524,18 @@ func TestARunningHostStartsNothingBesideALiveServerThatRefuses(t *testing.T) {
 					t.Errorf("EnsureFleet = %v, want ErrHostUnavailable", err)
 				}
 			}
+			// The second send is from a retry, made after the server was marked.
+			for range 2 {
+				select {
+				case <-tried:
+				case <-time.After(10 * time.Second):
+					t.Fatal("no retry was made")
+				}
+			}
 			awaitStatus(t, r.host, HostNotAnswering)
+			if after := inode(t, sock); after != before {
+				t.Errorf("the socket was replaced: inode %d, was %d", after, before)
+			}
 			stillRefusing(t, sock, "Admiral")
 		})
 	}

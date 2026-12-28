@@ -36,6 +36,7 @@ func hostOver(ops tmuxOps) *tmuxHost {
 	h.focus, h.joins = newFocusDesk(h.tmux), newJoins(h.tmux)
 	h.host.focus = h.focus
 	h.stalls = h.host.stalls
+	h.stalls.name, h.focus.stalls = ops.serverName, h.stalls
 	if h.missing {
 		h.view = StationOnly(h.host)
 	} else {
@@ -295,24 +296,35 @@ func (h *tmuxHost) Status() (HostStatus, <-chan struct{}) {
 // NotAnswering names each stalled server's fleet by its key, else by its socket's file name.
 func (h *tmuxHost) NotAnswering() []Unanswered {
 	sockets, _ := h.stalls.list()
-	var fleets []string
-	if h.fleets != nil {
-		fleets = h.fleets()
-	}
 	var out []Unanswered
 	for _, socket := range sockets {
-		u := Unanswered{Socket: socket}
-		if socket != h.host.sock {
-			u.Fleet = strings.TrimSuffix(filepath.Base(socket), ".sock")
-			for _, f := range fleets {
-				if s, err := FleetSocket(h.home, f, fleets); err == nil && s == socket {
-					u.Fleet = f
-				}
-			}
-		}
-		out = append(out, u)
+		out = append(out, Unanswered{Fleet: h.fleetOf(socket), Socket: socket})
 	}
 	return out
+}
+
+// fleetOf is the key of the fleet whose server is on socket, "" for the station's.
+func (o tmuxOps) fleetOf(socket string) string {
+	if socket == socketIn(o.home) {
+		return ""
+	}
+	var fleets []string
+	if o.fleets != nil {
+		fleets = o.fleets()
+	}
+	for _, f := range fleets {
+		if s, err := FleetSocket(o.home, f, fleets); err == nil && s == socket {
+			return f
+		}
+	}
+	return strings.TrimSuffix(filepath.Base(socket), ".sock")
+}
+
+func (o tmuxOps) serverName(socket string) string {
+	if fleet := o.fleetOf(socket); fleet != "" {
+		return fleet + " Fleet tmux server"
+	}
+	return "Station tmux server"
 }
 
 // syncFresh is Sync that reads again while a cut row leaves a session unread.

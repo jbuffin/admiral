@@ -2,44 +2,56 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"log"
 	"maps"
-	"path/filepath"
 	"slices"
-	"strings"
+	"strconv"
 	"sync"
 )
 
 // stalls is the tmux servers, by socket, that have stopped answering; a nil one holds none.
 type stalls struct {
+	// name is how a server is named to the engineer; it is called without mu.
+	name    func(socket string) string
 	mu      sync.Mutex
-	sockets map[string]bool
-	changed chan struct{} // closed and replaced on every change
+	sockets map[string]int // the process that still serves a refusing socket, 0 when unknown
+	changed chan struct{}  // closed and replaced on every change
 }
 
 func newStalls() *stalls {
-	return &stalls{sockets: map[string]bool{}, changed: make(chan struct{})}
+	return &stalls{sockets: map[string]int{}, changed: make(chan struct{})}
 }
 
-func (s *stalls) mark(socket string) {
-	if s.put(socket, true) {
+// mark notes that the server on socket has stopped answering; why is the error that said so, if any.
+func (s *stalls) mark(socket string, why error) {
+	var e *stalledError
+	process := 0
+	if errors.As(why, &e) {
+		process = e.process
+	}
+	if s.put(socket, true, process) {
 		log.Printf("admiral: the tmux server on %s has stopped answering; its ships are kept", socket)
 	}
 }
 
-func (s *stalls) clear(socket string) { s.put(socket, false) }
+func (s *stalls) clear(socket string) { s.put(socket, false, 0) }
 
-func (s *stalls) put(socket string, stalled bool) bool {
+func (s *stalls) put(socket string, stalled bool, process int) bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.sockets[socket] == stalled {
+	known, had := s.sockets[socket]
+	if had == stalled {
+		if had && known == 0 {
+			s.sockets[socket] = process
+		}
 		return false
 	}
 	if stalled {
-		s.sockets[socket] = true
+		s.sockets[socket] = process
 	} else {
 		delete(s.sockets, socket)
 	}
@@ -64,15 +76,16 @@ func (s *stalls) err(socket string) error {
 		return nil
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if !s.sockets[socket] {
+	process, stalled := s.sockets[socket]
+	s.mu.Unlock()
+	if !stalled {
 		return nil
 	}
-	name := "Station tmux server"
-	if filepath.Base(filepath.Dir(socket)) == "tmux" {
-		name = strings.TrimSuffix(filepath.Base(socket), ".sock") + " Fleet tmux server"
+	name := "tmux server on " + socket
+	if s.name != nil {
+		name = s.name(socket)
 	}
-	return &stalledError{server: name}
+	return &stalledError{server: name, process: process}
 }
 
 // until waits for one of the channels, a nil one never closing, unless the server on socket stops answering first.
@@ -99,12 +112,20 @@ func (s *stalls) until(ctx context.Context, socket string, a, b, c <-chan struct
 	}
 }
 
-type stalledError struct{ server string }
+type stalledError struct {
+	server   string
+	refusing bool // its socket refuses connections
+	process  int  // still serving that socket, 0 when unknown
+}
 
 func (e *stalledError) Error() string {
-	return "the " + e.server + " has stopped answering, and its ships are kept"
+	text := "the " + e.server + " has stopped answering, and its ships are kept"
+	if e.process != 0 {
+		text += " (process " + strconv.Itoa(e.process) + " still serves its socket)"
+	}
+	return text
 }
 
 func (e *stalledError) Is(target error) bool {
-	return target == ErrHostUnavailable || target == ErrNoAnswer
+	return target == ErrHostUnavailable || target == ErrNoAnswer || e.refusing && target == errRefusing
 }

@@ -107,9 +107,11 @@ func (s Server) run(c call) (string, error) {
 		return "", s.refuse
 	}
 	if !s.noStart && commandName(c.args) == "new-session" {
-		if err := startRefused(s.socket); err != nil {
+		served, err := guardStart(s.socket)
+		if err != nil {
 			return "", err
 		}
+		s.noStart = served
 	}
 	if c.ctx == nil {
 		c.ctx = context.Background()
@@ -395,6 +397,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 // primeFocus attaches once so tmux takes the pane as focused and later clients make it write nothing.
 func (s Server) primeFocus(session string) {
 	s.keepEnv = false // tmux refuses to attach from inside tmux
+	s.noStart = true  // attaching to a dead socket would start a server
 	if out, err := s.run(call{args: []string{"-C", "attach-session", "-f", "ignore-size", "-t", "=" + session + ":"}}); err != nil {
 		log.Printf("admiral: could not prime focus reporting for %s: %s", session, cmp.Or(strings.TrimSpace(out), err.Error()))
 	}

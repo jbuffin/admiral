@@ -6,6 +6,8 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -14,14 +16,18 @@ import (
 
 // errRefusing is a socket that refuses a connection while its server still runs. It is never read as "no server":
 // a stuck server whose backlog is full looks just like that, and a start would orphan it with its ships.
-var errRefusing error = &stalledError{server: "tmux server"}
+var errRefusing = errors.New("the socket refuses a connection while its server runs")
 
 // refusedText is what a tmux client prints for a refused connection.
 func refusedText(out string) bool {
 	return strings.Contains(out, "no server running on") || strings.Contains(out, "(Connection refused)")
 }
 
-// stillServed is errRefusing when a live process serves socket, or when that cannot be told.
+func refusedError(socket string, process int) error {
+	return &stalledError{server: "tmux server on " + socket, refusing: true, process: process}
+}
+
+// stillServed refuses when a live process serves socket, or when that cannot be told.
 func stillServed(socket string) error {
 	if _, err := os.Lstat(socket); err != nil {
 		return nil
@@ -29,56 +35,76 @@ func stillServed(socket string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	out, err := listProcesses(ctx)
-	if err != nil || serverIn(string(out), os.Getuid(), socket) {
-		return errRefusing
+	if err != nil {
+		return refusedError(socket, 0)
+	}
+	if pid := serverIn(string(out), os.Getuid(), socket); pid != 0 {
+		return refusedError(socket, pid)
 	}
 	return nil
 }
 
-// startRefused is stillServed for a socket that now refuses a connection, asked before a call that may start a server.
-func startRefused(socket string) error {
+// guardStart is asked before a call that may start a server. served says one took a connection, so the call must not
+// start another: the asking may have used the last place in its backlog, and tmux replaces a socket that refuses.
+func guardStart(socket string) (served bool, err error) {
 	conn, err := net.Dial("unix", socket)
 	switch {
 	case err == nil:
 		_ = conn.Close()
+		return true, nil
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return stillServed(socket)
+		return false, stillServed(socket)
 	case errors.Is(err, syscall.EAGAIN): // Linux's full backlog
-		return errRefusing
+		return false, refusedError(socket, 0)
 	}
-	return nil
+	return false, nil
+}
+
+// psLocale keeps ps from escaping the bytes of a path that is not ASCII.
+func psLocale() string {
+	if runtime.GOOS == "darwin" {
+		return "en_US.UTF-8"
+	}
+	return "C.UTF-8"
 }
 
 var listProcesses = func(ctx context.Context) ([]byte, error) {
-	return exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "uid=,stat=,tty=,args=").Output()
+	cmd := exec.CommandContext(ctx, "ps", "-A", "-ww", "-o", "pid=,uid=,stat=,tty=,args=")
+	cmd.Env = append(clientEnv("LC_ALL"), "LC_ALL="+psLocale())
+	return cmd.Output()
 }
 
-// serverIn finds the tmux server of socket among uid's processes: it keeps the arguments of the client that started
-// it, or names the socket in its title, and unlike a client it leads a session that has no terminal.
-func serverIn(ps string, uid int, socket string) bool {
+// serverIn is the process id of socket's tmux server among uid's processes, 0 for none: it keeps the arguments of the
+// client that started it, or names the socket in its title, and unlike a client it leads a session that has no terminal.
+func serverIn(ps string, uid int, socket string) int {
 	for _, line := range strings.Split(ps, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 4 || f[0] != strconv.Itoa(uid) || !strings.Contains(f[1], "s") || strings.HasPrefix(f[1], "Z") || strings.Trim(f[2], "?") != "" {
+		if len(f) < 5 || f[1] != strconv.Itoa(uid) || !strings.Contains(f[2], "s") || strings.HasPrefix(f[2], "Z") || strings.Trim(f[3], "?") != "" {
 			continue
 		}
 		args := line
-		for _, field := range f[:3] {
+		for _, field := range f[:4] {
 			_, args, _ = strings.Cut(args, field)
 		}
 		if namesSocket(strings.TrimSpace(args), socket) {
-			return true
+			pid, _ := strconv.Atoi(f[0])
+			return pid
 		}
 	}
-	return false
+	return 0
 }
 
 func namesSocket(args, socket string) bool {
-	if _, title, ok := strings.Cut(args, "server ("); ok {
-		if end := strings.LastIndex(title, ")"); end >= 0 && sameFile(title[:end], socket) {
-			return true
-		}
+	if title, ok := strings.CutPrefix(args, "tmux: server ("); ok {
+		end := strings.LastIndex(title, ")")
+		return end >= 0 && sameFile(title[:end], socket)
 	}
-	_, rest, ok := strings.Cut(args, " -S ")
+	program, options, ok := strings.Cut(args, " -")
+	if !ok || filepath.Base(program) != "tmux" {
+		return false
+	}
+	// Only the first -S is tmux's own; a later one belongs to the command it runs.
+	_, rest, ok := strings.Cut(" -"+options, " -S ")
 	if !ok {
 		return false
 	}

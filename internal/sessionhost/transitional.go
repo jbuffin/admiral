@@ -16,6 +16,26 @@ func SessionRowsAt(tmux, sock string) ([][2]string, error) {
 	return NewServer(tmux, sock).SessionRows()
 }
 
+// OpsAt is OpenAt, refused at once when h knows the server on sock has stopped answering.
+//
+// Transitional: it goes with the launcher's own calls by socket.
+func OpsAt(h any, tmux, sock string) Ops {
+	if t, ok := h.(*tmuxHost); ok && t.stalls.err(sock) != nil {
+		return t.server(sock)
+	}
+	return OpenAt(tmux, sock)
+}
+
+// StalledAt refuses a read of the server on sock when h knows it has stopped answering, else nil.
+//
+// Transitional: it goes with SessionRowsAt.
+func StalledAt(h any, sock string) error {
+	if t, ok := h.(*tmuxHost); ok {
+		return t.stalls.err(sock)
+	}
+	return nil
+}
+
 // GlobalEnvNamesAt names the server's global environment; a server that is not up yet is an error.
 //
 // Transitional: it goes when the launcher reads the global environment through the host.

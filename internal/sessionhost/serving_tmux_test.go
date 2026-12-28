@@ -5,9 +5,12 @@ package sessionhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -104,5 +107,242 @@ func TestAClientLeftFromADeadServerDoesNotKeepItsSocketFromBeingServedAgain(t *t
 	ops := OpenAt(tmux, sock)
 	if _, err := ops.StartSession(t.Context(), SessionSpec{Name: "new", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
 		t.Fatalf("StartSession after the server died: %v", err)
+	}
+}
+
+func inode(t *testing.T, path string) uint64 {
+	t.Helper()
+	fi, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return uint64(fi.Sys().(*syscall.Stat_t).Ino)
+}
+
+// frozen is a stopped server of the test's own on sock, killed on cleanup.
+func frozen(t *testing.T, tmux, sock string) {
+	t.Helper()
+	serve(t, tmux, sock, "p")
+	pid := ownServerPID(t, tmux, sock)
+	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+}
+
+// connectUpTo makes at most n connections nothing will accept, and returns how many the backlog took.
+func connectUpTo(sock string, n int) int {
+	for i := range n {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			return i
+		}
+		// A closed connection still holds its slot until it is accepted.
+		_ = c.Close()
+	}
+	return n
+}
+
+// oneSlotLeft freezes a server on sock with room for a single connection more.
+func oneSlotLeft(t *testing.T, tmux, sock string) {
+	t.Helper()
+	_, probe := tmuxRig(t, tmux)
+	frozen(t, tmux, probe)
+	const most = 1 << 17
+	slots := connectUpTo(probe, most)
+	if slots == most {
+		t.Fatalf("the backlog took %d connections and never filled", slots)
+	}
+	frozen(t, tmux, sock)
+	if got := connectUpTo(sock, slots-1); got != slots-1 {
+		t.Fatalf("the backlog took %d connections, want %d", got, slots-1)
+	}
+}
+
+func TestAStartThatTakesTheLastBacklogSlotLeavesTheLiveServerItsSocket(t *testing.T) {
+	t.Parallel()
+	for name, start := range map[string]func(t *testing.T, tmux, sock string){
+		"a start": func(t *testing.T, tmux, sock string) {
+			if err := NewServer(tmux, sock).StartDetached("new", 80, 24, nil, []string{"/bin/cat"}); err == nil {
+				t.Error("the start succeeded beside a live server that refuses")
+			}
+		},
+		"the control client": func(t *testing.T, tmux, sock string) {
+			h := New(tmux, sock)
+			held := make(chan struct{})
+			h.HoldReconnect = func(ctx context.Context) {
+				close(held)
+				<-ctx.Done()
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			ran := make(chan struct{})
+			go func() { defer close(ran); h.Run(ctx) }()
+			t.Cleanup(func() { cancel(); <-ran })
+			select {
+			case <-held:
+			case <-h.Ready():
+			case <-time.After(30 * time.Second):
+				t.Error("the client neither connected nor gave up")
+			}
+			if got, _ := h.stalls.list(); len(got) != 1 {
+				t.Errorf("servers that stopped answering = %v, want the one on the socket", got)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tmux := needTmux(t)
+			_, sock := tmuxRig(t, tmux)
+			oneSlotLeft(t, tmux, sock)
+			before := inode(t, sock)
+
+			start(t, tmux, sock)
+
+			if after := inode(t, sock); after != before {
+				t.Errorf("the socket was replaced: inode %d, was %d", after, before)
+			}
+			stillRefusing(t, sock, name)
+		})
+	}
+}
+
+func TestASocketIsReplacedThoughAShellNamesItInItsArguments(t *testing.T) {
+	t.Parallel()
+	tmux := needTmux(t)
+	_, sock := tmuxRig(t, tmux)
+	deadSocket(t, sock)
+	shell := exec.Command("/bin/sh", "-c", "read -r _", "sh", "tmux", "-S", sock)
+	shell.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	stdin, err := shell.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := shell.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = stdin.Close(); _ = shell.Wait() })
+
+	if _, err := OpenAt(tmux, sock).StartSession(t.Context(), SessionSpec{Name: "new", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
+		t.Fatalf("StartSession on a dead socket: %v", err)
+	}
+}
+
+// Not parallel: it sets the locale.
+func TestALiveServerOnANonASCIISocketPathIsFoundWhateverTheLocale(t *testing.T) {
+	t.Setenv("LC_ALL", "C")
+	tmux := needTmux(t)
+	home, _ := tmuxRig(t, tmux)
+	sock := filepath.Join(home, "josé.sock")
+	refusing(t, tmux, sock)
+
+	if _, err := OpenAt(tmux, sock).HasSession(t.Context(), "p"); !errors.Is(err, ErrNoAnswer) {
+		t.Errorf("HasSession = %v, want ErrNoAnswer", err)
+	}
+}
+
+func TestARefusalNamesTheServerAndTheProcessStillServingIt(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	sock := r.sock("")
+	serve(t, r.tmux, sock, "p")
+	pid := ownServerPID(t, r.tmux, sock)
+	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	if err := os.Remove(sock); err != nil {
+		t.Fatal(err)
+	}
+	deadSocket(t, sock)
+	process := fmt.Sprintf("process %d", pid)
+
+	_, err := OpenAt(r.tmux, sock).HasSession(r.ctx, "p")
+	says(t, "HasSession", err, sock, process)
+
+	r.run()
+	awaitStatus(t, r.host, HostNotAnswering)
+	soon, done := context.WithTimeout(r.ctx, 8*time.Second)
+	defer done()
+	_, err = r.host.StartSession(soon, SessionSpec{Name: "new", Dir: t.TempDir(), Argv: []string{"/bin/cat"}})
+	says(t, "StartSession", err, "Station tmux server", process)
+}
+
+func TestARefusalNamesAFleetWhoseSocketIsHashedByItsKey(t *testing.T) {
+	t.Parallel()
+	tmux := needTmux(t)
+	home, _ := tmuxRig(t, tmux)
+	ops := newTmuxOps(home, func() []string { return []string{"alpha", "Alpha"} })
+	h := hostOver(ops)
+	sock, err := h.fleetSocket("Alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.stalls.mark(sock, nil)
+
+	says(t, "Capture", h.stalls.err(sock), "Alpha Fleet tmux server")
+}
+
+func TestACallByServerIsRefusedAtOnceOnAStuckServer(t *testing.T) {
+	t.Parallel()
+	r := newStallRig(t)
+	r.run()
+	r.awaitReady()
+	startOnFleet(t, r.ctx, r.host, "alpha", "a")
+	sock := r.sock("alpha")
+	r.stop(sock)
+	awaitStatus(t, r.host, HostNotAnswering)
+	calls := len(r.fake.Calls(sock))
+
+	_, err := OpsAt(r.host, r.fake.Path, sock).HasSession(r.ctx, "a")
+	refused(t, "HasSession", err)
+	refused(t, "the station's list", StalledAt(r.host, sock))
+
+	if after := r.fake.Calls(sock); len(after) != calls {
+		t.Errorf("a refused call started a tmux client: %q", after[calls:])
+	}
+}
+
+func says(t *testing.T, what string, err error, words ...string) {
+	t.Helper()
+	if err == nil {
+		t.Errorf("%s succeeded, want a refusal", what)
+		return
+	}
+	for _, want := range words {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%s = %q, want it to say %q", what, err, want)
+		}
+	}
+}
+
+func TestAnAttachToADeadSocketStartsNoServer(t *testing.T) {
+	t.Parallel()
+	for name, attach := range map[string]func(t *testing.T, tmux, sock string){
+		"a view's client": func(t *testing.T, tmux, sock string) {
+			c, err := attachControl(tmux, sock, "p", func(string) {})
+			if err != nil {
+				return
+			}
+			select {
+			case <-c.Done():
+			case <-time.After(10 * time.Second):
+				t.Error("the client did not end")
+			}
+			c.Close()
+		},
+		"the focus primer": func(t *testing.T, tmux, sock string) {
+			NewServer(tmux, sock).primeFocus("p")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			tmux := needTmux(t)
+			_, sock := tmuxRig(t, tmux)
+			deadSocket(t, sock)
+			before := inode(t, sock)
+
+			attach(t, tmux, sock)
+
+			if fi, err := os.Lstat(sock); err != nil || uint64(fi.Sys().(*syscall.Stat_t).Ino) != before {
+				t.Errorf("a server was started on the dead socket: %v", err)
+			}
+		})
 	}
 }
