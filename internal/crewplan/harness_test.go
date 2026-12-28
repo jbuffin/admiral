@@ -343,7 +343,7 @@ func changes(t *testing.T, p crewplan.Plan, wants ...want) {
 		if w.coveredBy == "" {
 			continue
 		}
-		if !strings.Contains(c.CoveredBy, w.coveredBy) {
+		if c.CoveredBy != w.coveredBy {
 			t.Errorf("%s covered_by = %q, want the text %q", w.action, c.CoveredBy, w.coveredBy)
 		}
 	}

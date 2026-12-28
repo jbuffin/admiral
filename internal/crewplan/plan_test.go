@@ -52,8 +52,8 @@ func TestTextPassSettlesWithoutTheModel(t *testing.T) {
 			ready(t, tc.in, p)
 			m.calls(0)
 			changes(t, p, tc.wants...)
-			if p.Error != "" {
-				t.Errorf("error = %q, want none", p.Error)
+			if p.Basis != "text" || p.Error != "" {
+				t.Errorf("basis, error = %q, %q; want text and none", p.Basis, p.Error)
 			}
 		})
 	}
@@ -336,14 +336,15 @@ func TestFingerprintFollowsWhatAPlanIsMadeFrom(t *testing.T) {
 		t.Fatalf("fingerprint = %q then %q, want one non-empty value", want, crewplan.Fingerprint(base()))
 	}
 	for name, change := range map[string]func(*crewplan.Input){
-		"a saved line's text": func(in *crewplan.Input) { in.Saved[1].Line += " too" },
-		"a saved line's ship": func(in *crewplan.Input) { in.Saved[1].Line = line("other", tmuxFact) },
-		"a saved line gone":   func(in *crewplan.Input) { in.Saved = in.Saved[:1] },
-		"a proposal's id":     func(in *crewplan.Input) { in.Proposals[1].ID = "n9" },
-		"a proposal's text":   func(in *crewplan.Input) { in.Proposals[1].Note += " too" },
-		"what it replaces":    func(in *crewplan.Input) { in.Proposals[0].Replaces = in.Saved[1].Line },
-		"a proposal's ships":  func(in *crewplan.Input) { in.Proposals[1].Ships = []string{"new-2", "new-9"} },
-		"tidying":             func(in *crewplan.Input) { in.Tidy = true },
+		"a saved line's text":  func(in *crewplan.Input) { in.Saved[1].Line += " too" },
+		"a saved line's ship":  func(in *crewplan.Input) { in.Saved[1].Line = line("other", tmuxFact) },
+		"a saved line gone":    func(in *crewplan.Input) { in.Saved = in.Saved[:1] },
+		"a proposal's id":      func(in *crewplan.Input) { in.Proposals[1].ID = "n9" },
+		"a proposal's text":    func(in *crewplan.Input) { in.Proposals[1].Note += " too" },
+		"what it replaces":     func(in *crewplan.Input) { in.Proposals[0].Replaces = in.Saved[1].Line },
+		"a saved note's ships": func(in *crewplan.Input) { in.Saved[1].Ships = []string{"old-2", "old-9"} },
+		"a proposal's ships":   func(in *crewplan.Input) { in.Proposals[1].Ships = []string{"new-2", "new-9"} },
+		"tidying":              func(in *crewplan.Input) { in.Tidy = true },
 		"text moved from one field to the next": func(in *crewplan.Input) {
 			in.Proposals[1].ID, in.Proposals[1].Note = "n2"+gitFact[:3], gitFact[3:]
 		},
@@ -388,5 +389,28 @@ func TestChangeJSONNamesTheDesignsFields(t *testing.T) {
 		if _, ok := got[key]; !ok {
 			t.Errorf("a change's JSON has no %q: %s", key, raw)
 		}
+	}
+}
+
+func TestThePromptSaysWhichSavedNoteAProposalAsksToReplace(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		replaces string
+		says     bool
+	}{
+		"a saved line":          {line("old-2", tmuxFact), true},
+		"a line that isn't one": {line("gone", "a note since removed"), false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in := input(saved(buildFact, tmuxFact), proposals(nodeFact))
+			in.Saved[1].Line = line("old-2", tmuxFact)
+			in.Proposals[0].Replaces = tc.replaces
+			m := newModel(t, answer([]kp{{of: []string{nodeFact}}}, nil))
+			ready(t, in, run(t, in, m))
+			if len(m.prompts) == 1 && strings.Contains(m.prompts[0], "\np1 asks to replace s2\n") != tc.says {
+				t.Errorf("says it = %t, want %t:\n%s", !tc.says, tc.says, m.prompts[0])
+			}
+		})
 	}
 }

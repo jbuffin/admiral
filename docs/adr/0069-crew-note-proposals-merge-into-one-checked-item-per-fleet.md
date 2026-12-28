@@ -1,6 +1,6 @@
 # 69. Crew note proposals merge into one checked item per fleet
 
-Status: accepted
+Status: superseded by [ADR 0087](0087-crew-notes-are-reviewed-as-one-merge-plan.md)
 
 ## Context
 
