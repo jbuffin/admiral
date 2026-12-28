@@ -39,8 +39,9 @@ tar -xzf "$tarball" -C "$work"
 binary=$work/$name/admiral
 [ -f "$binary" ] || fail "$tarball has no $name/admiral"
 
-# The hardened runtime and a secure timestamp are what notarization asks for; Admiral needs no entitlements.
-codesign --force --options runtime --timestamp --identifier dev.jasonbuffin.admiral --sign "$SIGN_IDENTITY" "$binary" ||
+# Notarization asks for the hardened runtime and a timestamp; without the one entitlement, a ship's Apple Events are refused unprompted.
+codesign --force --options runtime --timestamp --identifier dev.jasonbuffin.admiral \
+	--entitlements "$packaging/admiral.entitlements" --sign "$SIGN_IDENTITY" "$binary" ||
 	fail "could not sign $binary"
 
 # notarytool takes a zip, not a tar.gz.

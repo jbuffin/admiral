@@ -4,6 +4,8 @@
 package e2e
 
 import (
+	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -354,8 +356,17 @@ func checkHardened(t *testing.T, bin string) {
 		t.Errorf("%s is not signed with the identifier %s:\n%s", bin, serviceLabel, info)
 	}
 	ents, errOut, code := run(t, runOpts{}, "/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", bin)
-	if code != 0 || strings.Contains(ents, "<key>") {
-		t.Errorf("%s: want no entitlements, got exit %d %s%s", bin, code, ents, errOut)
+	if code != 0 {
+		t.Fatalf("codesign -d --entitlements %s: exit %d\n%s", bin, code, errOut)
+	}
+	plist := filepath.Join(t.TempDir(), "entitlements.plist")
+	if err := os.WriteFile(plist, []byte(ents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	asJSON, errOut, code := run(t, runOpts{}, "/usr/bin/plutil", "-convert", "json", "-o", "-", plist)
+	var got map[string]any
+	if code != 0 || json.Unmarshal([]byte(asJSON), &got) != nil || !maps.Equal(got, map[string]any{"com.apple.security.automation.apple-events": true}) {
+		t.Errorf("%s: want only the Apple Events entitlement, got %q %s", bin, ents, errOut)
 	}
 }
 
@@ -426,8 +437,8 @@ func TestPackagingSignMacSignsNotarizesAndRepacks(t *testing.T) {
 	s := signs[0].args
 	if !slices.Contains(s, "--force") || !slices.Contains(s, "--timestamp") || !hasFlagValue(s, "--options", "runtime") ||
 		!hasFlagValue(s, "--identifier", serviceLabel) || !(hasFlagValue(s, "--sign", signIdentity) || hasFlagValue(s, "-s", signIdentity)) ||
-		slices.ContainsFunc(s, func(a string) bool { return strings.HasPrefix(a, "--entitlements") }) {
-		t.Errorf("signing call %q: want --force --options runtime --timestamp --identifier %s with SIGN_IDENTITY and no entitlements", s, serviceLabel)
+		!hasFlagValue(s, "--entitlements", filepath.Join(repoRoot, "packaging", "admiral.entitlements")) {
+		t.Errorf("signing call %q: want --force --options runtime --timestamp --identifier %s with SIGN_IDENTITY and packaging/admiral.entitlements", s, serviceLabel)
 	}
 
 	submits := f.with(t, "xcrun", "submit")
@@ -457,7 +468,9 @@ func TestPackagingSignMacSignsNotarizesAndRepacks(t *testing.T) {
 		t.Fatal("Apple's notarization check was never run")
 	}
 	for _, c := range checks {
-		checkRequirement(t, c.args)
+		if got := c.args[len(c.args)-1]; got != s[len(s)-1] {
+			t.Errorf("Apple's check ran on %s, want the signed %s", got, s[len(s)-1])
+		}
 	}
 }
 

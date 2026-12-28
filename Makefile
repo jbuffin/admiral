@@ -7,8 +7,8 @@ BIN ?= bin/admiral
 build:
 	npm --prefix web run build
 	go build -tags e2e -trimpath -ldflags "-X main.commit=$(COMMIT)" -o $(BIN) ./cmd/admiral
-	@# A released Mac binary has the hardened runtime, so local use and the e2e runs have it too.
-	@if [ "$$(uname -s)" = Darwin ] && [ "$$(go env GOOS)" = darwin ]; then codesign --force --sign - --options runtime --identifier dev.jasonbuffin.admiral $(BIN); fi
+	@# A released Mac binary has the hardened runtime and this entitlement, so local use and the e2e runs have it too.
+	@if [ "$$(uname -s)" = Darwin ] && [ "$$(go env GOOS)" = darwin ]; then codesign --force --sign - --options runtime --identifier dev.jasonbuffin.admiral --entitlements packaging/admiral.entitlements $(BIN); fi
 
 test: test-go
 	npm --prefix web test
