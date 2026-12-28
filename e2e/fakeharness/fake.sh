@@ -115,10 +115,10 @@
 #                  "Ask before changing CI." and the Guidance "Keep commits small and focused.". The routine drafter's first line is "You turn
 #                  an engineer's plain-English description into one AdmiralBot routine for a fleet."; it
 #                  answers a nightly report-only routine whose do.prompt checks dependencies.
-#                  The crew note check's first line is "You check crew note proposals against saved and waiting
-#                  crew notes." and lists candidates as "- <id>: <text>" (p proposals, s saved lines, w waiting
-#                  proposals). It answers {"labels":[{"id","label","ref"}]}: the first proposal extends the first saved
-#                  line when there is one, and every other proposal is new. While <FAKE_RECORD_DIR>/crew-check.hold
+#                  The crew note plan's first line is "You merge proposed notes into the saved notes of one crew
+#                  member." and lists notes as "- <id>: <text>" (s saved, p proposed). It answers {"keep","leave_out"}:
+#                  the first proposal is combined with the first saved line when there is one, and every other
+#                  proposal is kept as written. While <FAKE_RECORD_DIR>/crew-check.hold
 #                  exists, the call creates crew-check.started beside it and waits for the hold to be removed.
 #
 # Otherwise it runs inside a ship's tmux pane (a pane has no TMUX or TMUX_PANE: Admiral sets
@@ -673,7 +673,7 @@ if [ -n "$judge" ]; then
   reviewcall=""
   case "$(printf '%s\n' "$jprompt" | head -n 1)" in "You review one proposed action of an automation routine"*) reviewcall=1 ;; esac
   crewcheck=""
-  [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You check crew note proposals against saved and waiting crew notes." ] && crewcheck=1
+  [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You merge proposed notes into the saved notes of one crew member." ] && crewcheck=1
   if [ -n "$crewcheck" ] && [ -n "$FAKE_RECORD_DIR" ] && [ -f "$FAKE_RECORD_DIR/crew-check.hold" ]; then
     : >"$FAKE_RECORD_DIR/crew-check.started"
     while [ -f "$FAKE_RECORD_DIR/crew-check.hold" ] && kill -0 "$PPID" 2>/dev/null; do sleep 0.05; done
@@ -741,11 +741,14 @@ if [ -n "$judge" ]; then
     saved=$(printf '%s\n' "$jprompt" | sed -n 's/^- \(s[0-9]*\): .*/\1/p' | head -n 1)
     entries=""
     for p in $(printf '%s\n' "$jprompt" | sed -n 's/^- \(p[0-9]*\): .*/\1/p'); do
-      label=new ref=""
-      if [ -z "$entries" ] && [ -n "$saved" ]; then label=extends ref=$saved; fi
-      entries="$entries${entries:+,}{\"id\":\"$p\",\"label\":\"$label\",\"ref\":\"$ref\"}"
+      from="\"$p\"" note=""
+      if [ -z "$entries" ] && [ -n "$saved" ]; then
+        from="\"$saved\",$from"
+        note=$(printf '%s\n' "$jprompt" | sed -n "s/^- $p: //p" | head -n 1 | sed 's/\\/\\\\/g; s/"/\\"/g')
+      fi
+      entries="$entries${entries:+,}{\"from\":[$from],\"note\":\"$note\",\"replaces\":false,\"reason\":\"Fake.\"}"
     done
-    body="{\"labels\":[$entries]}"
+    body="{\"keep\":[$entries],\"leave_out\":[]}"
   fi
   [ -z "$body" ] && body="{\"reply\":\"$text\"}"
   if [ "$(basename "$0")" = claude ]; then
