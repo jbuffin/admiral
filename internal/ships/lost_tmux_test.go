@@ -185,6 +185,33 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 	}
 }
 
+func TestALaunchRecordListsABoatOnceUnderItsNewestRole(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	target := "=" + sh.Session + ":"
+	for _, b := range []moor.Boat{{Name: "gull", Role: "scribe"}, {Name: "mate", Role: "reviewer"}} {
+		r.tmux(t, "new-window", "-d", "-t", target, "-n", b.Name, "sleep 600")
+		r.tmux(t, "set-option", "-w", "-t", target+b.Name, "@admiral-role", b.Role)
+		r.tmux(t, "set-option", "-w", "-t", target+b.Name, "@admiral-crew-name", b.Name)
+	}
+	pass()
+	rec, _ := r.launchRecord(t, sh.Name)
+	if want := []moor.Boat{{Name: "gull", Role: "scribe"}, {Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
+		t.Fatalf("record crew boats = %v, want %v", rec.CrewBoats, want)
+	}
+
+	r.tmux(t, "set-option", "-w", "-t", target+"gull", "@admiral-role", "tester")
+	r.tmux(t, "kill-window", "-t", target+"mate")
+	pass()
+
+	rec, _ = r.launchRecord(t, sh.Name)
+	if want := []moor.Boat{{Name: "gull", Role: "tester"}, {Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
+		t.Errorf("record crew boats = %v, want %v", rec.CrewBoats, want)
+	}
+}
+
 func (r *wakeRig) tmux(t *testing.T, args ...string) {
 	t.Helper()
 	if out, err := exec.Command(r.s.Launcher.Tmux, append([]string{"-S", r.s.Launcher.Socket}, args...)...).CombinedOutput(); err != nil {
