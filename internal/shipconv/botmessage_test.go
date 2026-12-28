@@ -328,7 +328,6 @@ func TestBotMessageIsNeverMarkedOnALiveCodexCrewBoat(t *testing.T) {
 	t.Parallel()
 	var r *botRig
 	f, ship, boat := liveShipAndBoat(t, func(f *fixture) { r = newBotRig(t, f) })
-	f.servingBoat(boat)
 	typed := botLead + "Look here." + botReply
 	r.delivered("s", "Look here.")
 	r.typedIn("s", botDay)
