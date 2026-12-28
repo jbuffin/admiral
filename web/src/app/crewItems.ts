@@ -307,7 +307,7 @@ export function planEditProblem(text: string, was: string): string {
   if (note === '') return 'Write the note, or leave it out.';
   if (HIDDEN_NOTE.test(note)) return 'This note has characters that can\u2019t be saved, such as tabs or zero-width spaces.';
   const bytes = new TextEncoder().encode(note).length;
-  return bytes > EDIT_BYTES ? `This note is too long: ${bytes} bytes, and the limit is ${EDIT_BYTES}.` : '';
+  return bytes > EDIT_BYTES ? `This note is too long (${bytes} bytes; the limit is ${EDIT_BYTES}).` : '';
 }
 
 /** What the server's note and repo checks would refuse, so Save is off until none is left. */

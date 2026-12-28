@@ -27,6 +27,8 @@ interface Pick_ {
   name: string;
   leaveOut?: boolean;
   note?: string;
+  /** The plan's text the edit started from; a note that still says it was not typed. */
+  from?: string;
 }
 
 interface Kept {
@@ -60,7 +62,7 @@ interface Sent {
   stale?: { id: string; plan: string; had: ReadonlySet<string> }[];
 }
 
-const staleLine = (grown: boolean) => `${grown ? 'New notes arrived' : 'The saved notes changed'}. The proposal is being updated.`;
+const staleLine = (grown: boolean, seen: boolean) => `${grown ? 'New notes arrived' : seen ? 'The saved notes changed' : 'The notes changed'}. The proposal is being updated.`;
 
 export function useCrewPlan(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;
@@ -87,9 +89,18 @@ export type CrewPlanState = ReturnType<typeof useCrewPlan>;
 const ready = (s: PlanScope) => s.state === 'ready';
 const revisions = (scopes: PlanScope[]) => JSON.stringify(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state]));
 
-const keyOf = (s: PlanScope, c: PlanChange) => JSON.stringify([s.id, [...c.proposals].sort(), [...c.saved].sort()]);
-const pickOf = (picks: Record<string, Pick_>, s: PlanScope, c: PlanChange) => picks[keyOf(s, c)];
-const edited = (picks: Record<string, Pick_>, s: PlanScope) => Object.values(picks).some((p) => p.scope === s.id && p.note !== undefined);
+const madeFrom = (c: PlanChange) => JSON.stringify([[...c.proposals].sort(), [...c.saved].sort()]);
+/** Names a change by what it is made from, and by its turn among the scope's changes made from the same. */
+const keyOf = (s: PlanScope, c: PlanChange) => {
+  const from = madeFrom(c);
+  return JSON.stringify([s.id, from, s.changes.filter((o) => madeFrom(o) === from).indexOf(c)]);
+};
+const typed = (p: Pick_) => p.note !== undefined && p.note !== p.from;
+const pickOf = (picks: Record<string, Pick_>, s: PlanScope, c: PlanChange): Pick_ | undefined => {
+  const p = picks[keyOf(s, c)];
+  return p && p.note !== undefined && !typed(p) ? { ...p, note: c.note, from: c.note } : p;
+};
+const edited = (picks: Record<string, Pick_>, s: PlanScope) => Object.values(picks).some((p) => p.scope === s.id && typed(p));
 
 const writes = (c: PlanChange) => c.action !== 'drop' && c.action !== 'skip';
 
@@ -263,7 +274,7 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
   const problem = note === undefined || left ? '' : planEditProblem(note, c.note);
   return (
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
-      <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : lost ? `${ACTION[c.action]} · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ACTION[c.action]}</span>
+      <span class="inbox-eyebrow">{`${at} · ${ACTION[c.action]}${left ? ' · left out' : lost ? ` · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ''}`}</span>
       {lost && <p class="line crew-lost">{c.action === 'drop' ? `Stays, because the note that would replace it was ${lost}.` : lost === 'edited' ? 'Comes up again after you accept.' : 'Left out too.'}</p>}
       {c.saved.map((line, i) => (
         <SavedFact key={i} label="Saved:" line={bare(line)} />
@@ -274,6 +285,7 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       {writes(c) && note !== undefined && !left && (
         <div class="inbox-why">
           <b>{label} </b>
+          {problem && <span class="inbox-error">{problem}</span>}
           <textarea
             ref={box}
             class="inbox-input crew-edit"
@@ -283,12 +295,12 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
             onKeyDown={(e) => e.key === 'Enter' && !e.isComposing && e.preventDefault()}
             onInput={(e) => {
               const field = e.target as HTMLTextAreaElement;
-              // A note is one line, so a pasted break becomes a space.
-              field.value = field.value.replace(/[\r\n]+/g, ' ');
+              // A note is one line, so a pasted break becomes a space. Writing it back always would move the caret.
+              if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/[\r\n]+/g, ' ');
               set({ note: field.value });
             }}
           />
-          {problem && <span class="inbox-error">{problem}</span>}
+
         </div>
       )}
       {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
@@ -330,9 +342,9 @@ function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; u
   const rest = readCrewNotes(next.crew_notes);
   const waiting = rest.notes.length + (rest.more_waiting ?? 0);
   return (
-    <p class="line">
+    <p class="line crew-waiting">
       {waiting === 0 ? "The tidy isn't finished." : undone ? '' : `${plural(waiting, 'note is', 'notes are')} still waiting.`}{' '}
-      <a href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting === 1 ? 'Open it' : 'Open them'}</a>
+      <a class="btn link" href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting === 1 ? 'Open it' : 'Open them'}</a>
     </p>
   );
 }
@@ -356,7 +368,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const grown = stale.some((was) => item.notes.some((n) => !was.had.has(n.id) && scopes.some((s) => s.id === was.id && scopeKey(s) === scopeKey(n))));
   const now = revisions(scopes);
   const current = sent.about === undefined || sent.about === now;
-  const said = stale.length > 0 ? staleLine(grown) : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
+  const said = stale.length > 0 ? staleLine(grown, stale.some((was) => scopes.some((s) => s.id === was.id && s.state === 'working'))) : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
   const error = current ? (sent.error ?? '') : '';
   const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
   const news = useNews(entry.key, scopes);
@@ -373,7 +385,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const at = refused && accepted.find((s) => s.id === refused.scope)?.changes.findIndex((c) => c.id === refused.change);
   const refusedLine = refused?.reason && at !== undefined && at >= 0 ? `${scopeName(accepted.find((s) => s.id === refused.scope)!)}, change ${at + 1}: ${refused.reason}` : '';
   const placed = (key: string) => scopes.some((s) => s.changes.some((c) => keyOf(s, c) === key && writes(c)));
-  const adrift = Object.entries(picks).filter(([key, p]) => p.note !== undefined && !placed(key));
+  const adrift = Object.entries(picks).filter(([key, p]) => typed(p) && !placed(key));
   const waiting = [
     held.length > 0 && `Accept waits for your edit in ${held.map(scopeName).join(', ')}.`,
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
@@ -387,8 +399,8 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     setPicks((was) => {
       const at = keyOf(s, c);
       // A new choice clears the ones a later plan of the scope dropped, but never typed text.
-      const kept = Object.fromEntries(Object.entries(was).filter(([key, p]) => key !== at && (p.scope !== s.id || p.note !== undefined || s.changes.some((o) => keyOf(s, o) === key))));
-      return next.leaveOut || next.note !== undefined ? { ...kept, [at]: { scope: s.id, name: scopeName(s), ...next } } : kept;
+      const kept = Object.fromEntries(Object.entries(was).filter(([key, p]) => key !== at && (p.scope !== s.id || typed(p) || s.changes.some((o) => keyOf(s, o) === key))));
+      return next.leaveOut || next.note !== undefined ? { ...kept, [at]: { scope: s.id, name: scopeName(s), ...next, from: next.note === undefined ? undefined : (pickOf(was, s, c)?.from ?? c.note) } } : kept;
     });
   };
   const toggle = (id: string) =>
@@ -416,7 +428,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     if (r.ok) {
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
-      const applied = counts.proposed ? [counts.proposed, counts.saved && `saved notes: ${counts.saved}`].filter(Boolean).join('; ') : counts.savedAlone;
+      const applied = [counts.proposed, counts.savedAlone].filter(Boolean).join('; ');
       const proposed = accepted.some((s) => s.changes.some((c) => c.proposals.length > 0));
       return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}` });
     }
@@ -511,7 +523,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
           {!!item.more_waiting && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
           {adrift.map(([key, p]) => (
             <div key={key} class="inbox-why">
-              <b>{`${p.name}: the notes under your edit changed. Your text:`} </b>
+              <b>{`The notes under your edit in ${p.name} changed. Your text:`} </b>
               <textarea class="inbox-input" aria-label="Your edit" readOnly rows={3} value={p.note} />
             </div>
           ))}
@@ -519,7 +531,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);
-            const gone = s.state !== 'working' && Object.entries(picks).some(([key, p]) => p.scope === s.id && p.leaveOut && p.note === undefined && !s.changes.some((c) => keyOf(s, c) === key));
+            const gone = s.state !== 'working' && Object.entries(picks).some(([key, p]) => p.scope === s.id && p.leaveOut && !typed(p) && !s.changes.some((c) => keyOf(s, c) === key));
             const dropped = gone && <p class="line">These notes changed, so your choices on them were dropped.</p>;
             const lost = lostOf(picks, s);
             return (

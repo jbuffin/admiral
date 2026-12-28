@@ -5,8 +5,14 @@ export function useAutoGrow(target: { current: HTMLTextAreaElement | null }, tex
   useLayoutEffect(() => {
     const el = target.current;
     if (!el) return;
-    el.style.height = 'auto';
-    // The border is outside scrollHeight, and the box is border-box.
-    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    const fit = () => {
+      el.style.height = 'auto';
+      // The border is outside scrollHeight, and the box is border-box.
+      el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+    };
+    fit();
+    // Turning the device changes the width, and so the height the text needs.
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
   }, [text]);
 }

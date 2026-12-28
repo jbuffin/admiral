@@ -270,14 +270,14 @@ test('a choice the server refuses is shown at its change, with nothing lost', as
 const box = (group: HTMLElement) => within(group).getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
 
 test.each([
-  ['é'.repeat(251), 'This note is too long: 502 bytes, and the limit is 500.'],
+  ['é'.repeat(251), 'This note is too long (502 bytes; the limit is 500).'],
   ['   ', 'Write the note, or leave it out.'],
   ['a\tb', 'This note has characters that can’t be saved, such as tabs or zero-width spaces.'],
 ])('an edit that would be refused says why at its field and by Accept, which is not sent (%#)', (text, why) => {
   show(twoScopes());
   const region = open('ada');
   edit(nth(region, 2), text);
-  says(nth(region, 2), new RegExp(why.replace('.', '\\.')));
+  says(nth(region, 2), new RegExp(why.replace(/[().]/g, '\\$&')));
   expect(screen.getByText(`ada · Fleet, change 2: ${why}`)).toBeTruthy();
   expect(accept().disabled).toBe(true);
   fireEvent.input(box(nth(region, 2)), { target: { value: 'é'.repeat(250) } });
@@ -331,7 +331,7 @@ test('a stale accept says new notes arrived when the scope has a proposal the pl
   const page = show(twoScopes());
   replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The saved notes changed. The proposal is being updated.');
+  await screen.findByText('The notes changed. The proposal is being updated.');
   const next = twoScopes();
   next.notes.push(note('n4', 'bosun'));
   next.scopes[1] = { ...next.scopes[1], state: 'working' };
@@ -356,7 +356,7 @@ test('a stale accept says the proposal is being updated and keeps what was typed
   edit(nth(open('ada'), 2), 'my own words');
   replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The saved notes changed. The proposal is being updated.');
+  await screen.findByText('The notes changed. The proposal is being updated.');
   expect(screen.getAllByRole('status').filter((s) => /being updated/.test(s.textContent ?? ''))).toHaveLength(1);
 
   const next = twoScopes();
@@ -770,9 +770,37 @@ test('an edit whose notes changed stays on the page to be copied, through later 
   edit(nth(ada, 1), 'my own words');
   page.push(replanned([change('c5', 'add', { proposals: ['n1', 'n2'] })]));
   expect(kept()).toBe('my own words');
-  says(document.body, /notes under your edit changed/i);
+  says(document.body, /notes under your edit in ada · Fleet changed/i);
   press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out');
   expect(kept()).toBe('my own words');
+});
+
+test('an edit box opened and not typed in follows the new plan and is not sent as an edit', async () => {
+  const page = show(twoScopes());
+  edit(nth(open('ada'), 1), add('c1', 'n1').note);
+  page.push(replanned([reworded('c1b', 'n1'), reworded('c2b', 'n2')]));
+  expect(field(1).value).toBe('reworded c1b');
+  expect(screen.queryByRole('textbox', { name: 'Your edit' })).toBeNull();
+  fireEvent.click(accept());
+  await waitFor(() => expect(sent('accept')).toHaveLength(1));
+  expect(sent('accept')[0].changes).toEqual({});
+});
+
+test('two changes made from the same lines keep their own choices', async () => {
+  const twice = (id: string) => change(id, 'drop', { saved: ['- 2026-12-01 (s): same line'] });
+  show({ notes: [], scopes: [scope('ada', 3, 1, [twice('d1'), twice('d1-2')], { tidy: true })] });
+  press(nth(open('ada'), 1), 'Leave out');
+  expect(within(screen.getByRole('region', { name: 'ada · Fleet' })).getAllByRole('button', { name: 'Put back' })).toHaveLength(1);
+  fireEvent.click(accept());
+  await waitFor(() => expect(sent('accept')).toHaveLength(1));
+  expect(sent('accept')[0].changes).toEqual({ d1: { leave_out: true } });
+});
+
+test('an accept of both kinds of change says so with one colon', async () => {
+  show({ notes: [note('n1')], scopes: [scope('ada', 3, 3, [add('c1', 'n1'), change('d1', 'drop', { saved: ['- 2026-12-01 (s): old'] })])] });
+  replies[route('accept')] = () => json({ answered: id });
+  fireEvent.click(accept());
+  await screen.findByText('Applied: 1 new; 1 saved note removed.');
 });
 
 test('an edit is kept on the page when the new plan fails or its scope leaves the item', () => {
