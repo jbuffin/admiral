@@ -119,7 +119,18 @@ On a Homebrew install the update sheet has an **Update** button. It runs `brew u
 
 ## Gatekeeper
 
-The binary is ad-hoc signed, not notarized. Homebrew and the install script leave no quarantine attribute, so Gatekeeper doesn't stop it. A tarball downloaded in a browser needs `xattr -d com.apple.quarantine bin/admiral` first.
+The released Mac binary is signed with a Developer ID and notarized by Apple. To check the one you run:
+
+```sh
+codesign --verify --strict --check-notarization -R="notarized" -vvvv "$(command -v admiral)"
+```
+
+A bare program can't carry its notarization ticket, so Gatekeeper looks it up online: after a browser download, the Mac has to be online the first time you run it.
+
+Versions up to 2.16.0 were ad hoc signed, and a tarball of one downloaded in a browser needs `xattr -d com.apple.quarantine admiral` first. When you move from one of them to a signed release:
+
+- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. Later updates should keep them, because the signature's identity now stays the same.
+- The background item may show the developer's name.
 
 ## Switch from the script to Homebrew
 

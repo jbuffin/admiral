@@ -165,6 +165,8 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 	r.tmux(t, "new-window", "-d", "-t", target, "-n", "mate", "sleep 600")
 	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-crew-name", "mate")
 	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-role", "reviewer")
+	// A boat with no activity reads as not started once NoHookWait passes, which a slow machine can reach.
+	r.tmux(t, "set-option", "-p", "-t", target+"mate", sessionhost.ActivityOption, time.Now().UTC().Format(time.RFC3339))
 	r.tmux(t, "set-option", "-t", target, "@admiral-title", "Read the logs")
 	r.turnEnds(t, sh.Session)
 	pass()
@@ -181,6 +183,33 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 		t.Errorf("record status %q reason %q title %q, want needs_you, stop, Read the logs", rec.Status, rec.Reason, rec.Title)
 	}
 	if want := []moor.Boat{{Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
+		t.Errorf("record crew boats = %v, want %v", rec.CrewBoats, want)
+	}
+}
+
+func TestALaunchRecordListsABoatOnceUnderItsNewestRole(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	pass, _ := r.running(t)
+	sh := r.mustLaunch(t, nil)
+	target := "=" + sh.Session + ":"
+	for _, b := range []moor.Boat{{Name: "gull", Role: "scribe"}, {Name: "mate", Role: "reviewer"}} {
+		r.tmux(t, "new-window", "-d", "-t", target, "-n", b.Name, "sleep 600")
+		r.tmux(t, "set-option", "-w", "-t", target+b.Name, "@admiral-role", b.Role)
+		r.tmux(t, "set-option", "-w", "-t", target+b.Name, "@admiral-crew-name", b.Name)
+	}
+	pass()
+	rec, _ := r.launchRecord(t, sh.Name)
+	if want := []moor.Boat{{Name: "gull", Role: "scribe"}, {Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
+		t.Fatalf("record crew boats = %v, want %v", rec.CrewBoats, want)
+	}
+
+	r.tmux(t, "set-option", "-w", "-t", target+"gull", "@admiral-role", "tester")
+	r.tmux(t, "kill-window", "-t", target+"mate")
+	pass()
+
+	rec, _ = r.launchRecord(t, sh.Name)
+	if want := []moor.Boat{{Name: "gull", Role: "tester"}, {Name: "mate", Role: "reviewer"}}; !reflect.DeepEqual(rec.CrewBoats, want) {
 		t.Errorf("record crew boats = %v, want %v", rec.CrewBoats, want)
 	}
 }

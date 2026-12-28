@@ -70,6 +70,25 @@ func TestATmuxThatNeverAnswersFailsNamingTheCommand(t *testing.T) {
 		"a setup terminal": {"respawn-pane", func(t *testing.T, srv Server, dir string) func() error {
 			return func() error { return srv.StartDetached("setup", 80, 24, nil, []string{"true"}) }
 		}},
+		"a ship whose pane is never read": {"display-message", func(t *testing.T, srv Server, dir string) func() error {
+			return func() error {
+				_, err := serverOps{srv: srv}.StartSession(context.Background(), shipSpec(dir))
+				return err
+			}
+		}},
+		"a crew boat whose pane is never read": {"display-message", func(t *testing.T, srv Server, dir string) func() error {
+			if err := srv.withBound(nil).StartSession(shipSpec(dir)); err != nil {
+				t.Fatal(err)
+			}
+			return func() error {
+				_, err := serverOps{srv: srv}.StartPane(context.Background(), "ship", PaneSpec{Name: "boat", Harness: "codex", Dir: dir,
+					Env: map[string]string{"PATH": os.Getenv("PATH")}, Command: []string{"true"}})
+				return err
+			}
+		}},
+		"a setup terminal whose pane is never read": {"display-message", func(t *testing.T, srv Server, dir string) func() error {
+			return func() error { return srv.StartDetached("setup", 80, 24, nil, []string{"true"}) }
+		}},
 		"a session list": {"list-sessions", func(t *testing.T, srv Server, dir string) func() error {
 			if err := srv.withBound(nil).StartSession(shipSpec(dir)); err != nil {
 				t.Fatal(err)
@@ -89,6 +108,14 @@ func TestATmuxThatNeverAnswersFailsNamingTheCommand(t *testing.T) {
 				t.Fatal(err)
 			}
 			start := c.call(t, srv, dir)
+			windows := func() string {
+				out, err := NewServer(tmux, sock).run(call{args: []string{"list-windows", "-a", "-F", "#{session_name}:#{window_name}"}})
+				if err != nil {
+					t.Fatalf("list-windows: %v: %s", err, out)
+				}
+				return out
+			}
+			before := windows()
 			fake.HangCommand(sock, c.command)
 
 			done := make(chan error, 1)
@@ -101,6 +128,9 @@ func TestATmuxThatNeverAnswersFailsNamingTheCommand(t *testing.T) {
 			}
 			err := <-done
 
+			if got := windows(); got != before {
+				t.Errorf("windows after the failure = %q, want %q: nothing of the launch left", got, before)
+			}
 			if !errors.Is(err, ErrNoAnswer) {
 				t.Errorf("the call's error = %v, want ErrNoAnswer", err)
 			}

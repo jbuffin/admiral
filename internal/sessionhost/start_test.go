@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -159,6 +160,9 @@ exec ` + tmux + ` "$@"
 	if got, err := s.run(call{args: []string{"show-options", "-pqv", "-t", "=ship:", "remain-on-exit"}}); err != nil || strings.TrimSpace(got) != "" {
 		t.Errorf("remain-on-exit on a ship that is not anchored = %q, %v, want it unset again", got, err)
 	}
+	if got, err := s.run(call{args: []string{"display-message", "-p", "-t", "=ship:", "#{history_size}"}}); err != nil || strings.TrimSpace(got) != "0" {
+		t.Errorf("history of a ship just launched = %q lines, %v, want none of its first program's", got, err)
+	}
 }
 
 // failedCreate launches "ship" beside a session "other", through a tmux that makes the session and fails the call as
@@ -231,6 +235,29 @@ exec ` + tmux + ` "$@"
 	}
 }
 
+// A chained command that fails after new-session made the terminal must not leave it for the next setup to attach to.
+func TestAFailedDetachedCreateEndsItsSession(t *testing.T) {
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" new-session "*) id=$(` + tmux + ` "$@") || exit
+echo "no such pane: =setup:" >&2; echo "$id"; exit 1;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	other := NewServer(needTmux(t), sock)
+	if _, err := other.run(call{args: []string{"new-session", "-d", "-s", "other", "--", "/bin/cat"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartDetached(SetupName, 80, 24, nil, []string{"/bin/cat"}); err == nil {
+		t.Fatal("StartDetached succeeded, want the create's failure")
+	}
+	if rows, _ := s.SessionRows(); len(rows) != 1 || rows[0][0] != "other" {
+		t.Errorf("sessions = %v, want only the other one", rows)
+	}
+}
+
 func TestAFailedCreateLeavesTheSessionThatHoldsTheName(t *testing.T) {
 	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
@@ -267,9 +294,13 @@ exec ` + tmux + ` "$@"
 	if err == nil {
 		t.Fatal("StartSession succeeded, want the batch's failure")
 	}
-	for _, want := range []string{"tmux could not start the ship:", "no such session: =ship:", "sessions: ship", "pane_dead=0"} {
+	for _, want := range []string{"tmux could not start the ship:", "no such session: =ship:", "sessions: ship"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+	// The first program may have been ended by now, and tmux may or may not have noticed.
+	if !regexp.MustCompile(`pane_dead=[01] pane_dead_status=`).MatchString(err.Error()) {
+		t.Errorf("error %q does not say what tmux saw of the pane", err)
 	}
 }
