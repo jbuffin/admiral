@@ -33,8 +33,13 @@ func (e *crewStaleError) Error() string {
 	return "the notes changed since this plan was made, so it is being made again; nothing was changed"
 }
 
-// A test stops here, between the check of the notes files and their swap.
-var beforeCrewSwap = func(itemID string) {}
+// A test stops the process at these points: before the swap of the notes files, after it, and once an accept
+// has answered the item.
+var (
+	beforeCrewSwap  = func(itemID string) {}
+	afterCrewSwap   = func(itemID string) {}
+	afterCrewAnswer = func(itemID string) {}
+)
 
 func crewAnswerFile(id string, answers map[string]crewNoteAnswer) any {
 	return struct {
@@ -101,6 +106,7 @@ func (s *Service) acceptPlans(id string, req AcceptRequest) (string, error) {
 		}
 		return "", errors.Join(stale, forget(), s.replanStale(it, o, stale.Scopes))
 	}
+	afterCrewSwap(id)
 	if err := s.answerChange(c); err != nil {
 		// The record stays when the files can't be put back, for the next settle to answer the item.
 		if back := crewapi.SwapNotes(s.Home, c.Fleet, c.swaps(true)); back != nil {
@@ -108,6 +114,7 @@ func (s *Service) acceptPlans(id string, req AcceptRequest) (string, error) {
 		}
 		return "", errors.Join(err, forget())
 	}
+	afterCrewAnswer(id)
 	// The item is answered and the notes are written: what fails from here is finished by the next settle.
 	if _, err := s.finishAccept(c); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: crew notes item %s: accepted, not finished: %v\n", id, err)
@@ -431,6 +438,7 @@ func (s *Service) undoPlans(id string) error {
 		}
 		return errors.Join(&crewRefusedError{Msg: strings.Join(names, " and ") + " changed since they were accepted; nothing was undone"}, writeChange(s.Home, c))
 	}
+	afterCrewSwap(id)
 	if s.Outcomes != nil {
 		for _, r := range c.records("undo") {
 			s.Outcomes.Enqueue(r, nil)
