@@ -96,6 +96,8 @@ var itemRoutes = []stationRoute{
 	{method: http.MethodPost, name: "crew-notes", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "crew-notes/{note}/dismiss", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "crew-notes/retry", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "crew-notes/accept", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	{method: http.MethodPost, name: "crew-notes/undo", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "consolidation", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "crew-member", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "mission", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
