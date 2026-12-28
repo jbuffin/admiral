@@ -19,33 +19,35 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
   const [state, setState] = useState<{ fleet: string; change?: Change; error?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const ref = fleetRef(fleet);
+  const url = crewApi(fleet, '', '/notes/change');
+  const { station } = fleet;
 
   usePollUntil(
     async (isLive) => {
-      const r = await call<{ change?: Change | null }>('GET', crewApi(fleet, '', '/notes/change'), undefined, undefined, relayBudget(fleet));
+      const r = await call<{ change?: Change | null }>('GET', url, undefined, undefined, relayBudget({ station }));
       // A station too old to have the read just shows nothing.
       if (isLive() && r.ok) setState({ fleet: ref, change: r.data?.change ?? undefined });
       return true;
     },
-    [ref],
+    [url, station, ref],
     { everyMs: 1000 },
   );
 
-  const change = state?.fleet === ref ? state.change : undefined;
-  if (!change) return null;
+  const latest = state?.fleet === ref ? state.change : undefined;
+  if (!latest) return null;
 
   const undo = async () => {
     setBusy(true);
-    const r = await call('POST', itemApi({ station: fleet.station, session: '_admiral' }, change.id, '/crew-notes/undo'), {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    const r = await call('POST', itemApi({ station, session: '_admiral' }, latest.id, '/crew-notes/undo'), {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     setBusy(false);
-    if (!r.ok) return setState({ fleet: ref, change, error: r.error });
+    if (!r.ok) return setState({ fleet: ref, change: latest, error: r.error });
     setState(null);
     await onUndone();
   };
 
   return (
     <div class="crew-changed">
-      <span class="line">{`Crew notes changed ${when(change.at)}: ${change.changes} ${change.changes === 1 ? 'change' : 'changes'}`}</span>
+      <span class="line">{`Crew notes changed ${when(latest.at)}: ${latest.changes} ${latest.changes === 1 ? 'change' : 'changes'}`}</span>
       <Button label="Undo" busy={busy} onClick={() => void undo()} />
       {state?.error ? (
         <p class="alert" role="alert">
