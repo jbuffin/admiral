@@ -1,8 +1,9 @@
 import { LostNotes, LostShipButtons, lostGoneTitle } from './lostActions';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
 import { cardFor } from './answerCard';
 import { DraftingEndedBody } from './PeekDraftingEnded';
+import { useFocusWhenLost } from './hooks/focus';
 import { InboxTitle } from './InboxTitle';
 import { Composer, useComposer } from './Composer';
 import { ConversationView } from './ConversationView';
@@ -189,9 +190,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
   // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
   const heading = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    if (crewPlan.done && document.activeElement === document.body) heading.current?.focus();
-  }, [crewPlan.done]);
+  useFocusWhenLost(crewPlan.done, heading);
   // A refusal that names a note or a saved change shows beside it.
   const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (

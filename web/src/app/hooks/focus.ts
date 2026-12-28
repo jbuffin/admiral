@@ -31,6 +31,15 @@ export function useFocusOnClose(open: boolean, target: FocusTarget): void {
   }, [open]);
 }
 
+/** Focuses the target when `after` changes to something truthy and the control that had the focus is gone. */
+export function useFocusWhenLost(after: unknown, target: FocusTarget): void {
+  const latest = useRef(target);
+  latest.current = target;
+  useLayoutEffect(() => {
+    if (after && document.activeElement === document.body) resolve(latest.current)?.focus();
+  }, [after]);
+}
+
 // A box that stops being usable or goes away without a blur still tells its owner it lost focus.
 export function useReleaseFocusWhen(unusable: boolean, onFocusChange: ((focused: boolean) => void) | undefined): void {
   const latest = useRef(onFocusChange);

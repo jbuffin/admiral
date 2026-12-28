@@ -1,4 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
+import { useExpire } from './hooks/expire';
+import { useFocusOnOpen } from './hooks/focus';
 import type { Entry } from './inbox';
 import { type CrewNote, noteFact, type PlanChange, type PlanScope, readCrewNotes, scopeKey } from './crewItems';
 import { Button } from './Button';
@@ -244,11 +246,9 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
   const same = c.action === 'add' && proposals.length === 1 && proposals[0].note === c.note;
   const label = c.action === 'add' ? 'Note:' : 'Becomes:';
   const box = useRef<HTMLInputElement>(null);
-  const editing = useRef(false);
-  useLayoutEffect(() => {
-    if (editing.current) box.current?.focus();
-    editing.current = false;
-  }, [note]);
+  // Set by a tap on Edit, so an edit that was already open when the row mounted doesn't take the focus.
+  const [editing, setEditing] = useState(false);
+  useFocusOnOpen(editing && note !== undefined, box, { layout: true });
   return (
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
       <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : lost ? `${ACTION[c.action]} · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ACTION[c.action]}</span>
@@ -272,7 +272,7 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       {c.action !== 'skip' && !lost && (
         <div class="inbox-send-row">
           <Button local label={left ? 'Put back' : 'Leave out'} disabled={off} onClick={() => set({ leaveOut: !left, note })} />
-          {writes(c) && !left && <Button local label={note === undefined ? 'Edit' : 'Undo edit'} disabled={off} onClick={() => { editing.current = note === undefined; set({ note: note === undefined ? c.note : undefined }); }} />}
+          {writes(c) && !left && <Button local label={note === undefined ? 'Edit' : 'Undo edit'} disabled={off} onClick={() => { setEditing(note === undefined); set({ note: note === undefined ? c.note : undefined }); }} />}
         </div>
       )}
     </div>
@@ -283,19 +283,17 @@ const brief = ({ proposed, saved }: { proposed: string; saved: string }) => [pro
 
 /** What to announce: the scopes whose plan has just become ready, and those whose check has just failed. */
 function useNews(key: string, scopes: PlanScope[]) {
-  const [news, setNews] = useState('');
-  const seen = useRef<{ key: string; now: Map<string, string> } | null>(null);
+  const seen = useRef<{ key: string; now: string; states: Map<string, string>; news: string } | null>(null);
   const now = revisions(scopes);
-  useLayoutEffect(() => {
-    const was = seen.current?.key === key ? seen.current.now : undefined;
-    seen.current = { key, now: new Map(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state])) };
-    if (!was) return setNews('');
-    const turned = (state: PlanScope['state']) => scopes.filter((s) => s.state === state && was.get(s.id) !== (ready(s) ? s.plan : s.state)).map(scopeName).join(', ');
+  if (seen.current?.key !== key || seen.current.now !== now) {
+    const was = seen.current?.key === key ? seen.current.states : undefined;
+    const turned = (state: PlanScope['state']) => (was ? scopes.filter((s) => s.state === state && was.get(s.id) !== (ready(s) ? s.plan : s.state)).map(scopeName).join(', ') : '');
     const done = turned('ready');
     const failed = turned('failed');
-    setNews([done && `The plan for ${done} is ready.`, failed && `The check didn't run for ${failed}.`].filter(Boolean).join(' '));
-  }, [key, now]);
-  return news;
+    const news = [done && `The plan for ${done} is ready.`, failed && `The check didn't run for ${failed}.`].filter(Boolean).join(' ');
+    seen.current = { key, now, states: new Map(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state])), news };
+  }
+  return seen.current.news;
 }
 
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
@@ -315,9 +313,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const news = useNews(entry.key, scopes);
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
-  useLayoutEffect(() => {
-    if (!current) setSent((was) => ({ ...was, about: '' }));
-  }, [current]);
+  useExpire(!current && sent.about !== '', () => setSent((was) => ({ ...was, about: '' })));
   const waiting = [
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,

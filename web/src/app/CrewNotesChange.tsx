@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS } from './api';
 import { Button } from './Button';
 import { crewApi } from './crew';
 import { fleetRef, type FleetAddress } from './fleetAddress';
+import { useFocusWhenLost } from './hooks/focus';
 import { usePollUntil } from './hooks/poll';
 import { itemApi } from './shipAddress';
 import { when } from './when';
@@ -23,10 +24,9 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
   const [attempt, setAttempt] = useState(0);
   const undone = useRef<HTMLSpanElement>(null);
   // The Undo button goes away with the change, so the focus moves to what replaces it.
-  useEffect(() => {
-    if (state?.undone && document.activeElement === document.body) undone.current?.focus();
-  }, [state]);
-  const ref = fleetRef(fleet);
+  useFocusWhenLost(!!state?.undone, undone);
+  // A Retry is a new ask, so what the last one said goes.
+  const ref = `${fleetRef(fleet)}#${attempt}`;
   const url = crewApi(fleet, '', '/notes/change');
   const { station } = fleet;
 
@@ -37,7 +37,7 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
       if (isLive() && (r.ok || r.status !== 404)) setState(r.ok ? { fleet: ref, change: r.data?.change ?? undefined } : { fleet: ref, unread: true });
       return true;
     },
-    [url, station, ref, attempt],
+    [url, station, ref],
     { everyMs: 1000 },
   );
 
