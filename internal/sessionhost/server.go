@@ -238,7 +238,10 @@ func (s Server) newSession(name string, create []string, explain func(pane strin
 		if out, _ := s.run(call{args: []string{"display-message", "-p", "-t", own, nameless}}); strings.TrimSpace(out) == "1" {
 			log.Printf("admiral: tmux made the session %s without its name, making it again: %s", name, err)
 			// In one call: a server left with no session exits, and a create sent after the kill can meet it on its way out.
-			created, err = s.runSpawn(call{args: append(append(endNameless(own), ";"), create...)})
+			first := own
+			created, err = s.runSpawn(call{args: append(append(endNameless(first), ";"), create...)})
+			// Again on its own: a check that ran out of time in that call skipped the kill.
+			_, _ = s.run(call{args: endNameless(first)})
 			own = paneIDLine.FindString(created)
 		}
 	}
