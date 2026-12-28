@@ -79,16 +79,16 @@ Keep the `@critical` set to the flows Admiral cannot ship broken: they are what 
 
 #### The macOS checks
 
-A push starts every check except `macos-test` and `macos-e2e`. Those two start when a label is added to the pull request, and they must pass on its head commit before it merges. Whoever finishes the PR starts them: a ship does it before it reports done, since Admiral doesn't wake a ship for them and its prompts name only `gh pr checks --watch`.
+A push starts every check except `macos-test` and `macos-e2e`. Those two start when any label is added to the pull request, whatever its name (`types: [labeled]` in `.github/workflows/macos.yml`), and they must pass on its head commit before it merges. Whoever finishes the PR starts them: a ship does it before it reports done, since Admiral doesn't wake a ship for them and its prompts name only `gh pr checks --watch`.
 
-Start them once the work is finished and reviewed, every other check is green on the head commit and the PR has no merge conflict:
+Start them once the work is finished and reviewed, every other check is green on the head commit and the PR has no merge conflict. Use a label the repository already has (`gh label list`) that fits the PR, such as `bug`, `enhancement` or `documentation`; no label is reserved for this, and `gh` fails on one that doesn't exist:
 
 ```sh
-gh pr edit <number> --remove-label run-macos
-gh pr edit <number> --add-label run-macos
+gh pr edit <number> --remove-label <label>
+gh pr edit <number> --add-label <label>
 ```
 
-Run both, in that order, as two commands: adding a label the PR already has starts nothing, and one `gh pr edit` with both flags sends the two changes at once.
+Run both, in that order, as two commands with the same label: adding a label the PR already has starts nothing, and one `gh pr edit` with both flags sends the two changes at once.
 
 Then wait until `macos-test` and `macos-e2e` both show on the head commit and pass, and apply the ready rule above. `gh pr checks --watch` alone isn't enough, because it doesn't list a check that never started. Until the two run, GitHub holds the PR as `BLOCKED` though every listed check is green (Admiral shows it held), so on a `BLOCKED` PR look for them on the head commit first.
 

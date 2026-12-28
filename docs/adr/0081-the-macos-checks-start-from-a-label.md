@@ -1,6 +1,6 @@
 # 81. The macOS checks start from a label
 
-Status: accepted
+Status: accepted, amended 2026-12-28 (no label is named `run-macos`; any existing label starts the checks)
 
 ## Context
 
@@ -15,7 +15,7 @@ The ruleset on `main` already requires both checks from GitHub Actions, with no 
 
 ## Decision
 
-**A pull request runs `macos.yml` only when a label is added to it.** Its trigger is `pull_request` with `types: [labeled]`. The label is `run-macos`, but any label starts both jobs, and neither job has a job-level `if:`: a run too many is safe, a skipped job would count as passed. Pushes to `main`, `workflow_dispatch` and the release's `workflow_call` are unchanged.
+**A pull request runs `macos.yml` only when a label is added to it.** Its trigger is `pull_request` with `types: [labeled]`. The label is `run-macos` (*amended 2026-12-28: that label does not exist; use any existing one*), but any label starts both jobs, and neither job has a job-level `if:`: a run too many is safe, a skipped job would count as passed. Pushes to `main`, `workflow_dispatch` and the release's `workflow_call` are unchanged.
 
 Whoever finishes a pull request adds the label, removing it first; "The merge gate" in [`AGENTS.md`](../../AGENTS.md#the-merge-gate) has the steps. The ruleset needs no change.
 
@@ -38,3 +38,5 @@ Since a push no longer starts a macOS run, `scripts/cancel-superseded-runs.sh` t
 - A push, an update from `main` or a rebased stack leaves a head with no macOS checks, and a pass older than seven days no longer counts: the run is started again.
 - Every layer of a GitHub stack has the requirements of the bottom PR's base, so each needs its own run. A chain of pull requests without a GitHub stack requires the checks only of the one that targets `main`.
 - For pull requests already open when this lands: a head whose macOS checks passed keeps them for the seven days; one into `main` needs the label after its next push; one whose base and own branch both lack the new `macos.yml` still runs macOS on every push and ignores the label until either has the change.
+
+Amended 2026-12-28: the repository has no `run-macos` label, so `gh pr edit --add-label run-macos` fails with `'run-macos' not found`. The engineer chose to correct the instructions rather than create it. `macos.yml` never reads the label's name, so whoever finishes a pull request adds any label the repository already has that fits it, such as `bug`, `enhancement` or `documentation`, removing it first if the pull request has it. The trigger is unchanged.
