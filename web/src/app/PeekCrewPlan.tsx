@@ -249,7 +249,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const stale = sent.stale?.some((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan)));
   const said = stale ? STALE : sent.done && !done ? '' : (sent.said ?? '');
   const waiting = [
-    working.length > 0 && `${working.length} more ${working.length === 1 ? 'is' : 'are'} being worked out.`,
+    working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
   ]
     .filter(Boolean)

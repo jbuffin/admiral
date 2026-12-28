@@ -150,7 +150,7 @@ test('with a scope still being worked out, only the ready ones are accepted and 
 test('with nothing ready the button is disabled and the reason is beside it', () => {
   show({ notes: [note('n1')], scopes: [scope('ada', 20, 20, [], { state: 'working', plan: undefined, basis: undefined })] });
   expect(accept().disabled).toBe(true);
-  expect(screen.getByText(/1 more (is|are) being worked out/i)).toBeTruthy();
+  expect(screen.getByText(/^1 is being worked out\./)).toBeTruthy();
 });
 
 test('a failed check says why and that the notes are safe, and Retry asks for it again', async () => {
