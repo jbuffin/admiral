@@ -246,9 +246,49 @@ test('a choice the server refuses is shown at its change, with nothing lost', as
   replies[route('accept')] = () => json({ error: 'change c2: the note is one line of visible text, at most 300 bytes', change: 'c2', reason: 'the note is one line of visible text, at most 300 bytes' }, 400);
   fireEvent.click(accept());
   await waitFor(() => says(nth(region, 2), /one line of visible text/));
+  says(accept().parentElement!.parentElement!, /ada · Fleet, change 2: the note is one line of visible text/);
   expect(nth(region, 1).textContent).not.toMatch(/one line of visible text/);
   expect(within(nth(region, 2)).getByRole<HTMLInputElement>('textbox', { name: 'Note' }).value).toBe('my own words');
   expect(accept().disabled).toBe(false);
+});
+
+const box = (group: HTMLElement) => within(group).getByRole<HTMLTextAreaElement>('textbox', { name: 'Note' });
+
+test.each([
+  ['é'.repeat(251), 'This note is too long: 502 bytes, and the limit is 500.'],
+  ['   ', 'Write the note, or leave it out.'],
+  ['a\tb', 'This note has characters that can’t be saved, such as tabs or zero-width spaces.'],
+])('an edit that would be refused says why at its field and by Accept, which is not sent (%#)', (text, why) => {
+  show(twoScopes());
+  const region = open('ada');
+  edit(nth(region, 2), text);
+  says(nth(region, 2), new RegExp(why.replace('.', '\\.')));
+  expect(screen.getByText(`ada · Fleet, change 2: ${why}`)).toBeTruthy();
+  expect(accept().disabled).toBe(true);
+  fireEvent.input(box(nth(region, 2)), { target: { value: 'é'.repeat(250) } });
+  expect(screen.queryByText(new RegExp(why.slice(0, 12)))).toBeNull();
+  expect(accept().disabled).toBe(false);
+});
+
+test('a proposed note longer than an edit may be is not flagged until it is changed', () => {
+  const long = 'x'.repeat(600);
+  show({ notes: [note('n1')], scopes: [scope('ada', 2, 3, [change('c1', 'add', { proposals: ['n1'], note: long })])] });
+  press(nth(open('ada'), 1), 'Edit');
+  expect(accept().disabled).toBe(false);
+});
+
+test('the field grows to the whole note and Enter or a pasted break adds no line', () => {
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(132);
+  show(twoScopes());
+  const region = open('ada');
+  press(nth(region, 1), 'Edit');
+  const field = box(nth(region, 1));
+  expect(field.style.height).toBe('132px');
+  expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+  expect(fireEvent.keyDown(field, { key: 'Enter', isComposing: true })).toBe(true);
+  fireEvent.input(field, { target: { value: 'one\r\ntwo\nthree' } });
+  expect(field.value).toBe('one two three');
+  height.mockRestore();
 });
 
 test('a new item updates the plan in place: unchanged scopes keep their choices and a changed one says they went', async () => {

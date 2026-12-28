@@ -297,6 +297,19 @@ export const NOTE_MAX = 300;
 const HIDDEN_NOTE = /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u;
 const REPO = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
 
+// The server holds an edited merge plan note to this many bytes.
+const EDIT_BYTES = 500;
+
+/** What accept would refuse in the text of an edited plan note; an unchanged one is not an edit. */
+export function planEditProblem(text: string, was: string): string {
+  const note = text.trim();
+  if (note === was) return '';
+  if (note === '') return 'Write the note, or leave it out.';
+  if (HIDDEN_NOTE.test(note)) return 'This note has characters that can\u2019t be saved, such as tabs or zero-width spaces.';
+  const bytes = new TextEncoder().encode(note).length;
+  return bytes > EDIT_BYTES ? `This note is too long: ${bytes} bytes, and the limit is ${EDIT_BYTES}.` : '';
+}
+
 /** What the server's note and repo checks would refuse, so Save is off until none is left. */
 export function noteEditProblems(e: NoteEdit): { note?: string; repo?: string } {
   const out: { note?: string; repo?: string } = {};

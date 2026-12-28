@@ -1,8 +1,9 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { useExpire } from './hooks/expire';
 import { useFocusOnOpen } from './hooks/focus';
+import { useAutoGrow } from './hooks/grow';
 import type { Entry } from './inbox';
-import { type CrewNote, noteFact, type PlanChange, type PlanScope, readCrewNotes, scopeKey } from './crewItems';
+import { type CrewNote, noteFact, type PlanChange, planEditProblem, type PlanScope, readCrewNotes, scopeKey } from './crewItems';
 import { Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { SavedFact, scopeName, shown } from './PeekCrew';
@@ -250,10 +251,12 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
   // A new note that reads as proposed is shown once.
   const same = c.action === 'add' && proposals.length === 1 && proposals[0].note === c.note;
   const label = c.action === 'add' ? 'Note:' : 'Becomes:';
-  const box = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
   // Set by a tap on Edit, so an edit that was already open when the row mounted doesn't take the focus.
   const [editing, setEditing] = useState(false);
   useFocusOnOpen(editing && note !== undefined, box, { layout: true });
+  useAutoGrow(box, left ? undefined : note);
+  const problem = note === undefined || left ? '' : planEditProblem(note, c.note);
   return (
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
       <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : lost ? `${ACTION[c.action]} · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ACTION[c.action]}</span>
@@ -267,7 +270,21 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       {writes(c) && note !== undefined && !left && (
         <div class="inbox-why">
           <b>{label} </b>
-          <input ref={box} class="inbox-input" type="text" aria-label="Note" value={note} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
+          <textarea
+            ref={box}
+            class="inbox-input crew-edit"
+            rows={1}
+            aria-label="Note"
+            value={note}
+            onKeyDown={(e) => e.key === 'Enter' && !e.isComposing && e.preventDefault()}
+            onInput={(e) => {
+              const field = e.target as HTMLTextAreaElement;
+              // A note is one line, so a pasted break becomes a space.
+              field.value = field.value.replace(/[\r\n]+/g, ' ');
+              set({ note: field.value });
+            }}
+          />
+          {problem && <span class="inbox-error">{problem}</span>}
         </div>
       )}
       {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
@@ -341,6 +358,15 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
   useExpire(!current && (sent.about !== '' || (!!sent.tidying && working.length === 0)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && working.length > 0 })));
+  const problems = accepted.flatMap((s) =>
+    s.changes.flatMap((c, i) => {
+      const p = pickOf(picks, s, c);
+      const why = !p?.leaveOut && p?.note !== undefined && writes(c) ? planEditProblem(p.note, c.note) : '';
+      return why ? [{ key: keyOf(s, c), line: `${scopeName(s)}, change ${i + 1}: ${why}` }] : [];
+    }),
+  );
+  const at = refused && accepted.find((s) => s.id === refused.scope)?.changes.findIndex((c) => c.id === refused.change);
+  const refusedLine = refused?.reason && at !== undefined && at >= 0 ? `${scopeName(accepted.find((s) => s.id === refused.scope)!)}, change ${at + 1}: ${refused.reason}` : '';
   const placed = (key: string) => scopes.some((s) => s.changes.some((c) => keyOf(s, c) === key && writes(c)));
   const adrift = Object.entries(picks).filter(([key, p]) => p.note !== undefined && !placed(key));
   const waiting = [
@@ -455,14 +481,17 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         <>
           {summary && <p class="inbox-summary-text">{summary}</p>}
           <div class="inbox-send-row">
-            <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0 || held.length > 0} onClick={() => void send('accept', accept)} />
+            <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0 || held.length > 0 || problems.length > 0} onClick={() => void send('accept', accept)} />
             {waiting && <span class="inbox-hint">{waiting}</span>}
           </div>
           {accepted.map((s) => {
             const line = overLine(s);
             return line && <p key={s.id} class="inbox-error">{line}</p>;
           })}
-          <Failure message={error} />
+          {problems.map((p) => (
+            <p key={p.key} class="inbox-error">{p.line}</p>
+          ))}
+          <Failure message={refusedLine || error} />
           {failures.map((why) => (
             <p key={why} class="line">{`${names(failed.filter((s) => s.error === why))}: The check didn't run${why && `: ${sentence(why)}`}. Your notes are safe.`}</p>
           ))}
