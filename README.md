@@ -54,7 +54,7 @@ A ship can call on crew members, each with a role such as implementer, test writ
 
 ### Drive a software factory
 
-A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never edits your issue tree, and by default it never merges: you merge, from the Inbox or on GitHub. Turn auto-merge on for an autopilot ship or a campaign and Admiral merges its pull requests once GitHub allows it and no check is failing or running.
+A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never edits an existing issue tree (creating a campaign files a new parent issue and links the issues you pick under it), and by default it never merges: you merge, from the Inbox or on GitHub. Turn auto-merge on for an autopilot ship or a campaign and Admiral merges its pull requests once GitHub allows it and no check is failing or running.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/campaign-dark.png">
@@ -123,7 +123,7 @@ bin/admiral --listen 127.0.0.1:7420
 
 For UI work, keep that server running and start Vite with `npm --prefix web run dev`.
 
-A pull request's checks build and test it on Ubuntu, macOS and Windows, including the server and browser tests, and lint it on Ubuntu, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
+A pull request's checks build and test it on Ubuntu and macOS, including the server and browser tests, lint it on Ubuntu, and build it and run its Go unit tests on Windows, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
 
 ## More
 
