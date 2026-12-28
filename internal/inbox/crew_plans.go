@@ -228,9 +228,7 @@ func (s *Service) dueAt(e queueEntry, d dueScope) time.Time {
 func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again bool) {
 	s.crewMu.Lock()
 	defer s.crewMu.Unlock()
-	if s.drainAgain.Swap(false) {
-		s.drainOverflow("", true)
-	}
+	s.retryDrains()
 	dropLeftoverEntries(s.Home)
 	now := s.now()
 	var due []dueScope
@@ -269,8 +267,12 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 			wait = d
 		}
 	}
-	if s.drainAgain.Load() {
-		sooner(planAgain)
+	if at, ok := s.nextDrain(); ok {
+		if left := at.Sub(now); left > 0 {
+			sooner(left)
+		} else {
+			again = true
+		}
 	}
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()

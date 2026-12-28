@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -309,11 +310,8 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 	if got := r.all(); len(got) != len(want) {
 		t.Fatalf("proposals = %d, want %d", len(got), len(want))
 	}
-	for id, text := range want {
-		if got := r.all()[id]; got != text {
-			t.Fatalf("%s = %q, want %q", id, got, text)
-		}
-		break
+	if got := r.all(); !maps.Equal(got, want) {
+		t.Fatalf("proposals = %v, want %v", got, want)
 	}
 	r.wantState("bosun", "", "ready")
 	waiting := r.overflowNotes()
@@ -498,6 +496,29 @@ func TestStartingOpensAnItemForNotesThatWereWaiting(t *testing.T) {
 		t.Fatalf("model call for %q", got)
 	}
 	l.waitReady(t, "bosun")
+}
+
+func TestOneFleetsFailedDrainDoesNotDrainAnother(t *testing.T) {
+	r := newPlanRig(t)
+	r.seedFleetItem(fleetNote("n1", "the deck is oak", "processing", source("a", "Saltpaw", "2026-11-10")))
+	r.writeOverflow(`{"last_id":2,"overflow":[{"id":"n2","member":"bosun","role":"implementer","scope":"fleet","note":"tar the hull","sources":[{"run":"b","ship":"Brine","run_date":"2026-11-10"}]}]}`)
+	// A directory where a fleet's file should be fails every drain of that fleet.
+	if err := os.MkdirAll(filepath.Join(r.home, "crew-overflow", "other.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.loop()
+
+	retry := <-r.clock.waits
+	for retry.d != time.Minute {
+		r.fire(retry)
+		retry = <-r.clock.waits
+	}
+	r.fire(retry)
+	<-r.clock.waits
+
+	if got := r.moreWaiting(); got != 1 {
+		t.Fatalf("more_waiting = %d, want the waiting note left out", got)
+	}
 }
 
 func TestAnUnreadableOverflowFileIsSetAsideAndRunsStillMerge(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -111,11 +112,55 @@ func (s *Service) drainOverflow(only string, pull bool) {
 		if !ok || only != "" && key != only {
 			continue
 		}
-		if _, err := mergeCrewNotes(s.Home, s.fleetInfo(key), s.now, crewMerge{pull: pull}); err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: fleet %s: crew notes still waiting for room: %v\n", key, err)
-			s.drainAgain.Store(true)
+		_, err := mergeCrewNotes(s.Home, s.fleetInfo(key), s.now, crewMerge{pull: pull})
+		s.drained(key, pull, err)
+	}
+}
+
+// drainRetry is when to try a failed drain again, and whether room had been made for it.
+type drainRetry struct {
+	at   time.Time
+	pull bool
+}
+
+func (s *Service) drained(key string, pull bool, err error) {
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
+	if err == nil {
+		delete(s.drainFailed, key)
+		return
+	}
+	fmt.Fprintf(os.Stderr, "admiral: fleet %s: crew notes still waiting for room: %v\n", key, err)
+	if s.drainFailed == nil {
+		s.drainFailed = map[string]drainRetry{}
+	}
+	s.drainFailed[key] = drainRetry{at: s.now().Add(planAgain), pull: pull || s.drainFailed[key].pull}
+}
+
+// retryDrains drains again each fleet whose failed drain is due, and no other.
+func (s *Service) retryDrains() {
+	s.drainMu.Lock()
+	due := map[string]bool{}
+	for key, r := range s.drainFailed {
+		if !r.at.After(s.now()) {
+			due[key] = r.pull
 		}
 	}
+	s.drainMu.Unlock()
+	for key, pull := range due {
+		s.drainOverflow(key, pull)
+	}
+}
+
+func (s *Service) nextDrain() (at time.Time, ok bool) {
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
+	for _, r := range s.drainFailed {
+		if !ok || r.at.Before(at) {
+			at, ok = r.at, true
+		}
+	}
+	return at, ok
 }
 
 // servedWaiting tells the page how many proposals of an open item's fleet are not on it.
