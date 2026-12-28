@@ -19,7 +19,11 @@ func (s *Service) PostAdmiralBotMessage(fleet, session, id, text, nudge string, 
 	if ship, ok := fc.listedShip(session); ok {
 		name, first = cmp.Or(ship.Name, ship.Session), ship.FirstLaunched
 	}
-	card, err := json.Marshal(map[string]string{"ship": session, "name": name, "first_launched": first})
+	fields := map[string]string{"ship": session, "name": name, "first_launched": first}
+	if nudge != "" {
+		fields["nudge"] = nudge
+	}
+	card, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

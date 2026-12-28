@@ -576,6 +576,22 @@ test.each([
   expect(document.activeElement).toBe(link);
 });
 
+test('focus stays on the ship link when the entry moves below ones already drawn', async () => {
+  ships.value = [resting()];
+  const heron = (id: string, n: number) => ({ ...ended(id, n), card: { ...ended(id, n).card, ship: 'brisk-heron' } });
+  const before = [nudge('n1', 1), ended('s1', 2), heron('h1', 3), { ...entry('need-q', 'Pick a port', { ship: 'brisk-heron' }), at: at(4) }];
+  const chat = liveChat(before);
+  render(<ChatPanel surface={surface} title phone />);
+  const main = screen.getByRole('main');
+  await waitFor(() => expect(main.textContent).toContain('nudged once'));
+  await chat.settled();
+  const link = otterLink();
+  link.focus();
+  await chat.push([...before, nudge('n2', 5)]);
+  expect(main.textContent).toContain('looked stalled');
+  expect(document.activeElement).toBe(link);
+});
+
 test.each([
   ['a thread at the bottom follows', false, 1200],
   ['a thread scrolled up stays put', true, 100],

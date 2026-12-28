@@ -185,7 +185,7 @@ func (s *Service) postMessage(fleet, session string, msg state.AdmiralBotMessage
 	if s.PostAdmiralBotMessage == nil {
 		return nil
 	}
-	err := s.PostAdmiralBotMessage(fleet, session, msg.ID, msg.Text, "", msg.At)
+	err := s.PostAdmiralBotMessage(fleet, session, msg.ID, msg.Text, msg.Sign, msg.At)
 	if err != nil {
 		s.unsend(fleet, session, msg)
 	}
