@@ -14,7 +14,10 @@ import (
 	"github.com/jbuffin/admiral/internal/crew"
 )
 
+const savedSaysIt = "A saved note already says this."
+
 // Saved is one note line of a scope's file.
+
 type Saved struct {
 	Line  string   // the exact line, "- 2026-12-01 (ship): text"
 	Ships []string // every ship the note came from; empty means the one in the line
@@ -128,7 +131,7 @@ func textPass(in Input) state {
 				}
 				continue
 			}
-			st.left = append(st.left, left{props: []int{i}, by: same, reason: "A saved note already says this."})
+			st.left = append(st.left, left{props: []int{i}, by: same, reason: savedSaysIt})
 		default:
 			same.props = append(same.props, i)
 		}
@@ -256,7 +259,7 @@ func (st state) asWritten(in Input) state {
 		case same < 0:
 			place(n)
 		case at < 0:
-			st.left = append(st.left, left{props: n.props, by: st.live[same], reason: "A saved note already says this."})
+			st.left = append(st.left, left{props: n.props, by: st.live[same], reason: savedSaysIt})
 		default:
 			old := st.live[same]
 			st.live[same] = &note{text: old.text, saved: append(slices.Clip(old.saved), st.live[at].saved...),
@@ -368,8 +371,11 @@ func (st state) changes(in Input) []Change {
 		if l.by != nil {
 			text, gone := st.covering(l.by)
 			coveredBy = text
-			if text == "" {
+			switch {
+			case text == "":
 				why = gone
+			case why == savedSaysIt && !slices.ContainsFunc(in.Saved, func(s Saved) bool { return crew.NoteFact(s.Line) == text }):
+				why = "Another proposed note already says this."
 			}
 		}
 		if len(l.saved) > 0 {

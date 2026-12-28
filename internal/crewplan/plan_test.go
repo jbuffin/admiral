@@ -473,7 +473,7 @@ func TestASkipNamesWhatNowSaysItsNote(t *testing.T) {
 			answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}, by: tmuxFact}}), tmuxFact, "A saved note already says this."},
 		"the covering note is dropped": {
 			answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}}}), "", "because"},
-		"the covering note is replaced without a model": {timeout, nodeFact, "A saved note already says this."},
+		"the covering note is replaced without a model": {timeout, nodeFact, "Another proposed note already says this."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()

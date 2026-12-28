@@ -57,10 +57,10 @@ interface Sent {
   /** The accept took proposals, which Undo brings back. */
   proposed?: boolean;
   /** The scopes an accept was refused for, at the revision it named. */
-  stale?: { id: string; plan: string }[];
+  stale?: { id: string; plan: string; had: ReadonlySet<string> }[];
 }
 
-const STALE = 'New notes arrived. The proposal is being updated.';
+const staleLine = (grown: boolean) => `${grown ? 'New notes arrived' : 'The saved notes changed'}. The proposal is being updated.`;
 
 export function useCrewPlan(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;
@@ -164,8 +164,8 @@ const listed = (counts: Record<string, number>) =>
  * Counts of what accept does: what becomes of each proposed note, and, apart from them, the saved notes it changes on their own.
  * With the server's answer, what it says stayed is taken from it.
  */
-function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<string, Kept>, unchecked = 0) {
-  const n = { new: 0, combined: 0, replaced: 0, 'already covered': 0, 'left out': 0, 'to come up again': 0, 'not checked': unchecked };
+function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<string, Kept>, waiting = { working: 0, unchecked: 0 }) {
+  const n = { new: 0, combined: 0, replaced: 0, 'already covered': 0, 'left out': 0, 'to come up again': 0, 'being worked out': waiting.working, 'not checked': waiting.unchecked };
   const saved = { combined: 0, replaced: 0, removed: 0 };
   for (const s of scopes) {
     const lost = lostOf(picks, s);
@@ -185,7 +185,8 @@ function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<
     saved.removed -= kept?.[s.id]?.saved ?? 0;
     n['already covered'] -= kept?.[s.id]?.waiting ?? 0;
   }
-  return { proposed: listed(n), saved: listed(saved) };
+  const alone = Object.entries(saved).flatMap(([what, k]) => (k > 0 ? [`${plural(k, 'saved note', 'saved notes')} ${what}`] : []));
+  return { proposed: listed(n), saved: listed(saved), savedAlone: alone.join(', ') };
 }
 
 /** What the server says stayed because of the choices. */
@@ -201,7 +202,10 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: CrewNote[], all: boolean) {
   if (scopes.length === 0) return `${plural(notes.length, 'note', 'notes')} proposed.`;
   const checked = new Set(scopes.filter(ready).map(scopeKey));
-  const { proposed, saved } = tally(picks, scopes.filter(ready), undefined, notes.filter((n) => !checked.has(scopeKey(n))).length);
+  const working = new Set(scopes.filter((s) => s.state === 'working').map(scopeKey));
+  const waiting = notes.filter((n) => !checked.has(scopeKey(n)));
+  const underWay = waiting.filter((n) => working.has(scopeKey(n))).length;
+  const { proposed, saved } = tally(picks, scopes.filter(ready), undefined, { working: underWay, unchecked: waiting.length - underWay });
   const head =
     notes.length > 0
       ? `${plural(notes.length, 'note', 'notes')} proposed${proposed && `: ${proposed}`}.${saved && ` Saved notes: ${saved}.`}`
@@ -348,10 +352,11 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const unchanged = (s: PlanScope) => ready(s) && !s.error && s.changes.length === 0;
   const listed = scopes.every(unchanged) ? scopes : scopes.filter((s) => !unchanged(s));
   const notes = new Map(item.notes.map((n) => [n.id, n]));
-  const stale = sent.stale?.some((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan)));
+  const stale = sent.stale?.filter((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan))) ?? [];
+  const grown = stale.some((was) => item.notes.some((n) => !was.had.has(n.id) && scopes.some((s) => s.id === was.id && scopeKey(s) === scopeKey(n))));
   const now = revisions(scopes);
   const current = sent.about === undefined || sent.about === now;
-  const said = stale ? STALE : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
+  const said = stale.length > 0 ? staleLine(grown) : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
   const error = current ? (sent.error ?? '') : '';
   const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
   const news = useNews(entry.key, scopes);
@@ -411,12 +416,12 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     if (r.ok) {
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
-      const applied = [counts.proposed, counts.saved && `saved notes: ${counts.saved}`].filter(Boolean).join('; ');
+      const applied = counts.proposed ? [counts.proposed, counts.saved && `saved notes: ${counts.saved}`].filter(Boolean).join('; ') : counts.savedAlone;
       const proposed = accepted.some((s) => s.changes.some((c) => c.proposals.length > 0));
       return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}` });
     }
     pinnedPeek.value = '';
-    if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id] })) });
+    if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id], had: new Set(accepted.find((s) => s.id === id)?.changes.flatMap((c) => c.proposals)) })) });
     const scope = r.over_limit?.scope ?? accepted.find((s) => s.changes.some((c) => c.id === r.change))?.id;
     if (!scope || !plans[scope]) return setSent({ error: r.error, about });
     setOpen((was) => new Set(was).add(scope));
@@ -493,7 +498,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
           ))}
           <Failure message={refusedLine || error} />
           {failures.map((why) => (
-            <p key={why} class="line">{`${names(failed.filter((s) => s.error === why))}: The check didn't run${why && `: ${sentence(why)}`}. Your notes are safe.`}</p>
+            <p key={why} class="line">{`The check didn't run for ${names(failed.filter((s) => s.error === why))}${why && `: ${sentence(why)}`}. Your notes are safe.`}</p>
           ))}
           {fallbacks.map((why) => (
             <p key={why} class="line">{`${names(byText.filter((s) => s.error === why))}: ${sentence(why)}. Notes were matched by their text instead: exact repeats are joined and the rest are added as written.`}</p>

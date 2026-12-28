@@ -162,11 +162,26 @@ test('while a check has not run, the summary counts every proposal and says noth
   expect(screen.getByText(/notes? proposed/).textContent).toBe('2 notes proposed: 1 new, 1 not checked.');
 });
 
+test('a note whose plan is still being made is counted as being worked out, not as unchecked', () => {
+  show({
+    notes: [note('n1'), note('n2', 'bosun')],
+    scopes: [scope('ada', 2, 3, [add('c1', 'n1')]), scope('bosun', 30, 30, [], { state: 'working', plan: undefined, basis: undefined })],
+  });
+  expect(screen.getByText(/notes? proposed/).textContent).toBe('2 notes proposed: 1 new, 1 being worked out.');
+});
+
+test('a tidy that was accepted says how many saved notes changed, with one colon', async () => {
+  show({ notes: [], scopes: [scope('ada', 2, 1, [change('c1', 'combine', { saved: ['- 2026-12-01 (s): a', '- 2026-12-02 (s): b'] })], { tidy: true })] });
+  replies[route('accept')] = () => json({ answered: id });
+  fireEvent.click(accept());
+  await screen.findByText('Applied: 2 saved notes combined.');
+});
+
 test('a failed check says why and that the notes are safe, and Retry asks for it again', async () => {
   const plan = twoScopes();
   plan.scopes[1] = scope('bosun', 5, 5, [], { state: 'failed', error: "The fleet's model did not answer in time.", plan: undefined, basis: undefined });
   show(plan);
-  expect(screen.getByText(/The check didn't run: The fleet's model did not answer in time\. Your notes are safe\./)).toBeTruthy();
+  expect(screen.getByText(/The check didn't run for bosun · Fleet: The fleet's model did not answer in time\. Your notes are safe\./)).toBeTruthy();
   expect(accept().textContent).toBe("Accept what's ready");
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(sent('retry')).toHaveLength(1));
@@ -312,6 +327,18 @@ test('a new item updates the plan in place: unchanged scopes keep their choices 
   expect(sent('accept')[0]).toEqual({ plans: { 's-ada': 'p-ada', 's-bosun': 'p-bosun-2' }, changes: { c1: { leave_out: true } } });
 });
 
+test('a stale accept says new notes arrived when the scope has a proposal the plan did not', async () => {
+  const page = show(twoScopes());
+  replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
+  fireEvent.click(accept());
+  await screen.findByText('The saved notes changed. The proposal is being updated.');
+  const next = twoScopes();
+  next.notes.push(note('n4', 'bosun'));
+  next.scopes[1] = { ...next.scopes[1], state: 'working' };
+  page.push(next);
+  await screen.findByText('New notes arrived. The proposal is being updated.');
+});
+
 test('a scope that goes back to working and returns at the same revision keeps its choices', async () => {
   const page = show(twoScopes());
   press(nth(open('ada'), 1), 'Leave out');
@@ -329,8 +356,8 @@ test('a stale accept says the proposal is being updated and keeps what was typed
   edit(nth(open('ada'), 2), 'my own words');
   replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('New notes arrived. The proposal is being updated.');
-  expect(screen.getAllByRole('status').filter((s) => /New notes arrived/.test(s.textContent ?? ''))).toHaveLength(1);
+  await screen.findByText('The saved notes changed. The proposal is being updated.');
+  expect(screen.getAllByRole('status').filter((s) => /being updated/.test(s.textContent ?? ''))).toHaveLength(1);
 
   const next = twoScopes();
   next.scopes[1] = { ...next.scopes[1], plan: 'p-bosun-2' };
