@@ -152,6 +152,8 @@ The packaging checks fake `systemctl`. What needs a real Linux machine (Linuxbre
 - Callers of `startAdmiral` in `e2e/` run `t.Parallel()`, and `t.Setenv` panics in a parallel test, so pass the variables through its variadic `env ...string`, which is appended last. The `t.Setenv` HOME that `hermeticEnv` passes through is for a caller that is not parallel.
 - `web/playwright.config.ts` has `testDir: './e2e'` and no git filter, so an untracked spec under `web/e2e/` runs in `make e2e` in that worktree.
 - Packages with many tests keep their setup in `new*Rig` helpers; read the package's test files for one before building your own. `internal/routines` has `newRig` (`routines_test.go`) for Store tests and `newHarness` (`scheduler_test.go`) for scheduler, events, digest and quota tests. `internal/ships` has `newWakeRig(t, maxShips)` (`wake_tmux_test.go`), its method `mustLaunch(t, mod)` (`launchkey_test.go`) and `outcomeLines(t, home, ship, event)` (`actor_test.go`).
+- To mutation-test a `scripts/checks` test without editing the checkout, run it with `go test -overlay`, mapping `scripts/checks/checks_test.go` to a copy whose `repoRoot` returns a scratch directory holding the broken script at `scripts/checks/<name>.sh`. Overlay paths are absolute, and `-run` names the one case, because the scratch directory holds only that script.
+- `checkCases` asserts one `want` hit per bad fixture, so a check that catches several shapes needs a test of every shape (`TestReplacedFileReadNamesEveryReader` is an example).
 
 The push path is tested against `internal/push/pushtest` (a fake TLS push service, a subscriber that decrypts per RFC 8291 and a VAPID verifier). Unit tests hand the sender that service's client. The Go e2e starts `bin/admiral` with `ADMIRAL_PUSH_TEST_ROOTS=<path to a PEM file holding the fake's certificate>`, which only a `-tags e2e` build honors (`make build` does; `make release` does not, and a packaging test checks the release lacks the name), and which also lifts the refusal of loopback destinations for that run.
 
@@ -166,3 +168,14 @@ The Playwright journey for Web Push (`web/e2e/shell.spec.ts`, `installed app`, h
 `internal/crew/testdata/crew-resolution/` is a byte-exact copy of the shared fixtures in `jbuffin/skills` (symlinks kept; `SOURCE` names the commit). Re-sync it with `internal/crew/testdata/sync.sh <skills checkout>`.
 
 Tests that launch ships, need orders, `gh`, `tailscale` or a LAN use the fakes described in [`testing/fakes.md`](testing/fakes.md).
+
+### Driving a running Admiral outside the suite
+
+For a check by hand or a throwaway Playwright driver:
+
+- Keep `$ADMIRAL_HOME` to 74 bytes or less, so every fleet's tmux socket path fits ([ADR 0070](../adr/0070-each-fleet-runs-on-its-own-tmux-server.md), `internal/sessionhost/socket.go`).
+- In a fresh browser context with an iPhone or iPad user agent, or a Mac one reporting more than one touch point, the "Add Admiral to your Home Screen" sheet covers the page first: tap "Got it" before anything else (`web/src/app/InstallPrompts.tsx`, `installSheet.ts`, `ios.ts`).
+- The Playwright fixtures start the checkout's `bin/admiral`, whatever `BIN=` a build used, unless `admiral.start` is given a `binary`.
+- The Playwright config uses WebKit only, so a Chromium check needs `npx playwright install chromium` first, or `executablePath` pointing at an installed Chromium browser.
+- A driver outside the repo can import a checkout's `web/e2e/fixtures` through a symlink, with a `package.json` holding `"type": "module"` beside it. The fixtures drive their own checkout's `bin/admiral`.
+- Run that driver with the checkout's `web/node_modules/.bin/playwright test -c <config beside the script>`: plain `node` fails on the fixtures' extensionless imports.
