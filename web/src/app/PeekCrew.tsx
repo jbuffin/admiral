@@ -34,7 +34,7 @@ export function useCrewNotes(entry: Entry) {
   const [replacing, setReplacing] = useState<Record<string, Replacing>>({});
   const sent = useRef<{ answer: string; saved: SavedChange[] }>({ answer: '', saved: [] });
   // A plan page shows the saved lines its changes name, so it reads no crew.
-  const url = item.fleet && item.scopes.length === 0 ? crewApi({ station: entry.station, key: item.fleet }, '') : '';
+  const url = item.fleet && !item.scopes ? crewApi({ station: entry.station, key: item.fleet }, '') : '';
   const [read, setRead] = useState<CrewData | 'failed'>();
   // One read: the tick answers true, so nothing polls.
   usePollUntil(

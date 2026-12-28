@@ -243,7 +243,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'consolidation' ? (
         <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
-      ) : kind === 'crew_notes' && crewPlan.item.scopes.length > 0 ? (
+      ) : kind === 'crew_notes' && crewPlan.item.scopes ? (
         <CrewPlanBody entry={entry} state={crewPlan} />
       ) : kind === 'crew_notes' ? (
         <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />

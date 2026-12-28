@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS } from './api';
 import { Button } from './Button';
 import { crewApi } from './crew';
 import { fleetRef, type FleetAddress } from './fleetAddress';
+import { usePollUntil } from './hooks/poll';
 import { itemApi } from './shipAddress';
 import { when } from './when';
 
@@ -19,16 +20,16 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
   const [busy, setBusy] = useState(false);
   const ref = fleetRef(fleet);
 
-  useEffect(() => {
-    let live = true;
-    // A station too old to have the read just shows nothing.
-    void call<{ change?: Change | null }>('GET', crewApi(fleet, '', '/notes/change'), undefined, undefined, relayBudget(fleet)).then((r) => {
-      if (live && r.ok) setState({ fleet: ref, change: r.data?.change ?? undefined });
-    });
-    return () => {
-      live = false;
-    };
-  }, [ref]);
+  usePollUntil(
+    async (isLive) => {
+      const r = await call<{ change?: Change | null }>('GET', crewApi(fleet, '', '/notes/change'), undefined, undefined, relayBudget(fleet));
+      // A station too old to have the read just shows nothing.
+      if (isLive() && r.ok) setState({ fleet: ref, change: r.data?.change ?? undefined });
+      return true;
+    },
+    [ref],
+    { everyMs: 1000 },
+  );
 
   const change = state?.fleet === ref ? state.change : undefined;
   if (!change) return null;

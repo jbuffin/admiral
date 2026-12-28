@@ -39,8 +39,8 @@ export interface CrewNotesItem {
   notes: CrewNote[];
   over_cap?: NoteScope[];
   /** The merge plan of each scope; empty from a station too old to make one. */
-  scopes: PlanScope[];
-  more_waiting: number;
+  scopes?: PlanScope[];
+  more_waiting?: number;
 }
 
 export interface PlanChange {
@@ -152,7 +152,9 @@ export function readCrewNotes(raw: unknown): CrewNotesItem {
   const o = obj(raw);
   const over_cap = readScopes(o.over_cap);
   const opened = str(o.opened);
-  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), ...(opened && { opened }), notes: readNotes(o.notes), ...(over_cap.length > 0 && { over_cap }), scopes: readPlans(o.scopes), more_waiting: count(o.more_waiting) };
+  const scopes = readPlans(o.scopes);
+  const more_waiting = count(o.more_waiting);
+  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), ...(opened && { opened }), notes: readNotes(o.notes), ...(over_cap.length > 0 && { over_cap }), ...(scopes.length > 0 && { scopes }), ...(more_waiting > 0 && { more_waiting }) };
 }
 
 export function readCrewMember(raw: unknown): CrewMemberItem {

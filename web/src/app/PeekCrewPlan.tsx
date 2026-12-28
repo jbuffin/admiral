@@ -163,7 +163,7 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, s
 
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
   const { item, picks, setPicks, open, setOpen, sent, setSent, sending, send } = state;
-  const scopes = item.scopes;
+  const scopes = item.scopes ?? [];
   const accepted = scopes.filter(ready);
   const working = scopes.filter((s) => s.state === 'working');
   const failed = scopes.filter((s) => s.state === 'failed');
@@ -284,7 +284,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
               <Button label="Retry" busy={sending === 'retry'} onClick={() => void send('retry', retry)} />
             </div>
           )}
-          {item.more_waiting > 0 && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
+          {!!item.more_waiting && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
           {scopes.map((s) => {
             const name = scopeName(s);
             const after = afterOf(picks, s);

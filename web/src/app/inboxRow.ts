@@ -88,7 +88,7 @@ export function rowVerb(e: Entry): string {
       return `proposes crew note changes for ${e.fleet?.name || e.fleet?.key || ''}`;
     case 'crew_notes': {
       const n = readCrewNotes(e.item.crew_notes)
-        .scopes.filter((s) => s.state === 'ready')
+        .scopes?.filter((s) => s.state === 'ready')
         .flatMap((s) => s.changes.filter((c) => c.action !== 'skip')).length;
       return n === 0 ? 'proposes crew notes' : `proposes ${n} change${n === 1 ? '' : 's'} to crew notes`;
     }
