@@ -23,8 +23,6 @@ func (e *crewRefusedError) Error() string { return e.Msg }
 type crewNoteAnswer struct {
 	Decision string `json:"decision"`
 	Note     string `json:"note,omitempty"`
-	Scope    string `json:"scope,omitempty"`
-	Repo     string `json:"repo,omitempty"`
 }
 
 var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "remove": "removed", "replace": "replaced", "undo": "undone"}

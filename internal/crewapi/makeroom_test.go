@@ -1,11 +1,9 @@
 package crewapi_test
 
-// Saved-line removal and replacement make room in a scope, in order and all or none.
+// A replacement makes room in a scope.
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -19,63 +17,6 @@ func wantRefusal(t *testing.T, err error, index int, cause error) {
 	var refused *crewapi.NoteRefusedError
 	if !errors.As(err, &refused) || refused.Index != index || !errors.Is(err, cause) {
 		t.Fatalf("err = %v, want a refusal of write %d that is %v", err, index, cause)
-	}
-}
-
-func TestApplyNotesWithASavedLineRemovalFirstMakesRoomInAFullScope(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	path := f.repoNotes("bosun", "acme/api", lines(30)...)
-	err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{
-		{Member: "bosun", Repo: "acme/api", Remove: note(4)},
-		{Member: "bosun", Repo: "acme/api", Line: "- " + note(100)},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	all := lines(30)
-	want := append(append(all[:4:4], all[5:]...), "- "+note(100))
-	if got := readFile(t, path); got != fileOf(want...) {
-		t.Errorf("file = %q, want the fifth line gone and the new note last", got)
-	}
-}
-
-func TestApplyNotesAppliesWritesInOrderSoARemovalAfterTheNoteIsTooLate(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	path := f.fleetNotes("bosun", lines(30)...)
-	add := crewapi.NoteWrite{Member: "bosun", Line: "- " + note(100)}
-	remove := crewapi.NoteWrite{Member: "bosun", Remove: note(4)}
-	wantRefusal(t, crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{add, remove}), 0, crewapi.ErrScopeFull)
-	if got := readFile(t, path); got != fileOf(lines(30)...) {
-		t.Errorf("file = %q, want it unchanged", got)
-	}
-	if err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{remove, add}); err != nil {
-		t.Errorf("the same writes with the removal first = %v, want them saved", err)
-	}
-}
-
-func TestApplyNotesRefusesARemovalOfALineThatIsGoneAndWritesNothing(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	path := f.fleetNotes("bosun", lines(3)...)
-	err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{
-		{Member: "bosun", Remove: note(1)},
-		{Member: "bosun", Remove: note(50)},
-	})
-	wantRefusal(t, err, 1, crewapi.ErrReplacesMissing)
-	if got := readFile(t, path); got != fileOf(lines(3)...) {
-		t.Errorf("file = %q, want the removal that matched not applied either", got)
-	}
-}
-
-func TestApplyNotesRefusesARemovalFromAScopeThatDoesNotExistAndMakesNothing(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t)
-	err := crewapi.ApplyNotes(f.home, "work", []crewapi.NoteWrite{{Member: "ghost", Remove: note(1)}})
-	wantRefusal(t, err, 0, crewapi.ErrReplacesMissing)
-	if _, statErr := os.Stat(filepath.Join(f.memDir(), "ghost")); !os.IsNotExist(statErr) {
-		t.Errorf("a directory was made for the member: %v", statErr)
 	}
 }
 

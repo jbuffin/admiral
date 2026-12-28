@@ -531,7 +531,7 @@ func TestANotesFileChangedSinceThePlanServesTheScopeAsWorkingAndPlansItAgain(t *
 			r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): written by hand"})
 		}},
 		{"on the Crew page", func(r *planRig) {
-			err := crewapi.ApplyNotes(r.home, "work", []crewapi.NoteWrite{{Member: "bosun", Line: "- 2026-09-02 (run-old): written on the Crew page"}})
+			err := crewapi.AppendNote(r.home, "work", "bosun", "", "- 2026-09-02 (run-old): written on the Crew page")
 			if err != nil {
 				r.t.Fatal(err)
 			}

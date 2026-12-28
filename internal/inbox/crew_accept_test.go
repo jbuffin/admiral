@@ -516,7 +516,7 @@ func TestAcceptingAPlanMadeBeforeAChangeIsRefusedWholeAndPlansThatScopeAgain(t *
 		"a new proposal": {func(r *planRig) { r.propose(proposed("bosun", "", "the gate is make check")) }, handKept},
 		"a hand edit":    {func(r *planRig) { writeFile(r.t, r.notesFile("bosun", ""), edited) }, edited},
 		"a Crew page edit": {func(r *planRig) {
-			if err := crewapi.ApplyNotes(r.home, "work", []crewapi.NoteWrite{{Member: "bosun", Line: oldNinja}}); err != nil {
+			if err := crewapi.AppendNote(r.home, "work", "bosun", "", oldNinja); err != nil {
 				r.t.Fatal(err)
 			}
 		}, handKept + oldNinja + "\n"},
