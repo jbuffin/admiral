@@ -160,8 +160,14 @@ func (s *Service) dropCrewNotes(id string) error {
 		if fleet, ferr = s.crewFleet(o); ferr != nil {
 			fleet = FleetInfo{Key: o.Fleet, Name: o.Fleet}
 		}
+		// A failure the item has no room for leaves its scope working on disk; carried over, it would only fail again.
+		entry, records := readQueueEntry(s.Home, o.Fleet, id), &changeRecords{home: s.Home}
+		failed := map[NoteScope]bool{}
+		for _, sc := range o.Scopes {
+			failed[sc.noteScope()] = stuck(entry, records, o, sc) != ""
+		}
 		for _, n := range o.Notes {
-			if o.unplanned(n) {
+			if o.unplanned(n) && !failed[scopeOf(n)] {
 				carried = append(carried, n)
 				continue
 			}

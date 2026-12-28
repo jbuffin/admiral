@@ -326,3 +326,36 @@ func TestAnsweredItemsOfTheOldShapesAreLeftAsTheyAre(t *testing.T) {
 	}
 	getInbox(t, r.srv.URL)
 }
+
+func TestRemoveClearsAProposalWhoseFailureDidNotFitTheItem(t *testing.T) {
+	r := newPlanRig(t)
+	id := r.nearlyFull(20)
+	r.check()
+	r.check()
+	if s := r.wantState("bosun", "", "failed"); !strings.Contains(s.Error, "Remove this item") {
+		t.Fatalf("error = %q", s.Error)
+	}
+	if strings.Contains(string(r.itemBytes(id)), "Remove this item") {
+		t.Fatal("the failure fit the item, so this test covers nothing")
+	}
+
+	r.judge.made()
+
+	resp, err := http.Post(r.srv.URL+"/api/inbox/_admiral/"+id+"/remove", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("remove = %d %s", resp.StatusCode, body)
+	}
+	r.check()
+
+	if left := r.unanswered(); len(left) != 0 {
+		t.Errorf("open items = %d, want none", len(left))
+	}
+	if got := r.judge.made(); len(got) != 0 {
+		t.Errorf("model calls after Remove = %v, want none", got)
+	}
+}
