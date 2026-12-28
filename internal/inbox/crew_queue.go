@@ -85,6 +85,9 @@ type queueEntry struct {
 type queuedScope struct {
 	First time.Time `json:"first"` // when its oldest unplanned note arrived
 	Now   bool      `json:"now,omitempty"`
+	// Failed is why not even a failed plan fit on the item, and Base what was planned: it waits for a change or a retry.
+	Failed string `json:"failed,omitempty"`
+	Base   string `json:"base,omitempty"`
 }
 
 // A journey shortens the quiet wait, so it need not sit through it.
@@ -104,7 +107,7 @@ func (e *queueEntry) arrive(scopes []string, at time.Time) {
 		e.Last = at
 	}
 	for _, id := range scopes {
-		if _, ok := e.Scopes[id]; !ok {
+		if q, ok := e.Scopes[id]; !ok || q.Failed != "" {
 			e.set(id, queuedScope{First: at})
 		}
 	}

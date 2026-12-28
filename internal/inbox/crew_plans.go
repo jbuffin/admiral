@@ -163,6 +163,15 @@ func noteDirs(home string) []string {
 	return out
 }
 
+// stuck says why the scope cannot be planned as it is now, "" when it can.
+func stuck(e queueEntry, records *changeRecords, o CrewObject, sc CrewScope) string {
+	q := e.Scopes[sc.ID]
+	if q.Failed == "" || q.Base != crewplan.Fingerprint(planInput(records, o, sc)) {
+		return ""
+	}
+	return q.Failed
+}
+
 // servedScopes shows a scope whose notes changed since its plan as working, and queues it: a notes file is edited by
 // hand or on the Crew page, which tells nobody. It takes no lock an answer holds, so a list can be read under one.
 func (s *Service) servedScopes(it Item, records *changeRecords) Item {
@@ -174,17 +183,25 @@ func (s *Service) servedScopes(it Item, records *changeRecords) Item {
 		return it
 	}
 	var stale []string
+	entry := readQueueEntry(s.Home, o.Fleet, it.ID)
+	failed := false
 	o.Scopes = slices.Clone(o.Scopes)
 	for i := range o.Scopes {
-		if sc := &o.Scopes[i]; sc.State != scopeWorking && outdated(records, o, *sc) {
+		sc := &o.Scopes[i]
+		if why := stuck(entry, records, o, *sc); why != "" {
+			sc.State, sc.Error, sc.Changes = scopeFailed, why, []crewplan.Change{}
+			sc.Plan, sc.Basis, failed = "", "", true
+		} else if sc.State != scopeWorking && outdated(records, o, *sc) {
 			sc.State = scopeWorking
 			stale = append(stale, sc.ID)
 		}
 	}
-	if len(stale) == 0 {
+	if len(stale) == 0 && !failed {
 		return it
 	}
-	s.noticed(o.Fleet, it.ID, stale)
+	if len(stale) > 0 {
+		s.noticed(o.Fleet, it.ID, stale)
+	}
 	object, err := json.Marshal(o)
 	if err != nil {
 		return it
@@ -276,7 +293,7 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		o, _ := it.CrewObject()
 		entry := s.queueOutdated(it.ID, o, records, now)
 		for _, sc := range o.Scopes {
-			if d := (dueScope{it.ID, sc.ID}); waits(entry, sc) && !s.dueAt(entry, d).After(now) {
+			if d := (dueScope{it.ID, sc.ID}); waits(entry, sc) && stuck(entry, records, o, sc) == "" && !s.dueAt(entry, d).After(now) {
 				due, listed[d] = append(due, d), true
 			}
 		}
@@ -319,7 +336,7 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		o, _ := it.CrewObject()
 		entry := readQueueEntry(s.Home, o.Fleet, it.ID)
 		for _, sc := range o.Scopes {
-			if !waits(entry, sc) {
+			if !waits(entry, sc) || stuck(entry, records, o, sc) != "" {
 				continue
 			}
 			d := dueScope{it.ID, sc.ID}
@@ -357,6 +374,13 @@ func (s *Service) queueOutdated(itemID string, o CrewObject, records *changeReco
 			continue
 		}
 		waiting = true
+		if q := entry.Scopes[sc.ID]; q.Failed != "" {
+			if stuck(entry, records, o, sc) == "" {
+				entry.set(sc.ID, queuedScope{First: now}) // what could not be saved has changed
+				entry.Last, changed = now, true
+			}
+			continue
+		}
 		// A working scope with no record is due at once; an edit nobody has read yet waits like a new note.
 		if _, ok := entry.Scopes[sc.ID]; !ok && sc.State != scopeWorking {
 			entry.arrive([]string{sc.ID}, now)
@@ -476,6 +500,9 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		if b, err = withCrewObject(it, o); err != nil {
 			return false, false, err
 		}
+		if len(b) > maxItem {
+			return true, false, s.markStuck(o.Fleet, d, plan.Base)
+		}
 	}
 	if err := writeCrewItem(s.Home, d.item, b); err != nil {
 		return false, false, err
@@ -488,6 +515,15 @@ func nothingToDo(o CrewObject, scope NoteScope, plan crewplan.Plan) bool {
 	return plan.State == scopeReady && plan.Error == "" &&
 		!slices.ContainsFunc(plan.Changes, func(c crewplan.Change) bool { return c.Action != "skip" }) &&
 		!slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return scopeOf(n) == scope })
+}
+
+// markStuck records in the queue a failure the item has no room for, so the model is not asked the same again.
+func (s *Service) markStuck(fleetKey string, d dueScope, base string) error {
+	crewQueueMu.Lock()
+	defer crewQueueMu.Unlock()
+	entry := readQueueEntry(s.Home, fleetKey, d.item)
+	entry.set(d.scope, queuedScope{First: s.now(), Failed: planTooBig, Base: base})
+	return writeQueueEntry(s.Home, fleetKey, d.item, entry)
 }
 
 const planTooBig = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."
@@ -586,8 +622,10 @@ func (s *Service) retryPlans(id string) ([]string, error) {
 	}
 	o, _ := it.CrewObject()
 	again := []string{}
+	entry, records := readQueueEntry(s.Home, o.Fleet, id), &changeRecords{home: s.Home}
 	for i := range o.Scopes {
-		if sc := &o.Scopes[i]; sc.State == scopeFailed || sc.State == scopeReady && sc.Error != "" {
+		if sc := &o.Scopes[i]; sc.State == scopeFailed || sc.State == scopeReady && sc.Error != "" ||
+			stuck(entry, records, o, *sc) != "" {
 			sc.State, sc.Error = scopeWorking, ""
 			again = append(again, sc.ID)
 		}
