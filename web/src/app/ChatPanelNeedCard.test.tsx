@@ -310,9 +310,9 @@ const composer = () => screen.getByRole('textbox', { name: 'Message AdmiralBot' 
 const dimmed = (main: HTMLElement) => main.querySelector('.convo .quiet') !== null;
 const COUNT = /nudged (once|\d+ times)/;
 
-test('nudge, stop, nudge, stop draws one entry with one ship link and no textbox but the composer', async () => {
+test('nudge, stop, nudge, stop, stop draws one entry with one ship link and no textbox but the composer', async () => {
   ships.value = [resting()];
-  const main = await rows(nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3), ended('s2', 4));
+  const main = await rows(nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3), ended('s2', 4, { state: 'moved_on' }), ended('s3', 5));
   expect(screen.getAllByRole('link', { name: /^Open ship/ })).toHaveLength(1);
   expect(otterLink().textContent).toBe('Calm Otter');
   expect(textboxes()).toEqual([composer()]);
@@ -434,13 +434,41 @@ test('the count takes delivered and unconfirmed nudges only', async () => {
   expect(main.textContent).toContain('nudged 2 times');
 });
 
-test('a tail shows as text, never as markdown or HTML', async () => {
-  const tail = 'Ran `go test` <img src=x onerror="window.__tailRan = 1"> &#x202E; **done**';
-  ships.value = [resting({ tail })];
+test("a tail's markdown is rendered", async () => {
+  ships.value = [resting({ tail: 'Ran `go test ./...` and it passed' })];
   const main = await rows(ended('s1', 1));
-  expect(main.textContent).toContain(tail);
-  expect(main.querySelector('code, img, strong, script')).toBeNull();
+  expect(main.textContent).toContain('Ran go test ./... and it passed');
+  expect(main.querySelector('code')?.textContent).toBe('go test ./...');
+});
+
+test('hostile HTML in a tail stays inert', async () => {
+  ships.value = [resting({ tail: '<img src=x onerror="window.__tailRan = 1"> done <script>window.__tailRan = 2</script>' })];
+  const main = await rows(ended('s1', 1));
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain('done');
+  expect(main.querySelector('.convo img, .convo script')).toBeNull();
   expect((window as unknown as { __tailRan?: number }).__tailRan).toBeUndefined();
+  expect(textboxes()).toEqual([composer()]);
+});
+
+test('a tail with a bidi control written as a character reference shows no raw control', async () => {
+  ships.value = [resting({ tail: 'safe &#x202E;txt.exe &#x2067; done' })];
+  const main = await rows(ended('s1', 1));
+  expect(main.textContent).not.toMatch(/[\u202E\u2067]/);
+  expect(main.textContent).toContain('U+202E');
+  expect(textboxes()).toEqual([composer()]);
+});
+
+test("a nudge from another voyage than the listed ship's names its own ship, with no link, tail or Needs you", async () => {
+  ships.value = [waitingOnMe({ name: 'Second Otter', first_launched: '2026-02-01T00:00:00Z', tail: 'a line from the new voyage' })];
+  const main = await rows(nudge('n1', 1), ended('s1', 2));
+  expect(screen.queryByRole('link', { name: /^Open ship/ })).toBeNull();
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain('nudged once');
+  expect(main.textContent).not.toContain('Second Otter');
+  expect(main.textContent).not.toContain('a line from the new voyage');
+  expect(main.textContent).not.toContain('Needs you');
+  expect(textboxes()).toEqual([composer()]);
 });
 
 test("a ship not in the list is named by its nudge, with no link and no tail", async () => {
