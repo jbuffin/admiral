@@ -551,11 +551,24 @@ test("Add crew is disabled with the reason where Commodore can't run, and a link
   expect(screen.queryByRole('region', { name: 'Add crew' })).toBeNull();
 });
 
-// The crew page over a fleet whose latest accepted note change is 3 changes, answering Undo with `undo`.
-async function changedNotes(undo: () => Response) {
+// The crew page over a fleet whose read of the latest note change answers with `read`.
+function crewPageReading(read: () => Response) {
   fleets.value = [fleet];
   go('/app/crew', '?fleet=zulu');
-  let latest: unknown = { id: 'crew-notes-1', at: '2026-11-12T10:00:00Z', changes: 3 };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) =>
+      path === '/api/v1/fleets/zulu/crew/notes/change' ? read() : new Response(JSON.stringify({ harness: 'claude', members: [member('ada', 'Pick for parser work.')], unclaimed: [], skills: [] })),
+    ),
+  );
+  page();
+}
+
+// The crew page over a fleet whose latest accepted note change is 3 changes, answering Undo with `undo`.
+async function changedNotes(undo: () => Response, change: object = { changes: 3 }) {
+  fleets.value = [fleet];
+  go('/app/crew', '?fleet=zulu');
+  let latest: unknown = { id: 'crew-notes-1', at: '2026-11-12T10:00:00Z', ...change };
   const posts: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -589,4 +602,30 @@ test('an Undo of the latest change that is refused says why and keeps the button
   fireEvent.click(button);
   expect(await screen.findByText(why)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+});
+
+test('the latest change that only left notes out is said by their number, and its Undo gives way to a focused line', async () => {
+  const { button } = await changedNotes(() => new Response('{"undone":"crew-notes-1"}'), { changes: 0, left_out: 2 });
+  expect(screen.getByText(/^Crew notes left out .+: 2 notes$/)).toBeTruthy();
+  button.focus();
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+  await waitFor(() => expect(document.activeElement?.textContent).toBe('Undone. The notes are as they were.'));
+});
+
+test('a failed read of the latest crew note change says so, and Retry reads it again', async () => {
+  let status = 500;
+  crewPageReading(() => (status === 200 ? new Response(JSON.stringify({ change: { id: 'crew-notes-1', at: '2026-11-12T10:00:00Z', changes: 1 } })) : new Response('{}', { status })));
+  expect(await screen.findByText("Couldn't read the latest crew note change.")).toBeTruthy();
+  status = 200;
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText(/Crew notes changed .+: 1 change$/)).toBeTruthy();
+});
+
+test('a station too old to read the latest crew note change shows nothing', async () => {
+  let asked = 0;
+  crewPageReading(() => (asked++, new Response('404 page not found', { status: 404 })));
+  await screen.findByText('Pick for parser work.');
+  await waitFor(() => expect(asked).toBe(1));
+  expect(screen.queryByText(/latest crew note change/)).toBeNull();
 });

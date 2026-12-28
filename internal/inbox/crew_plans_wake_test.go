@@ -416,7 +416,7 @@ func TestTheOnlyScopeWithNoRoomForItsPlanFailsAndSaysWhy(t *testing.T) {
 	r.check()
 
 	s := r.wantState("bosun", "", "failed")
-	if s.Error != "These notes are too many to plan together. Leave some out and try again." {
+	if s.Error != "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry." {
 		t.Errorf("error = %q", s.Error)
 	}
 	if got := r.judge.made(); len(got) != 1 {

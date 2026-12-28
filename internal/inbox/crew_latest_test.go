@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"testing"
 
@@ -16,6 +17,7 @@ type latestChange struct {
 	ID      string `json:"id"`
 	At      string `json:"at"`
 	Changes int    `json:"changes"`
+	LeftOut int    `json:"left_out"`
 }
 
 func latestOf(t *testing.T, url string) *latestChange {
@@ -92,22 +94,68 @@ func TestALaterAcceptReplacesTheLatestChangeAndARefusedUndoKeepsIt(t *testing.T)
 	wantLatest(t, latestOf(t, r.srv.URL), next.ID, 1)
 }
 
-func TestAChangeThatOnlyLeftEverythingOutIsNotTheLatestOne(t *testing.T) {
-	r, it := twoScopesPlanned(t)
+// leavingOut leaves out every change that writes or removes a line.
+func leavingOut(scopes []accScope) map[string]any {
 	left := map[string]any{}
-	for _, s := range it.CrewNotes.Scopes {
+	for _, s := range scopes {
 		for _, c := range s.Changes {
 			if c.Action != "skip" {
 				left[c.ID] = map[string]any{"leave_out": true}
 			}
 		}
 	}
+	return left
+}
 
-	r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), left)
+func TestAnAcceptThatOnlyDroppedProposalsIsTheLatestChangeAndUndoes(t *testing.T) {
+	r, it := twoScopesPlanned(t)
+	r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), leavingOut(it.CrewNotes.Scopes))
+
+	got := latestOf(t, r.srv.URL)
+	if got == nil || got.ID != it.ID || got.Changes != 0 || got.LeftOut != 3 || got.At == "" {
+		t.Fatalf("latest change = %+v, want item %s with 3 notes left out", got, it.ID)
+	}
+	// Nothing was written, so a later edit of a saved note is no reason to refuse.
+	writeFile(t, r.notesFile("bosun", ""), oldNinja+"\n")
+
+	r.mustUndo(it.ID)
 
 	if got := latestOf(t, r.srv.URL); got != nil {
-		t.Errorf("latest change = %+v, want none: nothing was written", got)
+		t.Errorf("latest change after undo = %+v, want none", got)
 	}
+	r.wantRawNotes("bosun", "", oldNinja+"\n")
+	if again := r.view(); len(again.CrewNotes.Notes) != 3 {
+		t.Errorf("waiting after undo = %+v, want the 3 proposals", again.CrewNotes.Notes)
+	}
+}
+
+func TestAnAcceptThatChangedAndDroppedNothingIsNotTheLatestChange(t *testing.T) {
+	r := newPlanRig(t)
+	writeFile(t, r.notesFile("bosun", ""), handKept)
+	r.merging("make builds and lints it", false, "make builds it", "make lints too")
+	if code, id := r.tidy(); code != 200 || id == "" {
+		t.Fatalf("tidy = %d %q", code, id)
+	}
+	r.quiet()
+	it := r.view()
+
+	r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), leavingOut(it.CrewNotes.Scopes))
+
+	if got := latestOf(t, r.srv.URL); got != nil {
+		t.Errorf("latest change = %+v, want none", got)
+	}
+}
+
+func TestAnUnreadableChangeRecordIsSkippedForTheLatestChange(t *testing.T) {
+	r, it := twoScopesPlanned(t)
+	r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), nil)
+	records, err := filepath.Glob(filepath.Join(r.home, "crew-changes", "*", it.ID+".json"))
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records = %v %v", records, err)
+	}
+	writeFile(t, filepath.Join(filepath.Dir(records[0]), "broken.json"), "{")
+
+	wantLatest(t, latestOf(t, r.srv.URL), it.ID, changesIn(it.CrewNotes.Scopes))
 }
 
 func TestTheLatestChangeOfAnUnknownFleetIs404(t *testing.T) {

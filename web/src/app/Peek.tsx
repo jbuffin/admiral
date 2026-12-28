@@ -1,5 +1,5 @@
 import { LostNotes, LostShipButtons, lostGoneTitle } from './lostActions';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
 import { cardFor } from './answerCard';
 import { DraftingEndedBody } from './PeekDraftingEnded';
@@ -187,6 +187,13 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const slot = useRef((a: KeyAct) => latest.current(a)).current;
   peekKeys.current = slot;
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
+  // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const planBusy = useRef(crewPlan.sending);
+  useLayoutEffect(() => {
+    if (planBusy.current && !crewPlan.sending && document.activeElement === document.body) heading.current?.focus();
+    planBusy.current = crewPlan.sending;
+  }, [crewPlan.sending]);
   // A refusal that names a note or a saved change shows beside it.
   const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (
@@ -281,9 +288,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         </a>
         <div class="peek-who">
           {crewPlan.done === 'applied' ? (
-            <h2>Crew notes changed</h2>
+            <h2 ref={heading} tabIndex={-1}>Crew notes changed</h2>
           ) : (
-            <h2>
+            <h2 ref={heading} tabIndex={-1}>
               {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
               {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
             </h2>

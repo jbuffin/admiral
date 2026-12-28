@@ -430,7 +430,7 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	return true, false, dequeue(s.Home, o, d)
 }
 
-const planTooBig = "These notes are too many to plan together. Leave some out and try again."
+const planTooBig = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."
 
 // dequeue takes the scope off the item's queue entry, and drops an entry with nothing left to wait for.
 func dequeue(home string, o CrewObject, d dueScope) error {

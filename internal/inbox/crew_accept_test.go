@@ -4,6 +4,7 @@ package inbox_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"errors"
 	"io"
 	"net/http"
@@ -285,6 +286,10 @@ func TestAcceptingAScopeFullOfSavedNotesKeepsItAtTheCap(t *testing.T) {
 	code, body := r.accept(r.view().ID, plansOf(s), map[string]any{id: map[string]any{"leave_out": true}})
 	if msg, _ := json.Marshal(body); code != 400 || !strings.Contains(string(msg), s.ID) {
 		t.Fatalf("accept past the cap = %d %s, want it refused naming scope %s", code, msg, s.ID)
+	}
+	over, _ := json.Marshal(body["over_limit"])
+	if want := fmt.Sprintf(`{"after":31,"excess":1,"limit":30,"scope":%q}`, s.ID); string(over) != want {
+		t.Errorf("over_limit = %s, want %s", over, want)
 	}
 	r.wantRawNotes("bosun", "", strings.Join(fullScope(30), "\n")+"\n")
 	r.assertUnanswered(r.view().ID)
@@ -646,6 +651,10 @@ func TestAcceptRefusesAChoiceItCannotTakeAndWritesNothing(t *testing.T) {
 			msg, _ := json.Marshal(body)
 			if code != 400 || !strings.Contains(string(msg), id) {
 				t.Errorf("accept = %d %s, want it refused naming change %s", code, msg, id)
+			}
+			reason, _ := body["reason"].(string)
+			if c.id == "" && (body["change"] != id || reason == "" || strings.Contains(reason, id)) {
+				t.Errorf("accept = %s, want the change and its reason as fields", msg)
 			}
 			r.wantRawNotes("bosun", "", handKept)
 			r.wantRawNotes("bosun", "acme/widgets", "(no file)")

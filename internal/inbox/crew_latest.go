@@ -2,6 +2,7 @@ package inbox
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -9,7 +10,7 @@ import (
 	"strings"
 )
 
-// latestChange is the fleet's newest accept that wrote something, while it can still be undone. An undone or
+// latestChange is the fleet's newest accept that wrote or dropped something, while it can still be undone. An undone or
 // later accept replaces the ones before it, so they are never offered again.
 func latestChange(home, fleetKey string) (latest crewChange, found bool, err error) {
 	dir := filepath.Dir(changePath(home, fleetKey, "any"))
@@ -26,9 +27,10 @@ func latestChange(home, fleetKey string) (latest crewChange, found bool, err err
 		}
 		c, err := readChange(filepath.Join(dir, e.Name()))
 		if err != nil {
-			return latest, false, err
+			fmt.Fprintf(os.Stderr, "admiral: crew notes change record skipped: %v\n", err)
+			continue
 		}
-		if c.Changes > 0 && (!found || c.At.After(latest.At)) {
+		if (c.Changes > 0 || len(c.Notes) > 0) && (!found || c.At.After(latest.At)) {
 			latest, found = c, true
 		}
 	}
@@ -48,7 +50,11 @@ func (s *Service) serveLatestChange(w http.ResponseWriter, r *http.Request) {
 	}
 	var out any
 	if found {
-		out = map[string]any{"id": c.Item, "at": c.At, "changes": c.Changes}
+		change := map[string]any{"id": c.Item, "at": c.At, "changes": c.Changes}
+		if c.Changes == 0 {
+			change["left_out"] = len(c.Notes)
+		}
+		out = change
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"change": out})
 }

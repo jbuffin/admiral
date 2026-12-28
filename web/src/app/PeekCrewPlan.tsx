@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { Entry } from './inbox';
-import { type CrewNote, noteFact, type PlanChange, type PlanScope, readCrewNotes } from './crewItems';
+import { type CrewNote, noteFact, type PlanChange, type PlanScope, readCrewNotes, scopeKey } from './crewItems';
 import { Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { SavedFact, scopeName, shown } from './PeekCrew';
@@ -28,10 +28,13 @@ interface Kept {
   waiting?: number;
 }
 
+/** Why an accept was refused: at one change, or for a scope that would pass its limit. */
 interface Refusal {
-  change?: string;
   scope?: string;
-  text: string;
+  plan?: string;
+  change?: string;
+  reason?: string;
+  over?: { after: number; limit: number; excess: number };
 }
 
 interface Sent {
@@ -39,6 +42,10 @@ interface Sent {
   said?: string;
   error?: string;
   refused?: Refusal;
+  /** The plans `said` or `error` was about; it goes when they change. */
+  about?: string;
+  /** A tidy is under way, so `said` also stays while a plan is being worked out. */
+  tidying?: boolean;
   /** The revision of each scope an accept applied. */
   plans?: Record<string, string>;
   /** The scopes an accept was refused for, at the revision it named. */
@@ -68,6 +75,7 @@ export function useCrewPlan(entry: Entry) {
 export type CrewPlanState = ReturnType<typeof useCrewPlan>;
 
 const ready = (s: PlanScope) => s.state === 'ready';
+const revisions = (scopes: PlanScope[]) => JSON.stringify(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state]));
 
 /** The choice that still holds for the change. */
 const pickOf = (picks: Record<string, Pick_>, s: PlanScope, c: PlanChange) => {
@@ -139,26 +147,37 @@ function overBy(picks: Record<string, Pick_>, s: PlanScope) {
   return `${wouldHave(s, afterOf(picks, s))} ${n > 0 ? `Put back ${n} more ${n === 1 ? 'change' : 'changes'}.` : 'Leave out new notes, or remove saved notes on the Crew page.'}`;
 }
 
-/** Counts of what accept does. With the server's answer, what it says stayed is taken from it. */
-function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<string, Kept>) {
-  const n = { new: 0, combined: 0, replaced: 0, removed: 0, 'already covered': 0, 'left out': 0, 'to come up again': 0 };
+const listed = (counts: Record<string, number>) =>
+  Object.entries(counts)
+    .flatMap(([what, k]) => (k > 0 ? [`${k} ${what}`] : []))
+    .join(', ');
+
+/**
+ * Counts of what accept does: what becomes of each proposed note, and, apart from them, the saved notes it changes on their own.
+ * With the server's answer, what it says stayed is taken from it.
+ */
+function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<string, Kept>, unchecked = 0) {
+  const n = { new: 0, combined: 0, replaced: 0, 'already covered': 0, 'left out': 0, 'to come up again': 0, 'not checked': unchecked };
+  const saved = { combined: 0, replaced: 0, removed: 0 };
   for (const s of scopes) {
     const lost = lostOf(picks, s);
     for (const c of s.changes) {
       const why = lost.get(c.id);
-      if (pickOf(picks, s, c)?.leaveOut || (why === 'left out' && c.action === 'skip')) n['left out']++;
-      else if (c.action === 'add') n.new += c.proposals.length || 1;
-      else if (c.action === 'combine') n.combined += c.proposals.length || c.saved.length;
-      else if (c.action === 'replace') n.replaced += c.proposals.length || 1;
-      else if (c.action === 'drop') n.removed += why && !kept ? 0 : c.saved.length;
-      else n[why && !kept ? 'to come up again' : 'already covered'] += c.proposals.length;
+      const count = c.proposals.length;
+      if (pickOf(picks, s, c)?.leaveOut || (why === 'left out' && c.action === 'skip')) n['left out'] += count;
+      else if (c.action === 'add') n.new += count;
+      else if (c.action === 'drop') saved.removed += why && !kept ? 0 : c.saved.length;
+      else if (c.action === 'skip') n[why && !kept ? 'to come up again' : 'already covered'] += count;
+      else {
+        const what = c.action === 'combine' ? 'combined' : 'replaced';
+        if (count) n[what] += count;
+        else saved[what] += c.saved.length;
+      }
     }
-    n.removed -= kept?.[s.id]?.saved ?? 0;
+    saved.removed -= kept?.[s.id]?.saved ?? 0;
     n['already covered'] -= kept?.[s.id]?.waiting ?? 0;
   }
-  return Object.entries(n)
-    .flatMap(([what, k]) => (k > 0 ? [`${k} ${what}`] : []))
-    .join(', ');
+  return { proposed: listed(n), saved: listed(saved) };
 }
 
 /** What the server says stayed because of the choices. */
@@ -171,11 +190,17 @@ function keptLine(kept: Record<string, Kept>) {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: number, all: boolean) {
-  if (scopes.length === 0) return `${plural(notes, 'note', 'notes')} proposed.`;
-  const parts = tally(picks, scopes);
-  const head = notes > 0 ? `${plural(notes, 'note', 'notes')} proposed${parts && `: ${parts}`}.` : parts ? `Tidy up: ${parts}.` : 'Nothing to change.';
-  const over = scopes.filter((s) => afterOf(picks, s) > s.limit);
+function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: CrewNote[], all: boolean) {
+  if (scopes.length === 0) return `${plural(notes.length, 'note', 'notes')} proposed.`;
+  const checked = new Set(scopes.filter(ready).map(scopeKey));
+  const { proposed, saved } = tally(picks, scopes.filter(ready), undefined, notes.filter((n) => !checked.has(scopeKey(n))).length);
+  const head =
+    notes.length > 0
+      ? `${plural(notes.length, 'note', 'notes')} proposed${proposed && `: ${proposed}`}.${saved && ` Saved notes: ${saved}.`}`
+      : saved
+        ? `Tidy up: ${saved}.`
+        : 'Nothing to change.';
+  const over = scopes.filter((s) => ready(s) && afterOf(picks, s) > s.limit);
   return all && over.length === 0 ? `${head} Everyone stays within ${scopes[0].limit} notes.` : head;
 }
 
@@ -190,6 +215,10 @@ function Text({ label, src }: { label: string; src: string }) {
       <MarkdownView src={src} variant="approval" />
     </div>
   );
+}
+
+function Proposed({ note, ship }: { note: CrewNote; ship: string }) {
+  return <Text label={`Proposed by ${shown(note.sources.map((s) => s.ship).join(', ') || ship)}:`} src={note.note} />;
 }
 
 interface ChangeProps {
@@ -211,8 +240,13 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
   const off = !ready(scope);
   // A new note that reads as proposed is shown once.
   const same = c.action === 'add' && proposals.length === 1 && proposals[0].note === c.note;
-  const from = (n: CrewNote) => shown(n.sources.map((s) => s.ship).join(', ') || ship);
   const label = c.action === 'add' ? 'Note:' : 'Becomes:';
+  const box = useRef<HTMLInputElement>(null);
+  const editing = useRef(false);
+  useLayoutEffect(() => {
+    if (editing.current) box.current?.focus();
+    editing.current = false;
+  }, [note]);
   return (
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
       <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : lost ? `${ACTION[c.action]} · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ACTION[c.action]}</span>
@@ -220,12 +254,12 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       {c.saved.map((line, i) => (
         <SavedFact key={i} label="Saved:" line={bare(line)} />
       ))}
-      {!same && proposals.map((n) => <Text key={n.id} label={`Proposed by ${from(n)}:`} src={n.note} />)}
-      {writes(c) && note === undefined && <Text label={label} src={c.note} />}
+      {!same && proposals.map((n) => <Proposed key={n.id} note={n} ship={ship} />)}
+      {writes(c) && (left || note === undefined) && <Text label={label} src={(left && note?.trim()) || c.note} />}
       {writes(c) && note !== undefined && !left && (
         <div class="inbox-why">
           <b>{label} </b>
-          <input class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
+          <input ref={box} class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
         </div>
       )}
       {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
@@ -236,11 +270,30 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       {c.action !== 'skip' && !lost && (
         <div class="inbox-send-row">
           <Button local label={left ? 'Put back' : 'Leave out'} disabled={off} onClick={() => set({ leaveOut: !left, note })} />
-          {writes(c) && !left && <Button local label={note === undefined ? 'Edit' : 'Undo edit'} disabled={off} onClick={() => set({ note: note === undefined ? c.note : undefined })} />}
+          {writes(c) && !left && <Button local label={note === undefined ? 'Edit' : 'Undo edit'} disabled={off} onClick={() => { editing.current = note === undefined; set({ note: note === undefined ? c.note : undefined }); }} />}
         </div>
       )}
     </div>
   );
+}
+
+const brief = ({ proposed, saved }: { proposed: string; saved: string }) => [proposed, saved && (proposed ? `saved notes: ${saved}` : saved)].filter(Boolean).join('; ');
+
+/** What to announce: the scopes whose plan has just become ready, and those whose check has just failed. */
+function useNews(key: string, scopes: PlanScope[]) {
+  const [news, setNews] = useState('');
+  const seen = useRef<{ key: string; now: Map<string, string> } | null>(null);
+  const now = revisions(scopes);
+  useLayoutEffect(() => {
+    const was = seen.current?.key === key ? seen.current.now : undefined;
+    seen.current = { key, now: new Map(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state])) };
+    if (!was) return setNews('');
+    const turned = (state: PlanScope['state']) => scopes.filter((s) => s.state === state && was.get(s.id) !== (ready(s) ? s.plan : s.state)).map(scopeName).join(', ');
+    const done = turned('ready');
+    const failed = turned('failed');
+    setNews([done && `The plan for ${done} is ready.`, failed && `The check didn't run for ${failed}.`].filter(Boolean).join(' '));
+  }, [key, now]);
+  return news;
 }
 
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
@@ -252,7 +305,12 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const byText = accepted.filter((s) => s.error);
   const notes = new Map(item.notes.map((n) => [n.id, n]));
   const stale = sent.stale?.some((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan)));
-  const said = stale ? STALE : sent.done && !done ? '' : (sent.said ?? '');
+  const now = revisions(scopes);
+  const current = sent.about === undefined || sent.about === now;
+  const said = stale ? STALE : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
+  const error = current ? (sent.error ?? '') : '';
+  const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
+  const news = useNews(entry.key, scopes);
   const waiting = [
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
@@ -275,12 +333,6 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
       return next;
     });
 
-  const refusalOf = (error: string): Refusal | undefined => {
-    const [, kind, id, text] = /^(change|scope) ([^\s:]+): (.*)$/s.exec(error) ?? [];
-    if (!id) return undefined;
-    return kind === 'change' ? { change: id, scope: accepted.find((s) => s.changes.some((c) => c.id === id))?.id, text } : { scope: id, text };
-  };
-
   const accept = async () => {
     const plans = Object.fromEntries(accepted.map((s) => [s.id, s.plan]));
     const changes: Record<string, { leave_out: true } | { note: string }> = {};
@@ -292,30 +344,31 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
       }
     }
     const rest = scopes.length - accepted.length;
+    const about = now;
     setSent({});
     // Pinned before the request: the push that closes the item can arrive ahead of the answer.
     pinnedPeek.value = entry.key;
     const r = await call<{ kept?: Record<string, Kept> }>('POST', itemApi(entry, entry.id!, '/crew-notes/accept'), { plans, changes }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) {
       const kept = r.data?.kept ?? {};
-      const applied = tally(picks, accepted, kept);
+      const counts = tally(picks, accepted, kept);
+      const applied = [counts.proposed, counts.saved && `saved notes: ${counts.saved}`].filter(Boolean).join('; ');
       const later = rest > 0 ? ' The rest come back as a new item.' : '';
       return setSent({ done: 'applied', plans, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}${later}` });
     }
     pinnedPeek.value = '';
     if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id] })) });
-    const refused = refusalOf(r.error);
-    if (!refused?.scope) return setSent({ error: r.error });
-    setOpen((was) => new Set(was).add(refused.scope!));
-    if (refused.change) return setSent({ refused });
-    setSent({ error: scopeRefusal(accepted.find((s) => s.id === refused.scope), refused.text) });
+    const scope = r.over_limit?.scope ?? accepted.find((s) => s.changes.some((c) => c.id === r.change))?.id;
+    if (!scope || !plans[scope]) return setSent({ error: r.error, about });
+    setOpen((was) => new Set(was).add(scope));
+    setSent({ refused: { scope, plan: plans[scope], change: r.change, reason: r.reason, over: r.over_limit } });
   };
 
-  const scopeRefusal = (s: PlanScope | undefined, text: string) => {
-    if (!s) return text;
-    const [, after, , more] = /would leave (\d+) notes and (\d+) is the most: .*?(\d+) more/.exec(text) ?? [];
-    if (!after) return `${scopeName(s)}: ${text}`;
-    return toPutBack(picks, s) > 0 ? overBy(picks, s) : `${wouldHave(s, after)} Keep enough of the changes that ${more} more ${more === '1' ? 'note comes' : 'notes come'} out.`;
+  const overLine = (s: PlanScope) => {
+    const over = refused?.scope === s.id ? refused.over : undefined;
+    if (!over) return afterOf(picks, s) > s.limit ? overBy(picks, s) : '';
+    const { after, excess } = over;
+    return toPutBack(picks, s) > 0 ? overBy(picks, s) : `${wouldHave(s, after)} Keep enough of the changes that ${excess} more ${excess === 1 ? 'note comes' : 'notes come'} out.`;
   };
 
   const undo = async () => {
@@ -326,16 +379,18 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   };
 
   const retry = async () => {
+    const about = now;
     setSent({});
     const r = await call('POST', itemApi(entry, entry.id!, '/crew-notes/retry'), {});
-    if (!r.ok) setSent({ error: r.error });
+    if (!r.ok) setSent({ error: r.error, about });
   };
 
   const tidy = async () => {
+    const about = now;
     setSent({});
     const r = await call<{ id?: string }>('POST', crewApi({ station: entry.station, key: item.fleet }, '', '/notes/consolidate'), {});
-    if (!r.ok) return setSent({ error: r.error });
-    setSent({ said: r.data?.id ? 'Tidying up. The plan updates here.' : 'There is nothing to tidy.' });
+    if (!r.ok) return setSent({ error: r.error, about });
+    setSent(r.data?.id ? { said: 'Tidying up. The plan updates here.', tidying: true, about } : { said: 'There is nothing to tidy.', about });
   };
 
   const names = (of: PlanScope[]) => of.map(scopeName).join(', ');
@@ -344,8 +399,9 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
 
   return (
     <>
-      <p class="line crew-plan-status" role="status">
-        {said}
+      {/* Always rendered, so a screen reader hears what appears in it. */}
+      <p class={said ? 'line crew-plan-status' : 'visually-hidden'} role="status">
+        {said || (done ? '' : news)}
       </p>
       {done ? (
         <>
@@ -358,13 +414,16 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         </>
       ) : (
         <>
-          <p class="inbox-summary-text">{summaryOf(picks, accepted, item.notes.length, accepted.length === scopes.length)}</p>
+          <p class="inbox-summary-text">{summaryOf(picks, scopes, item.notes, accepted.length === scopes.length)}</p>
           <div class="inbox-send-row">
             <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0} onClick={() => void send('accept', accept)} />
             {waiting && <span class="inbox-hint">{waiting}</span>}
           </div>
-          {!sent.error && accepted.filter((s) => afterOf(picks, s) > s.limit).map((s) => <p key={s.id} class="inbox-error">{overBy(picks, s)}</p>)}
-          <Failure message={sent.error ?? ''} />
+          {accepted.map((s) => {
+            const line = overLine(s);
+            return line && <p key={s.id} class="inbox-error">{line}</p>;
+          })}
+          <Failure message={error} />
           {failures.map((why) => (
             <p key={why} class="line">{`${names(failed.filter((s) => s.error === why))}: The check didn't run${why && `: ${sentence(why)}`}. Your notes are safe.`}</p>
           ))}
@@ -381,8 +440,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);
-            const dropped = ready(s) && Object.values(picks).some((p) => p.scope === s.id && p.plan !== s.plan) && <p class="line">These notes changed, so your choices on them were dropped.</p>;
-            const refusal = sent.refused && sent.refused.scope === s.id ? sent.refused : undefined;
+            const dropped = Object.values(picks).some((p) => p.scope === s.id && p.plan !== s.plan) && <p class="line">These notes changed, so your choices on them were dropped.</p>;
             const lost = lostOf(picks, s);
             return (
               <div key={s.id} class="crew-group-body">
@@ -390,7 +448,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                   <span class="crew-scope-name">{name}</span>{' '}
                   {s.state === 'ready' ? (
                     <>
-                      <span class="crew-scope-count">{`${s.before} → ${after} of ${s.limit}`}</span> <span class="inbox-hint">{tally(picks, [s])}</span>
+                      <span class="crew-scope-count">{`${s.before} → ${after} of ${s.limit}`}</span> <span class="inbox-hint">{brief(tally(picks, [s]))}</span>
                     </>
                   ) : (
                     <span class="inbox-hint">{s.state === 'working' ? 'being worked out' : "the check didn't run"}</span>
@@ -410,12 +468,13 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                         pick={pickOf(picks, s, c)}
                         proposals={c.proposals.flatMap((id) => notes.get(id) ?? [])}
                         ship={item.ship}
-                        refusal={refusal?.change === c.id ? refusal.text : ''}
+                        refusal={refused?.change === c.id ? (refused.reason ?? '') : ''}
                         lost={lost.get(c.id)}
                         set={(next) => set(s, c, next)}
                       />
                     ))}
-                    {s.changes.length === 0 && <p class="line">{s.state === 'working' ? 'Being worked out.' : s.tidy && ready(s) ? 'There is nothing to tidy.' : 'No changes.'}</p>}
+                    {s.state === 'failed' && item.notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => <Proposed key={n.id} note={n} ship={item.ship} />)}
+                    {s.changes.length === 0 && s.state !== 'failed' && <p class="line">{s.state === 'working' ? 'Being worked out.' : s.tidy ? 'There is nothing to tidy.' : 'No changes.'}</p>}
                   </div>
                 )}
               </div>

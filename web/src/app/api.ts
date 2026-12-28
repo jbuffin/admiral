@@ -401,7 +401,7 @@ export interface OverScope {
   over: number;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; stale?: string[]; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; stale?: string[]; change?: string; over_limit?: { scope: string; after: number; limit: number; excess: number }; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -418,6 +418,11 @@ function overScope(v: unknown): OverScope[] {
   if (s.scope === 'fleet') return [{ member: s.member, scope: s.scope, over: s.over }];
   return s.scope === 'repo' && typeof s.repo === 'string' ? [{ member: s.member, scope: s.scope, repo: s.repo, over: s.over }] : [];
 }
+
+const overLimit = (v: unknown) => {
+  const o = v as { scope?: unknown; after?: unknown; limit?: unknown; excess?: unknown } | null | undefined;
+  return typeof o?.scope === 'string' && typeof o.after === 'number' && typeof o.limit === 'number' && typeof o.excess === 'number' ? { over_limit: { scope: o.scope, after: o.after, limit: o.limit, excess: o.excess } } : {};
+};
 
 /** What a Commodore refusal says it found on the dock. */
 function dockState(v: unknown): { state?: string; loose?: boolean; path?: string } {
@@ -463,7 +468,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; stale?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; stale?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown; change?: unknown; over_limit?: unknown } | null;
       return {
         ok: false,
         status: res.status,
@@ -485,6 +490,8 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(Array.isArray(body?.over_cap) && { over_cap: body.over_cap.flatMap(overScope) }),
         ...(typeof body?.kind === 'string' && { kind: body.kind }),
         ...(typeof body?.reason === 'string' && { reason: body.reason }),
+        ...(typeof body?.change === 'string' && { change: body.change }),
+        ...overLimit(body?.over_limit),
         ...(typeof body?.parent === 'string' && { parent: body.parent }),
         ...(Array.isArray(body?.linked) && body.linked.every((x) => typeof x === 'string') && { linked: body.linked as string[] }),
         ...(typeof body?.output === 'string' && { output: body.output }),

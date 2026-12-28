@@ -158,7 +158,7 @@ test('while a check has not run, the summary counts every proposal and says noth
     notes: [note('n1'), note('n2', 'bosun')],
     scopes: [scope('ada', 2, 3, [add('c1', 'n1')]), scope('bosun', 30, 30, [], { state: 'failed', error: 'The model did not answer.', plan: undefined, basis: undefined })],
   });
-  expect(screen.getByText(/notes? proposed/).textContent).toBe('2 notes proposed: 1 new.');
+  expect(screen.getByText(/notes? proposed/).textContent).toBe('2 notes proposed: 1 new, 1 not checked.');
 });
 
 test('a failed check says why and that the notes are safe, and Retry asks for it again', async () => {
@@ -242,7 +242,7 @@ test('a choice the server refuses is shown at its change, with nothing lost', as
   show(twoScopes());
   const region = open('ada');
   edit(nth(region, 2), 'my own words');
-  replies[route('accept')] = () => json({ error: 'change c2: the note is one line of visible text, at most 300 bytes' }, 400);
+  replies[route('accept')] = () => json({ error: 'change c2: the note is one line of visible text, at most 300 bytes', change: 'c2', reason: 'the note is one line of visible text, at most 300 bytes' }, 400);
   fireEvent.click(accept());
   await waitFor(() => says(nth(region, 2), /one line of visible text/));
   expect(nth(region, 1).textContent).not.toMatch(/one line of visible text/);
@@ -325,6 +325,7 @@ test('Tidy up all notes asks for a tidy of the fleet and stays on this item', as
   show(twoScopes());
   fireEvent.click(screen.getByRole('button', { name: 'Tidy up all notes' }));
   await waitFor(() => expect(posts.filter((p) => p.route === TIDY)).toHaveLength(1));
+  expect(await screen.findByText('Tidying up. The plan updates here.')).toBeTruthy();
   expect(screen.queryByText(/nothing to tidy/i)).toBeNull();
 });
 
@@ -462,7 +463,7 @@ test('a refusal over 30 keeps every choice and names whose notes, never the id',
   show(twoScopes());
   const region = open('ada');
   edit(nth(region, 2), 'my own words');
-  replies[route('accept')] = () => json({ error: 'scope s-bosun: these choices would leave 33 notes and 30 is the most: keep enough of the plan that 3 more come out' }, 400);
+  replies[route('accept')] = () => json({ error: 'scope s-bosun: these choices would leave 33 notes and 30 is the most: keep enough of the plan that 3 more come out', over_limit: { scope: 's-bosun', after: 33, limit: 30, excess: 3 } }, 400);
   fireEvent.click(accept());
   await screen.findByText('bosun · Fleet would have 33 of 30 notes. Keep enough of the changes that 3 more notes come out.');
   expect(document.body.textContent).not.toMatch(/s-bosun|scope/);
@@ -499,4 +500,137 @@ test('once applied the title says the notes changed, and Undo or a new plan goes
   again.push(next);
   expect(title()).toMatch(/proposes 3 changes to crew notes/);
   expect(accept()).toBeTruthy();
+});
+
+const failedScope = (error: string) => scope('ada', 30, 30, [], { state: 'failed', error, plan: undefined, basis: undefined });
+const workingScope = () => scope('ada', 30, 30, [], { state: 'working', plan: undefined, basis: undefined });
+const status = () => screen.getByRole('status');
+const tidyUp = () => fireEvent.click(screen.getByRole('button', { name: 'Tidy up all notes' }));
+const overLimit = () =>
+  json({ error: 'scope s-bosun: these choices would leave 33 notes and 30 is the most', over_limit: { scope: 's-bosun', after: 33, limit: 30, excess: 3 } }, 400);
+
+test('a scope whose check failed lists the notes waiting on it and who proposed them', () => {
+  show({ notes: [note('n1', 'ada', 'the gate needs tmux')], scopes: [failedScope('These notes are too many to plan together.')] });
+  const region = open('ada');
+  says(region, /Proposed by Dory: ?the gate needs tmux/);
+  expect(region.textContent).not.toMatch(/No changes/);
+});
+
+test('the tidy message goes once the new plan is ready', async () => {
+  const page = show(twoScopes());
+  tidyUp();
+  await screen.findByText('Tidying up. The plan updates here.');
+  const working = twoScopes();
+  working.scopes[0] = { ...working.scopes[0], state: 'working', plan: undefined };
+  page.push(working);
+  expect(screen.getByText('Tidying up. The plan updates here.')).toBeTruthy();
+  const next = twoScopes();
+  next.scopes[0] = { ...next.scopes[0], plan: 'p-ada-2' };
+  page.push(next);
+  expect(screen.queryByText('Tidying up. The plan updates here.')).toBeNull();
+});
+
+test('nothing to tidy is no longer said once the plans change', async () => {
+  replies[TIDY] = () => json({ id: '', changes: 0 });
+  const page = show(twoScopes());
+  tidyUp();
+  await screen.findByText('There is nothing to tidy.');
+  const next = twoScopes();
+  next.scopes[0] = { ...next.scopes[0], plan: 'p-ada-2' };
+  page.push(next);
+  expect(screen.queryByText('There is nothing to tidy.')).toBeNull();
+});
+
+test('a refusal over 30 goes with the plan it was about, and never hides another scope that is over', async () => {
+  const over = twoScopes();
+  over.scopes[0] = scope('ada', 40, 32, [change('c1', 'drop', { saved: [line(1)] })]);
+  const page = show(over);
+  replies[route('accept')] = overLimit;
+  fireEvent.click(accept());
+  await screen.findByText(/bosun · Fleet would have 33 of 30 notes\. Keep enough of the changes that 3 more notes come out\./);
+  expect(screen.getByText(/ada · Fleet would have 32 of 30 notes/)).toBeTruthy();
+  const next = { ...over, scopes: [over.scopes[0], { ...over.scopes[1], plan: 'p-bosun-2' }] };
+  page.push(next);
+  expect(screen.queryByText(/would have 33 of 30/)).toBeNull();
+});
+
+test('another refusal of an accept goes when a plan changes', async () => {
+  const page = show(twoScopes());
+  replies[route('accept')] = () => json({ error: 'the notes file could not be written' }, 500);
+  fireEvent.click(accept());
+  await screen.findByText('the notes file could not be written');
+  const next = twoScopes();
+  next.scopes[0] = { ...next.scopes[0], plan: 'p-ada-2' };
+  page.push(next);
+  expect(screen.queryByText('the notes file could not be written')).toBeNull();
+});
+
+test('a new note that was edited and then left out still shows the edited text, and Put back restores it', () => {
+  show({ notes: [note('n1', 'ada', 'as proposed')], scopes: [scope('ada', 1, 2, [change('c1', 'add', { note: 'as proposed', proposals: ['n1'] })])] });
+  const region = open('ada');
+  press(nth(region, 1), 'Leave out');
+  says(nth(region, 1), /Note: ?as proposed/);
+  press(nth(region, 1), 'Put back');
+  edit(nth(region, 1), 'my own words');
+  press(nth(region, 1), 'Leave out');
+  says(nth(region, 1), /Note: ?my own words/);
+  press(nth(region, 1), 'Put back');
+  expect(within(nth(region, 1)).getByRole<HTMLInputElement>('textbox', { name: 'Note' }).value).toBe('my own words');
+});
+
+test('every proposal stays counted when a change made from two of them is left out', () => {
+  show({ notes: [note('n1'), note('n2')], scopes: [scope('ada', 1, 2, [change('c1', 'add', { proposals: ['n1', 'n2'] })])] });
+  expect(screen.getByText(/notes proposed/).textContent).toMatch(/^2 notes proposed: 2 new\./);
+  press(nth(open('ada'), 1), 'Leave out');
+  expect(screen.getByText(/notes proposed/).textContent).toMatch(/^2 notes proposed: 2 left out\./);
+});
+
+test('saved notes are counted apart from the proposed ones', () => {
+  show(coveredRemoval());
+  expect(screen.getByText(/note proposed/).textContent).toMatch(/^1 note proposed: 1 combined\. Saved notes: 1 removed\./);
+});
+
+test('a plan becoming ready and a check failing are each announced', () => {
+  const page = show({ notes: [note('n1')], scopes: [workingScope()] });
+  const region = status();
+  expect(region.textContent).toBe('');
+  page.push({ notes: [note('n1')], scopes: [scope('ada', 1, 2, [add('c1', 'n1')])] });
+  expect(status()).toBe(region);
+  expect(region.textContent).toBe('The plan for ada · Fleet is ready.');
+  page.push({ notes: [note('n1')], scopes: [workingScope()] });
+  expect(region.textContent).toBe('');
+  page.push({ notes: [note('n1')], scopes: [failedScope('The model did not answer.')] });
+  expect(region.textContent).toBe("The check didn't run for ada · Fleet.");
+});
+
+test('dropped choices are said to be dropped while the new plan is worked out and when it fails', () => {
+  const page = show(twoScopes());
+  edit(nth(open('ada'), 1), 'my own words');
+  const next = twoScopes();
+  next.scopes[0] = scope('ada', 20, 20, [], { state: 'working', plan: undefined, basis: undefined });
+  page.push(next);
+  says(screen.getByRole('region', { name: 'ada · Fleet' }), /choices on them were dropped/);
+  next.scopes[0] = { ...next.scopes[0], state: 'failed', error: 'The model did not answer.' };
+  page.push({ ...next });
+  says(screen.getByRole('region', { name: 'ada · Fleet' }), /choices on them were dropped/);
+});
+
+test('Edit puts the cursor in the box it opens', () => {
+  show(twoScopes());
+  const region = open('ada');
+  press(nth(region, 1), 'Edit');
+  expect(document.activeElement).toBe(within(nth(region, 1)).getByRole('textbox', { name: 'Note' }));
+});
+
+test('after Accept and after Undo the focus is on something still on the page', async () => {
+  show(twoScopes());
+  accept().focus();
+  fireEvent.click(accept());
+  const undo = await screen.findByRole('button', { name: 'Undo' });
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  undo.focus();
+  fireEvent.click(undo);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+  await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+  expect(document.activeElement?.isConnected).toBe(true);
 });

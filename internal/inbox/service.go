@@ -489,6 +489,7 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	var gh *GhError
 	var crewRefused *crewRefusedError
 	var stale *crewStaleError
+	var choice *crewChoiceError
 	var refused *RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -514,6 +515,14 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 		writeError(w, http.StatusConflict, "item "+id+" is already answered")
 	case errors.Is(err, ErrBusy):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.As(err, &choice):
+		body := map[string]any{"error": choice.Msg}
+		if choice.Over != nil {
+			body["over_limit"] = choice.Over
+		} else {
+			body["change"], body["reason"] = choice.Change, choice.Reason
+		}
+		writeJSON(w, http.StatusBadRequest, body)
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
 	case errors.As(err, &stale):
