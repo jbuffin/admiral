@@ -19,11 +19,15 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/procexit"
 )
 
 // exitBound is how long a killed tmux server, or a pane it left, has to exit before it counts as one that outlived
 // the test. It bounds a failure, never a passing run: a server that exits is seen at once.
 var exitBound = 10 * time.Second
+
+var waitExit = procexit.Wait
 
 // Dir makes a short directory under /tmp for the test's tmux servers (a socket path past 104 bytes cannot be bound
 // on macOS, and t.TempDir's are longer). Every server with a socket under it is killed when the test ends, and the

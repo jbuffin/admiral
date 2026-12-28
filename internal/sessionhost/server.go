@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"os/exec"
 	"regexp"
@@ -197,6 +198,17 @@ func batchesWithin(cmds [][]string, limit int) [][]string {
 	return append(out, cur)
 }
 
+// batchesEndingIn is batches(cmds) then tail, which is never split: its parts must reach tmux in one call.
+func batchesEndingIn(cmds, tail [][]string) [][]string {
+	out, end := batches(cmds), batchesWithin(tail, math.MaxInt)[0]
+	last := out[len(out)-1]
+	if CommandSize(last)+CommandSize(end) <= maxCommand && len(last)+1+len(end) <= maxArgs {
+		out[len(out)-1] = append(append(last, ";"), end...)
+		return out
+	}
+	return append(out, end)
+}
+
 // literalDir is dir as -c takes it: tmux format-expands -c, and ## is a literal #.
 func literalDir(dir string) string { return strings.ReplaceAll(dir, "#", "##") }
 
@@ -251,8 +263,14 @@ func (s Server) StartSession(spec SessionSpec) error {
 		cmds = append(cmds, []string{"set-option", "-p", "-t", pane, "remain-on-exit", "on"},
 			[]string{"set-option", "-w", "-t", pane, "monitor-bell", "on"})
 	}
+	var tail [][]string
 	for _, o := range spec.Options {
-		cmds = append(cmds, []string{"set-option", "-t", target, Prefix + o[0], o[1]})
+		set := []string{"set-option", "-t", target, Prefix + o[0], o[1]}
+		if o[0] == "name" { // a named session with a dead pane reads as anchored, so the name comes with the respawn
+			tail = append(tail, set)
+		} else {
+			cmds = append(cmds, set)
+		}
 	}
 	for _, o := range spec.PaneOptions {
 		cmds = append(cmds, []string{"set-option", "-p", "-t", pane, Prefix + o[0], o[1]})
@@ -274,8 +292,8 @@ func (s Server) StartSession(spec SessionSpec) error {
 		cmds = append(cmds, c)
 	}
 	if !spec.Anchor {
-		// Last before the respawn, so the pane keeps remain-on-exit until the harness replaces the placeholder; only a batch split between the two reopens the window.
-		cmds = append(cmds, []string{"set-option", "-p", "-u", "-t", pane, "remain-on-exit"})
+		// With the respawn, so the pane keeps remain-on-exit until the harness replaces the placeholder.
+		tail = append(tail, []string{"set-option", "-p", "-u", "-t", pane, "remain-on-exit"})
 	}
 
 	// The session is made on its own, so a failure that printed no pane id (the name taken, say)
@@ -300,19 +318,27 @@ func (s Server) StartSession(spec SessionSpec) error {
 		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
 		return fmt.Errorf("could not make the ship's private tmux directory: %w", err)
 	}
-	cmds = append(cmds, respawnIsolated(pane, cdir, spec.Dir, nil, paneEnv, spec.Argv))
+	fail := func(err error) error {
+		if errors.Is(err, ErrNoAnswer) {
+			// A server that did not answer would not answer a diagnosis either.
+			_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
+			return fmt.Errorf("tmux could not start the ship: %w", err)
+		}
+		seen := s.diagnose(spec.Name, strings.TrimSpace(created))
+		_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
+		return fmt.Errorf("tmux could not start the ship: %w (%s)", err, seen)
+	}
+	ended, err := s.endPane(pane)
+	if err != nil {
+		return fail(err)
+	}
+	// The pane-died line of the placeholder must not be the harness's history.
+	tail = append(tail, []string{"clear-history", "-t", pane}, respawnIsolated(ended, cdir, spec.Dir, nil, paneEnv, spec.Argv))
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
-	for _, batch := range batches(cmds) {
+	for _, batch := range batchesEndingIn(cmds, tail) {
 		if _, err := s.runSpawn(call{args: batch, path: spec.Env["PATH"]}); err != nil {
-			if errors.Is(err, ErrNoAnswer) {
-				// A server that did not answer would not answer a diagnosis either.
-				_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
-				return fmt.Errorf("tmux could not start the ship: %w", err)
-			}
-			seen := s.diagnose(spec.Name, strings.TrimSpace(created))
-			_, _ = s.run(call{args: []string{"kill-session", "-t", target}})
-			return fmt.Errorf("tmux could not start the ship: %w (%s)", err, seen)
+			return fail(err)
 		}
 	}
 	return nil
@@ -407,12 +433,21 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 	}
 	w, pane, _ := strings.Cut(strings.TrimSpace(win), " ")
 	kill := func() { _, _ = s.run(call{args: []string{"kill-window", "-t", w}}) }
+	// Its own call, as new-window names no window a chained command can target before the id is back.
+	if _, err := s.run(call{args: []string{"set-option", "-w", "-t", w, "remain-on-exit", "on"}}); err != nil {
+		kill()
+		return "", fmt.Errorf("tmux could not start the crew boat: %w", err)
+	}
+	ended, err := s.endPane(w)
+	if err != nil {
+		kill()
+		return "", fmt.Errorf("tmux could not start the crew boat: %w", err)
+	}
 	cmds := [][]string{
-		{"set-option", "-w", "-t", w, "remain-on-exit", "on"},
 		{"set-option", "-w", "-t", w, "monitor-bell", "on"},
 		{"set-option", "-w", "-t", w, "automatic-rename", "off"},
 	}
-	opts := [][2]string{{"crew-name", spec.Name}, {"harness", spec.Harness}, {"dir", spec.Dir},
+	opts := [][2]string{{"harness", spec.Harness}, {"dir", spec.Dir},
 		{"launched", time.Now().UTC().Format(time.RFC3339)}}
 	if spec.Role != "" {
 		opts = append(opts, [2]string{"role", spec.Role})
@@ -450,8 +485,10 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		}
 		envKVs = append(envKVs, kv)
 	}
-	cmds = append(cmds, respawnIsolated(w, cdir, spec.Dir, envKVs, paneEnv, spec.Command))
-	for _, batch := range batches(cmds) {
+	// The name comes with the respawn: a named boat with a dead pane reads as anchored.
+	tail := [][]string{windowOption(w, Prefix+"crew-name", spec.Name), {"clear-history", "-t", w},
+		respawnIsolated(ended, cdir, spec.Dir, envKVs, paneEnv, spec.Command)}
+	for _, batch := range batchesEndingIn(cmds, tail) {
 		if _, err := s.runSpawn(call{args: batch, path: spec.ClientPath}); err != nil {
 			kill()
 			return "", fmt.Errorf("tmux could not start the crew boat: %w", err)
@@ -535,7 +572,7 @@ func noSocketAnswers(err error) bool {
 func (s Server) StartDetached(name string, cols, rows int, env, argv []string) error {
 	target := "=" + name + ":"
 	size := []string{"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
-	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-g", "focus-events", "on")...)})
+	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-p", "-t", target, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")...)})
 	if err != nil {
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
@@ -547,18 +584,27 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 		return fmt.Errorf("could not make the setup terminal's private tmux directory: %w", err)
 	}
 	// A server already running may hold another Claude Code session's variables.
-	var hide []string
+	var hide [][]string
 	names := ClaudeSessionVars
 	// Setup writes the folder into a new fleet, so only one the caller names reaches it.
 	if !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") }) {
 		names = append(slices.Clip(names), "CLAUDE_CONFIG_DIR")
 	}
 	for _, k := range names {
-		hide = append(hide, "set-environment", "-r", "-t", target, k, ";")
+		hide = append(hide, []string{"set-environment", "-r", "-t", target, k})
 	}
-	if _, err := s.runSpawn(call{args: append(hide, respawnIsolated(target, "", "", env, paneEnv, argv)...)}); err != nil {
+	ended, err := s.endPane(target)
+	if err != nil {
 		kill()
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
+	}
+	tail := [][]string{{"set-option", "-p", "-u", "-t", target, "remain-on-exit"}, {"clear-history", "-t", target},
+		respawnIsolated(ended, "", "", env, paneEnv, argv)}
+	for _, batch := range batchesEndingIn(hide, tail) {
+		if _, err := s.runSpawn(call{args: batch}); err != nil {
+			kill()
+			return fmt.Errorf("tmux could not start the setup terminal: %w", err)
+		}
 	}
 	return nil
 }

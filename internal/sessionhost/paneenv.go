@@ -8,7 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/procexit"
 )
 
 // Environment variables that name the session host's tmux server and the pane inside it.
@@ -134,9 +137,36 @@ func isolated(cdir string, argv []string) []string {
 	return append([]string{"/bin/sh", "-c", `unset TMUX TMUX_PANE; cd "$1" || exit 1; shift; exec "$0" "$@"`}, args...)
 }
 
+// endedPane is a pane whose first program has exited, the only target respawnIsolated takes.
+type endedPane struct{ target string }
+
+// endPane ends the pane's first program before its respawn: macOS can hang tmux opening a pty while another process closes one.
+func (s Server) endPane(target string) (endedPane, error) {
+	out, err := s.run(call{args: []string{"display-message", "-p", "-t", target, "#{pane_dead} #{pane_pid}"}})
+	if err != nil {
+		return endedPane{}, err
+	}
+	dead, pid, _ := strings.Cut(strings.TrimSpace(out), " ")
+	switch dead {
+	case "1": // never signaled, as the pid may have been reused
+	case "0":
+		n, err := strconv.Atoi(pid)
+		if err != nil {
+			return endedPane{}, fmt.Errorf("pane %s has pid %q", target, pid)
+		}
+		if err := procexit.End(n, s.answerWithin); err != nil {
+			return endedPane{}, fmt.Errorf("could not end the first program of pane %s: %w", target, err)
+		}
+	default:
+		return endedPane{}, fmt.Errorf("tmux did not say whether pane %s is dead: %q", target, out)
+	}
+	return endedPane{target}, nil
+}
+
 // respawnIsolated puts the pane env after env: tmux keeps the last -e for a key, and a dock's env must not undo isolation.
-func respawnIsolated(target, cdir, dir string, env, paneEnv, argv []string) []string {
-	args := []string{"respawn-pane", "-k", "-t", target}
+func respawnIsolated(p endedPane, cdir, dir string, env, paneEnv, argv []string) []string {
+	// -k still: tmux may not have noticed the exit yet.
+	args := []string{"respawn-pane", "-k", "-t", p.target}
 	if cdir != "" {
 		args = append(args, "-c", cdir)
 	}
