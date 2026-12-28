@@ -223,8 +223,7 @@ func (s Server) killByPane(pane, name string) {
 	_, _ = s.run(call{args: []string{"if-shell", "-F", "-t", pane, "#{==:#{session_name}," + formatText.Replace(name) + "}", "kill-session -t " + pane}})
 }
 
-// respawnWith sends cmds then tail in one call, the name after the respawn: a failed one drops the rest, so tmux's
-// retry never finds a name on a dead pane.
+// respawnWith sends the name after the respawn in one call: a failed respawn drops it, so no retry finds a named dead pane.
 func (s Server) respawnWith(path string, cmds, tail [][]string) error {
 	run := func(list [][]string) error {
 		for _, batch := range list {
