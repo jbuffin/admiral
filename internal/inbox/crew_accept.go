@@ -234,7 +234,7 @@ func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewCh
 		}
 		c.Scopes = append(c.Scopes, changed)
 		for _, ch := range sc.Changes {
-			if ch.Action != "skip" && !req.Changes[ch.ID].LeaveOut {
+			if ch.Action != "skip" && !req.Changes[ch.ID].LeaveOut && !stays.lost[ch.ID] {
 				c.Changes++
 			}
 		}
@@ -315,6 +315,7 @@ type KeptByChoice struct {
 type stays struct {
 	saved   int
 	waiting []string
+	lost    map[string]bool // changes not applied because their cover was
 }
 
 func writesNote(ch crewplan.Change) bool { return ch.Action != "drop" && ch.Action != "skip" }
@@ -380,6 +381,7 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 	lines := noteLines(text)
 	crlf := len(lines) > 1 && strings.HasSuffix(lines[0], "\r")
 	lost := uncovered(sc, lines, choices)
+	kept.lost = lost
 	taken := make([]bool, len(lines))
 	put := map[int]string{} // the line that takes the place of a removed one
 	var added []string

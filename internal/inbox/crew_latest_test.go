@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -119,4 +120,22 @@ func TestTheLatestChangeOfAnUnknownFleetIs404(t *testing.T) {
 	if res.StatusCode != 404 {
 		t.Errorf("GET = %d, want 404", res.StatusCode)
 	}
+}
+
+func TestALineThatStayedBecauseOfAChoiceIsNotCountedAsAChange(t *testing.T) {
+	r := newPlanRig(t)
+	r.saveOne()
+	r.replying([]any{kept("", "p1"), kept("", "p2")}, []any{coveredBy("p1", "s1")})
+	r.propose(proposed("bosun", "", newBuild), proposed("bosun", "", "tests need tmux"))
+	r.quiet()
+	it := r.view()
+	s := it.scope(t, "bosun", "")
+	covering := slices.IndexFunc(s.Changes, func(c accChange) bool { return c.Note == newBuild })
+	if covering < 0 {
+		t.Fatalf("changes = %+v", s.Changes)
+	}
+
+	r.mustAccept(it.ID, plansOf(s), map[string]any{s.Changes[covering].ID: map[string]any{"leave_out": true}})
+
+	wantLatest(t, latestOf(t, r.srv.URL), it.ID, 1)
 }
