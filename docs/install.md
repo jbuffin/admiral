@@ -142,7 +142,7 @@ rm ~/.local/bin/admiral                        # or <PREFIX>/bin/admiral
 
 ## Where Admiral keeps its data
 
-Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, your paired devices, state, `logs/`, `plugins/` (any you added) and `data/` (each order source's data).
+Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, your paired devices and stations, state, `logs/`, `plugins/` (any you added) and `data/` (each order source's data). Keep the folder private: it holds station tokens and any secrets in your source settings.
 
 ## Uninstall
 

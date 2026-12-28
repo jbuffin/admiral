@@ -54,7 +54,7 @@ A ship can call on crew members, each with a role such as implementer, test writ
 
 ### Drive a software factory
 
-A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never edits an existing issue tree (creating a campaign files a new parent issue and links the issues you pick under it), and by default it never merges: you merge, from the Inbox or on GitHub. Turn auto-merge on for an autopilot ship or a campaign and Admiral merges its pull requests once GitHub allows it and no check is failing or running.
+A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never edits an existing issue tree (creating a campaign files a new parent issue and links the issues you pick under it), and by default it never merges: you merge, from the Inbox or on GitHub. Turn auto-merge on for a ship or a campaign and Admiral merges the pull requests its ships opened once GitHub allows it and no check is failing or running.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/campaign-dark.png">
