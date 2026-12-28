@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -116,4 +117,65 @@ func TestAShipsCrewNoteProposalsGoFromProcessingToTheJudgesLabels(t *testing.T) 
 	if !reflect.DeepEqual(notes, want) {
 		t.Errorf("checked notes = %+v, want %+v", notes, want)
 	}
+
+	id, scopes := w.crewPlanOf(t)
+	if len(scopes) != 1 || scopes[0].State != "ready" || scopes[0].Before != 1 || scopes[0].After != 2 {
+		t.Fatalf("the merge plan = %+v, want one ready scope going from 1 note to 2", scopes)
+	}
+	act := func(action string, body any) {
+		t.Helper()
+		if code, reply := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+id+"/crew-notes/"+action, body); code != 200 {
+			t.Fatalf("POST crew-notes/%s = %d: %s", action, code, reply)
+		}
+	}
+	lines := func() []string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(memory, "fleet.md"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+
+	act("accept", map[string]any{"plans": map[string]string{scopes[0].ID: scopes[0].Plan}})
+	got := lines()
+	if len(got) != 2 || !strings.HasSuffix(got[0], "tests need tmux 3.4 or later") || !strings.HasSuffix(got[1], "the build needs make") {
+		t.Errorf("notes after accept = %q, want the combined note and the new one", got)
+	}
+	act("undo", map[string]any{})
+	if got := lines(); !reflect.DeepEqual(got, []string{"- " + saved}) {
+		t.Errorf("notes after undo = %q, want the one saved before", got)
+	}
+}
+
+type plannedScope struct {
+	ID     string `json:"id"`
+	State  string `json:"state"`
+	Plan   string `json:"plan"`
+	Before int    `json:"before"`
+	After  int    `json:"after"`
+}
+
+// crewPlanOf is the id and merge plan of the one crew notes item the Inbox lists.
+func (w *world) crewPlanOf(t *testing.T) (string, []plannedScope) {
+	t.Helper()
+	code, body := send(t, http.MethodGet, w.in.LocalURL+"/api/inbox", nil)
+	var listed struct {
+		Items []struct {
+			ID        string `json:"id"`
+			Kind      string `json:"kind"`
+			CrewNotes struct {
+				Scopes []plannedScope `json:"scopes"`
+			} `json:"crew_notes"`
+		} `json:"items"`
+	}
+	if code != 200 || json.Unmarshal([]byte(body), &listed) != nil {
+		t.Fatalf("GET /api/inbox = %d: %s", code, body)
+	}
+	for _, it := range listed.Items {
+		if it.Kind == "crew_notes" {
+			return it.ID, it.CrewNotes.Scopes
+		}
+	}
+	return "", nil
 }

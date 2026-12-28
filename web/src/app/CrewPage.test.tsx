@@ -497,7 +497,7 @@ test('confirming Make mine posts once and the button is gone once the member rel
   expect(screen.getByRole('heading', { name: 'bosun', level: 2 })).toBeTruthy();
 });
 
-const CONSOLIDATE = 'Consolidate crew notes';
+const TIDY = 'Tidy up all notes';
 const consolidation = (id: string, changes: number) => new Response(JSON.stringify({ id, changes }));
 
 // Opens the Crew page with a fleet in the address and presses the button.
@@ -506,13 +506,13 @@ async function consolidate(reply: () => Response | Promise<Response>) {
   go('/app/crew', '?fleet=zulu');
   const calls = server({ members: [member('ada', 'Pick for parser work.')] }, reply);
   page();
-  const press = await screen.findByRole('button', { name: CONSOLIDATE });
+  const press = await screen.findByRole('button', { name: TIDY });
   await whenIdle(press);
   fireEvent.click(press);
   return { calls, press };
 }
 
-test('Consolidate crew notes posts once, is busy while it runs and then opens the item in the Peek', async () => {
+test('Tidy up all notes posts once, is busy while it runs and then opens the item in the Peek', async () => {
   let release!: (r: Response) => void;
   const { calls, press } = await consolidate(() => new Promise<Response>((done) => (release = done)));
   await waitFor(() => expect(press.getAttribute('aria-busy')).toBe('true'));
@@ -524,13 +524,13 @@ test('Consolidate crew notes posts once, is busy while it runs and then opens th
   expect(calls).toEqual([{ method: 'POST', path: '/api/v1/fleets/zulu/crew/notes/consolidate', body: {} }]);
 });
 
-test('Consolidate crew notes stays on the page and says so when nothing needs consolidating', async () => {
+test('Tidy up all notes stays on the page and says so when there is nothing to tidy', async () => {
   await consolidate(() => consolidation('', 0));
-  expect(await screen.findByText(/nothing needs consolidating/i)).toBeTruthy();
+  expect(await screen.findByText(/nothing to tidy/i)).toBeTruthy();
   expect(loc.value.path).toBe('/app/crew');
 });
 
-test("Consolidate crew notes shows the server's refusal and stays on the page", async () => {
+test("Tidy up all notes shows the server's refusal and stays on the page", async () => {
   await consolidate(() => new Response(JSON.stringify({ error: 'no such fleet' }), { status: 404 }));
   expect((await screen.findByRole('alert')).textContent).toBe('no such fleet');
   expect(loc.value.path).toBe('/app/crew');

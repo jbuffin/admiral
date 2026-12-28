@@ -1,113 +1,114 @@
-import { readFileSync, writeFileSync } from 'node:fs';
-import { crewNote, seedCrew, seedSavedLines } from './crew';
-import { expect, test } from './fixtures';
-import { INBOX_HOLD_MS, seedInboxItem, withFakeGh } from './shell';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
+import { crewNote, seedCrew, seedProvenJudge, seedSavedLines } from './crew';
+import { expect, test, type Admiral } from './fixtures';
+import { gitCheckout, launchShip, probeableClaude, seedInboxItem, withFakeGh } from './shell';
 
-test('a crew notes item with a full scope is answered by removing a saved line in Peek', { tag: '@critical' }, async ({ page, admiral }) => {
-  seedCrew(admiral);
-  const saved = seedSavedLines(admiral, 'bosun', 30);
-  const sources = [
-    { run: 'r1', ship: 'Dory', run_date: '2026-11-12' },
-    { run: 'r2', ship: 'Nemo', run_date: '2026-11-13' },
-  ];
-  seedInboxItem(admiral, '_admiral', {
-    id: 'cn-room',
+// The judge is a real call to zulu's claude dock, so the dock has to be the live fake, and a ship reads its cues from it too.
+function seedPlanner(a: Admiral) {
+  const { dock } = probeableClaude(a);
+  seedCrew(a, { claude: { ...dock, env: { ...dock.env, FAKE_RECORD_DIR: join(a.home, 'rec'), FAKE_CUE: join(a.home, 'cue') } } });
+  seedProvenJudge(a);
+}
+
+// An item seeded with no scopes gets them at startup, where the server plans it at once.
+function seedNotes(a: Admiral, id: string, notes: unknown[]) {
+  seedInboxItem(a, '_admiral', {
+    id,
     kind: 'crew_notes',
     title: 'Crew notes for Westwind',
-    crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', opened: new Date().toISOString(), notes: [crewNote('n1', 'bosun', { note: 'bosun coils the lines', sources })], over_cap: [{ member: 'bosun', scope: 'fleet' }] },
+    crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', opened: new Date().toISOString(), notes },
   });
+}
+
+async function openPlanned(page: Page, a: Admiral) {
+  await expect
+    .poll(async () => {
+      const { items } = (await (await page.request.get(a.url + 'api/inbox')).json()) as { items: { kind: string; crew_notes?: { scopes?: { state: string }[] } }[] };
+      return items.find((i) => i.kind === 'crew_notes')?.crew_notes?.scopes?.map((s) => s.state);
+    })
+    .toEqual(['ready']);
+  await page.goto(a.url + 'app/inbox?fleet=zulu');
+  await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' }).getByRole('link').tap();
+  return page.getByRole('region', { name: 'Peek' });
+}
+
+test('a full scope takes new crew notes with one tap on Accept, and Undo puts the file back', { tag: '@critical' }, async ({ page, admiral }) => {
+  seedPlanner(admiral);
+  const saved = seedSavedLines(admiral, 'bosun', 30);
+  const before = readFileSync(saved.path, 'utf8');
+  seedNotes(admiral, 'cn-room', [crewNote('n1', 'bosun', { note: 'bosun coils the lines' })]);
   await admiral.start({ env: withFakeGh(admiral) });
-  await page.clock.install();
-  await page.goto(admiral.url + 'app/inbox?fleet=zulu');
+  const peek = await openPlanned(page, admiral);
 
-  const row = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' });
-  await row.getByRole('link').tap();
-  const peek = page.getByRole('region', { name: 'Peek' });
-  await expect(peek.getByText('Dory · 2026-11-12', { exact: true })).toBeVisible();
-  await expect(peek.getByText('Nemo · 2026-11-13', { exact: true })).toBeVisible();
+  await peek.getByRole('button', { name: 'Accept all changes', exact: true }).tap();
 
-  const room = peek.getByRole('region', { name: 'Make room for bosun · Fleet' });
-  await expect(room.getByText('bosun · Fleet: 1 over 30', { exact: true })).toBeVisible();
-  const send = peek.getByRole('button', { name: 'Send', exact: true });
-  await expect(send).toBeDisabled();
-  await room.getByRole('group', { name: saved.lines[0], exact: true }).getByRole('button', { name: 'Remove', exact: true }).tap();
-  await expect(send).toBeEnabled();
-  await send.tap();
-
-  // The folded row shows the result text, never the item's title.
-  const folded = page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes sent: 1 kept, 0 edited, 0 dropped' });
-  await expect(folded).toBeVisible();
+  await expect(peek.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   const after = readFileSync(saved.path, 'utf8').split('\n').filter(Boolean);
-  expect(after).toEqual([...saved.lines.slice(1), '2026-11-12 (Dory): bosun coils the lines'].map((l) => `- ${l}`));
-  await page.clock.fastForward(INBOX_HOLD_MS);
-  await expect(folded).toHaveCount(0);
+  expect(after.length).toBeLessThanOrEqual(30);
+  expect(after.filter((l) => l.endsWith('bosun coils the lines'))).toHaveLength(1);
+
+  await peek.getByRole('button', { name: 'Undo', exact: true }).tap();
+  await expect.poll(() => readFileSync(saved.path, 'utf8')).toBe(before);
+});
+
+test('a note that arrives while the page is open is in the plan before it is accepted', async ({ page, admiral }) => {
+  seedPlanner(admiral);
+  gitCheckout(join(admiral.home, 'proj'), 'https://github.com/acme/api.git');
+  seedNotes(admiral, 'cn-arrive', [crewNote('n1', 'bosun', { note: 'bosun coils the lines' })]);
+  // The planner waits for notes to settle before it plans again; the journey needs only that it does.
+  await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CREW_PLAN_QUIET: '100ms' } });
+  const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cue: 'wait go\nexit 0\n' });
+  const rec = join(admiral.home, 'rec', ship.session);
+  const env = () => (existsSync(join(rec, 'env')) ? readFileSync(join(rec, 'env'), 'utf8') : '');
+  await expect.poll(env).toMatch(/^ADMIRAL_REPORT=.+$/m);
+  const report = /^ADMIRAL_REPORT=(.*)$/m.exec(env())![1];
+  const peek = await openPlanned(page, admiral);
+  await expect(peek.getByText(/\b1 notes? proposed/)).toBeVisible();
+
+  const note = { member: 'bosun', role: 'implementer', scope: 'fleet', repo: null, note: 'bosun stows the fenders', replaces: null, 'ad-hoc': false };
+  writeFileSync(report, JSON.stringify({ version: 2, result: 'done', why: 'ok', notes: [note] }));
+  writeFileSync(join(rec, 'go'), '');
+
+  await expect(peek.getByText(/\b2 notes proposed/)).toBeVisible();
+  // The count shows as soon as the note lands, so also wait for the plan that holds it.
+  await expect(peek.getByRole('button', { name: /^bosun · Fleet/ })).toContainText('1 → 2 of 30');
+  await peek.getByRole('button', { name: 'Accept all changes', exact: true }).tap();
+  await expect(peek.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
+  const lines = readFileSync(join(admiral.home, 'fleets', 'zulu', 'crew', 'memory', 'bosun', 'fleet.md'), 'utf8');
+  expect(lines).toContain('bosun coils the lines');
+  expect(lines).toContain('bosun stows the fenders');
 });
 
 for (const [size, viewport] of [['iPad landscape', { width: 1194, height: 834 }], ['phone', { width: 402, height: 874 }]] as const) {
   test.describe(size, () => {
     test.use({ viewport });
 
-    test(`a saved line with a long unbroken word wraps beside its buttons in Peek at ${size} width`, async ({ page, admiral }) => {
-      seedCrew(admiral);
-      const saved = seedSavedLines(admiral, 'bosun', 30);
-      const long = `2026-11-10 (run-a): ${'halyard'.repeat(10)}`;
-      writeFileSync(saved.path, [long, ...saved.lines.slice(1)].map((l) => `- ${l}\n`).join(''));
-      seedInboxItem(admiral, '_admiral', {
-        id: 'cn-long',
-        kind: 'crew_notes',
-        title: 'Crew notes for Westwind',
-        crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', opened: new Date().toISOString(), notes: [crewNote('n1', 'bosun')], over_cap: [{ member: 'bosun', scope: 'fleet' }] },
-      });
+    test(`a long unbroken word in a crew note wraps in the merge plan, and Accept is big enough to tap, at ${size} width`, async ({ page, admiral }) => {
+      seedPlanner(admiral);
+      const long = 'halyard'.repeat(20);
+      seedNotes(admiral, 'cn-long', [crewNote('n1', 'bosun', { note: long })]);
       await admiral.start({ env: withFakeGh(admiral) });
-      await page.goto(admiral.url + 'app/inbox?fleet=zulu');
-      await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' }).getByRole('link').tap();
+      const peek = await openPlanned(page, admiral);
 
-      const peek = page.getByRole('region', { name: 'Peek' });
-      const line = peek.getByRole('group', { name: long, exact: true });
-      await expect(line).toBeVisible();
-      // The box around the text stops short of the button either way, so measure the text itself.
-      const textRight = await line.locator('.md').evaluate((el) => {
+      const accept = peek.getByRole('button', { name: 'Accept all changes', exact: true });
+      await expect(accept).toBeVisible();
+      expect.soft((await accept.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+
+      await peek.getByRole('button', { name: /^bosun · Fleet/ }).tap();
+      const text = peek.getByRole('region', { name: 'bosun · Fleet' }).getByText(long).first();
+      await expect(text).toBeVisible();
+      // The box around the text can stop at the edge while the text runs past it, so measure the text itself.
+      const textRight = await text.evaluate((el) => {
         const range = document.createRange();
         range.selectNodeContents(el);
         return range.getBoundingClientRect().right;
       });
-      const remove = await line.getByRole('button', { name: 'Remove', exact: true }).boundingBox();
-      expect.soft(textRight).toBeLessThanOrEqual(remove!.x);
+      const edge = await peek.boundingBox();
+      expect.soft(textRight).toBeLessThanOrEqual(edge!.x + edge!.width);
       const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.peek-body, .peek-form')].map((e) => Math.max(0, e.scrollWidth - e.clientWidth)));
       expect.soft(Math.max(...sideways)).toBe(0);
-    });
-
-    test(`a note dismissed with its X stays gone after a reload, and the last one closes the item, at ${size} width`, async ({ page, admiral }) => {
-      seedCrew(admiral);
-      seedInboxItem(admiral, '_admiral', {
-        id: 'cn-dismiss',
-        kind: 'crew_notes',
-        title: 'Crew notes for Westwind',
-        crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', opened: new Date().toISOString(), notes: [crewNote('n1', 'bosun'), crewNote('n2', 'bosun', { scope: 'repo', repo: 'acme/web' })] },
-      });
-      await admiral.start({ env: withFakeGh(admiral) });
-      await page.goto(admiral.url + 'app/inbox?fleet=zulu');
-      const open = () => page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' }).getByRole('link').tap();
-      await open();
-      const peek = page.getByRole('region', { name: 'Peek' });
-      const card = (fact: string) => peek.getByRole('region', { name: /^Note card/ }).filter({ hasText: fact });
-
-      // Each card sits inside its scope heading's indented block, and nothing scrolls sideways.
-      const heading = await peek.getByRole('button', { name: 'bosun · Repo acme/web', exact: true }).boundingBox();
-      const nested = await card('Fact n2').boundingBox();
-      expect(nested!.x).toBeGreaterThan(heading!.x);
-      const sideways = await page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.peek-body, .peek-form')].map((e) => Math.max(0, e.scrollWidth - e.clientWidth)));
-      expect.soft(Math.max(...sideways)).toBe(0);
-
-      await card('Fact n1').getByRole('button', { name: /^Dismiss note/ }).tap();
-      await expect(card('Fact n1')).toHaveCount(0);
-      await page.goto(admiral.url + 'app/inbox?fleet=zulu');
-      await open();
-      await expect(card('Fact n2')).toBeVisible();
-      await expect(card('Fact n1')).toHaveCount(0);
-
-      await card('Fact n2').getByRole('button', { name: /^Dismiss note/ }).tap();
-      await expect(page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes dismissed' })).toBeVisible();
     });
   });
 }
