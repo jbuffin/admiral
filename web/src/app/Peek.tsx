@@ -280,10 +280,14 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           Back
         </a>
         <div class="peek-who">
-          <h2>
-            {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
-            {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
-          </h2>
+          {crewPlan.done === 'applied' ? (
+            <h2>Crew notes changed</h2>
+          ) : (
+            <h2>
+              {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
+              {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
+            </h2>
+          )}
           {titleLines(entry, entry.ships ? '' : (title ?? ''), shipTitle).map((t, i) => (
             <p key={i} class="peek-title"><InboxTitle entry={entry} text={t} /></p>
           ))}

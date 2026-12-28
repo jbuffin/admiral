@@ -113,7 +113,7 @@ test('the summary comes first and counts the proposals, then the one primary but
 
   const summary = screen.getByText(/14 notes proposed/);
   says(summary, /5 new, 4 combined, 5 already covered/);
-  says(summary, /all scopes stay within 30/i);
+  says(summary, /everyone stays within 30 notes/i);
   before(summary, accept());
   before(accept(), header('ada'));
   expect(accept().textContent).toBe('Accept all changes');
@@ -349,4 +349,139 @@ test('note text and reasons render as restricted markdown, never as HTML', () =>
   expect(view.container.querySelectorAll('img')).toHaveLength(0);
   expect(view.container.querySelectorAll('a[href^="javascript"]')).toHaveLength(0);
   expect([...region.querySelectorAll('strong')].map((s) => s.textContent)).toContain('bold');
+});
+
+// A combine of saved fact 1 and a proposal, and a removal of a saved line that the combine's note makes redundant.
+const coveredRemoval = (): Plan => ({
+  notes: [note('n1')],
+  scopes: [
+    scope('ada', 2, 1, [
+      change('c1', 'combine', { saved: [line(1)], proposals: ['n1'], note: 'the gate and the lint run together' }),
+      change('c2', 'drop', { saved: [line(2)], covered_by: 'the gate and the lint run together' }),
+    ]),
+  ],
+});
+const coveredProposal = (): Plan => ({
+  notes: [note('n1'), note('n2')],
+  scopes: [scope('ada', 4, 5, [add('c1', 'n1'), change('c2', 'skip', { proposals: ['n2'], covered_by: 'result of c1' })])],
+});
+
+test('leaving a change out shows the saved line it covered as staying, and the counts follow', () => {
+  show(coveredRemoval());
+  const region = open('ada');
+  says(screen.getByText(/notes? proposed/), /1 removed/);
+  press(nth(region, 1), 'Leave out');
+  says(nth(region, 2), /Stays, because the note that would replace it was left out/);
+  says(header('ada'), /2 → 2 of 30/);
+  expect(screen.getByText(/notes? proposed/).textContent).not.toMatch(/removed/);
+  expect(within(nth(region, 2)).queryByRole('button', { name: 'Leave out' })).toBeNull();
+  press(nth(region, 1), 'Put back');
+  expect(nth(region, 2).textContent).not.toMatch(/Stays, because/);
+  says(header('ada'), /2 → 1 of 30/);
+});
+
+test('editing a change shows the saved line it covered as staying because it was edited', () => {
+  show(coveredRemoval());
+  const region = open('ada');
+  edit(nth(region, 1), 'my own words');
+  says(nth(region, 2), /Stays, because the note that would replace it was edited/);
+  says(header('ada'), /2 → 2 of 30/);
+  fireEvent.input(within(nth(region, 1)).getByRole('textbox', { name: 'Note' }), { target: { value: '  the gate and the lint run together ' } });
+  expect(nth(region, 2).textContent).not.toMatch(/Stays, because/);
+});
+
+test('a skipped proposal whose cover is left out or edited says what becomes of it', () => {
+  show(coveredProposal());
+  const region = open('ada');
+  press(nth(region, 1), 'Leave out');
+  says(nth(region, 2), /Left out too/);
+  says(screen.getByText(/notes? proposed/), /2 left out/);
+  press(nth(region, 1), 'Put back');
+  edit(nth(region, 1), 'my own words');
+  says(nth(region, 2), /Comes up again after you accept/);
+  says(screen.getByText(/notes? proposed/), /1 to come up again/);
+  expect(screen.getByText(/notes? proposed/).textContent).not.toMatch(/already covered/);
+});
+
+test('a cover that a saved line still says keeps its rows as planned', () => {
+  show({
+    notes: [note('n1'), note('n2')],
+    scopes: [
+      scope('ada', 3, 2, [
+        change('c1', 'combine', { saved: [line(1)], proposals: ['n1'], note: 'saved fact 1' }),
+        change('c2', 'drop', { saved: [line(3)], covered_by: 'saved fact 1' }),
+        change('c3', 'skip', { proposals: ['n2'], covered_by: 'a note no change touches' }),
+      ]),
+    ],
+  });
+  const region = open('ada');
+  press(nth(region, 1), 'Leave out');
+  expect(nth(region, 2).textContent).not.toMatch(/Stays, because/);
+  expect(nth(region, 3).textContent).not.toMatch(/Left out too/);
+});
+
+test('notes past 30 are said by the button before accepting, with how many changes to put back', () => {
+  show({
+    notes: [note('n1')],
+    scopes: [
+      scope('ada', 30, 27, [
+        change('c1', 'combine', { saved: [line(1), line(2), line(3), line(4)], note: 'facts 1 to 4' }),
+        change('c2', 'drop', { saved: [line(5)], covered_by: 'facts 1 to 4' }),
+        add('c3', 'n1'),
+      ], { after: 30 }),
+    ],
+  });
+  expect(screen.queryByText(/of 30 notes/)).toBeNull();
+  press(nth(open('ada'), 1), 'Leave out');
+  expect(screen.getByText('ada · Fleet would have 34 of 30 notes. Put back 1 more change.')).toBeTruthy();
+  expect(screen.getByText(/notes? proposed/).textContent).not.toMatch(/stays within/);
+  expect(accept().disabled).toBe(false);
+});
+
+test('a plan that is over 30 as it stands says what is left to do', () => {
+  show({ notes: [], scopes: [scope('ada', 40, 32, [change('c1', 'drop', { saved: [line(1)] })])] });
+  expect(screen.getByText('ada · Fleet would have 32 of 30 notes. Leave out new notes, or remove saved notes on the Crew page.')).toBeTruthy();
+});
+
+test('a refusal over 30 keeps every choice and names whose notes, never the id', async () => {
+  show(twoScopes());
+  const region = open('ada');
+  edit(nth(region, 2), 'my own words');
+  replies[route('accept')] = () => json({ error: 'scope s-bosun: these choices would leave 33 notes and 30 is the most: keep enough of the plan that 3 more come out' }, 400);
+  fireEvent.click(accept());
+  await screen.findByText('bosun · Fleet would have 33 of 30 notes. Keep enough of the changes that 3 more notes come out.');
+  expect(document.body.textContent).not.toMatch(/s-bosun|scope/);
+  expect(within(nth(region, 2)).getByRole<HTMLInputElement>('textbox', { name: 'Note' }).value).toBe('my own words');
+  expect(header('bosun').getAttribute('aria-expanded')).toBe('true');
+});
+
+test('the applied line says what the server kept, whatever the page expected', async () => {
+  replies[route('accept')] = () => json({ answered: id, kept: { 's-ada': { saved: 1, waiting: 1 } } });
+  show({
+    notes: [note('n1'), note('n2')],
+    scopes: [scope('ada', 3, 3, [change('c1', 'drop', { saved: [line(1)] }), add('c2', 'n1'), change('c3', 'skip', { proposals: ['n2'], covered_by: 'already said' })])],
+  });
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  expect(screen.getByRole('status').textContent?.trim()).toBe('Applied: 1 new. 1 saved note stayed and 1 proposed note will come up again.');
+});
+
+test('once applied the title says the notes changed, and Undo or a new plan goes back to the proposal', async () => {
+  const title = () => screen.getByRole('heading', { level: 2 }).textContent;
+  show(twoScopes());
+  expect(title()).toMatch(/proposes 3 changes to crew notes/);
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  expect(title()).toBe('Crew notes changed');
+  fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(title()).toMatch(/proposes 3 changes to crew notes/));
+  cleanup();
+  const again = show(twoScopes());
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  const next = twoScopes();
+  next.scopes[1] = { ...next.scopes[1], plan: 'p-bosun-2' };
+  again.push(next);
+  expect(title()).toMatch(/proposes 3 changes to crew notes/);
+  expect(accept()).toBeTruthy();
 });
