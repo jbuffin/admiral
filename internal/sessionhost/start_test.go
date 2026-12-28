@@ -235,6 +235,29 @@ exec ` + tmux + ` "$@"
 	}
 }
 
+// A chained command that fails after new-session made the terminal must not leave it for the next setup to attach to.
+func TestAFailedSetupTerminalCreateEndsItsSession(t *testing.T) {
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" new-session "*) id=$(` + tmux + ` "$@") || exit
+echo "no such pane: =setup:" >&2; echo "$id"; exit 1;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	other := NewServer(needTmux(t), sock)
+	if _, err := other.run(call{args: []string{"new-session", "-d", "-s", "other", "--", "/bin/cat"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartDetached(SetupName, 80, 24, nil, []string{"/bin/cat"}); err == nil {
+		t.Fatal("StartDetached succeeded, want the create's failure")
+	}
+	if rows, _ := s.SessionRows(); len(rows) != 1 || rows[0][0] != "other" {
+		t.Errorf("sessions = %v, want only the other one", rows)
+	}
+}
+
 func TestAFailedCreateLeavesTheSessionThatHoldsTheName(t *testing.T) {
 	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh

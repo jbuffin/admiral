@@ -1,8 +1,10 @@
 package sessionhost
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -11,6 +13,9 @@ import (
 func TestAPanesFirstProgramHasExitedBeforeItsRespawn(t *testing.T) {
 	// Longer than one message holds beside the launch's options, so the respawn goes in a call of its own.
 	long := strings.Repeat("x", 12000)
+	many := slices.Repeat([]string{"a"}, 940)
+	// So many that the respawn fits a tmux call only on its own.
+	most := slices.Repeat([]string{"a"}, 971)
 	cases := map[string]struct {
 		session, window string
 		keptAfter       string
@@ -24,6 +29,16 @@ func TestAPanesFirstProgramHasExitedBeforeItsRespawn(t *testing.T) {
 		}},
 		"a crew boat": {"ship", "boat", "on", func(s Server, dir string, argv []string) error {
 			return s.StartCrew(CrewSpec{Session: "ship", Name: "boat", Harness: "claude", Dir: dir, Command: argv})
+		}},
+		// More arguments than one tmux call is split at.
+		"a crew boat with 940 arguments": {"ship", "boat", "on", func(s Server, dir string, argv []string) error {
+			return s.StartCrew(CrewSpec{Session: "ship", Name: "boat", Harness: "claude", Dir: dir, Command: append(argv, many...)})
+		}},
+		"a crew boat whose respawn fills a call": {"ship", "boat", "on", func(s Server, dir string, argv []string) error {
+			return s.StartCrew(CrewSpec{Session: "ship", Name: "boat", Harness: "claude", Dir: dir, Command: append(argv, most...)})
+		}},
+		"a ship whose respawn fills a call": {"ship", "", "", func(s Server, dir string, argv []string) error {
+			return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: append(argv, most...), Options: [][2]string{{"name", "Ship"}}})
 		}},
 		"a setup terminal": {"setup", "", "", func(s Server, _ string, argv []string) error {
 			return s.StartDetached("setup", 80, 24, nil, argv)
@@ -99,6 +114,94 @@ exec '` + tmux + `' "$@"
 			}
 			if got := strings.TrimSpace(got); (got == "on") != (c.keptAfter == "on") {
 				t.Errorf("remain-on-exit after the launch = %q, want kept = %v", got, c.keptAfter == "on")
+			}
+		})
+	}
+}
+
+// Every read between two tmux calls of a launch finds the ship as it was, and no boat that reads as anchored.
+func TestAHalfMadeLaunchLeavesItsSessionReadable(t *testing.T) {
+	long := strings.Repeat("x", 12000)
+	for name, boat := range map[string]bool{"a crew boat": true, "a ship": false} {
+		t.Run(name, func(t *testing.T) {
+			// Holds the respawn, so the test reads what every call before it left.
+			s, sock := wrapperRig(t, func(tmux string) string {
+				return `#!/bin/sh
+dir=$(dirname "$0")
+case " $* " in
+*" respawn-pane "*) echo > "$dir/arrived"; read _ < "$dir/release";;
+esac
+exec '` + tmux + `' "$@"
+`
+			})
+			dir := filepath.Dir(sock)
+			arrived, release := filepath.Join(dir, "arrived"), filepath.Join(dir, "release")
+			for _, p := range []string{arrived, release} {
+				if err := mkfifo(p, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			// Held open both ways, so neither this write nor the wrapper's open blocks.
+			gate, err := os.OpenFile(release, os.O_RDWR, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			real := NewServer(needTmux(t), sock)
+			launch := func() error {
+				return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat", "-", long},
+					Options: [][2]string{{"name", "Ship"}, {"harness", "claude"}, {"dir", dir}}})
+			}
+			if boat {
+				if err := real.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat"}, Anchor: true,
+					Options: [][2]string{{"name", "Ship"}, {"harness", "claude"}, {"dir", dir}}}); err != nil {
+					t.Fatal(err)
+				}
+				launch = func() error {
+					return s.StartCrew(CrewSpec{Session: "ship", Name: "boat", Harness: "codex", Dir: t.TempDir(),
+						Command: []string{"/bin/cat", "-", long}})
+				}
+			}
+			done := make(chan error, 1)
+			go func() { done <- launch() }()
+			held := make(chan struct{})
+			go func() {
+				_, _ = os.ReadFile(arrived)
+				close(held)
+			}()
+			select {
+			case <-held:
+			case err := <-done:
+				t.Fatalf("the launch ended before its respawn: %v", err)
+			}
+			released := false
+			defer func() {
+				if !released {
+					_, _ = gate.WriteString("\n")
+					<-done
+				}
+				_ = gate.Close()
+			}()
+
+			sess, err := serverOps{srv: real}.ReadSession(context.Background(), "ship")
+			if err != nil {
+				t.Fatalf("the ship cannot be read while its launch is half made: %v", err)
+			}
+			if sess.IsShip() != boat {
+				t.Errorf("a ship = %v while its launch is half made, want %v", sess.IsShip(), boat)
+			}
+			if crew, err := ReadCrew(real.tmux, sock, "ship"); err != nil || len(crew) != 0 {
+				t.Errorf("crew while the launch is half made = %v, %v, want none", crew, err)
+			}
+
+			released = true
+			if _, err := gate.WriteString("\n"); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+			if crew, err := ReadCrew(real.tmux, sock, "ship"); err != nil || (len(crew) == 1) != boat {
+				t.Errorf("crew after the launch = %v, %v", crew, err)
 			}
 		})
 	}
