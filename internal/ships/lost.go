@@ -224,8 +224,11 @@ func (s *Service) updateLaunches(ctx context.Context, skip map[string]bool) {
 			if started { // the boats of before the loss are gone once the ship has had its note
 				r.Resuming, r.ResumeStopped, boats = time.Time{}, false, nil
 			}
-			for _, c := range sess.Crew {
-				if b := (moor.Boat{Name: c.Name, Role: c.Role}); !slices.Contains(boats, b) {
+			for _, c := range sess.Crew { // a ship has one boat of a name at a time, so a name is listed once
+				b := moor.Boat{Name: c.Name, Role: c.Role}
+				if i := slices.IndexFunc(boats, func(old moor.Boat) bool { return old.Name == b.Name }); i >= 0 {
+					boats[i] = b
+				} else {
 					boats = append(boats, b)
 				}
 			}
