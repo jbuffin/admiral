@@ -79,6 +79,7 @@ Most flakes are one of a few shapes. Lint catches the ones it can see; the rest 
 - **End what you start before the test ends.** A goroutine a test starts must return before its cleanups run: start a `Service.Run` or a host's `Run` with `tmuxtest.Go`, which cancels and waits, never a bare `go`. A fake that blocks also returns when its context ends, or the wait deadlocks. CI runs the unit tests with `-race`, which fails a goroutine that touches a test's state after it ended.
 - **Seal the test from the host.** No real network, home, installed app or tool beyond tmux, git and node (above).
 - **Respawn a pane with `tmuxtest.Respawn`.** A `respawn-pane -k` or `respawn-window -k` that kills a running program can hang the tmux server; `scripts/checks/respawn-kill.sh` fails one outside the helpers that end the program first.
+- **Hold a FIFO open before its writer starts.** Open it with `os.OpenFile(x, os.O_RDWR, 0)` and read from that handle: macOS can leave a reader asleep in open after the writer has come and gone. `scripts/checks/fifo-read.sh` fails an `os.ReadFile` or `os.Open` of a FIFO the test makes.
 
 `eslint` lints `web/e2e` with `eslint-plugin-playwright` (`web/eslint.config.js`): it fails an unawaited action or assertion, a one-shot read where a web-first assertion waits, element handles, fixed waits, `networkidle` and `force`. A deliberate exception goes in `web/eslint-suppressions.json` with `npx eslint --suppress-rule <rule>`, and the PR says why; `force` is right only for tapping a control that is `aria-disabled` on purpose.
 

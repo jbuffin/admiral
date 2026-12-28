@@ -1,6 +1,7 @@
 package sessionhost
 
 import (
+	"bufio"
 	"context"
 	"os"
 	"path/filepath"
@@ -79,6 +80,7 @@ exec '` + tmux + `' "$@"
 			if err := mkfifo(ran, 0o600); err != nil {
 				t.Fatal(err)
 			}
+			held := holdFIFO(t, ran)
 			if err := c.launch(s, dir, []string{"/bin/sh", "-c", `echo ran > "$0"; exec cat`, ran}); err != nil {
 				t.Fatal(err)
 			}
@@ -103,8 +105,8 @@ exec '` + tmux + `' "$@"
 				t.Errorf("remain-on-exit as the respawn arrived = %q, want on so the pane outlives its first program", got)
 			}
 
-			// Blocks until the launched program opens the fifo to write.
-			if got, err := os.ReadFile(ran); err != nil || string(got) != "ran\n" {
+			// Blocks until the launched program writes to the fifo.
+			if got, err := bufio.NewReader(held).ReadString('\n'); err != nil || got != "ran\n" {
 				t.Fatalf("the launched program wrote %q, %v", got, err)
 			}
 			if c.window != "" {
@@ -197,11 +199,12 @@ exec '` + tmux + `' "$@"
 						Command: []string{"/bin/cat", "-", long}})
 				}
 			}
+			respawn := holdFIFO(t, arrived)
 			done := make(chan error, 1)
 			go func() { done <- launch() }()
 			held := make(chan struct{})
 			go func() {
-				_, _ = os.ReadFile(arrived)
+				_, _ = bufio.NewReader(respawn).ReadString('\n')
 				close(held)
 			}()
 			select {
@@ -241,4 +244,15 @@ exec '` + tmux + `' "$@"
 			}
 		})
 	}
+}
+
+// Held read-write before any writer starts: macOS can leave a reader asleep in open after a writer has come and gone.
+func holdFIFO(t *testing.T, path string) *os.File {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.Close() })
+	return f
 }

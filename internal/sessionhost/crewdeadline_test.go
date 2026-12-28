@@ -5,7 +5,6 @@ package sessionhost
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -22,12 +21,7 @@ func TestACrewReadOfAHungTmuxFailsAtItsDeadline(t *testing.T) {
 	if err := syscall.Mkfifo(running, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Held read-write: macOS can leave a reader asleep in open after a writer has come and gone.
-	ran, oerr := os.OpenFile(running, os.O_RDWR, 0)
-	if oerr != nil {
-		t.Fatal(oerr)
-	}
-	defer func() { _ = ran.Close() }()
+	ran := holdFIFO(t, running)
 	// exec leaves one process, which the kill ends.
 	script := "#!/bin/sh\necho >'" + running + "'\nexec tail -f /dev/null\n"
 	testexe.Write(t, tmux, script)
