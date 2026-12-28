@@ -129,7 +129,8 @@ A bare program can't carry its notarization ticket, so Gatekeeper looks it up on
 
 Versions up to 2.16.0 were ad hoc signed, and a tarball of one downloaded in a browser needs `xattr -d com.apple.quarantine admiral` first. When you move from one of them to a signed release:
 
-- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. Later updates should keep them, because the signature's identity now stays the same.
+- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. On a Homebrew install, macOS can ask again after each upgrade for permission to control another app: it ties that permission to the program's full path, and Homebrew's includes the version.
+- Restart Admiral after a Homebrew upgrade. Once Homebrew has removed the old version, macOS refuses a ship's requests to control other apps, with `Not authorized to send Apple events` and no prompt, until you do.
 - The background item may show the developer's name.
 
 ## Switch from the script to Homebrew
