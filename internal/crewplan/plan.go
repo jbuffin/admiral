@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jbuffin/admiral/internal/crew"
 )
@@ -104,10 +105,15 @@ func textPass(in Input) state {
 		seen[crew.NormalizeFact(n.text)] = n
 	}
 	for i, p := range in.Proposals {
-		key := crew.NormalizeFact(p.Note)
+		text := savable(p.Note)
+		if text == "" {
+			st.left = append(st.left, left{props: []int{i}, reason: "It has no text that can be saved."})
+			continue
+		}
+		key := crew.NormalizeFact(text)
 		switch same := seen[key]; {
 		case same == nil:
-			n := &note{text: p.Note, props: []int{i}}
+			n := &note{text: text, props: []int{i}}
 			st.pending = append(st.pending, n)
 			seen[key] = n
 		case len(same.saved) > 0:
@@ -116,7 +122,7 @@ func textPass(in Input) state {
 				if n := replacing[key]; n != nil {
 					n.props = append(n.props, i)
 				} else {
-					n = &note{text: p.Note, props: []int{i}}
+					n = &note{text: text, props: []int{i}}
 					replacing[key] = n
 					st.pending = append(st.pending, n)
 				}
@@ -128,6 +134,25 @@ func textPass(in Input) state {
 		}
 	}
 	return st
+}
+
+// savable is a proposal's text as the crew files take it, or "" when nothing of it shows.
+func savable(text string) string {
+	if strings.ContainsFunc(text, crew.HiddenRune) {
+		text = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+			switch {
+			case unicode.IsSpace(r):
+				return ' '
+			case crew.HiddenRune(r):
+				return -1
+			}
+			return r
+		}, text)), " ")
+	}
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // Make works out a plan, asking the model only when something needs judgment.
@@ -375,7 +400,7 @@ func changeID(in Input, c Change) string {
 
 func sameFact(in Input, props []int) bool {
 	return !slices.ContainsFunc(props, func(i int) bool {
-		return crew.NormalizeFact(in.Proposals[i].Note) != crew.NormalizeFact(in.Proposals[props[0]].Note)
+		return crew.NormalizeFact(savable(in.Proposals[i].Note)) != crew.NormalizeFact(savable(in.Proposals[props[0]].Note))
 	})
 }
 

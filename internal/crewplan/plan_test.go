@@ -3,11 +3,13 @@ package crewplan_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewplan"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/textsafe"
@@ -55,6 +57,50 @@ func TestTextPassSettlesWithoutTheModel(t *testing.T) {
 			changes(t, p, tc.wants...)
 			if p.Basis != "text" || p.Error != "" {
 				t.Errorf("basis, error = %q, %q; want text and none", p.Basis, p.Error)
+			}
+		})
+	}
+}
+
+// Accepting a change unedited writes its note, so no note may be one the crew files refuse.
+func TestEveryPlannedNoteCanBeSaved(t *testing.T) {
+	t.Parallel()
+	hostile := []string{
+		"run make\u202e before tests", "tab\there", "two\r\nlines", "para\u2028graph", "\u200b\u200b", "   ",
+		strings.Repeat("long ", 120),
+	}
+	for name, tc := range map[string]struct {
+		in    crewplan.Input
+		steps func() []step
+	}{
+		"no model needed": {input(nil, proposals(hostile[:1]...)), nil},
+		"judged":          {input(nil, proposals(hostile...)), func() []step { return []step{keepEach} }},
+		"model failed":    {input(saved(buildFact), proposals(hostile...)), func() []step { return []step{fails(errors.New("no"))} }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var steps []step
+			if tc.steps != nil {
+				steps = tc.steps()
+			}
+			p := run(t, tc.in, newModel(t, steps...))
+			if p.State != "ready" {
+				t.Fatalf("state = %q (%s), want ready", p.State, p.Error)
+			}
+			seen := map[string]bool{}
+			for _, c := range p.Changes {
+				for _, id := range c.Proposals {
+					seen[id] = true
+				}
+				if c.Action == "skip" || c.Action == "drop" {
+					continue
+				}
+				if strings.TrimSpace(c.Note) == "" || !crew.ValidNote("- 2000-01-01 (plan): "+c.Note) {
+					t.Errorf("%s %q can't be saved", c.Action, c.Note)
+				}
+			}
+			if len(seen) != len(tc.in.Proposals) {
+				t.Errorf("changes name %d of %d proposals", len(seen), len(tc.in.Proposals))
 			}
 		})
 	}
