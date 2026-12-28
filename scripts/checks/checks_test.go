@@ -224,6 +224,8 @@ var respawnKillShapes = []struct{ path, line string }{
 	{"internal/a/c.go", "var _ = run(\"respawn-" + "window\", \"-k\", \"-t\", target)"},
 	{"internal/a/s04_test.go", "var _ = sh(\"tmux respawn-" + "pane -k -t x cat\")"},
 	{"internal/a/s05_test.go", "var _ = sh(\"tmux respawn-" + "window -t x -k cat\")"},
+	{"internal/a/s06_test.go", "var _ = sh(`tmux respawn-" + "pane -t \"$1\" -k cat`)"},
+	{"internal/a/s07_test.go", "var _ = sh(\"tmux respawn-" + "pane -t \\\"$pane\\\" -k cat\")"},
 }
 
 func respawnKillBad() map[string]string {

@@ -1,7 +1,7 @@
 #!/bin/sh
 set -u
 name=$(basename "$0" .sh)
-hits=$(git grep -nE 'respawn-(pane|window)(",.*"-k"| ([^;&|"]* )?-k)' -- '*.go' \
+hits=$(git grep -nE 'respawn-(pane|window)(",.*"-k"| (([^;&|"]|"[^"]*")* )?-k)' -- '*.go' \
 	':!internal/sessionhost/paneenv.go' ':!internal/sessionhost/tmuxtest/respawn.go' \
 	':!internal/cli/guard_tmux.go' ':!internal/cli/guard_runners_test.go')
 status=$?
