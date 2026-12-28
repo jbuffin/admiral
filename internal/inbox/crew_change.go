@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -87,6 +88,9 @@ func itemChange(home, itemID string) (crewChange, bool, error) {
 		return crewChange{}, false, err
 	}
 	for _, f := range fleets {
+		if !f.IsDir() {
+			continue
+		}
 		c, err := readChange(changePath(home, f.Name(), itemID))
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
@@ -201,7 +205,31 @@ func (s *Service) SettleCrewNotes() error {
 		}
 		failed = append(failed, err)
 	}
-	return errors.Join(failed...)
+	err = errors.Join(failed...)
+	s.settleLater(err != nil)
+	return err
+}
+
+// settleLater has the crew loop settle again after a wait, or says nothing is left to.
+func (s *Service) settleLater(failed bool) {
+	s.drainMu.Lock()
+	defer s.drainMu.Unlock()
+	s.settleAt = time.Time{}
+	if failed {
+		s.settleAt = s.now().Add(planAgain)
+	}
+}
+
+func (s *Service) retrySettle() {
+	s.drainMu.Lock()
+	due := !s.settleAt.IsZero() && !s.settleAt.After(s.now())
+	s.drainMu.Unlock()
+	if !due {
+		return
+	}
+	if err := s.SettleCrewNotes(); err != nil {
+		fmt.Fprintf(os.Stderr, "admiral: crew notes not settled: %v\n", err)
+	}
 }
 
 // settle brings a record that is halfway to a rest, and gives it as it then stands; a forgotten one has no
@@ -231,11 +259,16 @@ func (s *Service) settle(c crewChange) (crewChange, error) {
 		}
 		return s.finishAccept(c)
 	case changeUndoing:
-		landed, err := s.landed(c, true)
+		restored, err := s.landed(c, true)
 		if err != nil {
 			return c, err
 		}
-		if !landed {
+		accepted, err := s.landed(c, false)
+		if err != nil {
+			return c, err
+		}
+		// A file edited since the swap matches neither: adding the proposals again is the side that loses nothing.
+		if !restored && accepted {
 			c.State = changeAccepted
 			return c, writeChange(s.Home, c)
 		}
@@ -280,5 +313,14 @@ func (s *Service) finishUndo(c crewChange) (crewChange, error) {
 		}
 	}
 	c.State = changeUndone
-	return c, writeChange(s.Home, c)
+	if err := writeChange(s.Home, c); err != nil {
+		return c, err
+	}
+	// Recorded here, once, so an undo that startup finishes is recorded too.
+	if s.Outcomes != nil {
+		for _, r := range c.records("undo") {
+			s.Outcomes.Enqueue(r, nil)
+		}
+	}
+	return c, nil
 }

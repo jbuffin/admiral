@@ -117,6 +117,7 @@ func (s *Service) acceptPlans(id string, req AcceptRequest) (string, error) {
 	afterCrewAnswer(id)
 	// The item is answered and the notes are written: what fails from here is finished by the next settle.
 	if _, err := s.finishAccept(c); err != nil {
+		s.settleLater(true)
 		fmt.Fprintf(os.Stderr, "admiral: crew notes item %s: accepted, not finished: %v\n", id, err)
 	}
 	return c.Fleet, nil
@@ -339,6 +340,12 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 			result = append(result, l)
 		}
 	}
+	// A file with no final newline whose last line goes keeps the ending of the line now last.
+	if n := len(lines) - 1; n > 0 && taken[n] && lines[n] != "" && len(result) > 0 {
+		if _, replaced := put[n]; !replaced {
+			result = append(result, "")
+		}
+	}
 	if len(added) > 0 {
 		if n := len(result); n > 0 && result[n-1] == "" {
 			result = result[:n-1]
@@ -439,12 +446,8 @@ func (s *Service) undoPlans(id string) error {
 		return errors.Join(&crewRefusedError{Msg: strings.Join(names, " and ") + " changed since they were accepted; nothing was undone"}, writeChange(s.Home, c))
 	}
 	afterCrewSwap(id)
-	if s.Outcomes != nil {
-		for _, r := range c.records("undo") {
-			s.Outcomes.Enqueue(r, nil)
-		}
-	}
 	if _, err := s.finishUndo(c); err != nil {
+		s.settleLater(true)
 		return fmt.Errorf("inbox: the notes are put back, and the proposals are not yet: %w", err)
 	}
 	return nil

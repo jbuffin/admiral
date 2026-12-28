@@ -155,6 +155,7 @@ func (s *Service) retryDrains() {
 func (s *Service) nextDrain() (at time.Time, ok bool) {
 	s.drainMu.Lock()
 	defer s.drainMu.Unlock()
+	at, ok = s.settleAt, !s.settleAt.IsZero()
 	for _, r := range s.drainFailed {
 		if !ok || r.at.Before(at) {
 			at, ok = r.at, true

@@ -234,6 +234,7 @@ func (s *Service) dueAt(e queueEntry, d dueScope) time.Time {
 func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again bool) {
 	s.crewMu.Lock()
 	defer s.crewMu.Unlock()
+	s.retrySettle()
 	s.retryDrains()
 	dropLeftoverEntries(s.Home)
 	now := s.now()

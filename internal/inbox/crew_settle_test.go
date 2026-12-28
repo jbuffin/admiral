@@ -1,10 +1,13 @@
 package inbox_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/judge"
 )
 
 // crashAt runs do, which stops dead where hook is called, then starts Admiral again twice over the same home.
@@ -22,7 +25,7 @@ func (r *planRig) crashAt(hook *func(string), do func()) {
 		do()
 	}()
 	for range 2 {
-		next := &inbox.Service{Home: r.home, Hub: r.s.Hub, Fleet: r.s.Fleet}
+		next := &inbox.Service{Home: r.home, Hub: r.s.Hub, Fleet: r.s.Fleet, Outcomes: r.s.Outcomes, Now: r.s.Now}
 		if err := next.SettleCrewNotes(); err != nil {
 			r.t.Fatal(err)
 		}
@@ -95,9 +98,89 @@ func TestAnUndoACrashCutShortIsSettledAtStartup(t *testing.T) {
 			if got := r.view().noteIDs(); !slices.Equal(idTexts(got), idTexts(waiting)) {
 				t.Errorf("open notes = %q, want the ids and texts of %q", got, waiting)
 			}
+			undone := 0
+			for _, rec := range r.crewNoteRecords() {
+				if rec["event"] == "crew_note_undone" {
+					undone++
+				}
+			}
+			if undone != len(waiting) {
+				t.Errorf("crew_note_undone records = %d, want %d", undone, len(waiting))
+			}
 			if code, body := r.undo(it.ID); code != 409 {
 				t.Errorf("second undo = %d %v, want 409", code, body)
 			}
+		})
+	}
+}
+
+func TestAnUndoInterruptedThenEditedStillGivesItsProposalsBack(t *testing.T) {
+	r, it := twoScopesPlanned(t)
+	waiting := it.noteIDs()
+	r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), nil)
+
+	was := *inbox.AfterCrewSwap
+	*inbox.AfterCrewSwap = func(string) {
+		for _, repo := range []string{"", "acme/widgets"} {
+			writeFile(t, r.notesFile("bosun", repo), "edited by hand\n")
+		}
+		panic("crash")
+	}
+	func() {
+		defer func() { *inbox.AfterCrewSwap = was; _ = recover() }()
+		_ = r.s.UndoCrewPlans(it.ID)
+	}()
+	if err := r.s.SettleCrewNotes(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := r.view().noteIDs(); !slices.Equal(idTexts(got), idTexts(waiting)) {
+		t.Errorf("open notes = %q, want the ids and texts of %q", got, waiting)
+	}
+}
+
+func TestAScopeNotNamedThatCouldNotBeMovedIsMovedByTheCrewLoop(t *testing.T) {
+	r, it := twoScopesPlanned(t)
+	named := it.scope(t, "bosun", "")
+	// A directory where the fleet's crew state goes, so the move after the answer fails.
+	var blocked string
+	was := *inbox.AfterCrewAnswer
+	t.Cleanup(func() { *inbox.AfterCrewAnswer = was })
+	*inbox.AfterCrewAnswer = func(string) {
+		blocked = filepath.Join(r.home, "crew-overflow", "work.json")
+		_ = os.Remove(blocked)
+		if err := os.MkdirAll(blocked, 0o700); err != nil {
+			t.Error(err)
+		}
+	}
+	r.mustAccept(it.ID, plansOf(named), nil)
+	if err := os.Remove(blocked); err != nil {
+		t.Fatal(err)
+	}
+
+	r.quiet()
+
+	if got := r.view().noteIDs(); len(got) != 1 {
+		t.Errorf("open notes = %q, want the one proposal of the scope not named", got)
+	}
+}
+
+func TestAcceptingDropsTheLastLineAndKeepsTheOthersEndings(t *testing.T) {
+	for name, end := range map[string]string{"LF": "\n", "CRLF": "\r\n"} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			kept := "# Notes" + end + savedFact + end
+			writeFile(t, r.notesFile("bosun", ""), kept+oldPort)
+			r.judge.reply = func(planCall) (judge.Reply, error) {
+				return judge.Reply{Fields: map[string]any{"keep": []any{}, "leave_out": []any{map[string]any{"from": []any{"s2"}, "covered_by": "s1", "reason": "twice"}}}}, nil
+			}
+			r.tidy()
+			r.quiet()
+			it := r.view()
+
+			r.mustAccept(it.ID, plansOf(it.CrewNotes.Scopes...), nil)
+
+			r.wantRawNotes("bosun", "", kept)
 		})
 	}
 }
