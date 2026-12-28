@@ -130,6 +130,7 @@ The macOS checks don't start on a push to a pull request: add the `run-macos` la
 
 ## More
 
+- [`config.json` reference](docs/config.md): every setting in the config file.
 - [Command line reference](docs/cli.md): every `admiral` command.
 - [Plugin guide](docs/plugins.md): write an order source plugin.
 - [Personal builds](docs/personal-builds.md): build with the official harness logos.
