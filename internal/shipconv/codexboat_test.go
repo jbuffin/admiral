@@ -75,7 +75,8 @@ func liveShipAndBoat(t *testing.T, stub func(f *fixture)) (f *fixture, ship, boa
 	f.startLive()
 	f.serving(ship)
 	runBoat(ship, true)
-	eventually(t, "the boat's observer to attach", func() bool { return boat.resumes() >= 1 })
+	// Served, so the observer is idle: Windows may never report a socket closed right after a write.
+	f.servingBoat(boat)
 	return f, ship, boat
 }
 
@@ -95,7 +96,6 @@ func agentMessage(thread, id, text string) string {
 func TestLiveCodexShipAndItsCrewBoatEachServeTheirOwnThread(t *testing.T) {
 	t.Parallel()
 	f, ship, boat := liveShipAndBoat(t, nil)
-	f.servingBoat(boat)
 
 	if code, p, body := f.get("s", ""); code != 200 || len(p.Items) != 1 || p.Items[0].Text != "hello from the server" {
 		t.Errorf("the ship's conversation = %d %s, want its own server's thread", code, body)

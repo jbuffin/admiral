@@ -52,14 +52,15 @@ func nextID(ctx context.Context, t *testing.T, c *codexlive.Conn) json.RawMessag
 	return m.ID
 }
 
-// responses closes the client and returns every message it sent that was not a request or a notification.
-func (f *fakeServer) responses(t *testing.T, c *codexlive.Conn) []map[string]any {
+// responses returns every message the client has sent that was not a request or a notification.
+func (f *fakeServer) responses(ctx context.Context, t *testing.T) []map[string]any {
 	t.Helper()
-	c.Close()
-	select {
-	case <-f.gone:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the server never saw the client go")
+	f.mu.Lock()
+	ws := f.conns[0]
+	f.mu.Unlock()
+	// The pong follows everything the client sent. Its close can't be the signal: Windows may never wake a Unix socket's pending read for one.
+	if err := ws.Ping(ctx); err != nil {
+		t.Fatalf("the server never read the client's messages: %v", err)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -102,7 +103,7 @@ func TestAPeerInThePaneMayAnswerAndItsReplyReachesTheServer(t *testing.T) {
 				{"id": float64(0), "result": map[string]any{"decision": "accept"}},
 				{"id": "req-2", "result": map[string]any{"decision": "decline"}},
 			}
-			if got := f.responses(t, c); !reflect.DeepEqual(got, want) {
+			if got := f.responses(ctx, t); !reflect.DeepEqual(got, want) {
 				t.Errorf("server got %v, want %v", got, want)
 			}
 		})
@@ -122,7 +123,7 @@ func readsButCannotReply(t *testing.T, set func(codexlive.Config) codexlive.Conf
 	if id := nextID(ctx, t, c); string(id) != `"req-2"` {
 		t.Errorf("next request id = %s, want the stream to go on after a refused reply", id)
 	}
-	got := f.responses(t, c)
+	got := f.responses(ctx, t)
 	methods, _ := f.seen()
 	handshake := []string{"initialize", "initialized", "thread/loaded/list", "thread/resume"}
 	if !reflect.DeepEqual(methods, handshake) {
