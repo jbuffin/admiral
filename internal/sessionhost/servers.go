@@ -57,12 +57,7 @@ func (v stationOnly) Ready() <-chan struct{}            { return v.h.Ready() }
 func (v stationOnly) Known() bool                       { return v.h.Known() }
 func (v stationOnly) MemberKnown(sock string) bool      { return sock == v.h.sock && v.h.Known() }
 func (v stationOnly) AwaitRead(ctx context.Context, _ string) error {
-	select {
-	case <-v.h.Ready():
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return v.h.stalls.until(ctx, v.h.sock, v.h.Ready(), nil, nil)
 }
 func (v stationOnly) ReadFor(string) bool  { return v.h.Known() }
 func (v stationOnly) ReadAll() bool        { return v.h.Known() }

@@ -30,6 +30,7 @@ type Server struct {
 	waitDelay    time.Duration
 	noStart      bool // tmux -N: the call fails rather than start a server
 	answerWithin time.Duration
+	refuse       error // the server has stopped answering, so no call is made
 	bound        func(parent context.Context) (context.Context, context.CancelFunc)
 }
 
@@ -102,6 +103,16 @@ type call struct {
 }
 
 func (s Server) run(c call) (string, error) {
+	if s.refuse != nil {
+		return "", s.refuse
+	}
+	if !s.noStart && commandName(c.args) == "new-session" {
+		served, err := guardStart(s.socket)
+		if err != nil {
+			return "", err
+		}
+		s.noStart = served
+	}
 	if c.ctx == nil {
 		c.ctx = context.Background()
 	}
@@ -144,6 +155,11 @@ func (s Server) run(c call) (string, error) {
 		text := out.String()
 		if s.split {
 			text = errOut.String()
+		}
+		if refusedText(text) {
+			if err := stillServed(s.socket); err != nil {
+				return "", err
+			}
 		}
 		return out.String(), &CallError{Command: commandName(c.args), Output: text, Err: s.callErr(c.ctx, ctx, err)}
 	}
@@ -381,8 +397,9 @@ func (s Server) StartSession(spec SessionSpec) error {
 // primeFocus attaches once so tmux takes the pane as focused and later clients make it write nothing.
 func (s Server) primeFocus(session string) {
 	s.keepEnv = false // tmux refuses to attach from inside tmux
+	s.noStart = true  // attaching to a dead socket would start a server
 	if out, err := s.run(call{args: []string{"-C", "attach-session", "-f", "ignore-size", "-t", "=" + session + ":"}}); err != nil {
-		log.Printf("admiral: could not prime focus reporting for %s: %s", session, strings.TrimSpace(out))
+		log.Printf("admiral: could not prime focus reporting for %s: %s", session, cmp.Or(strings.TrimSpace(out), err.Error()))
 	}
 }
 

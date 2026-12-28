@@ -26,7 +26,8 @@ type tmuxClient struct {
 
 // target must be exact ("=name:"): tmux resolves a bare name to any session it prefixes.
 func attachControl(tmux, sock, target string, notify func(line string), flags ...string) (*tmuxClient, error) {
-	args := append([]string{"-f", "/dev/null", "-S", sock, "-u", "-C", "attach-session"}, flags...)
+	// -N: attaching to a dead socket would start a server.
+	args := append([]string{"-N", "-f", "/dev/null", "-S", sock, "-u", "-C", "attach-session"}, flags...)
 	cmd := exec.Command(tmux, append(args, "-t", target)...)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "TMUX=") && !strings.HasPrefix(kv, "TMUX_PANE=") {

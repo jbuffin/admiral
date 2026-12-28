@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -46,7 +47,8 @@ func TestReadHomeTreatsASocketNoServerAnswersAsEmpty(t *testing.T) {
 			r.mkTmuxDir()
 			a := r.fleetSock("a")
 			r.serve(r.stationSock, "st")
-			r.serve(a, "a1")
+			// A refusal with a server still running is not "no server".
+			deadSocket(t, a)
 			fake := tmuxtest.New(t, r.home)
 			fake.Fail(a, strings.ReplaceAll(stderr, "SOCK", a))
 
@@ -101,5 +103,18 @@ func TestAHungCallReturnsWithinTheInjectedWaitDelay(t *testing.T) {
 	err := <-done
 	if took := time.Since(killed); err == nil || took >= time.Second {
 		t.Errorf("the hung call returned %v after %v, want an error within the injected wait delay", err, took)
+	}
+}
+
+// deadSocket leaves a socket file nothing listens on.
+func deadSocket(t *testing.T, sock string) {
+	t.Helper()
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.SetUnlinkOnClose(false)
+	if err := l.Close(); err != nil {
+		t.Fatal(err)
 	}
 }
