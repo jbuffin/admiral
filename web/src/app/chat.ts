@@ -173,7 +173,7 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
   const answers = new Map(s.questions.map((q) => [q.id, q.answer]));
   // A question the server removed after its answer keeps that answer in the log.
   const kept = new Map(s.messages.filter((m) => m.kind === 'answer').map((m) => [m.id, m.text]));
-  const rows = s.messages.flatMap((m, i): { t: number; i: number; item: ThreadItem }[] => {
+  const rows = s.messages.flatMap((m, i): { t: number; i: number; item: Unfolded }[] => {
     const t = Date.parse(m.at);
     if (m.kind === 'stall') return [{ t, i, item: { kind: 'stall', id: m.id, text: m.text, at: m.at } }];
     if (m.kind === 'reset') return [{ t, i, item: { kind: 'reset', id: m.id, text: m.text, at: m.at } }];
@@ -187,7 +187,7 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
     if (m.kind === 'ship_card' && m.card) return [{ t, i, item: { kind: 'ship', id: m.id, text: m.text, at: m.at, card: m.card as ShipCard } }];
     if (m.kind === 'campaign_draft_card' && m.card) return [{ t, i, item: { kind: 'campaign_draft', id: m.id, text: m.text, at: m.at, card: m.card as CampaignDraftCard } }];
     if (m.kind === 'following_card' && m.card) return [{ t, i, item: { kind: 'following', id: m.id, text: m.text, at: m.at, card: m.card as FollowingCard } }];
-    if (m.kind === 'need_card' && m.card) return [{ t, i, item: { kind: 'need', id: m.id, text: m.text, at: m.at, card: m.card as NeedCard } }];
+    if (m.kind === 'need_card' && m.card) return [{ t, i, item: { kind: 'need', id: m.id, text: m.text, at: m.at, card: m.card as NeedCard } as Unfolded }];
     if (m.kind === 'question' && m.card) {
       const card = m.card as InboxItem;
       const answer = answers.get(card.id);
@@ -200,14 +200,14 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
   });
   rows.sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t) ? 0 : a.t - b.t) || a.i - b.i);
   // A report turn and the replies marked with a ship card that is in the window go under that ship card; the rest stay where they fell.
-  const out: ThreadItem[] = [];
+  const out: Unfolded[] = [];
   const cards = new Map<string, Extract<ThreadItem, { kind: 'ship' }>>();
   for (const r of rows) if (r.item.kind === 'ship') cards.set(r.item.id, r.item);
   for (const r of rows) {
-    const { threadId, ...rest } = r.item as ThreadItem & { threadId?: string };
+    const { threadId, ...rest } = r.item as Unfolded & { threadId?: string };
     const card = threadId ? cards.get(threadId) : undefined;
     if (card && rest.kind === 'message') (card.thread ??= []).push(rest);
-    else out.push(r.item.kind === 'ship' ? r.item : (rest as ThreadItem));
+    else out.push(r.item.kind === 'ship' ? r.item : (rest as Unfolded));
   }
   return foldTurns(out);
 }
