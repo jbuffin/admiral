@@ -108,11 +108,8 @@ func commitPlans(plans []*scopePlan) error {
 			continue
 		}
 		var err error
-		switch {
-		case !noNotes(p.lines):
+		if !noNotes(p.lines) {
 			err = p.scope.write(p.lines)
-		case p.found:
-			err = p.scope.remove()
 		}
 		if err != nil {
 			for _, done := range plans[:i] {

@@ -25,7 +25,7 @@ type crewNoteAnswer struct {
 	Note     string `json:"note,omitempty"`
 }
 
-var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "remove": "removed", "replace": "replaced", "undo": "undone"}
+var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "replace": "replaced", "undo": "undone"}
 
 func (s *Service) crewFleet(o CrewObject) (FleetInfo, error) {
 	if s.Fleet != nil {
@@ -60,7 +60,7 @@ func notesRecord(it Item, o CrewObject, n CrewNote, decision string) outcomes.Re
 func writeRefusal(err error, ids []string) error {
 	var refused *crewapi.NoteRefusedError
 	if errors.As(err, &refused) && refused.Index < len(ids) {
-		return &crewRefusedError{Msg: "note " + ids[refused.Index] + ": " + refused.Error() + "; nothing was changed. Drop it or edit its scope.", Note: ids[refused.Index]}
+		return &crewRefusedError{Msg: "note " + ids[refused.Index] + ": " + refused.Error() + "; nothing was changed.", Note: ids[refused.Index]}
 	}
 	return err
 }
