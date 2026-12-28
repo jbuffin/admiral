@@ -39,13 +39,16 @@ type changedScope struct {
 
 // crewChange is one accept: what it did to each notes file and what it took off the item, to finish or undo it.
 type crewChange struct {
-	Item   string                    `json:"item"`
-	Fleet  string                    `json:"fleet"`
-	State  string                    `json:"state"`
-	Ship   string                    `json:"ship"`
-	Scopes []changedScope            `json:"scopes"`
-	Notes  []CrewNote                `json:"notes"` // the proposals the accept answered
-	Answer map[string]crewNoteAnswer `json:"answer"`
+	Item  string    `json:"item"`
+	Fleet string    `json:"fleet"`
+	At    time.Time `json:"at"`
+	// How many of the plans' changes it applied, counting the ones that only remove.
+	Changes int                       `json:"changes"`
+	State   string                    `json:"state"`
+	Ship    string                    `json:"ship"`
+	Scopes  []changedScope            `json:"scopes"`
+	Notes   []CrewNote                `json:"notes"` // the proposals the accept answered
+	Answer  map[string]crewNoteAnswer `json:"answer"`
 	// What the accept did not name moves to the fleet's open item as it was.
 	Carry      []CrewScope `json:"carry,omitempty"`
 	CarryNotes []CrewNote  `json:"carry_notes,omitempty"`

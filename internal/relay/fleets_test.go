@@ -73,7 +73,7 @@ func fleetCalls() []fleetCall {
 		post("fleets/their-work/crew/members"), put("fleets/their-work/crew/members/ada"), del("fleets/their-work/crew/members/ada"),
 		act("fleets/their-work/crew/members/ada/customize"), post("fleets/their-work/crew/members/ada/rename"),
 		act("fleets/their-work/crew/members/ada/make-mine"), post("fleets/their-work/crew/notes"),
-		act("fleets/their-work/crew/notes/consolidate"),
+		act("fleets/their-work/crew/notes/consolidate"), get("fleets/their-work/crew/notes/change"),
 
 		post("fleets/their-work/crew/imports/preview"), post("fleets/their-work/crew/imports"), put("fleets/their-work/crew/sources"),
 		get("fleets/their-work/crew/sources/acme/crew"), get("fleets/their-work/crew/updates"),

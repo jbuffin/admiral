@@ -379,6 +379,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/undo", s.serveUndoPlans)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
+	mux.HandleFunc("GET /api/fleets/{fleet}/crew/notes/change", s.serveLatestChange)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/mission", s.serveMission)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/allow-rules", s.serveAllowRules)

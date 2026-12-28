@@ -1070,6 +1070,10 @@ The response is 200 with the member's notes after the change, in GET's `notes` s
 
 `{}`. Tidies the fleet's saved crew notes: each member and scope with two or more of them is marked `tidy` on the fleet's open `crew_notes` item (opening one, with no `ship` or `run_date`, if there is none) and planned at once; a scope the item has no room for is marked once there is room. Answers `200` with `{"id", "changes"}`: the item's id and the number of scopes being tidied. With no such scope it writes nothing and answers `{"id": "", "changes": 0}`. An unknown fleet is `404`. The request never waits on the model.
 
+### `GET /api/fleets/{key}/crew/notes/change`
+
+The fleet's latest accepted merge plan that wrote something, so a page can offer its Undo after the item is gone: `{"change": {"id", "at", "changes"}}`, with the item's id for `POST /api/inbox/_admiral/{id}/crew-notes/undo`, when it was accepted and how many changes it applied. It is `{"change": null}` before any accept and once that change is undone; a later accept replaces it. An unknown fleet is `404`.
+
 ## Campaigns
 
 A campaign is a GitHub issue with sub-issues, followed. Admiral reads the tree through the fleet's GitHub source and never edits it; the one write is creating a campaign's parent on the engineer's confirm (ADR 0027). All routes are also served under `/api/v1/`. Errors are `{"error": "..."}`.

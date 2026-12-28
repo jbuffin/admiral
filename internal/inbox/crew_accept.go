@@ -187,7 +187,7 @@ func scopeOfSwap(w crewapi.NoteSwap) NoteScope {
 // planChange checks the request against the item and the notes files, each read once, and gives the record of
 // what accepting it will do. Staleness is told before anything about the choices: a new plan has new ids.
 func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewChange, kept map[string]KeptByChoice, err error) {
-	c = crewChange{Item: it.ID, Fleet: o.Fleet, State: changeAccepting, Ship: o.Ship, Answer: dismissedAnswers(o)}
+	c = crewChange{Item: it.ID, Fleet: o.Fleet, At: s.now(), State: changeAccepting, Ship: o.Ship, Answer: dismissedAnswers(o)}
 	if len(req.Plans) == 0 {
 		return c, nil, invalid("name the plans to accept, each scope id with its revision")
 	}
@@ -233,6 +233,11 @@ func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewCh
 			return c, nil, err
 		}
 		c.Scopes = append(c.Scopes, changed)
+		for _, ch := range sc.Changes {
+			if ch.Action != "skip" && !req.Changes[ch.ID].LeaveOut {
+				c.Changes++
+			}
+		}
 		for _, id := range stays.waiting {
 			waiting[id] = true
 		}
