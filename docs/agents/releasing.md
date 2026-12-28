@@ -39,12 +39,17 @@ By hand, if the workflow can't run:
    - `packaging/make-tarball.sh` packs each tarball with `--no-xattrs`, so one built on a Mac carries none of the Apple attributes GNU tar warns about. `TestPackagingTarballCarriesNoExtendedAttributes` plants one and checks.
 3. On a Mac with the certificate in your keychain and the API key file ([Signing setup](#signing-setup)), sign and notarize the darwin tarball before you upload anything or take its sha256:
 
+   Find the identity's SHA-1 and the team id, which follows the name in parentheses:
+
    ```sh
-   security find-identity -v -p codesigning   # the SHA-1 and the team id, in parentheses
-   read -r NOTARY_KEY_ID      # paste the key id
-   read -r NOTARY_ISSUER_ID   # paste the issuer id
-   export NOTARY_KEY_ID NOTARY_ISSUER_ID
+   security find-identity -v -p codesigning
+   ```
+
+   Then sign, with the key id and issuer id from App Store Connect:
+
+   ```sh
    SIGN_IDENTITY=<SHA-1> APPLE_TEAM_ID=<team id> NOTARY_KEY_FILE=<path to the .p8> \
+     NOTARY_KEY_ID=<key id> NOTARY_ISSUER_ID=<issuer id> \
      sh packaging/sign-macos.sh dist/admiral-<x.y.z>-darwin-arm64.tar.gz
    ```
 
@@ -58,19 +63,34 @@ The Mac binary is signed with a Developer ID Application certificate and notariz
 1. **Create the environment first.** In the repository's **Settings > Environments**, choose **New environment** and name it `macos-signing`. Under **Deployment branches and tags** choose **Selected branches and tags** and add only `main`. Set this before any secret: it is what keeps a workflow edited on another branch from reading them, and a run that names a missing environment creates it with no restriction.
 2. **Certificate request.** In **Keychain Access**, choose **Keychain Access > Certificate Assistant > Request a Certificate From a Certificate Authority**. Enter your email and a name, choose **Saved to disk**, and save the request.
 3. **Certificate.** Only the Account Holder can create it. At [Certificates](https://developer.apple.com/account/resources/certificates/list) click **+**, choose **Developer ID Application**, choose the **G2 Sub-CA**, upload the request and download the `.cer`. Double-click it to add it to your login keychain.
-4. **Export and set the certificate.** In **Keychain Access > My Certificates**, right-click the **Developer ID Application** certificate, choose **Export**, pick **.p12** and give it a strong password that your password manager holds. Then:
+4. **Export and set the certificate.** In **Keychain Access > My Certificates**, right-click the **Developer ID Application** certificate, choose **Export**, pick **.p12** and give it a strong password that your password manager holds. Then set the certificate:
 
    ```sh
    base64 -i <path to the .p12> | gh secret set MACOS_CERTIFICATE_P12 --env macos-signing -R jbuffin/admiral
-   gh secret set MACOS_CERTIFICATE_PASSWORD --env macos-signing -R jbuffin/admiral   # paste at the prompt
    ```
 
-5. **API key.** In App Store Connect, **Users and Access > Integrations > App Store Connect API > Team Keys**, click **+**, give it the **Developer** role and generate it. Download the `.p8`: Apple offers it once. Then:
+   Set its password, pasting it at the prompt:
+
+   ```sh
+   gh secret set MACOS_CERTIFICATE_PASSWORD --env macos-signing -R jbuffin/admiral
+   ```
+
+5. **API key.** In App Store Connect, **Users and Access > Integrations > App Store Connect API > Team Keys**, click **+**, give it the **Developer** role and generate it. Download the `.p8`: Apple offers it once. Then set the key:
 
    ```sh
    gh secret set APPLE_NOTARY_KEY --env macos-signing -R jbuffin/admiral < <path to the .p8>
-   gh secret set APPLE_NOTARY_KEY_ID --env macos-signing -R jbuffin/admiral      # the key's Key ID, at the prompt
-   gh secret set APPLE_NOTARY_ISSUER_ID --env macos-signing -R jbuffin/admiral   # the Issuer ID above the list, at the prompt
+   ```
+
+   Set the key's Key ID, pasting it at the prompt:
+
+   ```sh
+   gh secret set APPLE_NOTARY_KEY_ID --env macos-signing -R jbuffin/admiral
+   ```
+
+   Set the Issuer ID shown above the list of keys, pasting it at the prompt:
+
+   ```sh
+   gh secret set APPLE_NOTARY_ISSUER_ID --env macos-signing -R jbuffin/admiral
    ```
 
    Don't set any of the five as a repository secret, which every branch's workflows can read.
@@ -80,7 +100,7 @@ The Mac binary is signed with a Developer ID Application certificate and notariz
 
 ### Renewing the certificate
 
-Developer ID certificates of the G2 authority last a year. What was signed before the expiry keeps running, but a new release needs a new certificate, and `sign-macos` warns in the last 30 days. Repeat steps 2 to 4, 6 and 7. Don't revoke the old one.
+Developer ID certificates of the G2 authority last a year. What was signed before the expiry keeps running, but a new release needs a new certificate, and `sign-macos` warns in the last 30 days. Repeat steps 2 to 4, 6 and 7, and export only the new certificate, picked by its expiry date: `sign-macos` refuses a `.p12` that holds two valid identities. Don't revoke the old one.
 
 ### Replacing or revoking a credential
 

@@ -129,7 +129,7 @@ A bare program can't carry its notarization ticket, so Gatekeeper looks it up on
 
 Versions up to 2.16.0 were ad hoc signed, and a tarball of one downloaded in a browser needs `xattr -d com.apple.quarantine admiral` first. When you move from one of them to a signed release:
 
-- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. Later updates keep them, because the signature's identity now stays the same.
+- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. Later updates should keep them, because the signature's identity now stays the same.
 - The background item may show the developer's name.
 
 ## Switch from the script to Homebrew
