@@ -210,11 +210,6 @@ func (s *Service) List() []Item {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
 				}
 			}
-			if o, ok := items[i].consolidation(); ok && s.Fleet != nil {
-				if f, ok := s.Fleet(o.Fleet); ok {
-					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
-				}
-			}
 			if o, ok := items[i].AllowRulesObject(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
@@ -373,12 +368,9 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/discard", s.serveDiscard)
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/findings", s.serveFindings)
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/remove", s.serveRemove)
-	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes", s.serveCrewNotes)
-	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/{note}/dismiss", s.serveDismissCrewNote)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/retry", s.serveRetry)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/accept", s.serveAcceptPlans)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/undo", s.serveUndoPlans)
-	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
 	mux.HandleFunc("GET /api/fleets/{fleet}/crew/notes/change", s.serveLatestChange)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
@@ -433,7 +425,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 	it, err := s.open(session, id)
 	if err == nil && it.Kind != KindQuestion {
-		err = invalid("item %s is a %s: answer it with %s", id, it.Kind, map[string]string{KindReview: "submit or discard", KindFindings: "findings", KindCrewNotes: "crew-notes", KindCrewMember: "crew-member", KindMission: "mission", KindAllowRules: "allow-rules", KindRoutineProposal: "launch or dismiss", KindEventProposal: "launch or dismiss", KindWakeProposal: "launch or dismiss", KindCampaignDraft: "create or dismiss", KindDraftingEnded: "remove", KindConsolidation: "consolidation"}[it.Kind])
+		err = invalid("item %s is a %s: answer it with %s", id, it.Kind, map[string]string{KindReview: "submit or discard", KindFindings: "findings", KindCrewNotes: "crew-notes", KindCrewMember: "crew-member", KindMission: "mission", KindAllowRules: "allow-rules", KindRoutineProposal: "launch or dismiss", KindEventProposal: "launch or dismiss", KindWakeProposal: "launch or dismiss", KindCampaignDraft: "create or dismiss", KindDraftingEnded: "remove"}[it.Kind])
 	}
 	if err == nil {
 		var req QuestionRequest
@@ -532,12 +524,6 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 		body := map[string]any{"error": crewRefused.Msg}
 		if crewRefused.Note != "" {
 			body["note"] = crewRefused.Note
-		}
-		if crewRefused.Saved != nil {
-			body["saved"] = *crewRefused.Saved
-		}
-		if len(crewRefused.OverCap) > 0 {
-			body["over_cap"] = crewRefused.OverCap
 		}
 		writeJSON(w, http.StatusConflict, body)
 	case errors.As(err, &gh):

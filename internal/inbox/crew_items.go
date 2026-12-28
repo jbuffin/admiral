@@ -92,7 +92,7 @@ type CrewObject struct {
 	OverCap []NoteScope `json:"over_cap,omitempty"`
 	// MoreWaiting is how many of the fleet's proposals no item has room for. It is served, never saved.
 	MoreWaiting int `json:"more_waiting,omitempty"`
-	// Dismissed are the notes the engineer dropped one at a time, kept so a run that proposes one again adds no row.
+	// Dismissed are rows an older Admiral's per-note dismiss left on an open item; a run that proposes one again adds no row.
 	Dismissed []CrewNote `json:"dismissed,omitempty"`
 }
 
@@ -307,7 +307,7 @@ var beforeCrewNotesWrite func(dir, id string)
 
 // crewMerge is what a merge puts on the fleet's open item. A run already named there adds nothing; run is empty for
 // what is carried over from an answered item or tidied. pull also brings what waits in the fleet's crew state, which a
-// merge onto an open item otherwise leaves, since only an answer, dismiss or removal makes room.
+// merge onto an open item otherwise leaves, since only an answer or removal makes room.
 type crewMerge struct {
 	run     string
 	notes   []CrewNote

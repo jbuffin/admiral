@@ -76,15 +76,12 @@ func TestProposalsThatJoinAHalfAcceptedItemAreCarriedOn(t *testing.T) {
 
 func TestARequestOnAHalfAcceptedItemFindsItAnsweredByTheAccept(t *testing.T) {
 	for name, request := range map[string]func(*inbox.Service, string) error{
-		"per-note answer": func(s *inbox.Service, id string) error {
-			return s.AnswerCrewNotes(id, inbox.CrewNotesRequest{Notes: map[string]inbox.CrewNoteDecision{"n1": {Decision: "drop"}}})
+		"accept": func(s *inbox.Service, id string) error {
+			_, err := s.AcceptCrewPlans(id, inbox.AcceptRequest{Plans: map[string]string{"bosun": "1"}})
+			return err
 		},
 		"Remove": func(s *inbox.Service, id string) error {
 			_, err := s.RemoveItem(inbox.AdmiralSession, id)
-			return err
-		},
-		"dismiss": func(s *inbox.Service, id string) error {
-			_, err := s.DismissCrewNote(id, "n1")
 			return err
 		},
 	} {
@@ -112,18 +109,18 @@ func TestARequestIsRefusedWhileTheHalfAcceptedItemCannotBeSettled(t *testing.T) 
 		}
 	}
 
-	_, err := r.s.DismissCrewNote(it.ID, "n1")
+	_, err := r.s.RemoveItem(inbox.AdmiralSession, it.ID)
 
 	if err == nil {
-		t.Fatal("dismiss went through, want the settle's error")
+		t.Fatal("remove went through, want the settle's error")
 	}
 	for _, err := range []error{os.Remove(notes), os.Rename(notes+".away", notes)} {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.s.DismissCrewNote(it.ID, "n1"); !errors.Is(err, inbox.ErrAnswered) {
-		t.Errorf("dismiss = %v, want it to find the item answered", err)
+	if _, err := r.s.RemoveItem(inbox.AdmiralSession, it.ID); !errors.Is(err, inbox.ErrAnswered) {
+		t.Errorf("remove = %v, want it to find the item answered", err)
 	}
 	r.wantSettled(it.ID)
 }
@@ -136,9 +133,7 @@ func TestAnUndoneProposalWaitsAgainThoughItsCopyWasDismissed(t *testing.T) {
 	r.mustAccept(it.ID, plansOf(it.scope(t, "bosun", "")), nil)
 	r.propose(proposed("bosun", "", "tests need tmux"), proposed("bosun", "", "the port is fixed"))
 	open := r.view()
-	if _, err := r.s.DismissCrewNote(open.ID, open.CrewNotes.Notes[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	dismissAsBefore(t, r.home, open.ID, open.CrewNotes.Notes[0].ID)
 
 	r.mustUndo(it.ID)
 
@@ -171,4 +166,21 @@ func TestTheRunningServiceWaitsBeforeSettlingAgain(t *testing.T) {
 	if wait = <-r.clock.waits; wait.d != time.Minute {
 		t.Errorf("wait after a failed try = %v, want a minute", wait.d)
 	}
+}
+
+// dismissAsBefore moves a note of an open item to its dismissed rows, as an older Admiral left one.
+func dismissAsBefore(t *testing.T, home, item, note string) {
+	t.Helper()
+	it := readItem(t, home, item)
+	obj := it["crew_notes"].(map[string]any)
+	var kept, dismissed []any
+	for _, n := range obj["notes"].([]any) {
+		if n.(map[string]any)["id"] == note {
+			dismissed = append(dismissed, n)
+		} else {
+			kept = append(kept, n)
+		}
+	}
+	obj["notes"], obj["dismissed"] = kept, dismissed
+	writeItem(t, shipDir(t, home, inbox.AdmiralSession), item+".json", it)
 }

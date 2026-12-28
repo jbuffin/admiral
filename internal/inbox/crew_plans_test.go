@@ -774,8 +774,8 @@ func TestATidyWithNoRoomOnTheItemRunsOnceThereIsRoom(t *testing.T) {
 	if now := r.itemBytes(id); now != before {
 		t.Errorf("the item changed: %d bytes, was %d", len(now), len(before))
 	}
-	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/n1/dismiss", nil); code != 200 {
-		t.Fatalf("dismiss = %d %v", code, body)
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
 	}
 	r.check()
 	if s := r.wantState("bosun", "", "ready"); !s.Tidy {
@@ -1128,32 +1128,6 @@ func TestAProposalKeepsItsIdWhenItMovesAndNoIdIsUsedAgain(t *testing.T) {
 	note(r.open(), "second fact")
 }
 
-func TestTheOldFieldsStillServeTheCurrentPageAndItsPerNoteAnswers(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.propose(proposed("bosun", "", "tests need tmux"), proposed("bosun", "", "Make builds it."))
-	r.quiet()
-
-	it := r.open()
-	if it.CrewNotes.Fleet != "work" || it.CrewNotes.Ship != "Saltpaw" || it.CrewNotes.RunDate != "2026-11-10" {
-		t.Errorf("fleet, ship, run_date = %q %q %q", it.CrewNotes.Fleet, it.CrewNotes.Ship, it.CrewNotes.RunDate)
-	}
-	want := map[string]string{"tests need tmux": "new", "Make builds it.": "covered"}
-	for _, n := range it.CrewNotes.Notes {
-		if n.Check != want[n.Note] || n.Status != "checked" {
-			t.Errorf("%q: check %q status %q, want %q checked", n.Note, n.Check, n.Status, want[n.Note])
-		}
-	}
-	scopeOf(t, it, "bosun", "")
-	code, body := r.answerNotes(it.ID, map[string]any{"notes": map[string]any{
-		it.noteID(t, "tests need tmux"): map[string]any{"decision": "keep"},
-		it.noteID(t, "Make builds it."): map[string]any{"decision": "drop"},
-	}})
-	if code != 200 {
-		t.Fatalf("per-note answer = %d %v", code, body)
-	}
-}
-
 func TestAnAdHocMembersNotesGetNoScopeOnTheCrewNotesItem(t *testing.T) {
 	r := newPlanRig(t)
 	putAdHoc(t, r.home, "scout", adHocDefinition)
@@ -1199,9 +1173,6 @@ func TestAnItemClosedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T
 		"removed": func(r *planRig, id string) (int, map[string]any) {
 			return r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{})
 		},
-		"answered": func(r *planRig, id string) (int, map[string]any) {
-			return r.answerNotes(id, map[string]any{"notes": map[string]any{}})
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPlanRig(t)
@@ -1231,32 +1202,6 @@ func TestAnItemClosedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T
 			}
 			r.wantState("bosun", "", "ready")
 		})
-	}
-}
-
-func TestAPlanThatReplacesASavedNoteLeavesThePerNoteAnswerAdding(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.judge.reply = func(planCall) (judge.Reply, error) {
-		return judge.Reply{Fields: map[string]any{"leave_out": []any{}, "keep": []any{map[string]any{
-			"from": []any{"s1", "p1"}, "note": "make build builds it", "replaces": true, "reason": "newer"}}}}, nil
-	}
-	r.propose(proposed("bosun", "", "make build builds it"))
-	r.quiet()
-	it := r.open()
-	if s := scopeOf(t, it, "bosun", ""); len(s.Changes) != 1 || s.Changes[0].Action != "replace" {
-		t.Fatalf("changes = %+v, want one replace", s.Changes)
-	}
-
-	code, body := r.answerNotes(it.ID, map[string]any{"notes": map[string]any{
-		it.noteID(t, "make build builds it"): map[string]any{"decision": "keep"}}})
-
-	if code != 200 {
-		t.Fatalf("keep = %d %v", code, body)
-	}
-	got := strings.Join(r.fileLines(r.notesFile("bosun", "")), "\n")
-	if !strings.Contains(got, strings.TrimPrefix(savedFact, "- ")) || !strings.Contains(got, "make build builds it") {
-		t.Errorf("notes = %q, want the saved line and the kept note", got)
 	}
 }
 

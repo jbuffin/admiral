@@ -696,7 +696,7 @@ func (s *Service) MigrateCrewPlans() error {
 	}
 	var old []Item
 	for _, it := range scanShip(dir, AdmiralSession) {
-		if it.Kind == KindConsolidation && !Answered(dir, it.ID) {
+		if it.Kind == kindConsolidation && !Answered(dir, it.ID) {
 			old = append(old, it)
 		}
 	}

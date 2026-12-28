@@ -125,25 +125,6 @@ func TestAPlanThrownAwayIsMadeAgainWithoutAnotherKick(t *testing.T) {
 	l.waitReady(t, "bosun")
 }
 
-func TestAPlanThrownAwayByADismissIsMadeAgain(t *testing.T) {
-	r := newPlanRig(t)
-	r.propose(proposed("bosun", "", "the deck is oak"))
-	l, w := r.startNote()
-	it := r.open()
-	r.judge.during = func(planCall) {
-		if code, body := r.postJSON("/api/inbox/_admiral/"+it.ID+"/crew-notes/"+it.noteID(t, "the deck is oak")+"/dismiss", nil); code != 200 {
-			t.Errorf("dismiss = %d %v", code, body)
-		}
-		r.clock.advance(time.Minute)
-	}
-
-	r.fire(w)
-
-	<-l.called
-	<-l.called
-	l.waitReady(t, "bosun")
-}
-
 func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not stop this writer")
@@ -202,24 +183,18 @@ func (r *planRig) tidyItem() string {
 	return id
 }
 
-func TestAnsweringCarriesATidyToTheNextItem(t *testing.T) {
-	for name, plan := range map[string]bool{"working": false, "ready": true} {
-		t.Run(name, func(t *testing.T) {
-			r := newPlanRig(t)
-			id := r.tidyItem()
-			if plan {
-				r.check()
-			}
+func TestAcceptingCarriesATidyStillWorkingToTheNextItem(t *testing.T) {
+	r := newPlanRig(t)
+	r.propose(proposed("cooper", "", "tests need tmux"))
+	r.quiet()
+	id := r.tidyItem()
+	it := r.view()
 
-			if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{}}); code != 200 {
-				t.Fatalf("answer = %d %v", code, body)
-			}
+	r.mustAccept(id, plansOf(it.scope(t, "cooper", "")), nil)
 
-			next := r.open()
-			if next.ID == id || !scopeOf(t, next, "bosun", "").Tidy {
-				t.Fatalf("next item = %+v, want the tidy on a new one", next)
-			}
-		})
+	next := r.open()
+	if next.ID == id || !scopeOf(t, next, "bosun", "").Tidy {
+		t.Fatalf("next item = %+v, want the tidy on a new one", next)
 	}
 }
 
@@ -334,12 +309,8 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 		t.Fatalf("more_waiting = %d, overflow = %d", r.moreWaiting(), len(waiting))
 	}
 
-	decisions := map[string]any{}
-	for _, n := range it.CrewNotes.Notes {
-		decisions[n.ID] = map[string]any{"decision": "drop"}
-	}
-	if code, body := r.answerNotes(it.ID, map[string]any{"notes": decisions}); code != 200 {
-		t.Fatalf("answer = %d %v", code, body)
+	if code, body := r.postJSON("/api/inbox/_admiral/"+it.ID+"/remove", nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
 	}
 	next := r.open()
 	if len(next.CrewNotes.Notes) != len(waiting) {
@@ -454,26 +425,6 @@ func TestRepeatsFromLaterRunsNeverTakeAnItemPastTheReadCap(t *testing.T) {
 	got := r.all()
 	if r.open().ID != id || len(got) != 2 || got["n1"] != "the deck is oak" || got["n2"] != "tests need tmux" {
 		t.Fatalf("proposals = %v", got)
-	}
-}
-
-func TestDismissingANoteBringsUpTheOverflow(t *testing.T) {
-	r := newPlanRig(t)
-	id := r.seedFleetItem(fleetNote("n1", "the deck is oak", "processing", source("a", "Saltpaw", "2026-11-10")))
-	r.writeOverflow(`{"last_id":2,"overflow":[{"id":"n2","member":"bosun","role":"implementer","scope":"fleet","note":"tar the hull","sources":[{"run":"b","ship":"Brine","run_date":"2026-11-10"}]}]}`)
-
-	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/n1/dismiss", nil); code != 200 {
-		t.Fatalf("dismiss = %d %v", code, body)
-	}
-
-	var open []string
-	for _, it := range getInbox(t, r.srv.URL) {
-		if _, err := os.Stat(answerFile(r.home, it.ID)); err != nil {
-			open = append(open, it.texts()...)
-		}
-	}
-	if !slices.Equal(open, []string{"tar the hull"}) {
-		t.Fatalf("open notes = %v, want the one that waited", open)
 	}
 }
 

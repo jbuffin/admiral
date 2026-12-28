@@ -112,10 +112,6 @@ func TestAQueuedRunShowsAsProcessingUntilTheJobLabelsItAndCanThenBeAnswered(t *t
 	if got := queued(t, r.home); len(got) != 0 {
 		t.Errorf("queue after the job = %v, want it empty", got)
 	}
-	drop := map[string]any{"decision": "drop"}
-	if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": drop, "n2": drop, "n3": drop}}); code != 200 {
-		t.Errorf("answering a checked item = %d %v", code, body)
-	}
 }
 
 // withoutLabels is the item less what the job may change.
@@ -158,14 +154,11 @@ func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
 	}
 }
 
-// answers are the two ways an engineer closes a crew notes item.
+// answers are the ways an engineer closes an item whose plans are not made.
 var answers = []struct {
 	name   string
 	answer func(r *crewRig, id string) (int, map[string]any)
 }{
-	{"answered", func(r *crewRig, id string) (int, map[string]any) {
-		return r.answerNotes(id, map[string]any{"notes": map[string]any{}})
-	}},
 	{"removed", func(r *crewRig, id string) (int, map[string]any) {
 		return r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{})
 	}},
