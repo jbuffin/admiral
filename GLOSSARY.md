@@ -510,7 +510,7 @@ The message Admiral sends a running **ship** when a PR it carries merges or clos
 _Avoid_: notification, merge event, ping
 
 **Need card**:
-A card the server posts in a fleet's chat when one of its ships needs the engineer or stands by: an Inbox item or a stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. A finished turn's card takes no answer in the chat: it is one line that opens the ship. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
+A card the server posts in a fleet's chat when one of its ships needs the engineer or stands by: an Inbox item or a stop, or Ready to merge. It is that item itself, so a tap answers it, and a reply under it goes to AdmiralBot, which answers only with the engineer's choice. A finished turn's card takes no answer in the web chat: it is one line that opens the ship. Once the need is answered anywhere, moves on or is removed, the card says so and collapses. A Ready to merge card stays when its Inbox entry is seen.
 _Avoid_: notification, relay, inbox card
 
 **Fleet digest**:

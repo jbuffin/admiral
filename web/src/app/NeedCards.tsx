@@ -67,7 +67,7 @@ function FindingsCardBody({ entry, acting }: { entry: Entry; acting: Acting }) {
   return <FindingsBody entry={entry} acting={acting} state={useFindings(entry)} />;
 }
 
-type StopCard = Extract<NeedCard, { item_kind: 'permission' | 'stop' | 'not_started' }>;
+type StopCard = Extract<NeedCard, { item_kind: 'permission' | 'not_started' }>;
 
 function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Chat }) {
   const error = chat.drafts[id]?.error;
@@ -122,7 +122,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
-  if (card.item_kind === 'permission' || card.item_kind === 'stop' || card.item_kind === 'not_started') {
+  if (card.item_kind === 'permission' || card.item_kind === 'not_started') {
     const open = listed ? (
       <Button
         label={`Open ship ${name}`}

@@ -1073,6 +1073,13 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 }
 /* A tail's markdown can be a block, which would break the one line. */
 .need-tail :is(div, p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre, hr) { display: inline; margin: 0; padding: 0; border: 0; font-size: inherit; }
+/* A ship's row shares out only the room it has: the name gives way no further than 25%, and only when the row is full. */
+.ship-turns .launch-row .launch-name { flex: 0 1 max-content; width: 25%; max-width: none; min-width: auto; }
+.ship-turns .launch-row span.launch-name { overflow: clip; }
+.ship-turns .launch-row .launch-title { flex: 1 1 auto; }
+@media (pointer: coarse) {
+  .ship-turns .launch-row .launch-name .label { min-width: var(--shape-min-touch-target); }
+}
 .chat-card-reply { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-line); }
 .chat-rail { flex: none; width: 320px; overflow-y: auto; border-left: 1px solid var(--color-line); padding-left: 16px; }
 .rail-bar { margin-bottom: 10px; }

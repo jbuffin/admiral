@@ -379,7 +379,7 @@ test('a settled newest stop does not say Needs you, whatever the ship waits on n
 test.each([
   ['delivered', ''],
   ['waiting', "Waiting for the ship's turn to end"],
-  ['unconfirmed', 'Delivery unconfirmed. Check the Terminal tab before sending again.'],
+  ['unconfirmed', 'Delivery unconfirmed'],
 ])('a newest nudge that is %s says the ship looked stalled, with that status while it matters', async (status, words) => {
   ships.value = [resting({ tail: 'a line from the ship' })];
   const main = await rows(nudge('n1', 1, { status }));
@@ -434,6 +434,12 @@ test('the count takes delivered and unconfirmed nudges only', async () => {
   expect(main.textContent).toContain('nudged 2 times');
 });
 
+test("a tail shows in quotation marks, so the ship's words don't read as Admiral's", async () => {
+  ships.value = [resting({ tail: 'All tests pass' })];
+  const main = await rows(ended('s1', 1));
+  expect(main.textContent).toContain('“All tests pass”');
+});
+
 test("a tail's markdown is rendered", async () => {
   ships.value = [resting({ tail: 'Ran `go test ./...` and it passed' })];
   const main = await rows(ended('s1', 1));
@@ -460,7 +466,7 @@ test('a tail with a bidi control written as a character reference shows no raw c
 });
 
 test("a nudge from another voyage than the listed ship's names its own ship, with no link, tail or Needs you", async () => {
-  ships.value = [waitingOnMe({ name: 'Second Otter', first_launched: '2026-02-01T00:00:00Z', tail: 'a line from the new voyage' })];
+  ships.value = [resting({ name: 'Second Otter', first_launched: '2026-02-01T00:00:00Z', tail: 'a line from the new voyage' })];
   const main = await rows(nudge('n1', 1), ended('s1', 2));
   expect(screen.queryByRole('link', { name: /^Open ship/ })).toBeNull();
   expect(main.textContent).toContain('finished its turn');

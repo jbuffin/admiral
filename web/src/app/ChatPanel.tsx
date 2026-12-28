@@ -238,7 +238,7 @@ function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: '
 function ShipTurnsView({ item, station, flash }: { item: Extract<ThreadItem, { kind: 'ship_turns' }>; station?: string; flash: boolean }) {
   const v = shipTurnsView(item, ships.value, station);
   return (
-    <div class={`convo-card chat-card launch-line${v.quiet ? ' quiet' : ''}${flash ? ' flash' : ''}`} data-message-id={item.id}>
+    <div class={`convo-card chat-card launch-line ship-turns${v.quiet ? ' quiet' : ''}${flash ? ' flash' : ''}`} data-message-id={item.id}>
       <div class="launch-row">
         <ShipName name={v.name} shipHref={v.shipHref} />
         {v.needsYou ? (
@@ -247,15 +247,16 @@ function ShipTurnsView({ item, station, flash }: { item: Extract<ThreadItem, { k
             {GROUP_TITLES.needs_you}
           </span>
         ) : null}
-        <span class="launch-title">
-          {[v.words, v.nudged].filter(Boolean).join(' · ')}
-          {v.tail ? (
-            <>
-              {v.words || v.nudged ? ' · ' : ''}
-              <MarkdownView variant="approval" tag="span" class="need-tail" copy={false} src={v.tail} />
-            </>
-          ) : null}
-        </span>
+        {v.words || v.tail ? (
+          <span class="launch-title">
+            {v.words}
+            {v.tail ? (
+              <>
+                {v.words ? ' · ' : ''}“<MarkdownView variant="approval" tag="span" class="need-tail" copy={false} src={v.tail} />”
+              </>
+            ) : null}
+          </span>
+        ) : null}
       </div>
     </div>
   );

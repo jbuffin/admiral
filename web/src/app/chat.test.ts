@@ -8,7 +8,7 @@ vi.hoisted(() => {
 });
 
 
-import { commitmentCardView, messageTime, needsTerminal, resetLabel, threadOf, timedBubbles, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
+import { commitmentCardView, messageTime, needsTerminal, resetLabel, shipTurnsView, threadOf, timedBubbles, youAnswered, type ChatSnapshot, type ThreadItem } from './chat';
 import { chatSettingsPath } from './router';
 import { shipPath } from './shipAddress';
 
@@ -373,6 +373,38 @@ describe("folding a ship's nudges and ended turns", () => {
     const groups = drawn([nudge('n1', 1), stop('s1', 2), nudge('n2', 3, 'calm-otter', later)]);
     expect(groups.find((g) => g.includes('n1'))).not.toContain('n2');
     expect(groups.flat().sort()).toEqual(['n1', 'n2', 's1']);
+  });
+
+  it('folds a nudge with no voyage stamp with its neighbors, and still keeps two voyages apart', () => {
+    expect(drawn([nudge('n1', 1, 'calm-otter', ''), nudge('n2', 2)])).toEqual([['n1', 'n2']]);
+    expect(drawn([nudge('n1', 1), nudge('n2', 2, 'calm-otter', ''), nudge('n3', 3, 'calm-otter', '2026-02-03T00:00:00Z')])).toEqual([['n1', 'n2'], ['n3']]);
+  });
+
+  const line = (messages: Entry[], ship: Record<string, unknown> = {}) => {
+    const [item] = threadOf(snap({ messages }));
+    return shipTurnsView(item as Extract<ThreadItem, { kind: 'ship_turns' }>, [{ session: 'calm-otter', name: 'Calm Otter', first_launched: VOYAGE, status: 'standing_by', ...ship } as never]);
+  };
+  const sent = (status: string) => entry('n1', 1, { kind: 'admiralbot_message', card: { ship: 'calm-otter', name: 'Old Otter', first_launched: VOYAGE, status, nudge: 'no_report' } });
+
+  it("says Needs you with the listed ship, its link and tail, though a nudge is from another voyage", () => {
+    const later = { first_launched: '2026-02-03T00:00:00Z', tail: 'Which port?' };
+    const v = line([sent('delivered'), stop('s1', 2)], { ...later, status: 'needs_you', reason: 'stop' });
+    expect(v).toMatchObject({ needsYou: true, name: 'Calm Otter', tail: 'Which port?', words: 'nudged once' });
+    expect(v.shipHref).not.toBe('');
+    expect(line([sent('delivered'), stop('s1', 2)], later)).toMatchObject({ needsYou: false, name: 'Old Otter', shipHref: '', tail: '' });
+  });
+
+  it.each([
+    ['waiting', "Waiting for the ship's turn to end · looked stalled, so Admiral nudged it"],
+    ['unconfirmed', 'Delivery unconfirmed · looked stalled, so Admiral nudged it'],
+    ['delivered', 'looked stalled, so Admiral nudged it'],
+  ])('puts the status of a %s nudge ahead of the sentence', (status, words) => {
+    expect(line([sent(status)]).words).toBe(words);
+  });
+
+  it('counts the nudges ahead of the settled words', () => {
+    expect(line([sent('delivered'), stop('s1', 2, 'calm-otter', { state: 'moved_on' })]).words).toBe('finished its turn · nudged once · Moved on');
+    expect(line([sent('delivered'), stop('s1', 2)], { tail: 'All pass' })).toMatchObject({ words: 'finished its turn · nudged once', tail: 'All pass' });
   });
 
   it('leaves unmarked messages and other need cards one entry each', () => {
