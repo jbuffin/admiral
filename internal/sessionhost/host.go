@@ -379,6 +379,9 @@ type Host struct {
 	reap func(pid int) error
 	// lifeSeen is what markLateReaps has seen of each session; pollMu guards it.
 	lifeSeen map[string]*life
+	// stalls is shared by every server of a Set; onStall runs before a server is marked there.
+	stalls  *stalls
+	onStall func()
 	// onRead runs after each successful read.
 	onRead func()
 	// onFirst gets the first read's session names before anything can list them.
@@ -409,7 +412,7 @@ type Host struct {
 }
 
 func New(tmux, sock string) *Host {
-	return &Host{reap: reapServer, sock: sock, tmux: tmux, env: clientEnv("TMUX", "TMUX_PANE"), pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
+	return &Host{reap: reapServer, stalls: newStalls(), sock: sock, tmux: tmux, env: clientEnv("TMUX", "TMUX_PANE"), pollEvery: PollInterval, retryEvery: time.Second, sessions: map[string]Session{},
 		subs: map[chan Event]*subscriber{}, wake: make(chan struct{}, 1), ready: make(chan struct{})}
 }
 
@@ -494,7 +497,8 @@ func (h *Host) Run(ctx context.Context) {
 	for ctx.Err() == nil {
 		err := h.connect(ctx)
 		h.set(nil, nil, false, false)
-		if err != nil && ctx.Err() == nil {
+		// A server that stops answering is logged once, as it is marked.
+		if err != nil && ctx.Err() == nil && !errors.Is(err, ErrNoAnswer) {
 			fmt.Fprintln(os.Stderr, "admiral: tmux:", err)
 		}
 		if h.HoldReconnect != nil && ctx.Err() == nil {
@@ -514,6 +518,10 @@ func (h *Host) connect(ctx context.Context) (err error) {
 	args := []string{"-f", "/dev/null", "-S", h.sock, "-u"}
 	if h.noStart {
 		args = append([]string{"-N"}, args...)
+	}
+	if err := startRefused(h.sock); err != nil {
+		h.stall()
+		return err
 	}
 	cmd := exec.CommandContext(ctx, h.tmux, append(args, "-C", "new-session", "-A", "-s", Internal, "tail", "-f", "/dev/null")...)
 	cmd.Dir = filepath.Dir(h.sock)
@@ -547,6 +555,14 @@ func (h *Host) connect(ctx context.Context) (err error) {
 		h.cmdMu.Lock()
 		h.stdin, h.rep = nil, nil
 		h.cmdMu.Unlock()
+		// The client of a stuck server exits only once the server wakes or dies, so say so before waiting.
+		if errors.Is(err, ErrNoAnswer) {
+			h.stall()
+		}
+		go func() {
+			for range p.replies { // late ones would fill the channel and keep the client from exiting
+			}
+		}()
 		_ = cmd.Wait()
 		if strings.Contains(errOut.String(), noPty) {
 			err = errors.Join(err, errNoPtyStart)
@@ -618,6 +634,17 @@ func tmuxQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `"'$'"`, "\n", `\n`, "\r", `\r`).Replace(s) + `"`
 }
 
+// stall marks the server as not answering and publishes it as lost.
+func (h *Host) stall() {
+	h.pollMu.Lock() // so no read that is under way publishes after this
+	defer h.pollMu.Unlock()
+	if h.onStall != nil {
+		h.onStall()
+	}
+	h.stalls.mark(h.sock)
+	h.set(nil, nil, false, false)
+}
+
 func (h *Host) poll(ctx context.Context) error {
 	_, err := h.read(ctx)
 	return err
@@ -652,6 +679,7 @@ func (h *Host) read(ctx context.Context) (incomplete bool, err error) {
 	if h.onFirst != nil && !closed(h.ready) {
 		h.onFirst(slices.Collect(maps.Keys(next)))
 	}
+	h.stalls.clear(h.sock)
 	h.set(next, unreadable, partial, true)
 	h.once.Do(func() { close(h.ready) })
 	if h.focus != nil {
@@ -739,7 +767,7 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			return nil, fmt.Errorf("tmux did not answer %q", line)
+			return nil, fmt.Errorf("%q: %w", line, ErrNoAnswer)
 		}
 	}
 	return mine.lines, mine.err
@@ -948,6 +976,11 @@ func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 				var stderr string
 				if errors.As(err, &exit) {
 					stderr = string(exit.Stderr)
+				}
+				if refusedText(stderr) {
+					if err := stillServed(sock); err != nil {
+						return nil, err
+					}
 				}
 				return nil, &CallError{Command: args[0], Output: stderr, Err: err}
 			}

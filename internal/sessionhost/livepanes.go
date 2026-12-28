@@ -36,6 +36,9 @@ func (s Server) ReadLivePanes(ctx context.Context) ([]LivePane, error) {
 		if strings.Contains(out, "no server running") || strings.Contains(out, "error connecting") {
 			return nil, nil
 		}
+		if errors.Is(err, ErrNoAnswer) {
+			return nil, err
+		}
 		return nil, errors.New(strings.TrimSpace(out))
 	}
 	var panes []LivePane

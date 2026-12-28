@@ -1061,6 +1061,9 @@ func (l *Launcher) viewReady(fleet string) *Error {
 		if lerr := OutdatedRefusal(err); lerr != nil {
 			return lerr
 		}
+		if !l.Pipe && errors.Is(err, sessionhost.ErrNoAnswer) {
+			return refuse(http.StatusServiceUnavailable, "%s", err)
+		}
 		what := "its tmux servers"
 		if l.Pipe {
 			what = "the session host"

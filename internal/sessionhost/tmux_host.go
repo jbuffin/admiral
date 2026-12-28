@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -33,6 +35,7 @@ func hostOver(ops tmuxOps) *tmuxHost {
 	h.host = New(h.tmux, socketIn(home))
 	h.focus, h.joins = newFocusDesk(h.tmux), newJoins(h.tmux)
 	h.host.focus = h.focus
+	h.stalls = h.host.stalls
 	if h.missing {
 		h.view = StationOnly(h.host)
 	} else {
@@ -280,8 +283,43 @@ func (h *tmuxHost) SyncSession(ctx context.Context, name string) error {
 	return server.syncFresh(ctx)
 }
 
+// Status is down to the tmux servers: not_answering while any has stopped answering.
+func (h *tmuxHost) Status() (HostStatus, <-chan struct{}) {
+	sockets, changed := h.stalls.list()
+	if len(sockets) > 0 {
+		return HostStatus{State: HostNotAnswering}, changed
+	}
+	return HostStatus{State: HostOK}, changed
+}
+
+// NotAnswering names each stalled server's fleet by its key, else by its socket's file name.
+func (h *tmuxHost) NotAnswering() []Unanswered {
+	sockets, _ := h.stalls.list()
+	var fleets []string
+	if h.fleets != nil {
+		fleets = h.fleets()
+	}
+	var out []Unanswered
+	for _, socket := range sockets {
+		u := Unanswered{Socket: socket}
+		if socket != h.host.sock {
+			u.Fleet = strings.TrimSuffix(filepath.Base(socket), ".sock")
+			for _, f := range fleets {
+				if s, err := FleetSocket(h.home, f, fleets); err == nil && s == socket {
+					u.Fleet = f
+				}
+			}
+		}
+		out = append(out, u)
+	}
+	return out
+}
+
 // syncFresh is Sync that reads again while a cut row leaves a session unread.
 func (h *Host) syncFresh(ctx context.Context) error {
+	if err := h.stalls.err(h.sock); err != nil {
+		return err
+	}
 	for range syncReads {
 		incomplete, err := h.read(ctx)
 		if err != nil {

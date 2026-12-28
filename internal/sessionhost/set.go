@@ -177,6 +177,15 @@ func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error)
 	ctx, cancel := context.WithTimeout(ctx, s.probeTimeout)
 	defer cancel()
 	_, err := NewServer(s.tmux, sock).run(call{ctx: ctx, args: []string{"list-sessions"}})
+	res, err := probed(err)
+	if res == probeUnclear && ctx.Err() == context.DeadlineExceeded && !errors.Is(err, errRefusing) {
+		err = fmt.Errorf("%w (%w)", ErrNoAnswer, err)
+	}
+	return res, err
+}
+
+// probed is what a list-sessions call's end says about its server.
+func probed(err error) (probeResult, error) {
 	switch {
 	case err == nil:
 		return probeAnswers, nil
@@ -189,8 +198,9 @@ func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error)
 func (s *Set) newMember(sock string) *member {
 	h := New(s.tmux, sock)
 	h.home, h.pollEvery, h.retryEvery, h.alwaysReset, h.forward = s.home, s.pollEvery, s.retryEvery, true, s.publish
-	h.focus, h.bound = s.station.focus, s.bound
+	h.focus, h.bound, h.stalls = s.station.focus, s.bound, s.station.stalls
 	m := &member{host: h}
+	h.onStall = func() { s.keep(m) }
 	h.onRead = func() {
 		s.mu.Lock()
 		r := m.run
@@ -209,6 +219,21 @@ func (s *Set) newMember(sock string) *member {
 		}
 	}
 	return m
+}
+
+// keep holds what m's server showed, for as long as it is lost. Only a read since the last drop knows that; a
+// failed reconnect knows nothing.
+func (s *Set) keep(m *member) {
+	h := m.host
+	if _, lost := h.Snapshot(); lost {
+		return
+	}
+	held := h.Sessions()
+	unread := h.Unreadable()
+	names := slices.Concat(sessionNames(held), unread)
+	s.mu.Lock()
+	m.held, m.names, m.heldUnread = held, names, unread
+	s.mu.Unlock()
 }
 
 func closed(ch <-chan struct{}) bool {
@@ -243,14 +268,7 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 	for ctx.Err() == nil {
 		h.noStart = noStart
 		err := h.connect(ctx)
-		// Only a read since the last drop knows what the server held; a failed reconnect knows nothing.
-		if _, lost := h.Snapshot(); !lost {
-			held := h.Sessions()
-			names := slices.Concat(sessionNames(held), h.Unreadable())
-			s.mu.Lock()
-			m.held, m.names, m.heldUnread = held, names, h.Unreadable()
-			s.mu.Unlock()
-		}
+		s.keep(m)
 		h.set(nil, nil, false, false)
 		r.markFirst()
 		if ctx.Err() != nil {
@@ -276,11 +294,14 @@ func (s *Set) loop(ctx context.Context, m *member, r *memberRun, noStart bool) {
 				names = []string{}
 			}
 			m.gone, m.running, m.held, m.names, m.heldUnread = true, false, nil, nil, nil
+			s.station.stalls.clear(sock)
 			s.publishLocked(Event{Kind: Gone, Socket: sock, Sessions: names})
 			s.mu.Unlock()
 			return
 		}
-		fmt.Fprintf(os.Stderr, "admiral: tmux server %s: %v (probe: %v)\n", sock, err, perr)
+		if !errors.Is(err, ErrNoAnswer) {
+			fmt.Fprintf(os.Stderr, "admiral: tmux server %s: %v (probe: %v)\n", sock, err, perr)
+		}
 		noStart = true
 		select {
 		case <-ctx.Done():
@@ -342,27 +363,29 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 		found = slices.DeleteFunc(found, func(sock string) bool { return !ownSocket(sock) })
 	}
 	results := make([]probeResult, len(found))
+	errs := make([]error, len(found))
 	var wg sync.WaitGroup
 	for i, sock := range found {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			res, err := s.probe(ctx, sock)
-			if res == probeUnclear {
+			// One that gave no answer is logged once, as probeAgain marks it.
+			if res == probeUnclear && !errors.Is(err, ErrNoAnswer) {
 				fmt.Fprintf(os.Stderr, "admiral: tmux socket %s is not joined: %v\n", sock, err)
 			}
-			results[i] = res
+			results[i], errs[i] = res, err
 		}()
 	}
 	wg.Wait()
 
-	var joined []*memberRun
+	firsts := map[string]<-chan struct{}{}
 	s.mu.Lock()
 	for i, sock := range found {
 		if results[i] == probeUnclear && s.members[sock] == nil {
 			s.unclear[sock] = true
 			s.loops.Add(1)
-			go s.probeAgain(ctx, sock)
+			go s.probeAgain(ctx, sock, errs[i])
 		}
 		if results[i] != probeAnswers || s.members[sock] != nil {
 			continue
@@ -370,38 +393,52 @@ func (s *Set) Run(ctx context.Context, fleets []string) {
 		m := s.newMember(sock)
 		s.members[sock] = m
 		s.start(m, true)
-		joined = append(joined, m.run)
+		firsts[sock] = m.run.first
 	}
 	s.mu.Unlock()
 	s.discover.Do(func() { close(s.discovered) })
 
 	// A slow member holds only this gate, never another member's reads.
-	for _, ch := range append([]<-chan struct{}{s.station.Ready()}, runChans(joined)...) {
-		select {
-		case <-ch:
-		case <-ctx.Done():
-		}
+	_ = s.station.stalls.until(ctx, s.station.sock, s.station.Ready(), nil, nil)
+	for sock, first := range firsts {
+		_ = s.station.stalls.until(ctx, sock, first, nil, nil)
 	}
 	s.readyOnce.Do(func() { close(s.ready) })
 	<-ctx.Done()
 }
 
 // probeAgain asks until a server that was unclear at discovery answers and is joined, or nothing listens there.
-func (s *Set) probeAgain(ctx context.Context, sock string) {
+// last is why it was unclear: a server that gave no answer gets one client that waits for it, since each client
+// given up stays in its backlog.
+func (s *Set) probeAgain(ctx context.Context, sock string, last error) {
 	defer s.loops.Done()
 	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(s.retryEvery):
+		var res probeResult
+		if errors.Is(last, ErrNoAnswer) {
+			s.station.stalls.mark(sock)
 		}
-		res, _ := s.probe(ctx, sock)
+		if errors.Is(last, ErrNoAnswer) && !errors.Is(last, errRefusing) {
+			res, last = s.probeWaiting(ctx, sock)
+		} else {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(s.retryEvery):
+			}
+			res, last = s.probe(ctx, sock)
+		}
+		if ctx.Err() != nil {
+			return
+		}
 		if res == probeUnclear {
 			continue
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if res == probeAnswers && s.members[sock] == nil && ctx.Err() == nil {
+		if res == probeNone {
+			s.station.stalls.clear(sock)
+		}
+		if res == probeAnswers && s.members[sock] == nil {
 			m := s.newMember(sock)
 			m.joinedLate = true
 			s.members[sock] = m
@@ -412,12 +449,13 @@ func (s *Set) probeAgain(ctx context.Context, sock string) {
 	}
 }
 
-func runChans(runs []*memberRun) []<-chan struct{} {
-	var out []<-chan struct{}
-	for _, r := range runs {
-		out = append(out, r.first)
-	}
-	return out
+// probeWaiting is probeServer that waits for as long as ctx lasts.
+func (s *Set) probeWaiting(ctx context.Context, sock string) (probeResult, error) {
+	unbounded := NewServer(s.tmux, sock).withBound(func(parent context.Context) (context.Context, context.CancelFunc) {
+		return parent, func() {}
+	})
+	_, err := unbounded.run(call{ctx: ctx, args: []string{"list-sessions"}})
+	return probed(err)
 }
 
 // Ensure starts the fleet server on socket if it is not up, and returns after its first read.
@@ -436,6 +474,10 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 	if _, err := os.Lstat(socket); !errors.Is(err, fs.ErrNotExist) && !ownSocket(socket) {
 		return fmt.Errorf("%s is not a socket of yours, so no fleet server is started on it", socket)
 	}
+	// Before any member is made: a stalled server is sent no client.
+	if err := s.station.stalls.err(socket); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	if s.ctx == nil || s.closed || s.ctx.Err() != nil {
 		s.mu.Unlock()
@@ -452,14 +494,16 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 	run := m.run
 	s.mu.Unlock()
 
-	select {
-	case <-run.first:
-	case <-ctx.Done():
-		return ctx.Err()
+	if err := s.station.stalls.until(ctx, socket, run.first, nil, nil); err != nil {
+		return err
 	}
 	tick := time.NewTicker(s.pollEvery)
 	defer tick.Stop()
 	for {
+		_, changed := s.station.stalls.list()
+		if err := s.station.stalls.err(socket); err != nil {
+			return err
+		}
 		switch s.State(socket) {
 		case MemberUp:
 			return nil
@@ -468,6 +512,7 @@ func (s *Set) Ensure(ctx context.Context, socket string) error {
 		}
 		select {
 		case <-tick.C:
+		case <-changed:
 		case <-ctx.Done():
 			return ctx.Err()
 		}
@@ -590,40 +635,33 @@ func (s *Set) Known() bool {
 func (s *Set) Ready() <-chan struct{} { return s.ready }
 
 // AwaitRead waits until the station and the server on socket have been read, and every other member has been read, is
-// gone or is past its ReadBound. A socket that is no member's, "" included, is not waited for.
+// gone or is past its ReadBound. A socket that is no member's, "" included, is not waited for. It fails at once when
+// the station or the server on socket has stopped answering.
 func (s *Set) AwaitRead(ctx context.Context, socket string) error {
-	// What has already happened is never answered with the context's end.
+	stalled := s.station.stalls
 	for _, ch := range []<-chan struct{}{s.discovered, s.station.Ready()} {
-		if closed(ch) {
-			continue
-		}
-		select {
-		case <-ch:
-		case <-ctx.Done():
-			return ctx.Err()
+		if err := stalled.until(ctx, s.station.sock, ch, nil, nil); err != nil {
+			return err
 		}
 	}
+	if err := stalled.err(socket); err != nil {
+		return err
+	}
 	type wait struct{ read, over, overdue <-chan struct{} }
-	var waits []wait
+	waits := map[string]wait{}
 	s.mu.Lock()
 	for sock, m := range s.members {
 		w := wait{read: m.host.Ready(), over: m.run.over, overdue: m.run.overdue}
 		if sock == socket {
 			w.overdue = nil
 		}
-		waits = append(waits, w)
+		waits[sock] = w
 	}
 	s.mu.Unlock()
-	for _, w := range waits {
-		if closed(w.read) || closed(w.over) || w.overdue != nil && closed(w.overdue) {
-			continue
-		}
-		select {
-		case <-w.read:
-		case <-w.over:
-		case <-w.overdue:
-		case <-ctx.Done():
-			return ctx.Err()
+	for sock, w := range waits {
+		// Another server that has stopped answering is not waited for.
+		if err := stalled.until(ctx, sock, w.read, w.over, w.overdue); err != nil && (sock == socket || ctx.Err() != nil) {
+			return err
 		}
 	}
 	return nil

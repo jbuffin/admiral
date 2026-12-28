@@ -144,7 +144,7 @@ func (r *stallRig) stop(sock string) int {
 func (r *stallRig) connects(sock string) int {
 	n := 0
 	for _, call := range r.fake.Calls(sock) {
-		if strings.Contains(" "+call+" ", " -C ") {
+		if strings.Contains(call, " -C new-session ") {
 			n++
 		}
 	}

@@ -59,6 +59,8 @@ type tmuxOps struct {
 	stationLost func() bool
 	// readPanes stands in for one server's pane read in a test; nil in use.
 	readPanes func(context.Context, serverOps) ([]LivePane, error)
+	// stalls is a watching host's: the servers no call is made to.
+	stalls *stalls
 }
 
 func newTmuxOps(home string, fleets func() []string) tmuxOps {
@@ -74,7 +76,9 @@ func (o tmuxOps) ready(ctx context.Context) error {
 }
 
 func (o tmuxOps) server(socket string) serverOps {
-	return serverOps{srv: NewServer(o.tmux, socket), missing: o.missing}
+	srv := NewServer(o.tmux, socket)
+	srv.refuse = o.stalls.err(socket)
+	return serverOps{srv: srv, missing: o.missing}
 }
 
 func sameFile(a, b string) bool {
@@ -174,7 +178,7 @@ func (o tmuxOps) ask(ctx context.Context, sockets []string, name string) (yes, s
 			defer wg.Done()
 			ctx, cancel := context.WithTimeout(ctx, DefaultReadBound)
 			defer cancel()
-			_, errs[i] = NewServer(o.tmux, socket).run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + name}})
+			_, errs[i] = o.server(socket).srv.run(call{ctx: ctx, args: []string{"has-session", "-t", "=" + name}})
 		}()
 	}
 	wg.Wait()
@@ -210,6 +214,9 @@ func (o tmuxOps) holder(ctx context.Context, name string) (string, error) {
 	// A lone hit is no answer beside a quiet listed server, or beside a lost or unread station, which may hold any name.
 	if station := socketIn(o.home); len(yes) == 1 && (len(quiet) > 0 ||
 		yes[0] != station && (slices.Contains(silent, station) || o.stationLost != nil && o.stationLost())) {
+		if err := o.stalls.err(station); err != nil && yes[0] != station {
+			return "", err
+		}
 		return "", fmt.Errorf("%w: %s is on %s, and a server that may hold it too has not answered", ErrHostUnavailable, name, yes[0])
 	}
 	hits := append(yes, quiet...) // a quiet listed server alone: the view says it is there, and nothing says it is not
@@ -220,6 +227,11 @@ func (o tmuxOps) holder(ctx context.Context, name string) (string, error) {
 		slices.Sort(hits)
 		return "", fmt.Errorf("%w: %s is on %s", ErrAmbiguousSession, name, strings.Join(hits, ", "))
 	case len(silent) > 0:
+		for _, s := range silent {
+			if err := o.stalls.err(s); err != nil {
+				return "", err
+			}
+		}
 		return "", fmt.Errorf("%w: no server that answered has %s, and %s did not answer", ErrHostUnavailable, name, strings.Join(silent, ", "))
 	}
 	return "", fmt.Errorf("%w: %s", ErrNoSession, name)
@@ -245,6 +257,9 @@ func (o tmuxOps) mayLaunch(name, target string, yes, silent, listed []string) er
 	}
 	for _, s := range silent {
 		if sameFile(s, socketIn(o.home)) || sameFile(s, target) {
+			if err := o.stalls.err(s); err != nil {
+				return err
+			}
 			return fmt.Errorf("%w: %s did not answer", ErrHostUnavailable, s)
 		}
 	}
@@ -291,7 +306,7 @@ func (o tmuxOps) StartSession(ctx context.Context, spec SessionSpec) (PaneID, er
 	if spec.Fleet != "" {
 		probe, cancel := context.WithTimeout(ctx, DefaultReadBound)
 		defer cancel()
-		server := NewServer(o.tmux, socket)
+		server := o.server(socket).srv
 		server.noStart = true
 		if _, ok := o.own(socket); !ok {
 			return "", fmt.Errorf("%w: %s is not a socket of yours", ErrHostUnavailable, socket)
@@ -432,6 +447,9 @@ func (o tmuxOps) ReadSessions(ctx context.Context) ([]Session, error) {
 		return nil, err
 	}
 	read := func(deadline context.Context, tmux, socket string) ([]Session, error) {
+		if err := o.stalls.err(socket); err != nil {
+			return nil, err
+		}
 		both, cancel := context.WithCancel(deadline)
 		defer cancel()
 		defer context.AfterFunc(ctx, cancel)()

@@ -336,6 +336,10 @@ _Avoid_: fleet server, the tmux server (when one fleet's is meant)
 The tmux server on `<home>/tmux.sock`. It holds `_admiral`, `_setup` and the ships launched before each fleet had its own server, which keep running there. Admiral restarts it if it dies and never kills it.
 _Avoid_: station server, the tmux server (when this one is meant), shared server
 
+**Not answering**:
+A Station or Fleet tmux server that is alive but has stopped answering. Its ships are kept and may still be running: they are not **Lost**, and Admiral reconnects once it answers. Calls that need it are refused until then.
+_Avoid_: hung, frozen, dead (a dead server is one no process serves)
+
 **Scout**:
 A ship that looks at something (a repo, logs, the web, an issue) and reports back, changing nothing and opening no PR. On a harness that runs it on a **Risk acceptance** with no guard, only its prompt holds it to that. It runs to the end, leaves its findings and sails off on its own; AdmiralBot sends it and brings its findings to the engineer.
 _Avoid_: probe, research ship, investigator

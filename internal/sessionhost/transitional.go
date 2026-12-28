@@ -59,6 +59,9 @@ func StartSetup(ctx context.Context, h SessionHost, env, argv []string) error {
 		return startSetupSession(ctx, h, env, argv)
 	}
 	srv := NewServer(t.tmux, socketIn(t.home)).withoutUTF8().keepingTMUXEnv()
+	if err := t.stalls.err(socketIn(t.home)); err != nil {
+		return err
+	}
 	if srv.HasSession(ctx, SetupName) {
 		return nil
 	}
