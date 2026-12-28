@@ -5,7 +5,7 @@ Where things are. Read the area file for the part you are changing; `packages.md
 ## Pointers
 
 - `designs/`: the clickable prototype, screenshots, design tokens, SVG assets and source design files. Start with `designs/README.md`.
-- [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45): what the MVP does, as user stories, implementation decisions and testing decisions.
+- [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45) (closed): what the MVP was built to do, as user stories, implementation decisions and testing decisions.
 - `docs/architecture.md`: an early proposal for the build, superseded by the spec and the ADRs.
 - `docs/adr/`: decisions.
 - `GLOSSARY.md`: the words Admiral uses.

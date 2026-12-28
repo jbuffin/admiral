@@ -20,8 +20,7 @@ The script checks the tarball against its SHA-256 file before unpacking it. It r
 To upgrade, run the script again with the same `PREFIX`, then restart the service:
 
 ```sh
-launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS
-admiral service restart                                   # Linux
+admiral service restart   # macOS or Linux
 ```
 
 ## Linux
@@ -74,7 +73,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is new, and only some releases carry a Windows zip: Windows builds are published by hand and can trail the Mac release. Once one does, run this in a PowerShell that is not elevated:
+Windows support is new: Windows builds are published by hand and can trail the Mac release. Run this in a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
@@ -143,7 +142,7 @@ rm ~/.local/bin/admiral                        # or <PREFIX>/bin/admiral
 
 ## Where Admiral keeps its data
 
-Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, the access token, state, `logs/`, `plugins/` (the bundled plugins and any you added) and `data/` (each order source's data).
+Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, your paired devices, state, `logs/`, `plugins/` (any you added) and `data/` (each order source's data).
 
 ## Uninstall
 

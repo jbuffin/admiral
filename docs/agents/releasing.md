@@ -110,7 +110,7 @@ Developer ID certificates of the G2 authority last a year. What was signed befor
 
 ## Windows releases
 
-`make release` builds the Windows zips, and **Windows release** (`windows-release.yml`) publishes them for a tag that already has its release, after the hand checks below. It runs on `main` only and never creates a tag or a release. It refuses a tag without the Windows port: every tag up to `v2.14.0`, so the first Windows release needs a new one.
+`make release` builds the Windows zips, and **Windows release** (`windows-release.yml`) publishes them for a tag that already has its release, after the hand checks below. It runs on `main` only and never creates a tag or a release. It refuses a tag without the Windows port: every tag up to `v2.14.0`.
 
 1. Dry run: `gh workflow run windows-release.yml -f tag=v<x.y.z>`. On `windows-2025` it builds the tag's code, checks the checksums, both zips' machine types and `admiral --version` of the amd64 program, installs that zip with `install.ps1`, and keeps the files for 30 days. The runner can't run the arm64 program, so only the hand checks do.
 2. Download those files with `gh run download <run id> -n windows-v<x.y.z> -D <folder>` and run [the hand checks](#hand-checks) with them.
@@ -119,7 +119,7 @@ Developer ID certificates of the G2 authority last a year. What was signed befor
 
 **Read the winget-pkgs pull request before you trust it.** Its installer manifest must still hold `NestedInstallerFiles` with `admiral\admiral.exe`, `Dependencies` with `Git.Git` and both architectures. `winget-releaser` installs the newest released Komac, and Komac 2.17.2 may drop the nested file of a zip that holds two programs; nobody has tried it on these zips. If the pull request is wrong, close it and submit by hand.
 
-### Before the first Windows publish
+### WinGet setup
 
 Each step is the maintainer's: it needs their GitHub account, or changes the repository's settings. None is needed before the first WinGet submission is merged, and publishing without them still attaches the files.
 
