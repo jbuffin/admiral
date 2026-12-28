@@ -283,8 +283,8 @@ func TestAcceptingAScopeFullOfSavedNotesKeepsItAtTheCap(t *testing.T) {
 	// Leaving out the merge would make 31.
 	id := s.change(t, "combine").ID
 	code, body := r.accept(r.view().ID, plansOf(s), map[string]any{id: map[string]any{"leave_out": true}})
-	if msg, _ := json.Marshal(body); code != 400 || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
-		t.Fatalf("accept past the cap = %d %s, want it refused naming %s or %s", code, msg, id, s.ID)
+	if msg, _ := json.Marshal(body); code != 400 || !strings.Contains(string(msg), s.ID) {
+		t.Fatalf("accept past the cap = %d %s, want it refused naming scope %s", code, msg, s.ID)
 	}
 	r.wantRawNotes("bosun", "", strings.Join(fullScope(30), "\n")+"\n")
 	r.assertUnanswered(r.view().ID)
@@ -644,8 +644,8 @@ func TestAcceptRefusesAChoiceItCannotTakeAndWritesNothing(t *testing.T) {
 			code, body := r.accept(it.ID, plansOf(it.CrewNotes.Scopes...), map[string]any{id: c.choice})
 
 			msg, _ := json.Marshal(body)
-			if code != 400 || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
-				t.Errorf("accept = %d %s, want it refused naming %s or %s", code, msg, id, s.ID)
+			if code != 400 || !strings.Contains(string(msg), id) {
+				t.Errorf("accept = %d %s, want it refused naming change %s", code, msg, id)
 			}
 			r.wantRawNotes("bosun", "", handKept)
 			r.wantRawNotes("bosun", "acme/widgets", "(no file)")

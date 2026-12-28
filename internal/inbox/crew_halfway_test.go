@@ -102,6 +102,32 @@ func TestARequestOnAHalfAcceptedItemFindsItAnsweredByTheAccept(t *testing.T) {
 	}
 }
 
+func TestARequestIsRefusedWhileTheHalfAcceptedItemCannotBeSettled(t *testing.T) {
+	r, it := leftHalfway(t)
+	// A directory where the notes file is: settling can't tell whether the swap was made.
+	notes := r.notesFile("bosun", "")
+	for _, err := range []error{os.Rename(notes, notes+".away"), os.Mkdir(notes, 0o700)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	_, err := r.s.DismissCrewNote(it.ID, "n1")
+
+	if err == nil {
+		t.Fatal("dismiss went through, want the settle's error")
+	}
+	for _, err := range []error{os.Remove(notes), os.Rename(notes+".away", notes)} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := r.s.DismissCrewNote(it.ID, "n1"); !errors.Is(err, inbox.ErrAnswered) {
+		t.Errorf("dismiss = %v, want it to find the item answered", err)
+	}
+	r.wantSettled(it.ID)
+}
+
 func TestAnUndoneProposalWaitsAgainThoughItsCopyWasDismissed(t *testing.T) {
 	r := newPlanRig(t)
 	r.propose(proposed("bosun", "", "tests need tmux"))
