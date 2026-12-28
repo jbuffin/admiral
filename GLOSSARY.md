@@ -369,7 +369,7 @@ A named, reusable teammate definition in a fleet or repo: its role, skills, inst
 _Avoid_: agent, persona, crew type
 
 **Crew note**:
-A fact a crew member keeps for a fleet or one repo, at most 30 per scope. A ship proposes crew notes when its run ends, and they are saved once the engineer answers the crew notes item. A proposal is checked against the saved crew notes and the ones still waiting, and labeled **covered** (a saved one says it), **duplicate** (a waiting one says it), **extends** (it should replace a saved one) or **new**.
+A fact a crew member keeps for a fleet or one repo, at most 30 per scope. A ship proposes crew notes when its run ends, and they are saved once the engineer accepts the merge plan on the crew notes item.
 _Avoid_: note (that is AdmiralBot's ledger entry), memory, lesson
 
 **Merge plan**:
@@ -377,12 +377,8 @@ For one scope (one crew member's crew notes for a fleet or for one repo), the sa
 _Avoid_: proposal (that is one note a ship proposed), consolidation
 
 **Crew notes item**:
-A fleet's one open Inbox item of proposed crew notes, which each ship's run merges its proposals into, naming the runs each came from. Proposals show as processing until they are checked. Answering it closes it, and the next run's proposals open a new one.
+A fleet's one open Inbox item of proposed crew notes, which each ship's run merges its proposals into, naming the runs each came from. Each scope with proposals gets a merge plan. Accepting or removing it closes it, and the next run's proposals open a new one. Scopes an accept leaves alone move to the next item.
 _Avoid_: crew item, notes inbox
-
-**Consolidation item**:
-An Inbox item that proposes merging, removing or rewording a fleet's saved crew notes, made when the engineer asks to consolidate them from the Crew page. It is answered all or none, and it is not a crew notes item.
-_Avoid_: cleanup item, prune item
 
 **Share repo**:
 A GitHub repo on github.com, public or private, that a publisher owns, with one crew member file per member in `crew/<name>.md` and a README. Share on the Crew page commits one member's file to it through the fleet's `gh`, after the engineer reads the exact bytes and the engineer's `gitleaks` scans them. A fleet remembers its share repo, and can publish only once the engineer turns crew sharing on for it. A member is **published** when its file is in the share repo's `crew/` listing; **Unpublish** deletes that file from the repo.
