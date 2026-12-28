@@ -38,7 +38,7 @@ export interface CrewNotesItem {
   opened?: string;
   notes: CrewNote[];
   over_cap?: NoteScope[];
-  /** The merge plan of each scope; empty from a station too old to make one. */
+  /** The merge plan of each scope; absent from a station too old to make one. */
   scopes?: PlanScope[];
   more_waiting?: number;
 }
