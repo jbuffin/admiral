@@ -25,13 +25,19 @@ type rig struct {
 	set     *resources.Set
 }
 
+// An hour, so a slow runner can't turn a check's result into a timeout.
 func newRig(t *testing.T, defs map[string]config.Resource) *rig {
+	t.Helper()
+	return newRigWithTimeout(t, defs, time.Hour)
+}
+
+func newRigWithTimeout(t *testing.T, defs map[string]config.Resource, timeout time.Duration) *rig {
 	t.Helper()
 	r := &rig{cfg: &config.Config{Resources: defs}}
 	r.set = resources.New(resources.Options{
 		Config:       func() *config.Config { return r.cfg },
 		Ships:        func() []ships.Ship { return append([]ships.Ship(nil), r.ships...) },
-		CheckTimeout: 300 * time.Millisecond,
+		CheckTimeout: timeout,
 		CheckEvery:   time.Hour,
 		OnChange:     func() { r.changes.Add(1) },
 	})
@@ -288,7 +294,7 @@ func TestCheckTimeoutKillsTheProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	pids := filepath.Join(dir, "pids")
 	script := `echo $$ >> ` + pids + `; sleep 60 & echo $! >> ` + pids + `; wait`
-	r := newRig(t, map[string]config.Resource{"phone": {Capacity: 1, Check: []string{"sh", "-c", script}}})
+	r := newRigWithTimeout(t, map[string]config.Resource{"phone": {Capacity: 1, Check: []string{"sh", "-c", script}}}, 300*time.Millisecond)
 
 	start := time.Now()
 	r.set.CheckNow()
