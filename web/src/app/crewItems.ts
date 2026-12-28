@@ -64,6 +64,8 @@ export interface PlanScope extends NoteScope {
   after: number;
   limit: number;
   tidy: boolean;
+  /** The plan came from a tidy that has finished. */
+  tidied: boolean;
   changes: PlanChange[];
 }
 
@@ -145,6 +147,7 @@ const readPlans = (raw: unknown): PlanScope[] =>
       after: count(o.after),
       limit: count(o.limit) || SAVED_MAX,
       tidy: o.tidy === true,
+      tidied: o.tidied === true,
       changes: readChanges(o.changes),
     }));
 

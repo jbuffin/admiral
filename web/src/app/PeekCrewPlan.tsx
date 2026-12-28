@@ -368,13 +368,17 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const grown = stale.some((was) => item.notes.some((n) => !was.had.has(n.id) && scopes.some((s) => s.id === was.id && scopeKey(s) === scopeKey(n))));
   const now = revisions(scopes);
   const current = sent.about === undefined || sent.about === now;
-  const said = stale.length > 0 ? staleLine(grown, stale.some((was) => scopes.some((s) => s.id === was.id && s.state === 'working'))) : sent.done && !done ? '' : current || (sent.tidying && working.length > 0) ? (sent.said ?? '') : '';
+  const tidying = working.some((s) => s.tidy);
+  const said = stale.length > 0 ? staleLine(grown, stale.some((was) => scopes.some((s) => s.id === was.id && s.state === 'working'))) : sent.done && !done ? '' : current || (sent.tidying && tidying) ? (sent.said ?? '') : '';
   const error = current ? (sent.error ?? '') : '';
   const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
   const news = useNews(entry.key, scopes);
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
-  useExpire(!current && (sent.about !== '' || (!!sent.tidying && working.length === 0)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && working.length > 0 })));
+  useExpire(!current && (sent.about !== '' || (!!sent.tidying && !tidying)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && tidying })));
+  // A failure is about the plans on screen when it lands, which may have changed during the request.
+  const latest = useRef(now);
+  latest.current = now;
   const problems = accepted.flatMap((s) =>
     s.changes.flatMap((c, i) => {
       const p = pickOf(picks, s, c);
@@ -420,7 +424,6 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         else if (p?.note !== undefined && p.note !== c.note) changes[c.id] = { note: p.note };
       }
     }
-    const about = now;
     setSent({});
     // Pinned before the request: the push that closes the item can arrive ahead of the answer.
     pinnedPeek.value = entry.key;
@@ -435,7 +438,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     pinnedPeek.value = '';
     if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id], had: new Set(accepted.find((s) => s.id === id)?.changes.flatMap((c) => c.proposals)) })) });
     const scope = r.over_limit?.scope ?? accepted.find((s) => s.changes.some((c) => c.id === r.change))?.id;
-    if (!scope || !plans[scope]) return setSent({ error: r.error, about });
+    if (!scope || !plans[scope]) return setSent({ error: r.error, about: latest.current });
     setOpen((was) => new Set(was).add(scope));
     setSent({ refused: { scope, plan: plans[scope], change: r.change, reason: r.reason, over: r.over_limit } });
   };
@@ -457,17 +460,16 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   };
 
   const retry = async () => {
-    const about = now;
     setSent({});
     const r = await call('POST', itemApi(entry, entry.id!, '/crew-notes/retry'), {});
-    if (!r.ok) setSent({ error: r.error, about });
+    if (!r.ok) setSent({ error: r.error, about: latest.current });
   };
 
   const tidy = async () => {
     const about = now;
     setSent({});
     const r = await call<{ id?: string }>('POST', crewApi({ station: entry.station, key: item.fleet }, '', '/notes/consolidate'), {});
-    if (!r.ok) return setSent({ error: r.error, about });
+    if (!r.ok) return setSent({ error: r.error, about: latest.current });
     setSent(r.data?.id ? { said: 'Tidying up. The plan updates here.', tidying: true, about } : { said: 'There is nothing to tidy.', about });
   };
 
@@ -567,7 +569,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                     ))}
                     {s.state === 'failed' && item.notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => <Proposed key={n.id} note={n} ship={item.ship} />)}
                     {s.state === 'failed' && !item.notes.some((n) => scopeKey(n) === scopeKey(s)) && <p class="line">No new notes are waiting here. The saved notes are as they were.</p>}
-                    {s.changes.length === 0 && s.state !== 'failed' && <p class="line">{s.state === 'working' ? 'Being worked out.' : s.tidy ? 'There is nothing to tidy.' : 'No changes.'}</p>}
+                    {s.changes.length === 0 && s.state !== 'failed' && <p class="line">{s.state === 'working' ? 'Being worked out.' : s.tidy || s.tidied ? 'There is nothing to tidy.' : 'No changes.'}</p>}
                   </div>
                 )}
               </div>
