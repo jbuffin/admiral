@@ -61,7 +61,7 @@ func FoldLegacyCrewNotes(home string, fleets func(key string) (FleetInfo, bool))
 			notes = append(notes, n)
 		}
 		if len(notes) > 0 {
-			if err := mergeCrewNotesLocked(home, fleet, run, time.Now, true, notes); err != nil {
+			if _, err := mergeCrewNotesLocked(home, fleet, time.Now, crewMerge{run: run, notes: notes, folding: true}); err != nil {
 				errs = append(errs, fmt.Errorf("%s: %w", it.ID, err))
 				continue
 			}

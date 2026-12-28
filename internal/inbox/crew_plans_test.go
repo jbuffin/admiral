@@ -608,6 +608,9 @@ func TestAFailedRunKeepsTheNotesAndSaysWhyAndRetryPlansAtOnce(t *testing.T) {
 			if code != 200 {
 				t.Fatalf("retry = %d %v", code, body)
 			}
+			if ids, _ := body["scopes"].([]any); body["id"] != it.ID || len(ids) != 1 || len(body) != 2 {
+				t.Errorf("retry answered %v, want the item's id and the one scope", body)
+			}
 			r.check()
 
 			if got := r.judge.made(); !slices.Equal(got, []string{"bosun/fleet"}) {
@@ -704,17 +707,26 @@ func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 	}
 }
 
-func TestATidyThatWouldTakeTheItemPastTheReadCapChangesNothing(t *testing.T) {
+func TestATidyWithNoRoomOnTheItemRunsOnceThereIsRoom(t *testing.T) {
 	r := newPlanRig(t)
 	r.fillScope("bosun", "", fullScope(2))
 	id := r.seedFleetItem(fleetNote("n1", strings.Repeat("a", 1<<20-500), "checked", source("run-a", "Opener", "2026-11-10")))
 	before := r.itemBytes(id)
 
-	if code, got := r.tidy(); code == 200 {
-		t.Errorf("tidy = %d %q, want it refused", code, got)
+	code, got := r.tidy()
+
+	if code != 200 || got != id {
+		t.Fatalf("tidy = %d %q, want it queued for %s", code, got, id)
 	}
-	if got := r.itemBytes(id); got != before {
-		t.Errorf("the item changed: %d bytes, was %d", len(got), len(before))
+	if now := r.itemBytes(id); now != before {
+		t.Errorf("the item changed: %d bytes, was %d", len(now), len(before))
+	}
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/n1/dismiss", nil); code != 200 {
+		t.Fatalf("dismiss = %d %v", code, body)
+	}
+	r.check()
+	if s := r.wantState("bosun", "", "ready"); !s.Tidy {
+		t.Errorf("bosun: tidy = false")
 	}
 }
 
@@ -1128,33 +1140,44 @@ func TestAPlanRunCutShortByAdmiralStoppingLeavesTheScopeWorkingForTheNextStart(t
 	r.wantState("bosun", "", "ready")
 }
 
-func TestAnItemRemovedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.propose(proposed("bosun", "", "tests need tmux"))
-	first := r.open().ID
-	var item, answer snapshot
-	r.judge.during = func(planCall) {
-		if code, body := r.postJSON("/api/inbox/_admiral/"+first+"/remove", map[string]any{}); code != 200 {
-			t.Errorf("remove during the plan run = %d %v", code, body)
-			return
-		}
-		item, answer = snap(t, itemFile(r.home, first)), snap(t, answerFile(r.home, first))
-	}
+func TestAnItemClosedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T) {
+	for name, closeIt := range map[string]func(*planRig, string) (int, map[string]any){
+		"removed": func(r *planRig, id string) (int, map[string]any) {
+			return r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{})
+		},
+		"answered": func(r *planRig, id string) (int, map[string]any) {
+			return r.answerNotes(id, map[string]any{"notes": map[string]any{}})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.saveOne()
+			r.propose(proposed("bosun", "", "tests need tmux"))
+			first := r.open().ID
+			var item, answer snapshot
+			r.judge.during = func(planCall) {
+				if code, body := closeIt(r, first); code != 200 {
+					t.Errorf("closing during the plan run = %d %v", code, body)
+					return
+				}
+				item, answer = snap(t, itemFile(r.home, first)), snap(t, answerFile(r.home, first))
+			}
 
-	r.quiet()
+			r.quiet()
 
-	if answer.info == nil {
-		t.Fatal("the item was not removed during a model call")
+			if answer.info == nil {
+				t.Fatal("the item was not closed during a model call")
+			}
+			assertUntouched(t, itemFile(r.home, first), item)
+			assertUntouched(t, answerFile(r.home, first), answer)
+			r.quiet()
+			next := r.open()
+			if next.ID == first || !slices.Equal(next.texts(), []string{"tests need tmux"}) {
+				t.Fatalf("open item = %s %q, want the note on a new one", next.ID, next.texts())
+			}
+			r.wantState("bosun", "", "ready")
+		})
 	}
-	assertUntouched(t, itemFile(r.home, first), item)
-	assertUntouched(t, answerFile(r.home, first), answer)
-	r.quiet()
-	next := r.open()
-	if next.ID == first || !slices.Equal(next.texts(), []string{"tests need tmux"}) {
-		t.Fatalf("open item = %s %q, want the note on a new one", next.ID, next.texts())
-	}
-	r.wantState("bosun", "", "ready")
 }
 
 func TestAPlanThatReplacesASavedNoteLeavesThePerNoteAnswerAdding(t *testing.T) {

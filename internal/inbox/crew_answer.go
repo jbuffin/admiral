@@ -7,13 +7,11 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
 
-	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -216,19 +214,24 @@ func notesRefusal(err error, saved int, ids []string) error {
 
 // carryOver moves an answered item's processing proposals to the fleet's open item. The answer is already written, so a
 // failure is only logged.
-func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
+func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote, tidies []NoteScope) {
 	defer s.KickCrewCheck()
-	defer s.drainOverflow()
+	defer s.drainOverflow(fleet.Key, true)
 	o, _ := from.CrewObject()
-	for i := range notes {
-		// A row of a per-run item names no run, and a new item takes its ship and date from its first row.
-		if len(notes[i].Sources) == 0 {
-			notes[i].Sources = []NoteSource{{Run: strings.TrimPrefix(from.ID, "crew-notes-"), Ship: o.Ship, RunDate: o.RunDate}}
-		}
-	}
-	if err := mergeCrewNotes(s.Home, fleet, "", s.now, notes); err != nil {
+	if _, err := mergeCrewNotes(s.Home, fleet, s.now, crewMerge{notes: sourced(from.ID, o, notes), tidies: tidies}); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: fleet %s: %d processing crew notes were not carried over: %v\n", fleet.Key, len(notes), err)
 	}
+}
+
+// sourced gives each row that names no run, as a row of a per-run item does, the run of the item it leaves, since a new
+// item takes its ship and date from its first row.
+func sourced(itemID string, o CrewObject, notes []CrewNote) []CrewNote {
+	for i := range notes {
+		if len(notes[i].Sources) == 0 {
+			notes[i].Sources = []NoteSource{{Run: strings.TrimPrefix(itemID, "crew-notes-"), Ship: o.Ship, RunDate: o.RunDate}}
+		}
+	}
+	return notes
 }
 
 // AnswerCrewNotes writes the kept and edited notes to the fleet's crew, all or none, then publishes the answer. The
@@ -323,7 +326,14 @@ func (s *Service) AnswerCrewNotes(id string, req CrewNotesRequest) error {
 		return file, recs, nil
 	})
 	if err == nil {
-		s.carryOver(fleet, from, carried)
+		var tidies []NoteScope
+		o, _ := from.CrewObject()
+		for _, sc := range o.Scopes {
+			if sc.Tidy {
+				tidies = append(tidies, sc.noteScope())
+			}
+		}
+		s.carryOver(fleet, from, carried, tidies)
 		s.Refresh()
 	}
 	return err
@@ -420,7 +430,7 @@ func (s *Service) dropCrewNotes(id string) error {
 		return file, recs, nil
 	})
 	if err == nil {
-		s.carryOver(fleet, from, carried)
+		s.carryOver(fleet, from, carried, nil)
 		s.Refresh()
 	}
 	return err
@@ -438,8 +448,18 @@ func dismissedAnswers(o CrewObject) map[string]crewNoteAnswer {
 // DismissCrewNote drops one proposal of a crew_notes item now, writing nothing to the fleet's crew. The note leaves the
 // item for good; dismissing its last note answers the item the way Remove would. answered says which happened.
 func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) {
+	answered, fleet, err := s.dismissCrewNote(id, noteID)
+	if err == nil {
+		s.drainOverflow(fleet, true)
+		s.KickCrewCheck()
+		s.Refresh()
+	}
+	return answered, err
+}
+
+func (s *Service) dismissCrewNote(id, noteID string) (answered bool, fleet string, err error) {
 	if !idPattern.MatchString(id) {
-		return false, ErrNotFound
+		return false, fleet, ErrNotFound
 	}
 	s.answerMu.Lock()
 	defer s.answerMu.Unlock()
@@ -447,23 +467,24 @@ func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) 
 	defer proposalMu.Unlock()
 	dir, err := openShipDir(s.Home, AdmiralSession)
 	if err != nil {
-		return false, ErrNotFound
+		return false, fleet, ErrNotFound
 	}
 	it, err := ReadItem(dir, AdmiralSession, id)
 	done := Answered(dir, id)
 	dir.Close()
 	switch {
 	case err != nil:
-		return false, ErrNotFound
+		return false, fleet, ErrNotFound
 	case it.Kind != KindCrewNotes:
-		return false, invalid("item %s is a %s, not crew notes", id, it.Kind)
+		return false, fleet, invalid("item %s is a %s, not crew notes", id, it.Kind)
 	case done:
-		return false, ErrAnswered
+		return false, fleet, ErrAnswered
 	}
 	o, _ := it.CrewObject()
+	fleet = o.Fleet
 	at := slices.IndexFunc(o.Notes, func(n CrewNote) bool { return n.ID == noteID })
 	if at < 0 {
-		return false, invalid("the item has no note %q", noteID)
+		return false, fleet, invalid("the item has no note %q", noteID)
 	}
 	n := o.Notes[at]
 	rec := notesRecord(it, o, n, "drop")
@@ -484,25 +505,21 @@ func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) 
 			}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), dismissedAnswers(o)}
 			return file, []outcomes.Record{rec}, nil
 		})
-		if err == nil {
-			s.Refresh()
-		}
-		return err == nil, err
+		return err == nil, fleet, err
 	}
 	// The labels left stand: dropping a note frees no saved line, so only the room it needed goes.
 	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
-	b, err := withCrewObject(it, o)
+	b, _, err := fitCrewItem(&o, func(o CrewObject) ([]byte, error) { return withCrewObject(it, o) })
 	if err != nil {
-		return false, err
+		return false, fleet, err
 	}
-	if err := allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, id+".json"), b); err != nil {
-		return false, err
+	if err := writeCrewItem(s.Home, id, b); err != nil {
+		return false, fleet, err
 	}
 	if s.Outcomes != nil {
 		s.Outcomes.Enqueue(rec, nil)
 	}
-	s.Refresh()
-	return false, nil
+	return false, fleet, nil
 }
 
 func (s *Service) serveDismissCrewNote(w http.ResponseWriter, r *http.Request) {

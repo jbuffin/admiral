@@ -131,6 +131,9 @@ type Service struct {
 	lastErr   map[string]string        // the last failure logged for a resume text; under resumeMu
 	resume    chan struct{}            // resume texts may be ready; buffered; under mu
 	crewMu    sync.Mutex               // one pass over the crew check queue at a time
+	// crewNotBefore holds back a scope whose plan could not be saved; under crewMu.
+	crewNotBefore map[dueScope]time.Time
+	drainAgain    atomic.Bool // overflow that could not be drained
 	// crewQueued is the kick for the crew check job; buffered; under mu.
 	crewQueued chan struct{}
 	scanMu     sync.Mutex // one refresh at a time
@@ -192,7 +195,7 @@ func (s *Service) List() []Item {
 					items[i].FleetName, items[i].FleetColor = f.Name, f.Color
 				}
 			}
-			items[i] = s.servedScopes(items[i])
+			items[i] = s.servedWaiting(s.servedScopes(items[i]))
 			if o, ok := items[i].CrewObject(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color

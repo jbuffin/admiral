@@ -16,11 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewplan"
 	"github.com/jbuffin/admiral/internal/judge"
-	"github.com/jbuffin/admiral/internal/savefile"
 )
 
 // CrewJudgeTimeout is well under the judge's default, because one slow call holds every fleet's later plans.
@@ -182,6 +180,7 @@ func (s *Service) crewLoop(ctx context.Context) {
 	if after == nil {
 		after = time.After
 	}
+	s.startDrain()
 	s.KickCrewCheck() // scopes left working by the last Admiral
 	var due <-chan time.Time
 	for {
@@ -192,7 +191,11 @@ func (s *Service) crewLoop(ctx context.Context) {
 			return
 		}
 		due = nil
-		if wait := s.checkCrewQueue(ctx); wait > 0 {
+		wait, again := s.checkCrewQueue(ctx)
+		if again {
+			s.KickCrewCheck()
+		}
+		if wait > 0 {
 			due = after(wait)
 		}
 	}
@@ -203,49 +206,93 @@ func (s *Service) CheckCrewQueue(ctx context.Context) { s.checkCrewQueue(ctx) }
 
 type dueScope struct{ item, scope string }
 
-// checkCrewQueue also gives how long until the next scope is due, zero when none waits. A scope that is due and could
-// not be planned waits for a kick.
-func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration) {
+// planAgain is the wait after a write that failed, so a full disk is not a tight loop.
+const planAgain = time.Minute
+
+func waits(e queueEntry, sc CrewScope) bool {
+	_, queued := e.Scopes[sc.ID]
+	return queued || sc.State == scopeWorking
+}
+
+// dueAt is when the scope may be planned: what its queue entry says, and never sooner than planAgain after a failure.
+func (s *Service) dueAt(e queueEntry, d dueScope) time.Time {
+	at := e.due(d.scope)
+	if not := s.crewNotBefore[d]; not.After(at) {
+		return not
+	}
+	return at
+}
+
+// checkCrewQueue also gives how long until the next scope is due, zero when none waits, and again when one fell due
+// while this pass ran or lost its plan to a change, which no timer or kick would otherwise wake.
+func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again bool) {
 	s.crewMu.Lock()
 	defer s.crewMu.Unlock()
-	s.drainOverflow()
+	if s.drainAgain.Swap(false) {
+		s.drainOverflow("", true)
+	}
 	dropLeftoverEntries(s.Home)
 	now := s.now()
 	var due []dueScope
+	listed := map[dueScope]bool{}
 	for _, it := range openCrewItems(s.Home) {
 		o, _ := it.CrewObject()
 		entry := s.queueOutdated(it.ID, o, now)
 		for _, sc := range o.Scopes {
-			if _, ok := entry.Scopes[sc.ID]; (ok || sc.State == scopeWorking) && !entry.due(sc.ID).After(now) {
-				due = append(due, dueScope{it.ID, sc.ID})
+			if d := (dueScope{it.ID, sc.ID}); waits(entry, sc) && !s.dueAt(entry, d).After(now) {
+				due, listed[d] = append(due, d), true
 			}
 		}
 	}
+	discarded := map[dueScope]bool{}
 	for _, d := range due {
 		if ctx.Err() != nil {
-			return 0
+			return 0, false
 		}
-		wrote, err := s.planScope(ctx, d)
+		wrote, lost, err := s.planScope(ctx, d)
+		delete(s.crewNotBefore, d)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", d.item, err)
+			if s.crewNotBefore == nil {
+				s.crewNotBefore = map[dueScope]time.Time{}
+			}
+			s.crewNotBefore[d] = s.now().Add(planAgain)
 		}
+		discarded[d] = lost
 		if wrote {
 			s.Refresh() // each plan shows as it is made, not when the slowest is done
 		}
 	}
 	now = s.now()
+	sooner := func(d time.Duration) {
+		if wait == 0 || d < wait {
+			wait = d
+		}
+	}
+	if s.drainAgain.Load() {
+		sooner(planAgain)
+	}
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
 	for _, it := range openCrewItems(s.Home) {
 		o, _ := it.CrewObject()
 		entry := readQueueEntry(s.Home, o.Fleet, it.ID)
-		for id := range entry.Scopes {
-			if d := entry.due(id).Sub(now); d > 0 && (wait == 0 || d < wait) {
-				wait = d
+		for _, sc := range o.Scopes {
+			if !waits(entry, sc) {
+				continue
+			}
+			d := dueScope{it.ID, sc.ID}
+			switch left := s.dueAt(entry, d).Sub(now); {
+			case left > 0:
+				sooner(left)
+			case !listed[d] || discarded[d]:
+				again = true
+			default:
+				sooner(planAgain) // planned and still queued: its queue entry could not be written
 			}
 		}
 	}
-	return wait
+	return wait, again
 }
 
 // queueOutdated makes the item's queue entry name its out of date scopes, and gives the entry.
@@ -254,6 +301,12 @@ func (s *Service) queueOutdated(itemID string, o CrewObject, now time.Time) queu
 	defer crewQueueMu.Unlock()
 	entry := readQueueEntry(s.Home, o.Fleet, itemID)
 	changed, waiting := false, false
+	for id := range entry.Scopes {
+		if !slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.ID == id }) {
+			delete(entry.Scopes, id)
+			changed = true
+		}
+	}
 	for _, sc := range o.Scopes {
 		if !outdated(s.Home, o, sc) {
 			if _, ok := entry.Scopes[sc.ID]; ok {
@@ -304,21 +357,21 @@ func (s *Service) ask(fleetKey string) crewplan.Ask {
 	}
 }
 
-// planScope plans one scope and saves the plan, unless its notes changed meanwhile. No lock an answer or a report
-// needs is held while the model runs.
-func (s *Service) planScope(ctx context.Context, d dueScope) (wrote bool, err error) {
+// planScope plans one scope and saves the plan, unless its notes changed meanwhile, which lost says. No lock an answer
+// or a report needs is held while the model runs.
+func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, err error) {
 	it, ok := openCrewNotes(s.Home, d.item)
 	if !ok {
-		return false, nil
+		return false, false, nil
 	}
 	o, _ := it.CrewObject()
 	at := slices.IndexFunc(o.Scopes, func(sc CrewScope) bool { return sc.ID == d.scope })
 	if at < 0 {
-		return false, nil
+		return false, false, nil
 	}
 	plan := crewplan.Make(ctx, planInput(s.Home, o, o.Scopes[at]), s.ask(o.Fleet))
 	if ctx.Err() != nil {
-		return false, ctx.Err() // a run cut short is made again at the next start
+		return false, false, nil // a run cut short is made again at the next start
 	}
 
 	s.answerMu.Lock()
@@ -326,17 +379,17 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote bool, err er
 	proposalMu.Lock()
 	defer proposalMu.Unlock()
 	if it, ok = openCrewNotes(s.Home, d.item); !ok {
-		return false, nil
+		return false, false, nil
 	}
 	o, _ = it.CrewObject()
 	at = slices.IndexFunc(o.Scopes, func(sc CrewScope) bool { return sc.ID == d.scope })
 	if at < 0 {
-		return false, nil
+		return false, false, nil
 	}
 	sc := &o.Scopes[at]
 	if crewplan.Fingerprint(planInput(s.Home, o, *sc)) != plan.Base {
 		s.replanLater(o.Fleet, d)
-		return false, nil
+		return false, true, nil
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
@@ -344,30 +397,77 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote bool, err er
 	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
 	b, err := withCrewObject(it, o)
 	if err != nil {
-		return false, err
+		return false, false, err
 	}
-	// An item past the read cap leaves the inbox, with every run's proposals.
 	if len(b) > maxItem {
-		sc.State, sc.Error, sc.Changes = scopeFailed, "The plan is too big to keep with these notes.", []crewplan.Change{}
+		if len(o.Scopes) > 1 {
+			err := s.evictScope(it, o, at)
+			return err == nil, false, err
+		}
+		sc.State, sc.Error, sc.Changes = scopeFailed, planTooBig, []crewplan.Change{}
+		sc.Plan, sc.Basis = "", ""
 		labelNotes(&o, sc.noteScope(), crewplan.Plan{}, nil)
 		if b, err = withCrewObject(it, o); err != nil {
-			return false, err
-		}
-		if len(b) > maxItem {
-			return false, fmt.Errorf("its plan would take the item past %d bytes", maxItem)
+			return false, false, err
 		}
 	}
-	if err := allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, d.item+".json"), b); err != nil {
-		return false, err
+	if err := writeCrewItem(s.Home, d.item, b); err != nil {
+		return false, false, err
 	}
+	return true, false, dequeue(s.Home, o, d)
+}
+
+const planTooBig = "These notes are too many to plan together. Leave some out and try again."
+
+// dequeue takes the scope off the item's queue entry, and drops an entry with nothing left to wait for.
+func dequeue(home string, o CrewObject, d dueScope) error {
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
-	entry := readQueueEntry(s.Home, o.Fleet, d.item)
+	entry := readQueueEntry(home, o.Fleet, d.item)
 	delete(entry.Scopes, d.scope)
 	if !slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.State == scopeWorking }) && len(entry.Scopes) == 0 {
-		return true, os.Remove(queuePath(s.Home, o.Fleet, d.item))
+		err := os.Remove(queuePath(home, o.Fleet, d.item))
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return err
 	}
-	return true, writeQueueEntry(s.Home, o.Fleet, d.item, entry)
+	return writeQueueEntry(home, o.Fleet, d.item, entry)
+}
+
+// evictScope moves a scope whose plan has no room on the item to the fleet's overflow, proposals and tidy alike. The
+// overflow is written first, so a crash repeats a proposal and loses none. The caller holds proposalMu.
+func (s *Service) evictScope(it Item, o CrewObject, at int) error {
+	sc := o.Scopes[at]
+	state, err := loadCrewState(s.Home, o.Fleet)
+	if err != nil {
+		return err
+	}
+	kept, out := []CrewNote{}, []CrewNote{}
+	for _, n := range o.Notes {
+		if scopeOf(n) == sc.noteScope() {
+			out = append(out, n)
+		} else {
+			kept = append(kept, n)
+		}
+	}
+	state.Overflow = dedupeNotes(slices.Concat(state.Overflow, sourced(it.ID, o, out)))
+	if sc.Tidy {
+		state.Tidies = dedupeScopes(append(state.Tidies, sc.noteScope()))
+	}
+	if err := writeCrewState(s.Home, o.Fleet, state); err != nil {
+		return err
+	}
+	o.Notes, o.Scopes = kept, slices.Delete(o.Scopes, at, at+1)
+	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
+	b, err := withCrewObject(it, o)
+	if err != nil {
+		return err
+	}
+	if err := writeCrewItem(s.Home, it.ID, b); err != nil {
+		return err
+	}
+	return dequeue(s.Home, o, dueScope{it.ID, sc.ID})
 }
 
 // replanLater restarts the wait of a scope whose plan was thrown away from its newest note, so a steady stream does not
@@ -399,60 +499,64 @@ func labelNotes(o *CrewObject, scope NoteScope, plan crewplan.Plan, lines []stri
 			continue
 		}
 		c := plan.Changes[at]
-		var saved string
-		if len(c.Saved) > 0 {
-			saved = c.Saved[0]
-		} else {
-			saved = c.CoveredBy
-		}
-		saved = strings.TrimPrefix(saved, "- ")
-		// A plan can name a saved note without its date and ship; the page shows the line.
-		if at := slices.IndexFunc(lines, func(line string) bool { return crew.NoteFact(line) == saved }); at >= 0 {
-			saved = lines[at]
-		}
 		switch {
 		case c.Action == "skip" || c.Action == "drop":
-			n.Check, n.CheckRef = checkCovered, saved
-		case c.Action != "add" && saved != "":
-			n.Check, n.CheckRef = checkExtends, saved
-		case plan.Error == "":
+			if line, ok := savedLine(lines, c.CoveredBy); ok {
+				n.Check, n.CheckRef = checkCovered, line
+				continue
+			}
+		case c.Action != "add" && len(c.Saved) > 0:
+			line, ok := savedLine(lines, c.Saved[0])
+			if !ok {
+				line = strings.TrimPrefix(c.Saved[0], "- ")
+			}
+			n.Check, n.CheckRef = checkExtends, line
+			continue
+		}
+		if plan.Error == "" {
 			n.Check = checkNew
 		}
 	}
 }
 
-// serveRetry plans again, at once, every scope of the item whose model run failed.
+// savedLine is the saved line a plan names, which it may give without its date and ship.
+func savedLine(lines []string, named string) (string, bool) {
+	named = strings.TrimPrefix(named, "- ")
+	at := slices.IndexFunc(lines, func(line string) bool { return line == named || crew.NoteFact(line) == named })
+	if named == "" || at < 0 {
+		return "", false
+	}
+	return lines[at], true
+}
+
+// serveRetry plans again, at once, every scope of the item whose model run failed. The answer is small, since a relay
+// caps it and the item can be large.
 func (s *Service) serveRetry(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := s.retryPlans(id); err != nil {
+	again, err := s.retryPlans(id)
+	if err != nil {
 		respond(w, AdmiralSession, id, ReviewResult{}, err)
 		return
 	}
 	s.Refresh()
 	s.KickCrewCheck()
-	for _, it := range s.List() {
-		if it.Session == AdmiralSession && it.ID == id {
-			writeJSON(w, http.StatusOK, it)
-			return
-		}
-	}
-	writeError(w, http.StatusNotFound, ErrNotFound.Error())
+	writeJSON(w, http.StatusOK, map[string]any{"id": id, "scopes": again})
 }
 
-func (s *Service) retryPlans(id string) error {
+func (s *Service) retryPlans(id string) ([]string, error) {
 	s.answerMu.Lock()
 	defer s.answerMu.Unlock()
 	proposalMu.Lock()
 	defer proposalMu.Unlock()
 	it, err := s.open(AdmiralSession, id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if it.Kind != KindCrewNotes {
-		return invalid("item %s is a %s, not crew notes", id, it.Kind)
+		return nil, invalid("item %s is a %s, not crew notes", id, it.Kind)
 	}
 	o, _ := it.CrewObject()
-	var again []string
+	again := []string{}
 	for i := range o.Scopes {
 		if sc := &o.Scopes[i]; sc.State == scopeFailed || sc.State == scopeReady && sc.Error != "" {
 			sc.State, sc.Error = scopeWorking, ""
@@ -460,27 +564,13 @@ func (s *Service) retryPlans(id string) error {
 		}
 	}
 	if len(again) == 0 {
-		return nil
+		return again, nil
 	}
-	b, err := withCrewObject(it, o)
+	b, replan, err := fitCrewItem(&o, func(o CrewObject) ([]byte, error) { return withCrewObject(it, o) })
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return s.writeAtOnce(o.Fleet, id, b, again)
-}
-
-// writeAtOnce writes an item with its scopes queued to be planned without a wait. The caller holds proposalMu.
-func (s *Service) writeAtOnce(fleetKey, id string, b []byte, scopes []string) error {
-	crewQueueMu.Lock()
-	defer crewQueueMu.Unlock()
-	entry := readQueueEntry(s.Home, fleetKey, id)
-	for _, scope := range scopes {
-		entry.set(scope, queuedScope{First: s.now(), Now: true})
-	}
-	if err := writeQueueEntry(s.Home, fleetKey, id, entry); err != nil {
-		return err
-	}
-	return allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, id+".json"), b)
+	return again, writeQueuedCrewNotes(s.Home, o.Fleet, id, b, append(slices.Clone(again), replan...), s.now(), true)
 }
 
 // tidyScopes is every scope of the fleet's crew with two saved notes or more.
@@ -507,53 +597,21 @@ func tidyScopes(home, fleetKey string) []NoteScope {
 	return out
 }
 
-// tidy marks the scopes to be tidied on the fleet's open crew notes item, opening one if there is none.
+// tidy marks the scopes to be tidied on the fleet's open crew notes item, opening one if there is none. One the item
+// has no room for waits in the fleet's crew state.
 func (s *Service) tidy(fleet FleetInfo) (id string, scopes int, err error) {
 	found := tidyScopes(s.Home, fleet.Key)
 	if len(found) == 0 {
 		return "", 0, nil
 	}
-	proposalMu.Lock()
-	defer proposalMu.Unlock()
-	dir := filepath.Join(s.Home, "inbox", AdmiralSession)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", 0, err
-	}
-	id, _, obj := openCrewNotesItem(dir, fleet.Key)
-	fields := map[string]json.RawMessage{}
-	if it, ok := openCrewNotes(s.Home, id); ok {
-		fields = it.fields
-	} else {
-		at := s.now().UTC()
-		opened := at.Format(time.RFC3339Nano)
-		id = newCrewNotesID(dir, fleet.Key, opened)
-		obj = CrewObject{Fleet: fleet.Key, Opened: opened, Notes: []CrewNote{}}
-		b, err := json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes,
-			"created": at.Format(time.RFC3339), "title": "Crew notes for " + fleet.Name})
-		if err != nil {
-			return "", 0, err
-		}
-		if err := json.Unmarshal(b, &fields); err != nil {
-			return "", 0, err
-		}
-	}
-	var marked []string
-	for _, scope := range found {
-		sc := obj.scope(scope, "")
-		sc.Tidy, sc.State = true, scopeWorking
-		marked = append(marked, sc.ID)
-	}
-	b, err := withCrewObject(Item{fields: fields}, obj)
+	id, err = mergeCrewNotes(s.Home, fleet, s.now, crewMerge{tidies: found})
 	if err != nil {
 		return "", 0, err
 	}
-	if len(b) > maxItem {
-		return "", 0, fmt.Errorf("tidying would take the crew notes item past %d bytes; answer it first", maxItem)
-	}
-	return id, len(found), s.writeAtOnce(fleet.Key, id, b, marked)
+	return id, len(found), nil
 }
 
-// MigrateCrewPlans gives the crew notes items opened before plans their scopes, and closes each waiting consolidation
+// MigrateCrewPlans gives the notes of open crew notes items the scopes they lack, and closes each waiting consolidation
 // item, whose fleet's notes are tidied instead. A second call changes nothing.
 func (s *Service) MigrateCrewPlans() error {
 	var errs []error
@@ -561,29 +619,9 @@ func (s *Service) MigrateCrewPlans() error {
 		proposalMu.Lock()
 		defer proposalMu.Unlock()
 		for _, it := range openCrewItems(s.Home) {
-			o, _ := it.CrewObject()
-			if len(o.Scopes) > 0 {
-				continue
+			if err := s.migrateItem(it); err != nil {
+				errs = append(errs, fmt.Errorf("crew notes item %s: %w", it.ID, err))
 			}
-			for _, n := range o.Notes {
-				o.working(n)
-			}
-			if len(o.Scopes) == 0 {
-				continue
-			}
-			for i := range o.Notes {
-				n := &o.Notes[i]
-				n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
-			}
-			b, err := withCrewObject(it, o)
-			switch {
-			case err != nil:
-			case len(b) > maxItem:
-				err = fmt.Errorf("crew notes item %s gets no plan: it would pass %d bytes", it.ID, maxItem)
-			default:
-				err = allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, it.ID+".json"), b)
-			}
-			errs = append(errs, err)
 		}
 	}()
 	dir, err := openShipDir(s.Home, AdmiralSession)
@@ -602,12 +640,7 @@ func (s *Service) MigrateCrewPlans() error {
 		if !ok {
 			continue
 		}
-		fleet := FleetInfo{Key: c.Fleet, Name: c.Fleet}
-		if s.Fleet != nil {
-			if f, ok := s.Fleet(c.Fleet); ok {
-				fleet = f
-			}
-		}
+		fleet := s.fleetInfo(c.Fleet)
 		// Tidied before the item closes, so a crash between the two tidies again.
 		if _, _, err := s.tidy(fleet); err != nil {
 			errs = append(errs, err)
@@ -619,60 +652,67 @@ func (s *Service) MigrateCrewPlans() error {
 	return errors.Join(errs...)
 }
 
-// crewState is what a fleet's proposals keep outside its items: the last id given, and the proposals no item has room
-// for yet.
-type crewState struct {
-	LastID   int        `json:"last_id"`
-	Overflow []CrewNote `json:"overflow,omitempty"`
-}
-
-func crewStatePath(home, fleetKey string) string {
-	return filepath.Join(home, "crew-overflow", fleetKey+".json")
-}
-
-func readCrewState(home, fleetKey string) (crewState, error) {
-	var st crewState
-	b, err := os.ReadFile(crewStatePath(home, fleetKey))
-	if errors.Is(err, fs.ErrNotExist) {
-		return st, nil
-	}
-	if err == nil {
-		err = json.Unmarshal(b, &st)
-	}
-	return st, err
-}
-
-func writeCrewState(home, fleetKey string, st crewState) error {
-	b, err := json.Marshal(st)
+// migrateItem holds an unplanned item to the room rule of a merge before it adds the scopes. The caller holds
+// proposalMu.
+func (s *Service) migrateItem(it Item) error {
+	o, _ := it.CrewObject()
+	state, err := loadCrewState(s.Home, o.Fleet)
 	if err != nil {
 		return err
 	}
-	path := crewStatePath(home, fleetKey)
-	if old, err := os.ReadFile(path); err == nil && string(old) == string(b) {
-		return nil
+	for _, n := range slices.Concat(o.Notes, o.Dismissed) {
+		state.LastID = max(state.LastID, idNumber(n.ID))
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+	planned := func(n CrewNote) bool {
+		return slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.noteScope() == scopeOf(n) })
+	}
+	var have, missing []CrewNote
+	for _, n := range o.Notes {
+		if planned(n) {
+			have = append(have, n)
+		} else {
+			missing = append(missing, n)
+		}
+	}
+	if len(missing) == 0 {
+		return writeCrewState(s.Home, o.Fleet, state)
+	}
+	canonicalRepos(s.Home, o.Fleet, o, crewState{Overflow: have}, missing)
+	item := func(o CrewObject) ([]byte, error) { return withCrewObject(it, o) }
+	o.Notes = slices.Clone(have)
+	b, err := item(o)
+	if err != nil {
 		return err
 	}
-	return savefile.Write(path, b, savefile.Options{})
-}
-
-// drainOverflow puts the proposals that now fit on each fleet's open item, opening one if it was answered.
-func (s *Service) drainOverflow() {
-	files, _ := os.ReadDir(filepath.Join(s.Home, "crew-overflow"))
-	for _, f := range files {
-		key, ok := strings.CutSuffix(f.Name(), ".json")
-		if !ok {
+	size := len(b)
+	var out []CrewNote
+	for _, n := range missing {
+		n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
+		cost := rowSize(&o, n)
+		if len(out) > 0 || size+cost > maxProposalBytes && len(o.Notes) > 0 {
+			out = append(out, n)
 			continue
 		}
-		fleet := FleetInfo{Key: key, Name: key}
-		if s.Fleet != nil {
-			if found, ok := s.Fleet(key); ok {
-				fleet = found
-			}
-		}
-		if err := mergeCrewNotes(s.Home, fleet, "", s.now, nil); err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: fleet %s: crew notes still waiting for room: %v\n", key, err)
+		size += cost
+		o.Notes = append(o.Notes, n)
+		o.working(n)
+	}
+	state.Overflow = dedupeNotes(slices.Concat(state.Overflow, sourced(it.ID, o, out)))
+	if err := writeCrewState(s.Home, o.Fleet, state); err != nil {
+		return err
+	}
+	b, _, err = fitCrewItem(&o, item)
+	if err != nil {
+		return err
+	}
+	return writeCrewItem(s.Home, it.ID, b)
+}
+
+func (s *Service) fleetInfo(key string) FleetInfo {
+	if s.Fleet != nil {
+		if f, ok := s.Fleet(key); ok {
+			return f
 		}
 	}
+	return FleetInfo{Key: key, Name: key}
 }
