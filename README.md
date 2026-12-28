@@ -99,6 +99,8 @@ Open <http://127.0.0.1:7420> on the machine that runs Admiral. To add an iPad or
 
 `admiral service status` says whether the service is running. Logs go to `~/.admiral/logs/admiral.log`.
 
+The [user guide](docs/guide.md) walks through launching ships, answering them and merging their work.
+
 ## Upgrade
 
 ```sh
@@ -130,6 +132,7 @@ The macOS checks don't start on a push to a pull request: add the `run-macos` la
 
 ## More
 
+- [User guide](docs/guide.md): how to use Admiral, task by task.
 - [`config.json` reference](docs/config.md): every setting in the config file.
 - [Command line reference](docs/cli.md): every `admiral` command.
 - [Plugin guide](docs/plugins.md): write an order source plugin.
