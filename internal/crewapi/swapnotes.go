@@ -85,6 +85,20 @@ func SwapNotes(home, key string, swaps []NoteSwap) error {
 	return nil
 }
 
+// ReadNotes is one notes file's text as SwapNotes compares it, nil when there is none.
+func ReadNotes(home, key, member, repo string) (*string, error) {
+	j := journal{Key: key, Swaps: []NoteSwap{{Member: member, Repo: repo}}}
+	if err := j.check(); err != nil {
+		return nil, err
+	}
+	writeMu.Lock()
+	defer writeMu.Unlock()
+	if err := recoverNotes(home); err != nil {
+		return nil, err
+	}
+	return j.read(home, j.Swaps[0])
+}
+
 // RecoverNotes puts back every file of a swap that did not finish. Call it before anything reads the notes.
 func RecoverNotes(home string) error {
 	writeMu.Lock()

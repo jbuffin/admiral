@@ -525,6 +525,10 @@ func serve(args []string) error {
 		f, ok := cfg.Current().Fleet(key)
 		return inbox.FleetInfo{Key: f.Key, Name: f.Name, Color: f.Color}, ok
 	}
+	// Before anything reads the notes files: a swap a crash cut short leaves them half written.
+	if err := inboxService.SettleCrewNotes(); err != nil {
+		fmt.Fprintf(os.Stderr, "admiral: inbox: %v\n", err)
+	}
 	if err := inbox.FoldLegacyCrewNotes(absDir, inboxService.Fleet); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: inbox: %v\n", err)
 	}

@@ -64,7 +64,7 @@ type crewNoteAnswer struct {
 	Repo     string `json:"repo,omitempty"`
 }
 
-var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "remove": "removed", "replace": "replaced"}
+var crewVerb = map[string]string{"keep": "kept", "edit": "edited", "drop": "dropped", "remove": "removed", "replace": "replaced", "undo": "undone"}
 
 func (s *Service) crewFleet(o CrewObject) (FleetInfo, error) {
 	if s.Fleet != nil {

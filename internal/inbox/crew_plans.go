@@ -78,12 +78,18 @@ func (o *CrewObject) working(n CrewNote) string {
 // planInput is what a plan of the scope is made from. The plan, the check before it is saved and the check on reading
 // it must all use this, or a scope never stops being out of date.
 func planInput(home string, o CrewObject, sc CrewScope) crewplan.Input {
+	return planInputFrom(home, o, sc, savedNotes(home, o.Fleet, sc.noteScope()))
+}
+
+// planInputFrom takes the saved notes from a caller that read the file itself.
+func planInputFrom(home string, o CrewObject, sc CrewScope, saved []string) crewplan.Input {
 	in := crewplan.Input{Member: sc.Member, Where: "fleet", Tidy: sc.Tidy}
 	if sc.Scope == "repo" {
 		in.Where = "repo " + sc.Repo
 	}
-	for _, line := range savedNotes(home, o.Fleet, sc.noteScope()) {
-		in.Saved = append(in.Saved, crewplan.Saved{Line: "- " + line})
+	ships := acceptedShips(home, o.Fleet, sc.noteScope())
+	for _, line := range saved {
+		in.Saved = append(in.Saved, crewplan.Saved{Line: "- " + line, Ships: ships["- "+line]})
 	}
 	for _, n := range o.Notes {
 		if scopeOf(n) != sc.noteScope() {

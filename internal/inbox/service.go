@@ -373,6 +373,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes", s.serveCrewNotes)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/{note}/dismiss", s.serveDismissCrewNote)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/retry", s.serveRetry)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/accept", s.serveAcceptPlans)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/undo", s.serveUndoPlans)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
@@ -483,6 +485,7 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	var bad *InvalidError
 	var gh *GhError
 	var crewRefused *crewRefusedError
+	var stale *crewStaleError
 	var refused *RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -510,6 +513,8 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
+	case errors.As(err, &stale):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": stale.Error(), "stale": stale.Scopes})
 	case errors.As(err, &crewRefused):
 		body := map[string]any{"error": crewRefused.Msg}
 		if crewRefused.Note != "" {

@@ -608,16 +608,21 @@ func (o *CrewObject) dropPlans() (dropped []string) {
 		if sc.Base == "" && sc.Plan == "" && len(sc.Changes) == 0 {
 			continue
 		}
-		sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = scopeWorking, "", "", "", ""
-		sc.Before, sc.After, sc.Changes = 0, 0, []crewplan.Change{}
 		dropped = append(dropped, sc.ID)
-		for j := range o.Notes {
-			if n := &o.Notes[j]; scopeOf(*n) == sc.noteScope() {
-				n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
-			}
-		}
+		o.replan(sc)
 	}
 	return dropped
+}
+
+// replan takes the scope's plan off and sets its proposals processing again.
+func (o *CrewObject) replan(sc *CrewScope) {
+	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = scopeWorking, "", "", "", ""
+	sc.Before, sc.After, sc.Changes = 0, 0, []crewplan.Change{}
+	for j := range o.Notes {
+		if n := &o.Notes[j]; scopeOf(*n) == sc.noteScope() {
+			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
+		}
+	}
 }
 
 // fitCrewItem marshals the item, without its plans if it would pass the read cap with them.
