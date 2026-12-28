@@ -55,9 +55,9 @@ You can also edit it by hand. A running Admiral watches the file and applies you
 
 The file must be a single JSON object with no comments and no duplicate keys. If it is invalid, Admiral keeps the last good settings, shows the error in the app and refuses to write the file until you fix it. If the file is invalid when Admiral starts, it runs on default settings and listens on `127.0.0.1` only. `admiral config edit` opens the file and saves it only if it loads, and `admiral config validate` checks it.
 
-Admiral ignores an unknown top-level key and leaves it in the file. An unknown key anywhere else makes the file invalid.
+Admiral ignores an unknown top-level key and leaves it in the file. Unknown keys inside a source's `settings` don't make the file invalid, and the GitHub source ignores them, so a typo there silently leaves the default. The retired limits are [ignored too](#retired-keys). An unknown key anywhere else makes the file invalid.
 
-Secrets: `env` values and source `settings` are stored in the file as plain text. The app is never sent `env` or `args`. It gets a masked source setting back as `__admiral_unchanged__`, and saving that text keeps the stored value. The [plugin guide](plugins.md) says which settings are masked.
+Secrets: `env` values and source `settings` are stored in the file as plain text. The app is never sent `env` or `args`. It gets a masked source setting back as `__admiral_unchanged__`, and saving that text keeps the stored value. A plugin setting that its schema declares as a plain string is sent to the app as it is, even if it holds a secret. The [plugin guide](plugins.md) says which settings are masked.
 
 ## Top-level keys
 
@@ -67,7 +67,7 @@ In the tables below, "file only" means no screen or command sets the key.
 | --- | --- | --- | --- |
 | `version` | integer, required | Must be `1`. A higher number is from a newer Admiral and is rejected. | Admiral |
 | `default_fleet` | fleet key; the first fleet | The fleet Admiral uses when a choice has no other. An unknown key falls back to the first fleet. | Preferences, Fleet page; `admiral fleet`; `admiral setup` |
-| `home_station` | station id; unset | A copy of the home station, which your joined [stations](../GLOSSARY.md) share. Admiral overwrites a hand edit with the shared value. | Preferences, Stations page, **Home station** |
+| `home_station` | station id; unset | A copy of the home station, which your joined [stations](../GLOSSARY.md) share. Admiral overwrites a hand edit with the shared value. | Preferences, Stations page, **Home station**; `admiral stations home` |
 | `max_ships` | positive integer; `3` | How many ships, counting every ship underway or needing you, before autopilot stops launching. Your own launches are never refused. | Preferences, Ships page, **Autopilot ships at once** |
 | `campaign_max_ships` | 1 to 100; `3` | How many of one campaign's ships run at once, unless the campaign sets its own number. | Preferences, Ships page, **Ships per campaign** |
 | `update_check` | `true` or `false`; `true` | Whether Admiral checks for a newer Admiral and a newer Commodore. | file only |
@@ -97,12 +97,12 @@ Each row is under `fleets.<key>`. A path must be absolute or start with `~/`.
 | `search_roots` | list of paths; empty | Folders Admiral searches for the fleet's repos. A fleet with none cannot launch. | Preferences, Fleet page; `admiral fleet` |
 | `clone_root` | path; first search root | Where Admiral clones a repo the fleet doesn't have yet. | Preferences, Fleet page |
 | `owners` | list of strings; empty | GitHub organizations and users whose work belongs to the fleet. | Preferences, Fleet page |
-| `wake_reviewers` | list of GitHub logins; empty | Reviewers whose feedback can wake a moored ship. A `[bot]` suffix is allowed. | Preferences, Fleet page |
+| `wake_reviewers` | list of GitHub logins; empty | Reviewers whose feedback can wake a moored ship, added to those who always can: you, people whose review was requested by name (not through a team), and bots that leave a review or a review-thread comment. A `[bot]` suffix is allowed. | Preferences, Fleet page |
 | `env` | object of strings; empty | Environment for the fleet's order sources and `gh` calls. It does not reach ships: use a dock's `env` for that. A leading `~/` is expanded. | file only |
 | `notify` | `true` or `false`; `true` | Whether this fleet's ships send notifications and alerts. | Preferences, Fleet page |
 | `merge_methods` | object of `"owner/repo"` to `merge`, `squash` or `rebase`; empty | The merge method for a repo. A repo without an entry uses its GitHub default. | the **Merge method** picker where you merge a PR |
 | `drafting.skill` | string; no skill | The skill used to draft a campaign's plan. | the new-campaign flow |
-| `crew_sharing.enabled` | `true` or `false`; `false` | Turns on [crew sharing](crew-sharing.md) for the fleet. | Preferences, Fleet page |
+| `crew_sharing.enabled` | `true` or `false`; `false` | Turns on publishing for [crew sharing](crew-sharing.md). Import and updates work without it. | Preferences, Fleet page |
 | `crew_sharing.share_repo` | `owner/name` or empty; empty | The repo the fleet publishes crew members to. | Preferences, Fleet page |
 | `crew_sharing.sources` | list of `owner/name`; empty | The share repos the fleet imports from. | the crew import screen |
 | `claude`, `copilot`, `codex` | object; no dock | The fleet's [docks](#docks). | `admiral setup`, `admiral fleet` |
@@ -147,8 +147,8 @@ Limits bound what starts without you, such as routines reacting to events. Leave
 | `ceilings.t2` | ceiling | `A1` | `A3`, `draft_fix` |
 | `ceilings.t3` | ceiling, at most `A1` | `A0` | `A1` |
 | `ceilings.fleet` | ceiling | `A5` | `A5` |
-| `sender_allowlist` | list of logins | empty | empty |
-| `repo_allowlist` | list of `owner/name` | empty | empty |
+| `sender_allowlist` | list of logins; with none, every sender but you is `T3`, which can only propose | empty | empty |
+| `repo_allowlist` | list of `owner/name`; empty allows every repo | empty | empty |
 | `rates.launches_per_hour` | 1 to 1000 | 2 | 4 |
 | `rates.launches_per_sender_per_day` | 1 to 1000 | 1 | 3 |
 | `rates.concurrent` | 1 to 100 | 2 | 3 |
@@ -159,7 +159,7 @@ Limits bound what starts without you, such as routines reacting to events. Leave
 
 A list holds at most 5000 entries, each only once.
 
-A ceiling is an object. `level` is `A0`, `A1`, `A3`, `A4` or `A5` (there is no `A2`). `restricted` is `investigate` or `draft_fix`: it is required at `A3` and not allowed at other levels. `asks_first` is `true` or `false` and only `t1` takes it. The [glossary](../GLOSSARY.md) says what the levels and the sender tiers mean.
+A ceiling is an object. `level` is `A0`, `A1`, `A3`, `A4` or `A5` (there is no `A2`). `restricted` is `investigate` or `draft_fix`: it is required at `A3` and not allowed at other levels. `asks_first` is `true` or `false` and only `t1` takes it. `A0` only shows a card, `A1` proposes, `A3` launches a restricted ship, `A4` a normal ship and `A5` a Commodore team. The [glossary](../GLOSSARY.md) says what the sender tiers mean.
 
 A quiet hours window has `start` and `end` as `HH:MM`, which must differ, and `weekdays`, a list of `mon` to `sun`. Times are in the station's time zone.
 
@@ -197,7 +197,7 @@ In a GitHub source you write by hand, list all four built-in views in `settings.
 | --- | --- | --- |
 | `host` | string; `github.com` | The GitHub host. |
 | `account` | string; the host's active account | The `gh` user to sign in as. |
-| `views` | list; the four built-in views | The tabs, in order. Include all four built-in views. A built-in view is `{ "id": "...", "hidden": false }`, with the id `for-you`, `assigned-to-me`, `review-requested` or `my-prs`. A view of your own is `{ "title": "...", "query": "..." }`, where `query` is a GitHub search. |
+| `views` | list; the four built-in views | The tabs, in order. Include all four built-in views. A built-in view is `{ "id": "...", "hidden": false }`, with the id `for-you`, `assigned-to-me`, `review-requested` or `my-prs`, and an optional `title` that renames the tab. A view of your own is `{ "title": "...", "query": "..." }`, where `query` is a GitHub search, with an optional `id` and `hidden`. |
 | `hotLabels` | list of strings; `priority: high`, `P0`, `P1`, `urgent` | Labels that mark an order hot, in any case. |
 | `refreshMinutes` | integer; `5` | Minutes between searches. |
 
@@ -220,8 +220,8 @@ A resource is something ships take turns with, such as a simulator or a test dev
 
 | Key, under `remote` | Type, default | What it does | Set in |
 | --- | --- | --- | --- |
-| `tailscale` | `true` or `false`; `false` | Tailscale mode: Admiral listens on `127.0.0.1` and `tailscale serve` puts it on your tailnet. | Preferences, Remote access page; `admiral setup` |
-| `allowedLogins` | list of strings; empty | The Tailscale logins that may use Admiral. | Preferences, Remote access page; `admiral setup` |
+| `tailscale` | `true` or `false`; `false` | Tailscale mode: Admiral listens on `127.0.0.1` and `tailscale serve` puts it on your tailnet. Off, Admiral listens on `0.0.0.0:7420` on Mac and Linux and `127.0.0.1:7420` on Windows. `--listen` overrides either. | Preferences, Remote access page; `admiral setup` |
+| `allowedLogins` | list of strings; empty | The Tailscale logins that may use Admiral. Empty lets no tailnet device in. | Preferences, Remote access page; `admiral setup` |
 
 Note the spelling: `allowedLogins`, not `allowed_logins`.
 

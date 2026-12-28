@@ -24,7 +24,7 @@ This guide is for someone who has installed Admiral, as the [README](../README.m
 
 ## Before you start
 
-`admiral setup` finds your harnesses and adds your first fleet. A **fleet** is a separate workspace, for example work and personal, with its own logins, repositories and settings. A **dock** is one harness sign-in inside a fleet. The name at the top of the side bar picks the fleet you are looking at.
+`admiral setup` finds your harnesses and adds your first fleet. A **fleet** is a named setup, for example work or personal, with its own logins, repositories and settings. A **dock** is one harness sign-in inside a fleet. The name at the top of the side bar picks the fleet you are looking at.
 
 Open <http://127.0.0.1:7420> on the computer that runs Admiral. The side bar has **Inbox**, **Ships**, **Orders**, **Chat**, **Campaigns**, **Routines**, **Crew** and **Preferences**. On a phone, a tab bar replaces it, and **More** holds **Campaigns**, **Routines**, **Crew** and **Preferences**.
 
@@ -51,9 +51,9 @@ The **Launch** dialog asks for:
 | **Autopilot** | See [Autopilot and limits](#autopilot-and-limits) |
 | **Auto-merge** | Can be ticked only with **Autopilot**. See [Pull requests, reviews and merging](#pull-requests-reviews-and-merging) |
 
-You can also call in [crew members](#crew). If another ship already runs in the same checkout, the dialog says so before you launch.
+With the Commodore skill you can also pick [crew members](#crew). With **Just launch**, a **Launch as** menu picks one. If another ship already runs in the same checkout, the dialog says so before you launch.
 
-Some harnesses and platforms can't run every guard. Admiral then shows you the risks and asks you to accept them once for each fleet, harness and platform. Read the list: it says what nothing will check.
+Some harnesses and platforms can't run every guard. Admiral then shows you the risks and asks you to accept them once for each fleet, harness and platform. Read the list: it says what nothing will check. Accepting also lets unattended launches, automatic wakes among them, use that harness.
 
 A harness feature stays off until Admiral has probed that the harness can do it. **Preferences → Harness capabilities** shows each result and has **Check again**.
 
@@ -77,7 +77,7 @@ A ship whose harness exits cleanly with no open pull request leaves the list. Sh
 - **Return to port** tells the ship to clean up after itself, then stops it and its crew.
 - **Stop ship** ends it now.
 
-If the ship has open pull requests, both offer **Moor** too, which ends the session and keeps following them.
+A ship that Admiral tracks an open pull request for, including one the ship opened, has no **Return to port**. When a ship has open pull requests, ending it offers **Moor**, which ends the session and keeps following them. The **PR** tab also offers **Moor** for pull requests the ship opened. Ending a ship without **Moor** forgets its pull requests.
 
 ### Lost ships
 
@@ -94,7 +94,7 @@ A ship has four tabs.
 - **PR** shows the pull requests the ship opened or is reviewing.
 - **Agents** lists the crew boats, subagents and background tasks working under the lead.
 
-When the ship and fleet allow it, **Hand to Commodore** passes the ship's work to a Commodore run. **Open in VS Code** opens the ship's folder. At the top of a ship, these are buttons on a wide screen and are under **More** on a phone.
+When the ship and fleet allow it, **Hand to Commodore** passes the ship's work to a Commodore run. **Open in VS Code** opens the ship's folder, in a browser on the computer that runs Admiral with VS Code installed. At the top of a ship, these are buttons on a wide screen and are under **More actions** on a phone.
 
 ## Answer from the Inbox
 
@@ -112,7 +112,7 @@ The **Inbox** collects what needs you from every fleet. Pick an entry to see it 
 
 ### Allow rules
 
-When ships keep asking to run the same narrow command, Admiral can propose a rule. Choose **Add** on the proposal to let later ships in that fleet run it without asking. **Preferences → Allow rules** lists the rules and the proposals you skipped. Remove a rule to be asked again.
+When ships keep asking to run the same narrow command, Admiral can propose a rule. Choose **Add** or **Skip** for each rule on the proposal, then **Send**. An added rule lets later ships in that fleet run the command without asking. It covers one harness and normally one repository: a Codex rule covers every repository in the fleet, and a Copilot rule can. **Preferences → Allow rules** lists the rules and the proposals you skipped. Remove a rule to be asked again.
 
 ## Pull requests, reviews and merging
 
@@ -121,18 +121,18 @@ A moored ship follows its pull requests. Admiral can **wake** it: the same ship 
 | The ship | Woken by | By hand |
 | --- | --- | --- |
 | Left resume instructions | Reviews, merge conflicts and failing checks | **Wake**, **Answer review**, **Answer all reviews**, **Fix PR**, **Fix stack** |
-| Did not | Merge conflicts and its own failing checks | **Wake**, which starts it fresh with your message as its prompt, and **Fix PR** or **Fix stack** for a conflict or failing check |
+| Did not | Merge conflicts and its own failing checks | **Wake**, which starts it fresh to wait for your message (or send a message, which becomes its prompt), and **Fix PR** or **Fix stack** for a conflict or failing check |
 
-Automatic wakes also count toward your limits and need a harness with a working guard. **Preferences → Fleet → Reviewers who can wake a ship** says whose reviews count. **Don't follow reviews** ends a moored ship.
+Automatic wakes also count toward your limits and need a harness whose guard works, or whose risks you accepted for the fleet. **Preferences → Fleet → Reviewers who can wake a ship** adds people to those who always can: you, people whose review was requested by name (not through a team), and bots that leave a review or a review-thread comment. For a ship that left resume instructions, anyone else's feedback becomes an Inbox proposal. **Don't follow reviews** ends a moored ship.
 
-Ships never merge. You merge, or you turn on auto-merge.
+Admiral's guard stops an autopilot ship from merging or approving, as far as it can read the commands. It does not cover ships you launch without autopilot, a harness that runs with no guard, a `git push` to the base branch, or a merge made by a script or another program. Rules on the base branch in GitHub are what enforce it, so protect that branch. You merge, or you turn on auto-merge.
 
 - **Merge** appears when a moored ship's pull request is ready. Pick the method: **Create a merge commit**, **Squash and merge** or **Rebase and merge**.
-- A GitHub stack merges as one. Independent pull requests merge one at a time.
+- A GitHub stack merges as one. Independent pull requests merge one at a time. Pull requests that build on each other outside a stack have no **Merge** until you choose **Stack on GitHub**.
 - **Update branch** brings a pull request that is behind up to date. A draft can be marked ready for review from the **PR** tab.
 - Admiral never merges while any check is failing or still running, required or not.
 
-**Auto-merge** is off unless you turn it on, for one ship or for a campaign. Admiral then merges once GitHub allows it and checks pass. It never gets past your repository's merge rules, and never merges a pull request the ship only reviews.
+**Auto-merge** is off unless you turn it on, for one ship or for a campaign. Admiral then merges once GitHub allows it and checks pass. It never gets past your repository's merge rules. It merges only pull requests the ship itself opened, once the ship is moored, and leaves those the ship was launched or ordered on.
 
 ## Autopilot and limits
 
@@ -149,7 +149,7 @@ These limits keep things in hand:
 | **Limits and quiet hours** | **Preferences**, per fleet | A **Work** or **Home** preset |
 | **Quota hold, percent** | **Limits and quiet hours** | 90. Unattended work waits while a plan window is this full |
 
-Restricted ships, launched from text someone else wrote, can't send anything out. They don't run on Windows.
+Some ships started by outside events are **restricted**: they can't push, have no GitHub token, and on the network reach only package registries, where an upload is still possible. They run on Claude Code only, and not on Windows.
 
 **Usage**, under **Preferences**, shows plan and token use for one fleet or for all of them.
 
@@ -159,17 +159,17 @@ A **resource** is something only a few ships can use at once, such as a test pho
 
 **Orders** lists work you could hand out. With GitHub set up, the tabs are **For you**, **Assigned to me**, **Review requested** and **My PRs**. **Preferences → GitHub** reorders, hides or adds tabs, sets which labels count as high priority and how often to check.
 
-Select an order to read it, then launch a ship on it, or follow an issue as a [campaign](#campaigns). Select several issues to **Make campaign** from them.
+Select an order to read it, then launch a ship on it, or follow an issue as a [campaign](#campaigns). Select several issues to **Make campaign** from them: that files a new parent issue on GitHub and links them under it.
 
 Order sources are plugins, and a plugin can also add its own page to the side bar, with its own actions. See [plugins](plugins.md) to add one. Add it to a fleet in **Preferences → Plugin sources**.
 
 ## Crew
 
-A **crew member** is a role a ship can call on, such as implementer or reviewer, with its own instructions, harness and model. The **Crew** page has built-in members, your fleet's members and their notes. **Add crew** drafts a new one from a description.
+A **crew member** is a role a ship can call on, such as implementer or reviewer, with its own instructions, harness and model. The **Crew** page has built-in members, your fleet's members and their crew notes. **Add crew** drafts a new one from a description.
 
-A note records something a member should remember. **Consolidate crew notes** tidies them, and sends the result to the Inbox for you to decide.
+A crew note records something a member should remember. **Consolidate crew notes** tidies them, and sends the result to the Inbox for you to decide.
 
-You can publish a member to a GitHub repository and **Import** one from someone else. See [crew sharing](crew-sharing.md).
+To publish a member to a GitHub repository, first turn on **Crew sharing** in **Preferences → Fleet**. **Import** gets one from someone else and needs no switch. See [crew sharing](crew-sharing.md).
 
 ## Campaigns
 
@@ -177,7 +177,7 @@ You can publish a member to a GitHub repository and **Import** one from someone 
 
 A **campaign** follows one GitHub issue and its sub-issues. It sorts them into ready, claimed, blocked and done, so you can launch ships on the ready ones and see progress.
 
-Choose **Add campaign** to follow an existing issue or to draft a new one. Admiral reads the issue tree and never edits it. **Unfollow** stops following.
+Choose **Add campaign** to follow an existing issue or to draft a new one. Admiral doesn't edit a tree it follows. Creating a drafted campaign files a new parent issue on GitHub and links the issues under it. **Unfollow** stops following.
 
 ## Routines and standing orders
 
@@ -185,9 +185,9 @@ A **routine** launches a ship, sends AdmiralBot a prompt or posts a fleet digest
 
 Choose **New routine** on the **Routines** page. **Before acting** sets how far it goes on its own: **Report only**, **Ask first** or **Act**. **Notify me** sends you a push. A routine that fails several times in a row drops to **Ask first**.
 
-A routine that runs on an event shows its launches and proposals in **Chat**. A **Checks failed** routine runs when a check turns a branch, or one of your own pull requests, red. You choose which branches (the default branch unless you name others), whether your pull requests count and which check names. From a card there, **Mute rule** skips later events from the same sender or with the same key. **Promote** moves a restricted ship's work to a normal ship.
+A routine that runs on an event shows its launches and **Report only** results in **Chat**. What it proposes waits in the **Inbox**. From a card in Chat, **Mute rule** skips later events from the same sender or with the same key. On a **Draft fix** ship's card, **Promote** moves its work to a normal ship.
 
-**Stop all worker-launched** stops every running ship that an event started in this fleet, or in all fleets. It leaves ships you or a schedule launched.
+**Stop all worker-launched** stops every running ship that an event started in this fleet, or in all fleets. It leaves ships you or a schedule launched, and ships from proposals you accepted.
 
 **Standing orders**, the second tab, are your rules for work started by outside events. Admiral enforces a **Limit** itself, a reviewer judges a **Check**, and **Guidance** is added to a ship's prompt.
 
@@ -203,19 +203,19 @@ Admiral reads outside events with a harness that has no tools and no network. Un
 
 ## Use an iPad or phone
 
-On a Mac or Linux computer, with Admiral listening on your network, run `admiral pair` on the computer. Open the URL it prints on the device, or scan it from **Preferences → Remote access**. The code works once and lasts five minutes. **Remote access** also lists paired devices and signs them out.
+On a Mac or Linux, Admiral listens on your network (`0.0.0.0:7420`) unless Tailscale mode is on, and a device still has to pair. To pair one, run `admiral pair` on the computer. Open the URL it prints on the device, or scan it from **Preferences → Remote access**. The code works once and lasts five minutes. **Remote access** also lists paired devices and signs them out.
 
 To reach Admiral away from home, turn on **Tailscale** mode in **Remote access**. On Windows, no other device reaches Admiral until you turn that on or start Admiral with `--listen`.
 
 ### Notifications
 
-**Preferences → Notifications** turns pushes on for one device. The browser must reach Admiral at a secure address: `127.0.0.1` on the computer itself counts, and other devices need Tailscale mode. Each fleet's **Notify** switch decides whether it pushes.
+**Preferences → Notifications** turns pushes on for one device. The browser must reach Admiral at a secure address: `127.0.0.1` on the computer itself counts, and other devices need Tailscale mode. Each fleet's **Notify** switch decides whether it pushes. While an Admiral window is being watched, you get an alert there instead of a push.
 
 On iPad and iPhone, pushes work only in the installed app. In Safari, choose Share, then **Add to Home Screen**, open Admiral from the Home Screen and pair again. On other browsers, **Preferences → Install app** installs it where the browser offers to.
 
 ## More stations
 
-A **station** is one computer running Admiral. Pair several and each shows the ships of all of them. With Tailscale mode on, pair them in **Preferences → Stations** or with `admiral stations add <name>`.
+A **station** is one computer running Admiral. Pair several and each shows the ships of all of them. With Tailscale mode on, run `admiral pair` on the other computer, then pair from **Preferences → Stations** or with `admiral stations add <name>`, entering that code.
 
 **Home station** is where your hand launches go unless the launch says otherwise.
 
