@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -119,15 +120,17 @@ func inode(t *testing.T, path string) uint64 {
 	return uint64(fi.Sys().(*syscall.Stat_t).Ino)
 }
 
-// frozen is a stopped server of the test's own on sock, killed on cleanup.
-func frozen(t *testing.T, tmux, sock string) {
+// frozen is a stopped server of the test's own on sock, killed by kill or on cleanup.
+func frozen(t *testing.T, tmux, sock string) (kill func()) {
 	t.Helper()
 	serve(t, tmux, sock, "p")
 	pid := ownServerPID(t, tmux, sock)
 	if err := syscall.Kill(pid, syscall.SIGSTOP); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	kill = sync.OnceFunc(func() { _ = syscall.Kill(pid, syscall.SIGKILL) })
+	t.Cleanup(kill)
+	return kill
 }
 
 // connectUpTo makes at most n connections nothing will accept, and returns how many the backlog took.
@@ -144,7 +147,7 @@ func connectUpTo(sock string, n int) int {
 }
 
 // oneSlotLeft freezes a server on sock with room for a single connection more.
-func oneSlotLeft(t *testing.T, tmux, sock string) {
+func oneSlotLeft(t *testing.T, tmux, sock string) (kill func()) {
 	t.Helper()
 	_, probe := tmuxRig(t, tmux)
 	frozen(t, tmux, probe)
@@ -153,22 +156,25 @@ func oneSlotLeft(t *testing.T, tmux, sock string) {
 	if slots == most {
 		t.Fatalf("the backlog took %d connections and never filled", slots)
 	}
-	frozen(t, tmux, sock)
+	kill = frozen(t, tmux, sock)
 	if got := connectUpTo(sock, slots-1); got != slots-1 {
 		t.Fatalf("the backlog took %d connections, want %d", got, slots-1)
 	}
+	return kill
 }
 
 func TestAStartThatTakesTheLastBacklogSlotLeavesTheLiveServerItsSocket(t *testing.T) {
 	t.Parallel()
-	for name, start := range map[string]func(t *testing.T, tmux, sock string){
-		"a start": func(t *testing.T, tmux, sock string) {
+	for name, start := range map[string]func(t *testing.T, tmux, sock string, kill func()){
+		"a start": func(t *testing.T, tmux, sock string, _ func()) {
 			if err := NewServer(tmux, sock).StartDetached("new", 80, 24, nil, []string{"/bin/cat"}); err == nil {
 				t.Error("the start succeeded beside a live server that refuses")
 			}
 		},
-		"the control client": func(t *testing.T, tmux, sock string) {
+		"the control client": func(t *testing.T, tmux, sock string, kill func()) {
 			h := New(tmux, sock)
+			// Linux holds the client in connect where macOS refuses it, so only the bound ends the wait there.
+			h.bound = (&limit{expired: map[string]bool{sock: true}}).bound
 			held := make(chan struct{})
 			h.HoldReconnect = func(ctx context.Context) {
 				close(held)
@@ -178,14 +184,23 @@ func TestAStartThatTakesTheLastBacklogSlotLeavesTheLiveServerItsSocket(t *testin
 			ran := make(chan struct{})
 			go func() { defer close(ran); h.Run(ctx) }()
 			t.Cleanup(func() { cancel(); <-ran })
+			got, changed := h.stalls.list()
+			if len(got) == 0 {
+				select {
+				case <-changed:
+					got, _ = h.stalls.list()
+				case <-time.After(30 * time.Second):
+				}
+			}
+			if len(got) != 1 {
+				t.Fatalf("servers that stopped answering = %v, want the one on the socket", got)
+			}
+			// A client still waiting is released by its server's death, and without -N would then start another.
+			kill()
 			select {
 			case <-held:
-			case <-h.Ready():
 			case <-time.After(30 * time.Second):
-				t.Error("the client neither connected nor gave up")
-			}
-			if got, _ := h.stalls.list(); len(got) != 1 {
-				t.Errorf("servers that stopped answering = %v, want the one on the socket", got)
+				t.Fatal("the client never gave up")
 			}
 		},
 	} {
@@ -193,10 +208,10 @@ func TestAStartThatTakesTheLastBacklogSlotLeavesTheLiveServerItsSocket(t *testin
 			t.Parallel()
 			tmux := needTmux(t)
 			_, sock := tmuxRig(t, tmux)
-			oneSlotLeft(t, tmux, sock)
+			kill := oneSlotLeft(t, tmux, sock)
 			before := inode(t, sock)
 
-			start(t, tmux, sock)
+			start(t, tmux, sock, kill)
 
 			if after := inode(t, sock); after != before {
 				t.Errorf("the socket was replaced: inode %d, was %d", after, before)
