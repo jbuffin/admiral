@@ -700,3 +700,25 @@ test.each([
   expect(screen.getByText('Tidying up. The plan updates here.')).toBeTruthy();
   expect(status().textContent).toBe(said);
 });
+
+test('a tidy that is finished is not said to be under way again when a later note is worked out', async () => {
+  const page = show(twoScopes());
+  tidyUp();
+  await screen.findByText('Tidying up. The plan updates here.');
+  page.push({ notes: [], scopes: [workingScope()] });
+  page.push(twoScopes());
+  expect(screen.queryByText('Tidying up. The plan updates here.')).toBeNull();
+  page.push({ notes: [], scopes: [workingScope()] });
+  expect(screen.queryByText('Tidying up. The plan updates here.')).toBeNull();
+});
+
+test('a refused accept leaves the advice for a scope that is over as it stands, until the choices bring it under', async () => {
+  show({ notes: [note('n1')], scopes: [scope('ada', 30, 31, [add('c1', 'n1')])] });
+  replies[route('accept')] = () => json({ error: 'over', over_limit: { scope: 's-ada', after: 31, limit: 30, excess: 1 } }, 400);
+  const advice = 'ada · Fleet would have 31 of 30 notes. Leave out new notes, or remove saved notes on the Crew page.';
+  fireEvent.click(accept());
+  await waitFor(() => expect(accept().disabled).toBe(false));
+  expect(screen.getByText(advice)).toBeTruthy();
+  fireEvent.click(within(screen.getByRole('region', { name: 'ada · Fleet' })).getByRole('button', { name: 'Leave out' }));
+  expect(screen.queryByText(/would have/)).toBeNull();
+});

@@ -313,7 +313,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const news = useNews(entry.key, scopes);
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
-  useExpire(!current && sent.about !== '', () => setSent((was) => ({ ...was, about: '' })));
+  useExpire(!current && (sent.about !== '' || (!!sent.tidying && working.length === 0)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && working.length > 0 })));
   const waiting = [
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
@@ -369,7 +369,9 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
 
   const overLine = (s: PlanScope) => {
     const over = refused?.scope === s.id ? refused.over : undefined;
-    if (!over) return afterOf(picks, s) > s.limit ? overBy(picks, s) : '';
+    // The server's numbers are only for when the page's own count says the scope fits.
+    if (afterOf(picks, s) > s.limit) return overBy(picks, s);
+    if (!over) return '';
     const { after, excess } = over;
     return toPutBack(picks, s) > 0 ? overBy(picks, s) : `${wouldHave(s, after)} Keep enough of the changes that ${excess} more ${excess === 1 ? 'note comes' : 'notes come'} out.`;
   };
