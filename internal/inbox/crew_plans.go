@@ -221,7 +221,6 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration) {
 			}
 		}
 	}
-	planned := false
 	for _, d := range due {
 		if ctx.Err() != nil {
 			return 0
@@ -230,10 +229,9 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration) {
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", d.item, err)
 		}
-		planned = planned || wrote
-	}
-	if planned {
-		s.Refresh()
+		if wrote {
+			s.Refresh() // each plan shows as it is made, not when the slowest is done
+		}
 	}
 	now = s.now()
 	crewQueueMu.Lock()
@@ -549,6 +547,9 @@ func (s *Service) tidy(fleet FleetInfo) (id string, scopes int, err error) {
 	if err != nil {
 		return "", 0, err
 	}
+	if len(b) > maxItem {
+		return "", 0, fmt.Errorf("tidying would take the crew notes item past %d bytes; answer it first", maxItem)
+	}
 	return id, len(found), s.writeAtOnce(fleet.Key, id, b, marked)
 }
 
@@ -575,7 +576,11 @@ func (s *Service) MigrateCrewPlans() error {
 				n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
 			}
 			b, err := withCrewObject(it, o)
-			if err == nil && len(b) <= maxItem {
+			switch {
+			case err != nil:
+			case len(b) > maxItem:
+				err = fmt.Errorf("crew notes item %s gets no plan: it would pass %d bytes", it.ID, maxItem)
+			default:
 				err = allowrules.WriteFile(filepath.Join(s.Home, "inbox", AdmiralSession, it.ID+".json"), b)
 			}
 			errs = append(errs, err)

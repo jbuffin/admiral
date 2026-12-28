@@ -704,6 +704,20 @@ func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 	}
 }
 
+func TestATidyThatWouldTakeTheItemPastTheReadCapChangesNothing(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", fullScope(2))
+	id := r.seedFleetItem(fleetNote("n1", strings.Repeat("a", 1<<20-500), "checked", source("run-a", "Opener", "2026-11-10")))
+	before := r.itemBytes(id)
+
+	if code, got := r.tidy(); code == 200 {
+		t.Errorf("tidy = %d %q, want it refused", code, got)
+	}
+	if got := r.itemBytes(id); got != before {
+		t.Errorf("the item changed: %d bytes, was %d", len(got), len(before))
+	}
+}
+
 func TestTidyWithNoScopeOfTwoSavedNotesReturnsNoItem(t *testing.T) {
 	r := newPlanRig(t)
 	r.fillScope("bosun", "", fullScope(1))
