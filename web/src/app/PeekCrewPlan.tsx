@@ -10,6 +10,9 @@ import { crewApi } from './crew';
 import { itemApi } from './shipAddress';
 import { pinnedPeek, useReleasePin } from './riskPin';
 
+// A saved line comes as its file has it, list marker and all.
+const bare = (line: string) => line.replace(/^- /, '');
+
 // Every string below was written by a ship or a model and renders only as text or through the approval markdown.
 
 /** A choice on one change, good only for the revision of the plan it was made on. */
@@ -138,12 +141,12 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, s
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
       <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : ACTION[c.action]}</span>
       {c.saved.map((line, i) => (
-        <SavedFact key={i} label="Saved:" line={line} />
+        <SavedFact key={i} label="Saved:" line={bare(line)} />
       ))}
       {!same && proposals.map((n) => <Text key={n.id} label={`Proposed by ${from(n)}:`} src={n.note} />)}
       {writes(c) && note === undefined && <Text label={c.action === 'add' ? 'Note:' : 'Becomes:'} src={c.note} />}
       {writes(c) && note !== undefined && !left && <input class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />}
-      {c.covered_by && <SavedFact label="Covered by:" line={c.covered_by} />}
+      {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
       {c.reason && <Text label="Why:" src={c.reason} />}
       {c.ships.length > 0 && <span class="inbox-hint">From {shown(c.ships.join(', '))}</span>}
       {left && delta(c) > 0 && tooMany(scope, after) && <span class="inbox-error">{`Leaving this out would leave ${after} notes, over ${scope.limit}.`}</span>}
@@ -293,7 +296,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             return (
               <div key={s.id} class="crew-group-body">
                 <Button local variant="quiet" class="crew-group crew-scope" label={name} expanded={isOpen} onClick={() => toggle(s.id)}>
-                  <span>{name}</span>{' '}
+                  <span class="crew-scope-name">{name}</span>{' '}
                   {s.state === 'ready' ? (
                     <>
                       <span class="crew-scope-count">{`${s.before} → ${after} of ${s.limit}`}</span> <span class="inbox-hint">{tally(picks, [s])}</span>
