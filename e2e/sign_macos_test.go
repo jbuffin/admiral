@@ -277,6 +277,15 @@ func unpackedRemoved(t *testing.T, f appleFakes) {
 	}
 }
 
+func envValue(env []string, name string) string {
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, name+"="); ok {
+			return v
+		}
+	}
+	return ""
+}
+
 // hasFlagValue reports whether args give flag the value, as two arguments or as flag=value.
 func hasFlagValue(args []string, flag, value string) bool {
 	if slices.Contains(args, flag+"="+value) {
@@ -426,12 +435,7 @@ func TestPackagingSignMacSignsNotarizesAndRepacks(t *testing.T) {
 		t.Fatalf("want one notarytool submit, got %v", submits)
 	}
 	a := submits[0].args
-	key := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "NOTARY_KEY_FILE="); ok {
-			key = v
-		}
-	}
+	key := envValue(env, "NOTARY_KEY_FILE")
 	if !slices.Contains(a, "--wait") || !slices.ContainsFunc(a, func(s string) bool { return strings.HasPrefix(s, "--timeout") }) ||
 		!hasFlagValue(a, "--output-format", "json") || !hasFlagValue(a, "--key", key) || !hasFlagValue(a, "--key-id", signKeyID) || !hasFlagValue(a, "--issuer", signIssuer) {
 		t.Errorf("notarytool call %q: want --wait, --timeout, --output-format json, --key, --key-id and --issuer", a)
@@ -474,7 +478,8 @@ func TestPackagingSignMacRefusesAFailedNotarization(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			f, b := newAppleFakes(t), newSignTarball(t)
 			f.submitAnswers(t, c.out, c.exit)
-			out := signRefused(t, f.env(t), b)
+			env := f.env(t)
+			out := signRefused(t, env, b)
 			if len(f.with(t, "xcrun", "submit")) != 1 {
 				t.Errorf("want one notarytool submit, got %v\n%s", f.calls(t, "xcrun"), out)
 			}
@@ -482,8 +487,11 @@ func TestPackagingSignMacRefusesAFailedNotarization(t *testing.T) {
 			if !c.hasID {
 				return
 			}
-			if logs := f.with(t, "xcrun", "log"); len(logs) != 1 || !slices.Contains(logs[0].args, submissionID) {
+			logs := f.with(t, "xcrun", "log")
+			if len(logs) != 1 || !slices.Contains(logs[0].args, submissionID) {
 				t.Errorf("want notarytool log %s, got %v", submissionID, logs)
+			} else if a := logs[0].args; !hasFlagValue(a, "--key", envValue(env, "NOTARY_KEY_FILE")) || !hasFlagValue(a, "--key-id", signKeyID) || !hasFlagValue(a, "--issuer", signIssuer) {
+				t.Errorf("notarytool log call %q: want --key, --key-id and --issuer", a)
 			}
 			if !strings.Contains(out, appleLogLine) {
 				t.Errorf("the output lacks Apple's log:\n%s", out)
@@ -558,10 +566,16 @@ func TestPackagingSignMacNamesEveryMissingVariable(t *testing.T) {
 	for name, missing := range cases {
 		t.Run(name, func(t *testing.T) {
 			f, b := newAppleFakes(t), newSignTarball(t)
-			env := slices.DeleteFunc(f.env(t), func(kv string) bool {
-				k, _, _ := strings.Cut(kv, "=")
-				return slices.Contains(missing, k)
-			})
+			env := f.env(t)
+			if name == "all" {
+				env = slices.DeleteFunc(env, func(kv string) bool {
+					k, _, _ := strings.Cut(kv, "=")
+					return slices.Contains(missing, k)
+				})
+			} else {
+				// A secret a workflow lacks arrives as an empty string, not as an unset variable.
+				env = append(env, name+"=")
+			}
 			out := signRefused(t, env, b)
 			for _, v := range signVars {
 				if got := strings.Contains(out, v); got != slices.Contains(missing, v) {
