@@ -550,3 +550,43 @@ test("Add crew is disabled with the reason where Commodore can't run, and a link
   expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
   expect(screen.queryByRole('region', { name: 'Add crew' })).toBeNull();
 });
+
+// The crew page over a fleet whose latest accepted note change is 3 changes, answering Undo with `undo`.
+async function changedNotes(undo: () => Response) {
+  fleets.value = [fleet];
+  go('/app/crew', '?fleet=zulu');
+  let latest: unknown = { id: 'crew-notes-1', at: '2026-11-12T10:00:00Z', changes: 3 };
+  const posts: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string, init?: RequestInit) => {
+      if (init?.method === 'POST') {
+        posts.push(path);
+        const reply = undo();
+        if (reply.ok) latest = null;
+        return reply;
+      }
+      if (path === '/api/v1/fleets/zulu/crew/notes/change') return new Response(JSON.stringify({ change: latest }));
+      return new Response(JSON.stringify({ harness: 'claude', members: [member('ada', 'Pick for parser work.')], unclaimed: [], skills: [] }));
+    }),
+  );
+  page();
+  const button = await screen.findByRole('button', { name: 'Undo' });
+  return { posts, button };
+}
+
+test('the latest crew note change is shown with an Undo that goes away once it is undone', async () => {
+  const { posts, button } = await changedNotes(() => new Response('{"undone":"crew-notes-1"}'));
+  expect(screen.getByText(/Crew notes changed .+: 3 changes/)).toBeTruthy();
+  fireEvent.click(button);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+  expect(posts).toEqual(['/api/v1/inbox/_admiral/crew-notes-1/crew-notes/undo']);
+});
+
+test('an Undo of the latest change that is refused says why and keeps the button', async () => {
+  const why = "ada's notes for the fleet changed since they were accepted; nothing was undone";
+  const { button } = await changedNotes(() => new Response(JSON.stringify({ error: why }), { status: 409 }));
+  fireEvent.click(button);
+  expect(await screen.findByText(why)).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+});

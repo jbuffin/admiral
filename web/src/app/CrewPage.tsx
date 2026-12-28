@@ -3,6 +3,7 @@ import { useEffect, useId, useReducer, useRef, useState, useMemo } from 'preact/
 import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
+import { CrewNotesChange } from './CrewNotesChange';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { Flag } from './Flag';
@@ -980,6 +981,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
           ))}
         </ul>
       ) : null}
+      <CrewNotesChange fleet={at} onUndone={load} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (
           <div class="crew-list">
@@ -988,7 +990,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               <div class="crew-toolbar-actions">
                 <Button label="Add crew" reason={data.commodore_reason} onClick={openAdd} />
                 <Button label="Import" onClick={() => setImporting((v) => !v)} />
-                <Button label="Consolidate crew notes" class="crew-consolidate" onClick={consolidate} />
+                <Button label="Tidy up all notes" class="crew-consolidate" onClick={consolidate} />
               </div>
             </div>
             {consolidated?.fleet !== fleetRef(at) ? null : consolidated.error ? (
@@ -997,7 +999,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               </p>
             ) : (
               <p class="line" role="status">
-                Nothing needs consolidating.
+                There is nothing to tidy.
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
