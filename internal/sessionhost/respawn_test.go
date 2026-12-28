@@ -107,7 +107,17 @@ exec '` + tmux + `' "$@"
 			if got, err := os.ReadFile(ran); err != nil || string(got) != "ran\n" {
 				t.Fatalf("the launched program wrote %q, %v", got, err)
 			}
+			if c.window != "" {
+				if crew, err := ReadCrew(needTmux(t), sock, c.session); err != nil || len(crew) != 1 || crew[0].Name != c.window {
+					t.Errorf("crew after the launch = %v, %v, want the boat by its name", crew, err)
+				}
+			}
 			target := "=" + c.session + ":" + c.window
+			if name == "a ship whose respawn fills a call" {
+				if got, err := s.run(call{args: []string{"show-options", "-qv", "-t", target, Prefix + "name"}}); err != nil || strings.TrimSpace(got) != "Ship" {
+					t.Errorf("the ship's name after the launch = %q, %v, want Ship", got, err)
+				}
+			}
 			got, err := s.run(call{args: []string{"show-options", "-pAqv", "-t", target, "remain-on-exit"}})
 			if err != nil {
 				t.Fatalf("remain-on-exit after the launch: %v: %s", err, got)
@@ -122,14 +132,35 @@ exec '` + tmux + `' "$@"
 // Every read between two tmux calls of a launch finds the ship as it was, and no boat that reads as anchored.
 func TestAHalfMadeLaunchLeavesItsSessionReadable(t *testing.T) {
 	long := strings.Repeat("x", 12000)
-	for name, boat := range map[string]bool{"a crew boat": true, "a ship": false} {
+	cases := map[string]struct{ boat, noPty bool }{
+		"a crew boat": {boat: true},
+		"a ship":      {},
+		"a crew boat whose respawn opened no pty": {boat: true, noPty: true},
+		"a ship whose respawn opened no pty":      {noPty: true},
+	}
+	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
+			boat := c.boat
 			// Holds the respawn, so the test reads what every call before it left.
 			s, sock := wrapperRig(t, func(tmux string) string {
 				return `#!/bin/sh
 dir=$(dirname "$0")
 case " $* " in
-*" respawn-pane "*) echo > "$dir/arrived"; read _ < "$dir/release";;
+*" respawn-pane "*)
+	if [ -s "$dir/fail" ]; then
+		: > "$dir/fail"
+		# Only the respawn fails: the commands before it in this call run, as when tmux opens no pty.
+		n=$#; in=; prev=
+		while [ $n -gt 0 ]; do
+			a=$1; shift
+			[ "$a" = respawn-pane ] && in=1
+			[ -n "$in" ] && [ "$prev" = -t ] && a=%999 && in=
+			set -- "$@" "$a"; prev=$a; n=$((n-1))
+		done
+		'` + tmux + `' "$@" >/dev/null 2>&1
+		echo '` + noPty + `'; exit 1
+	fi
+	echo > "$dir/arrived"; read _ < "$dir/release";;
 esac
 exec '` + tmux + `' "$@"
 `
@@ -146,13 +177,18 @@ exec '` + tmux + `' "$@"
 			if err != nil {
 				t.Fatal(err)
 			}
-			real := NewServer(needTmux(t), sock)
+			if c.noPty {
+				if err := os.WriteFile(filepath.Join(dir, "fail"), []byte("once"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			plain := NewServer(needTmux(t), sock)
 			launch := func() error {
 				return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat", "-", long},
 					Options: [][2]string{{"name", "Ship"}, {"harness", "claude"}, {"dir", dir}}})
 			}
 			if boat {
-				if err := real.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat"}, Anchor: true,
+				if err := plain.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat"}, Anchor: true,
 					Options: [][2]string{{"name", "Ship"}, {"harness", "claude"}, {"dir", dir}}}); err != nil {
 					t.Fatal(err)
 				}
@@ -182,14 +218,14 @@ exec '` + tmux + `' "$@"
 				_ = gate.Close()
 			}()
 
-			sess, err := serverOps{srv: real}.ReadSession(context.Background(), "ship")
+			sess, err := serverOps{srv: plain}.ReadSession(context.Background(), "ship")
 			if err != nil {
 				t.Fatalf("the ship cannot be read while its launch is half made: %v", err)
 			}
 			if sess.IsShip() != boat {
 				t.Errorf("a ship = %v while its launch is half made, want %v", sess.IsShip(), boat)
 			}
-			if crew, err := ReadCrew(real.tmux, sock, "ship"); err != nil || len(crew) != 0 {
+			if crew, err := ReadCrew(plain.tmux, sock, "ship"); err != nil || len(crew) != 0 {
 				t.Errorf("crew while the launch is half made = %v, %v, want none", crew, err)
 			}
 
@@ -200,7 +236,7 @@ exec '` + tmux + `' "$@"
 			if err := <-done; err != nil {
 				t.Fatal(err)
 			}
-			if crew, err := ReadCrew(real.tmux, sock, "ship"); err != nil || (len(crew) == 1) != boat {
+			if crew, err := ReadCrew(plain.tmux, sock, "ship"); err != nil || (len(crew) == 1) != boat {
 				t.Errorf("crew after the launch = %v, %v", crew, err)
 			}
 		})

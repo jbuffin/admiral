@@ -236,7 +236,7 @@ exec ` + tmux + ` "$@"
 }
 
 // A chained command that fails after new-session made the terminal must not leave it for the next setup to attach to.
-func TestAFailedSetupTerminalCreateEndsItsSession(t *testing.T) {
+func TestAFailedDetachedCreateEndsItsSession(t *testing.T) {
 	s, sock := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
 case " $* " in

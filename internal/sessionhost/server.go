@@ -218,14 +218,14 @@ func batchesEndingIn(cmds, tail [][]string) [][]string {
 	return append(out, end)
 }
 
-// killByPane ends the session a failed create made: by pane id, since the name lookup may be what failed, and only
-// while that pane is still name's, since a new server reuses ids.
+// killByPane ends what a failed create made, only while pane is still name's: a new server reuses ids.
 func (s Server) killByPane(pane, name string) {
 	_, _ = s.run(call{args: []string{"if-shell", "-F", "-t", pane, "#{==:#{session_name}," + formatText.Replace(name) + "}", "kill-session -t " + pane}})
 }
 
-// respawnWith sends cmds, then after, before and the respawn in one call, so no read finds a name on a dead pane.
-func (s Server) respawnWith(path string, cmds, after, before [][]string, respawn []string) error {
+// respawnWith sends cmds then tail in one call, the name after the respawn: a failed one drops the rest, so tmux's
+// retry never finds a name on a dead pane.
+func (s Server) respawnWith(path string, cmds, tail [][]string) error {
 	run := func(list [][]string) error {
 		for _, batch := range list {
 			if _, err := s.runSpawn(call{args: batch, path: path}); err != nil {
@@ -234,18 +234,15 @@ func (s Server) respawnWith(path string, cmds, after, before [][]string, respawn
 		}
 		return nil
 	}
-	list := batchesEndingIn(cmds, append(append(slices.Clip(after), before...), respawn))
+	list := batchesEndingIn(cmds, tail)
 	last := len(list) - 1
 	if err := run(list[:last]); err != nil {
 		return err
 	}
 	err := run(list[last:])
-	// tmux sends none of a call it finds too long, so the respawn goes alone, as long as it may be, and after follows.
+	// tmux sends none of a call it finds too long, so the tail goes in as many as it takes.
 	if err != nil && strings.Contains(err.Error(), "command too long") {
-		if err := run(batches(append(slices.Clip(before), respawn))); err != nil {
-			return err
-		}
-		return run(batches(after))
+		return run(batches(tail))
 	}
 	return err
 }
@@ -307,7 +304,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 	var after [][]string
 	for _, o := range spec.Options {
 		set := []string{"set-option", "-t", target, Prefix + o[0], o[1]}
-		if o[0] == "name" { // a named session with a dead pane reads as anchored, so the name comes with the respawn
+		if o[0] == "name" { // a named session with a dead pane reads as anchored, so the name follows the respawn
 			after = append(after, set)
 		} else {
 			cmds = append(cmds, set)
@@ -333,7 +330,7 @@ func (s Server) StartSession(spec SessionSpec) error {
 		cmds = append(cmds, c)
 	}
 	if !spec.Anchor {
-		// With the respawn, so the pane keeps remain-on-exit until the harness replaces the placeholder.
+		// In the respawn's call, so the pane keeps remain-on-exit until the harness replaces the placeholder.
 		after = append(after, []string{"set-option", "-p", "-u", "-t", pane, "remain-on-exit"})
 	}
 
@@ -373,11 +370,10 @@ func (s Server) StartSession(spec SessionSpec) error {
 		return fail(err)
 	}
 	// The pane-died line of the placeholder must not be the harness's history.
-	before := [][]string{{"clear-history", "-t", pane}}
-	respawn := respawnIsolated(ended, cdir, spec.Dir, nil, paneEnv, spec.Argv)
+	tail := append([][]string{{"clear-history", "-t", pane}, respawnIsolated(ended, cdir, spec.Dir, nil, paneEnv, spec.Argv)}, after...)
 	// A pane's PATH is the one of the tmux client that spawns it, whatever the
 	// session environment says, so that client runs with the ship's PATH.
-	if err := s.respawnWith(spec.Env["PATH"], cmds, after, before, respawn); err != nil {
+	if err := s.respawnWith(spec.Env["PATH"], cmds, tail); err != nil {
 		return fail(err)
 	}
 	return nil
@@ -526,10 +522,10 @@ func (s Server) startCrew(spec CrewSpec) (pane string, err error) {
 		}
 		envKVs = append(envKVs, kv)
 	}
-	// The name comes with the respawn: a named boat with a dead pane reads as anchored.
-	name := [][]string{windowOption(w, Prefix+"crew-name", spec.Name)}
-	respawn := respawnIsolated(ended, cdir, spec.Dir, envKVs, paneEnv, spec.Command)
-	if err := s.respawnWith(spec.ClientPath, cmds, name, [][]string{{"clear-history", "-t", w}}, respawn); err != nil {
+	// The name follows the respawn: a named boat with a dead pane reads as anchored.
+	tail := [][]string{{"clear-history", "-t", w}, respawnIsolated(ended, cdir, spec.Dir, envKVs, paneEnv, spec.Command),
+		windowOption(w, Prefix+"crew-name", spec.Name)}
+	if err := s.respawnWith(spec.ClientPath, cmds, tail); err != nil {
 		kill()
 		return "", fmt.Errorf("tmux could not start the crew boat: %w", err)
 	}
@@ -640,9 +636,9 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 		kill()
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
-	after := [][]string{{"set-option", "-p", "-u", "-t", target, "remain-on-exit"}}
-	respawn := respawnIsolated(ended, "", "", env, paneEnv, argv)
-	if err := s.respawnWith("", hide, after, [][]string{{"clear-history", "-t", target}}, respawn); err != nil {
+	tail := [][]string{{"clear-history", "-t", target}, respawnIsolated(ended, "", "", env, paneEnv, argv),
+		{"set-option", "-p", "-u", "-t", target, "remain-on-exit"}}
+	if err := s.respawnWith("", hide, tail); err != nil {
 		kill()
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
