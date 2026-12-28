@@ -126,8 +126,16 @@ func atoi(s string) int {
 }
 
 func parseNotes(lines []string, rel string, warns *[]Diagnostic) []string {
+	notes := allNotes(lines, rel, warns)
+	if len(notes) > noteCap {
+		*warns = append(*warns, memoryWarning("notes-over-cap", rel, "more than 30 notes, only the first 30 load"))
+		notes = notes[:noteCap]
+	}
+	return notes
+}
+
+func allNotes(lines []string, rel string, warns *[]Diagnostic) []string {
 	notes := []string{}
-	over := false
 	for i, raw := range lines {
 		line := strings.TrimSuffix(raw, "\r")
 		if !strings.HasPrefix(line, "- ") {
@@ -137,14 +145,9 @@ func parseNotes(lines []string, rel string, warns *[]Diagnostic) []string {
 		if m == nil || !realDate(atoi(m[1]), atoi(m[2]), atoi(m[3])) || hiddenChar(line) {
 			*warns = append(*warns, memoryWarning("bad-note", rel,
 				"line "+strconv.Itoa(i+1)+" is not a note (- YYYY-MM-DD (<run>): <fact>), skipped"))
-		} else if len(notes) < noteCap {
-			notes = append(notes, line[2:])
 		} else {
-			over = true
+			notes = append(notes, line[2:])
 		}
-	}
-	if over {
-		*warns = append(*warns, memoryWarning("notes-over-cap", rel, "more than 30 notes, only the first 30 load"))
 	}
 	return notes
 }

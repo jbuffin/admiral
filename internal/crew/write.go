@@ -158,3 +158,27 @@ func checkMember(raw []byte, stem, layer string) (Member, *FieldError) {
 		File:         stem + ".md",
 	}, nil
 }
+
+// SavedNotes is every note of one scope of a member's memory under root, past NoteCap too; repo is "" for the fleet
+// scope. A scope that can't be read as the resolver reads it has none.
+func SavedNotes(root, name, repo string) []string {
+	parts := []string{name, "fleet.md"}
+	if repo != "" {
+		owner, r, ok := SplitRepo(repo)
+		if !ok {
+			return nil
+		}
+		parts = []string{name, "repos", owner, r + ".md"}
+	}
+	path, rel := root, ""
+	for _, part := range parts[:len(parts)-1] {
+		path, rel = filepath.Join(path, part), filepath.Join(rel, part)
+		if ok, _ := lookDir(path, rel); !ok {
+			return nil
+		}
+	}
+	last := parts[len(parts)-1]
+	lines, _ := readNoteFile(filepath.Join(path, last), filepath.ToSlash(filepath.Join(rel, last)))
+	var ignored []Diagnostic
+	return allNotes(lines, "", &ignored)
+}
