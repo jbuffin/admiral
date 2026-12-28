@@ -558,7 +558,7 @@ function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member
     setRaised(null);
     const r = await call('POST', crewApi(fleet, harness, '/notes'), { member, ...body });
     if (!r.ok) {
-      setRaised({ message: r.status === 409 ? 'That note changed or the scope is full, so the notes are reloaded. Try again.' : r.error, seen });
+      setRaised({ message: r.status === 409 ? 'That note changed or there is no room for it, so the notes are reloaded. Try again.' : r.error, seen });
       if (r.status === 409) {
         setOpen(null);
         await reload();
