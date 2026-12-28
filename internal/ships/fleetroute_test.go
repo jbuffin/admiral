@@ -256,7 +256,12 @@ func killFleetAServer(t *testing.T, endA *endState) {
 	if endA != nil {
 		// A pass reads Ended off the pane, so the seeded record holds only for a dead one; exit 3 keeps it from sailing off.
 		tmuxtest.Respawn(t, f.tmux, a, "=alpha:", "exit 3")
-		waitUntil(t, "alpha to be anchored", func() bool { got, _ := f.listed("alpha"); return got.Status == StatusAnchored })
+		// The pane Respawn ends reads as anchored too, so only the exit status shows the new program is over.
+		waitUntil(t, "alpha to be anchored", func() bool {
+			sess, _ := f.s.find("alpha")
+			got, _ := f.listed("alpha")
+			return sess.ExitStatus == 3 && got.Status == StatusAnchored
+		})
 	}
 	f.s.mu.Lock()
 	if f.s.tracks == nil {

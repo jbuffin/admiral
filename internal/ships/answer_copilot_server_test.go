@@ -562,7 +562,7 @@ func TestAnExitedShipGetsNoServerCall(t *testing.T) {
 	waitUntil(t, "the pane to show as exited", func() bool {
 		_ = r.s.Host.Sync(context.Background())
 		sess, ok := r.s.find("alpha")
-		return ok && sess.PaneDead
+		return ok && sess.PaneDead && sess.ExitStatus == 1
 	})
 	code, got := r.permission("allow", "r1:ev-2", "", "")
 	if code != http.StatusConflict {

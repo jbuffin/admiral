@@ -256,8 +256,10 @@ func TestLostFixARunningShipWithNoRecordGetsOneOnALaterPass(t *testing.T) {
 	tmuxtest.Respawn(t, r.s.Launcher.Tmux, r.s.Launcher.Socket, "="+ended.Session+":", "false")
 	waitUntil(t, ended.Session+" to be anchored", func() bool {
 		pass()
+		// The pane Respawn ends reads as anchored too, so only the exit status shows the new program is over.
+		sess, _ := r.s.find(ended.Session)
 		got, ok := r.listed(ended.Session)
-		return ok && got.Status == StatusAnchored
+		return ok && sess.ExitStatus == 1 && got.Status == StatusAnchored
 	})
 	if err := os.Remove(blocked); err != nil {
 		t.Fatal(err)
