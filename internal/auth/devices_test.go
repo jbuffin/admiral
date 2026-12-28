@@ -102,6 +102,8 @@ type req struct {
 	method, target, remote, host string
 	hdr                          map[string]string
 	body                         string
+	// caller is what the lookup of a local caller finds; nil is a trusted one.
+	caller auth.Caller
 }
 
 func (g *rig) do(r req) *httptest.ResponseRecorder {
@@ -114,6 +116,10 @@ func (g *rig) do(r req) *httptest.ResponseRecorder {
 		r.method = "GET"
 	}
 	rq := httptest.NewRequest(r.method, r.target, body)
+	if r.caller == nil {
+		r.caller = auth.Known(true)
+	}
+	rq = rq.WithContext(auth.WithCaller(rq.Context(), r.caller))
 	rq.RemoteAddr = r.remote
 	if r.host != "" {
 		rq.Host = r.host
@@ -238,7 +244,7 @@ func TestIsLocal(t *testing.T) {
 		for k, v := range c.hdr {
 			rq.Header.Set(k, v)
 		}
-		if got := auth.IsLocal(rq); got != c.want {
+		if got := auth.IsLocal(known(rq)); got != c.want {
 			t.Errorf("%s: IsLocal = %v, want %v", c.name, got, c.want)
 		}
 	}

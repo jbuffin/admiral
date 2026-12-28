@@ -154,7 +154,19 @@ export interface FixOffer {
 }
 export type MergeMethod = 'merge' | 'squash' | 'rebase';
 
+/** A prompt Admiral can't answer, so it waits in the terminal. */
+export interface TerminalWait {
+  permission: boolean;
+  /** Set when Admiral can't read what Copilot is doing, so it may not be waiting at all. */
+  uncertain?: boolean;
+  /** What each open permission asks: a command, file, URL or path. */
+  asks?: string[];
+  question?: string;
+  choices?: string[];
+}
+
 export interface Ship {
+  terminal?: TerminalWait;
   /** Set while the harness's command sandbox is on. */
   sandbox?: { platform: string; cause?: 'saved' | 'policy' };
   /** The 32-hex ID of the station the ship runs on. */
@@ -198,6 +210,7 @@ export interface Ship {
   commodore_reason?: string;
   // Why the last hand failed on a ship that stayed live, until the next hand starts.
   hand_failed?: string;
+  unsent?: string;
   // The skill the ship was launched with; null when none.
   skill?: string | null;
   // `commodore` on a Commodore ship.
@@ -268,6 +281,8 @@ export type CrewAccess = 'readonly-sandbox' | 'readonly-tools' | 'writer' | 'unk
 
 export interface CrewBoat {
   name: string;
+  terminal?: TerminalWait;
+  stop_id?: string;
   role?: string;
   /** What it may write, from its launch flags; a station that doesn't say leaves it out, which reads as unknown. */
   access?: CrewAccess;
@@ -488,36 +503,49 @@ export async function call<T>(method: string, path: string, body?: unknown, head
   }
 }
 
-const mergeToken = () => ({ 'X-Admiral-Merge-Token': document.querySelector<HTMLMetaElement>('meta[name="admiral-merge-token"]')?.content ?? '' });
+let fetchedToken: Promise<string> | undefined;
 
-/** Merges a moored ship's single PR, its whole stack, or with `pr` one independent PR by URL. The token is the one the server put in this page; it changes when Admiral restarts. */
+// A page opened by another site's link is served without the token, since the browser sends no cookie with it.
+async function withMergeToken<T>(send: (headers: Record<string, string>) => Promise<T>): Promise<T> {
+  const inPage = document.querySelector<HTMLMetaElement>('meta[name="admiral-merge-token"]')?.content;
+  if (inPage) return send({ 'X-Admiral-Merge-Token': inPage });
+  fetchedToken ??= call<{ token: string }>('GET', '/merge-token').then((r) => {
+    const token = r.ok ? r.data.token : '';
+    if (!token) fetchedToken = undefined;
+    return token;
+  });
+  return send({ 'X-Admiral-Merge-Token': await fetchedToken });
+}
+
+/** Merges a moored ship's single PR, its whole stack, or with `pr` one independent PR by URL. The token changes when Admiral restarts. */
 export function mergeShip(a: ShipAddress, pr?: string): Promise<Result<unknown>> {
-  return call('POST', shipApi(a, '/merge'), pr ? { pr } : undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return withMergeToken((token) => call('POST', shipApi(a, '/merge'), pr ? { pr } : undefined, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 /** Chooses the merge method for the ship's repository; '' goes back to GitHub's default. Sends the merge token like Merge. */
 export function setMergeMethod(a: ShipAddress, method: MergeMethod | ''): Promise<Result<Pick<Ship, 'merge_method' | 'merge_methods' | 'merge_method_default'>>> {
-  return call('PUT', shipApi(a, '/merge-method'), { method }, mergeToken());
+  return withMergeToken((token) => call('PUT', shipApi(a, '/merge-method'), { method }, token));
 }
 
 /** Turns auto-merge on or off for a ship. Sends the merge token like Merge. */
 export function setAutoMerge(a: ShipAddress, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', shipApi(a, '/auto-merge'), { on }, mergeToken());
+  return withMergeToken((token) => call('PUT', shipApi(a, '/auto-merge'), { on }, token));
 }
 
 /** The same switch for a campaign AdmiralBot works on. */
 export function setCampaignAutoMerge(fleet: FleetAddress, commitment: string, on: boolean): Promise<Result<{ auto_merge: boolean }>> {
-  return call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, mergeToken());
+  return withMergeToken((token) => call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, token));
 }
 
 /** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
 export function launchShip<T>(path: string, body: Record<string, unknown>, opts?: Parameters<typeof call>[4]): Promise<Result<T>> {
-  return call<T>('POST', path, body, body.auto_merge === true ? mergeToken() : undefined, opts);
+  if (body.auto_merge !== true) return call<T>('POST', path, body, undefined, opts);
+  return withMergeToken((token) => call<T>('POST', path, body, token, opts));
 }
 
 /** Updates a moored ship's PR branch with its base, through the fleet's gh. Sends the merge token like Merge. */
 export function updateBranch(a: ShipAddress, pr: string): Promise<Result<unknown>> {
-  return call('POST', shipApi(a, '/update-branch'), { pr }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return withMergeToken((token) => call('POST', shipApi(a, '/update-branch'), { pr }, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 /** What marking one PR ready for review came to. */
@@ -529,7 +557,7 @@ export interface ReadyForReviewResult {
 
 /** Takes the named draft PRs, bottom to top, out of draft through the fleet's gh, and answers each one's outcome. Sends the merge token like Merge. */
 export function markReadyForReview(a: ShipAddress, prs: string[]): Promise<Result<{ results: ReadyForReviewResult[] }>> {
-  return call('POST', shipApi(a, '/ready-for-review'), { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return withMergeToken((token) => call('POST', shipApi(a, '/ready-for-review'), { prs }, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 /** How a ship's PRs relate on GitHub; 404 for a ship that is anchored or has no PRs. */
@@ -539,12 +567,12 @@ export function fetchStackShape(a: ShipAddress): Promise<Result<StackShape>> {
 
 /** Links the ship's chained PRs into one GitHub stack and answers the shape it then reads. */
 export function linkStack(a: ShipAddress): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', shipApi(a, '/stack'), undefined, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return withMergeToken((token) => call<StackShape>('POST', shipApi(a, '/stack'), undefined, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 /** Links a source's chained PRs, bottom to top, into one GitHub stack and answers the shape it then reads. */
 export function linkSourceStack(source: SourceAddress, prs: string[]): Promise<Result<StackShape>> {
-  return call<StackShape>('POST', src(source, '/stack'), { prs }, mergeToken(), { timeoutMs: SLOW_TIMEOUT_MS });
+  return withMergeToken((token) => call<StackShape>('POST', src(source, '/stack'), { prs }, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 /** One PR a ship carries, read from GitHub: 404 when the ship doesn't carry it, 502 when GitHub fails. */
@@ -778,12 +806,12 @@ export interface HeldResult {
 /** Records the engineer's risk acceptance, and with launchHeld replays the held launches. Sends the merge token. */
 export function acceptRisks(a: FleetAddress, harness: string, platform: string, ids: string[], opts: { launchHeld?: boolean } = {}): Promise<Result<RiskAcceptanceEntry & { held?: HeldResult[] }>> {
   // A replay launches each held ship in turn, so it gets the launch wait.
-  return call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, mergeToken(), opts.launchHeld ? relayBudget(a, { timeoutMs: LAUNCH_TIMEOUT_MS }) : {});
+  return withMergeToken((token) => call('POST', riskPath(a, harness, platform), { ids, ...(opts.launchHeld && { launch_held: true }) }, token, opts.launchHeld ? relayBudget(a, { timeoutMs: LAUNCH_TIMEOUT_MS }) : {}));
 }
 
 /** Withdraws it. Sends the merge token. */
 export function withdrawRisks(a: FleetAddress, harness: string, platform: string): Promise<Result<RiskAcceptanceEntry>> {
-  return call('DELETE', riskPath(a, harness, platform), undefined, mergeToken());
+  return withMergeToken((token) => call('DELETE', riskPath(a, harness, platform), undefined, token));
 }
 
 export const fetchStandingOrders = <T>(a: FleetAddress) => call<T>('GET', fleetPath(a, '/standing-orders'));
@@ -989,12 +1017,17 @@ export async function fetchUpgradeStatus(): Promise<UpgradeStatus | null> {
 
 /** Starts `brew upgrade admiral` on the server. Sends the merge token, which only this page's Admiral accepts. */
 export function startUpgrade(): Promise<Result<UpgradeStatus>> {
-  return call('POST', '/update/upgrade', undefined, mergeToken());
+  return withMergeToken((token) => call('POST', '/update/upgrade', undefined, token));
 }
 
 /** Asks Admiral to re-run itself from the upgraded install; ships keep running. */
 export function restartAdmiral(): Promise<Result<unknown>> {
-  return call('POST', '/update/restart', undefined, mergeToken());
+  return withMergeToken((token) => call('POST', '/update/restart', undefined, token));
+}
+
+/** Ends an outdated session host and every program in it, answering once it has gone. */
+export function restartSessionHost(): Promise<Result<unknown>> {
+  return withMergeToken((token) => call('POST', '/session-host/restart', undefined, token, { timeoutMs: SLOW_TIMEOUT_MS }));
 }
 
 export const shipsSocketUrl = () => `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws/v1`;
@@ -1191,6 +1224,12 @@ export interface Source {
   /** The view id Orders opens on when its URL names no tab; absent when the source sets none. */
   default_tab?: string;
 }
+export interface SessionHost {
+  state: 'ok' | 'outdated' | 'down';
+  version?: string;
+  /** How many ships a restart of the host would end. */
+  ships: number;
+}
 export interface Resource {
   name: string;
   capacity: number;
@@ -1383,8 +1422,8 @@ const stationUpdatePath = (id: string) => `${STATIONS}/${encodeURIComponent(id)}
 export const fetchStationUpdate = (id: string) => call<UpdateStatus>('GET', stationUpdatePath(id));
 export const fetchStationUpgrade = (id: string) => call<UpgradeStatus>('GET', `${stationUpdatePath(id)}/upgrade`);
 /** Sends this page's merge token, which the opened station checks before it asks the other one. */
-export const startStationUpgrade = (id: string) => call<UpgradeStatus>('POST', `${stationUpdatePath(id)}/upgrade`, undefined, mergeToken());
-export const restartStation = (id: string) => call<unknown>('POST', `${stationUpdatePath(id)}/restart`, undefined, mergeToken());
+export const startStationUpgrade = (id: string) => withMergeToken((token) => call<UpgradeStatus>('POST', `${stationUpdatePath(id)}/upgrade`, undefined, token));
+export const restartStation = (id: string) => withMergeToken((token) => call<unknown>('POST', `${stationUpdatePath(id)}/restart`, undefined, token));
 export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${STATIONS}/${encodeURIComponent(id)}/launch-orders/station`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.

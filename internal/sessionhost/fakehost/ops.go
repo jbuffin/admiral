@@ -67,6 +67,30 @@ func (h *Host) seen(t sessionhost.Target) (*session, *pane, error) {
 	return s, s.panes[0], nil
 }
 
+func (h *Host) SetPaneOptionsIf(ctx context.Context, pane sessionhost.PaneID, held map[string]string, opts []sessionhost.Option) (bool, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if err := h.usable(ctx); err != nil {
+		return false, err
+	}
+	measured := sessionhost.PaneTarget(bare(pane))
+	if err := sessionhost.CheckOptions(measured, opts); err != nil {
+		return false, err
+	}
+	s, p, err := h.seen(sessionhost.PaneTarget(pane))
+	if err != nil {
+		return false, err
+	}
+	for name, want := range held {
+		if value(s, p, name) != want {
+			return false, nil
+		}
+	}
+	apply(p.opts, opts)
+	h.publish()
+	return true, nil
+}
+
 func (h *Host) SetOptions(ctx context.Context, t sessionhost.Target, opts []sessionhost.Option) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

@@ -69,7 +69,7 @@ func (h *pipeHost) join(ctx context.Context, pane PaneID) (View, error) {
 // openJoin asks for the pane on a fresh connection and reads up to the first output.
 func openJoin(conn net.Conn, version string, pane PaneID) (PaneSnapshot, error) {
 	var none PaneSnapshot
-	if err := handshake(conn, version); err != nil {
+	if _, err := greetUsable(conn, version); err != nil {
 		return none, err
 	}
 	body, err := json.Marshal(map[string]any{"id": joinID, "op": pipeproto.OpJoin, "pane": pane})
@@ -112,7 +112,8 @@ func openJoin(conn net.Conn, version string, pane PaneID) (PaneSnapshot, error) 
 		return none, fmt.Errorf("sessionhost: the host's snapshot cannot be read: %v", err)
 	}
 	return PaneSnapshot{
-		Screen: s.Screen, Scrollback: s.Scrollback,
+		AnswersQueries: true,
+		Screen:         s.Screen, Scrollback: s.Scrollback,
 		Cursor: Cursor{X: s.Cursor.X, Y: s.Cursor.Y, Visible: s.Cursor.Visible},
 		Size:   Size{s.Cols, s.Rows},
 		Modes: Modes{Alternate: s.Modes.Alternate, ApplicationCursor: s.Modes.ApplicationCursor,

@@ -23,6 +23,8 @@ type PaneSnapshot struct {
 	Cursor             Cursor
 	Size               Size
 	Modes              Modes
+	// Set when the host answers the programs' terminal queries, so a browser's terminal must not.
+	AnswersQueries bool
 }
 
 type Cursor struct {

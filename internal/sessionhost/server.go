@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -547,7 +548,12 @@ func (s Server) StartDetached(name string, cols, rows int, env, argv []string) e
 	}
 	// A server already running may hold another Claude Code session's variables.
 	var hide []string
-	for _, k := range ClaudeSessionVars {
+	names := ClaudeSessionVars
+	// Setup writes the folder into a new fleet, so only one the caller names reaches it.
+	if !slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CONFIG_DIR=") }) {
+		names = append(slices.Clip(names), "CLAUDE_CONFIG_DIR")
+	}
+	for _, k := range names {
 		hide = append(hide, "set-environment", "-r", "-t", target, k, ";")
 	}
 	if _, err := s.runSpawn(call{args: append(hide, respawnIsolated(target, "", "", env, paneEnv, argv)...)}); err != nil {

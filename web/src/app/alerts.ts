@@ -27,6 +27,10 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
   if (alert.target === 'chat') return alert.fleet && alert.message ? chatMessagePath(alert.fleet, alert.message) : INBOX;
   const session = alert.session ?? '';
   const ship = localShip(now.ships, session);
+  if (alert.target === 'terminal') {
+    const waits = alert.crew === undefined ? ship?.terminal : ship?.crew?.find((b) => b.name === alert.crew)?.terminal;
+    return waits ? shipPath({ session }) : INBOX;
+  }
   if (alert.target === 'ship') return ship?.status === 'anchored' ? shipPath({ session }) : INBOX;
   // This station's own items name a station too, so none is ruled out before this station's ID is known.
   if (alert.item !== undefined) return now.items.some((i) => (!canTellLocal([i]) || isLocal(i)) &&i.session === session && i.id === alert.item) ? peekPath({ session, item: alert.item }) : INBOX;
@@ -35,8 +39,8 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
   return ship?.status === 'needs_you' || ship?.status === 'standing_by' ? peekPath({ session }) : INBOX;
 }
 
-/** The query a tap carries: the alert's own fleet, as the Inbox does for a ship's row. */
-export const alertSearch = (alert: Pick<Alert, 'fleet'>) => bridgeSearch(alert.fleet);
+/** The query a tap carries: the alert's own fleet, as the Inbox does for a ship's row, and the tab a terminal prompt waits on. */
+export const alertSearch = (alert: Pick<Alert, 'fleet' | 'target' | 'crew'>) => (alert.target === 'terminal' ? bridgeSearch(alert.fleet, 'terminal', alert.crew) : bridgeSearch(alert.fleet));
 
 /** Handles each message on the socket: an alert chimes (unless muted) and toasts, anything else is left alone. */
 export function createAlertHandler({ toasts, chime, muted }: { toasts: { push: (a: Alert) => unknown }; chime: () => void; muted: () => boolean }) {

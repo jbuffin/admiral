@@ -785,8 +785,10 @@ func (s *fleetChat) exists() (bool, *launcher.Error) {
 	switch {
 	case err == nil:
 		return true, nil
-	case errors.Is(err, sessionhost.ErrNoSession):
+	case errors.Is(err, sessionhost.ErrNoSession), errors.Is(err, sessionhost.ErrNoHost):
 		return false, nil
+	case errors.Is(err, sessionhost.ErrHostClosing):
+		return false, launcher.OutdatedRefusal(err)
 	}
 	// A lost server holds nothing that can be reached; the launch is what brings it back.
 	if _, lost := s.Host.Snapshot(); lost[target.Socket] {
@@ -795,10 +797,17 @@ func (s *fleetChat) exists() (bool, *launcher.Error) {
 	return false, &launcher.Error{Status: http.StatusBadGateway, Msg: "could not look for the chat: " + err.Error()}
 }
 
+func (s *Service) hasHost() bool {
+	if s.Launcher != nil {
+		return s.Launcher.HasHost()
+	}
+	return s.Tmux != ""
+}
+
 // ActorToken is the token of the fleet's running chat session, or "" when it has none. The nonce stays on the
 // session in tmux, so the token outlives an Admiral restart while the chat lives and changes with a new session.
 func (s *Service) ActorToken(fleet string) string {
-	if s.Actor == nil || s.Tmux == "" {
+	if s.Actor == nil || !s.hasHost() {
 		return ""
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -827,7 +836,7 @@ func (s *Service) promptKey(fleet string) (string, bool) {
 	if s.readPromptKey != nil {
 		return s.readPromptKey(fleet)
 	}
-	if s.Tmux == "" {
+	if !s.hasHost() {
 		return "", false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -852,8 +861,15 @@ func (s *Service) promptKey(fleet string) (string, bool) {
 }
 
 func (s *fleetChat) start() *launcher.Error {
-	if s.Launcher == nil || s.Tmux == "" {
+	if s.Launcher != nil && s.Launcher.Unavailable != nil {
+		return s.Launcher.NoHost("the chat cannot run")
+	}
+	if s.Launcher == nil || !s.hasHost() {
 		return &launcher.Error{Status: http.StatusServiceUnavailable, Msg: "the chat needs tmux"}
+	}
+	// Ahead of the look for the chat, which an outdated host cannot answer.
+	if lerr := s.Launcher.Outdated(context.Background()); lerr != nil {
+		return lerr
 	}
 	if there, cerr := s.exists(); there || cerr != nil {
 		return cerr
@@ -882,7 +898,7 @@ func (s *fleetChat) serveStart(w http.ResponseWriter, r *http.Request) {
 	s.op.Lock()
 	defer s.op.Unlock()
 	if err := s.start(); err != nil {
-		writeError(w, err.Status, err.Msg)
+		writeJSON(w, err.Status, err.Body())
 		return
 	}
 	s.sync()

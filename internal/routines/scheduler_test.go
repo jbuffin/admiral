@@ -14,6 +14,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/routines"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 var day0 = time.Date(2026, 11, 12, 8, 0, 0, 0, time.UTC)
@@ -469,6 +470,7 @@ func TestARunThatFindsNoRoomWaitsAndLaunchesOnceWhenRoomOpens(t *testing.T) {
 	cases := map[string]*launcher.Error{
 		"cap":       {Status: http.StatusConflict, Msg: launcher.AutopilotCapText + " of 2 ships", Wait: "Waiting for a free ship slot"},
 		"resources": {Status: http.StatusConflict, Msg: `resource "phone" is in use`, Wait: "Waiting for phone (in use)"},
+		"outdated":  launcher.OutdatedRefusal(&sessionhost.OutdatedError{}),
 	}
 	for name, refusal := range cases {
 		t.Run(name, func(t *testing.T) {

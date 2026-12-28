@@ -58,13 +58,13 @@ func exchange(t *testing.T, c net.Conn, send string) map[string]any {
 
 func TestTheHostAnswersHello(t *testing.T) {
 	for name, send := range map[string]string{
-		"this protocol":  `{"op":"hello","protocol":1,"version":"server-version"}`,
+		"this protocol":  `{"op":"hello","protocol":2,"version":"server-version"}`,
 		"a newer server": `{"op":"hello","protocol":99,"version":"server-version","added_later":true}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := exchange(t, serve(t), send)
-			if got["op"] != "hello" || got["protocol"] != float64(1) || got["version"] != "host-version" || got["pid"] != float64(os.Getpid()) {
-				t.Errorf("hello reply = %v, want protocol 1, version host-version and pid %d", got, os.Getpid())
+			if got["op"] != "hello" || got["protocol"] != float64(2) || got["version"] != "host-version" || got["pid"] != float64(os.Getpid()) {
+				t.Errorf("hello reply = %v, want protocol 2, version host-version and pid %d", got, os.Getpid())
 			}
 		})
 	}

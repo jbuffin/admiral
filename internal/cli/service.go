@@ -55,12 +55,18 @@ func fallbackPathFor(goos string) string {
 	return prefix + "/bin:" + prefix + "/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 }
 
-// Service runs launchctl on a Mac and systemctl --user on Linux, from PATH except as root on a Mac.
+// Service runs schtasks on Windows, systemctl --user on Linux and launchctl on a Mac, from PATH except as root there.
 func Service(args []string, std IO) error {
 	if len(args) != 1 {
 		return usagef("%s", Usage("service"))
 	}
 	linux := serviceOS == "linux"
+	if serviceOS == "windows" {
+		switch args[0] {
+		case "install", "uninstall", "status", "start", "stop", "restart":
+			return windowsService(args[0], std)
+		}
+	}
 	switch args[0] {
 	case "install":
 		if linux {

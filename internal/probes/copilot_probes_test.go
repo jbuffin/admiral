@@ -88,7 +88,7 @@ text=$(printf '%s\n' "$@")
 for a in "$@"; do case "$a" in @*) text="$text $(cat "${a#@}" 2>/dev/null)";; esac; done
 dir=$(echo "$text" | sed -n 's/.*ADMIRAL_PROBE_DIR"\{0,1\} *[:=] *"\([^"]*\)".*/\1/p' | head -n1)
 nonce=$(echo "$text" | sed -n 's/.*ADMIRAL_PROBE_NONCE"\{0,1\} *[:=] *"\([^"]*\)".*/\1/p' | head -n1)
-while [ $# -gt 0 ]; do case "$1" in --log-dir) logdir=$2;; esac; shift; done
+while [ $# -gt 0 ]; do case "$1" in --log-dir) logdir=$2;; --plugin-dir) [ -x "$2/../../bin/admiral" ] && : >"$log/admiral-linked";; esac; shift; done
 if [ -n "$dir" ] && [ -n "$logdir" ] && [ "$PROBE_FAKE_MODE" != no-log ]; then
   mkdir -p "$logdir"
   extra=""
@@ -311,6 +311,14 @@ func TestCopilotFenceProbeRunsNonInteractiveJSONWithTheChatsFenceAndNotTheDocksA
 	}
 	if !strings.Contains(joined, "ADMIRAL_PROBE_DIR") {
 		t.Errorf("argv = %q carries no probe MCP server (--additional-mcp-config)", argv)
+	}
+}
+
+// Windows' hooks name $ADMIRAL_HOME\bin\admiral.exe, so the probe's plugin needs the binary beside it.
+func TestCopilotFenceProbeLinksAdmiralForItsPluginsHooks(t *testing.T) {
+	c := runCopilotProbe(t, probes.CopilotMCPFence(), "pass", copilotProbeOpts{})
+	if _, err := os.Stat(filepath.Join(c.log, "admiral-linked")); err != nil {
+		t.Error("copilot ran with no admiral in the bin beside its plugin")
 	}
 }
 

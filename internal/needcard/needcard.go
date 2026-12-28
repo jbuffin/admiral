@@ -168,6 +168,9 @@ func StopKind(reason string) string {
 
 // StopAnswerable is false for a permission prompt the answer route cannot key, which is answered in the terminal.
 func StopAnswerable(sh ships.Ship) bool {
+	if sh.Terminal != nil && sh.Reason != "stop" {
+		return false
+	}
 	switch sh.Reason {
 	case "stop":
 		return true

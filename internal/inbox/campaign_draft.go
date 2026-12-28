@@ -155,7 +155,7 @@ func (s *Service) CreateCampaignItem(ctx context.Context, id string, req Campaig
 // CreateCampaignItemGuarded is CreateCampaignItem for a caller with a Guard, checked before the hook files anything and again once the item's one action is held.
 func (s *Service) CreateCampaignItemGuarded(ctx context.Context, id string, req CampaignDraftRequest, g *Guard) (CreatedCampaign, error) {
 	if s.CreateCampaign == nil {
-		return CreatedCampaign{}, &refusedError{http.StatusNotImplemented, "creating a campaign from a draft is not wired"}
+		return CreatedCampaign{}, &refusedError{status: http.StatusNotImplemented, msg: "creating a campaign from a draft is not wired"}
 	}
 	it, err := s.open(AdmiralSession, id)
 	if err != nil {
@@ -169,11 +169,11 @@ func (s *Service) CreateCampaignItemGuarded(ctx context.Context, id string, req 
 	}
 	draft, _ := it.CampaignDraft()
 	if msg := validDraftText(req.Repo, req.Title, req.Body); msg != "" {
-		return CreatedCampaign{}, &refusedError{http.StatusBadRequest, msg}
+		return CreatedCampaign{}, &refusedError{status: http.StatusBadRequest, msg: msg}
 	}
 	repo, ok := s.fleetRepo(draft.Fleet, req.Repo)
 	if !ok {
-		return CreatedCampaign{}, &refusedError{http.StatusUnprocessableEntity, fmt.Sprintf("%s is not one of fleet %s's repos", strings.TrimSpace(req.Repo), draft.Fleet)}
+		return CreatedCampaign{}, &refusedError{status: http.StatusUnprocessableEntity, msg: fmt.Sprintf("%s is not one of fleet %s's repos", strings.TrimSpace(req.Repo), draft.Fleet)}
 	}
 	draft.Repo, draft.Title, draft.Body = repo, strings.TrimSpace(req.Title), req.Body
 
@@ -196,7 +196,7 @@ func (s *Service) CreateCampaignItemGuarded(ctx context.Context, id string, req 
 		created, status, msg = s.CreateCampaign(ctx, draft)
 	}
 	if status != 0 && created.URL == "" {
-		return CreatedCampaign{}, &refusedError{status, msg}
+		return CreatedCampaign{}, &refusedError{status: status, msg: msg}
 	}
 	s.rememberParent(id, created, status, msg)
 	card := CampaignCard{ID: id, Title: draft.Title, URL: created.URL, Created: true}

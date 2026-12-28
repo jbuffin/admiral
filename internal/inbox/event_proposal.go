@@ -102,17 +102,20 @@ func (p EventProposal) expired(now time.Time) bool { return !now.Before(p.Expire
 // so a second press finds the item answered; a refused launch, or one after the proposal expired, leaves it unanswered.
 func (s *Service) LaunchEventItem(ctx context.Context, id string) (any, error) {
 	if s.LaunchEvent == nil {
-		return nil, &refusedError{http.StatusNotImplemented, "launching an event proposal is not wired"}
+		return nil, &refusedError{status: http.StatusNotImplemented, msg: "launching an event proposal is not wired"}
+	}
+	if err := s.hostRefusal(ctx); err != nil {
+		return nil, err
 	}
 	var ship any
 	err := s.writeAnswered(AdmiralSession, id, KindEventProposal, func(it Item) (any, []outcomes.Record, error) {
 		p, _ := it.EventProposal()
 		if p.expired(time.Now()) {
-			return nil, nil, &refusedError{http.StatusGone, "the proposal expired"}
+			return nil, nil, &refusedError{status: http.StatusGone, msg: "the proposal expired"}
 		}
 		got, status, msg := s.LaunchEvent(ctx, p)
 		if status != 0 {
-			return nil, nil, &refusedError{status, msg}
+			return nil, nil, &refusedError{status: status, msg: msg}
 		}
 		ship = got
 		file := map[string]any{"version": 1, "id": id, "kind": KindEventProposal, "answered": time.Now().UTC().Format(time.RFC3339), "launched": true}

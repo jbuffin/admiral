@@ -484,7 +484,7 @@ func TestDeviceIDNamesThePairedDeviceAndIsLocalNamesTheLocalRoute(t *testing.T) 
 	}
 	rq = httptest.NewRequest("GET", "/probe", nil)
 	rq.RemoteAddr, rq.Host = loopback, "127.0.0.1:7420"
-	h.ServeHTTP(httptest.NewRecorder(), rq)
+	h.ServeHTTP(httptest.NewRecorder(), known(rq))
 	if gotLocal != "local" {
 		t.Fatalf("loopback request: IsLocal %q, want local", gotLocal)
 	}

@@ -31,7 +31,7 @@ func (g *rig) whoAmI(r req) (device string, bearerTok bool, code int) {
 		rq.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
-	g.a.Middleware(mux).ServeHTTP(rec, rq)
+	g.a.Middleware(mux).ServeHTTP(rec, known(rq))
 	var out struct {
 		Device string
 		Bearer bool

@@ -109,7 +109,7 @@ func TestOpenFromEnvRunsTheTmuxAndSocketTheLocatorNames(t *testing.T) {
 			t.Setenv("PATH", pathDir)
 			paneVars(t, map[string]string{"ADMIRAL_SESSION_HOST": spelled(named, tc.socket), "ADMIRAL_TMUX_SOCKET": tc.socketVar, "ADMIRAL_PANE": "%3"})
 
-			ops, pane, err := OpenFromEnv()
+			ops, pane, err := OpenFromEnv(nil)
 
 			if want := PaneID("%3@" + tc.socket); err != nil || pane != want {
 				t.Fatalf("OpenFromEnv = pane %q, %v; want %q", pane, err, want)
@@ -138,7 +138,7 @@ func TestOpenFromEnvUsesThePathTmuxOnTheLocatorsSocketWhenItsBinaryIsGone(t *tes
 		"ADMIRAL_PANE":         "%3",
 	})
 
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 
 	if err != nil || pane != "%3@/loc/tmux.sock" {
 		t.Fatalf("OpenFromEnv = pane %q, %v; want %%3@/loc/tmux.sock", pane, err)
@@ -164,7 +164,7 @@ func TestOpenFromEnvRefusesALocatorItCannotReadAndRunsNoTmux(t *testing.T) {
 			// Both older sources are good, so only the refusal keeps tmux from running.
 			paneVars(t, map[string]string{"ADMIRAL_SESSION_HOST": locator, "ADMIRAL_TMUX_SOCKET": "/a/sock", "ADMIRAL_PANE": "%3", "TMUX": "/t/sock,1,0"})
 
-			ops, pane, err := OpenFromEnv()
+			ops, pane, err := OpenFromEnv(nil)
 
 			if err == nil || ops != nil || pane != "" {
 				t.Fatalf("OpenFromEnv = ops %v, pane %q, %v; want neither and an error", ops, pane, err)
@@ -214,7 +214,7 @@ func TestOpenFromEnvWithoutALocatorUsesThePathTmuxOnTheServerInTMUX(t *testing.T
 	t.Setenv("PATH", dir)
 	paneVars(t, map[string]string{"TMUX": "/t/sock,4242,0", "TMUX_PANE": "%9"})
 
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 
 	if err != nil || pane != "%9@/t/sock" {
 		t.Fatalf("OpenFromEnv = pane %q, %v; want %%9@/t/sock", pane, err)
@@ -334,7 +334,7 @@ func TestAPaneWithOnlyTMUXStillGetsItsStatusWritten(t *testing.T) {
 	env := dumped(t, tmux, sock, out)
 	paneVars(t, map[string]string{"TMUX": env["TMUX"], "TMUX_PANE": env["TMUX_PANE"]})
 
-	ops, pane, err := OpenFromEnv()
+	ops, pane, err := OpenFromEnv(nil)
 	if err != nil {
 		t.Fatalf("OpenFromEnv: %v", err)
 	}

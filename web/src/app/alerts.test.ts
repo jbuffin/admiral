@@ -51,6 +51,28 @@ describe('where a tapped toast lands', () => {
   });
 });
 
+describe('a prompt only the terminal answers', () => {
+  const terminal = { permission: true };
+
+  it('opens the ship’s Terminal tab', () => {
+    const tap = { target: 'terminal', session: 's1', fleet: 'a' };
+    expect(alertDestination(tap, { ...none, ships: [ship({ terminal })] })).toBe('/app/ships/s1');
+    expect(alertSearch(tap)).toBe('?fleet=a&tab=terminal');
+  });
+
+  it('opens the waiting boat’s Terminal tab', () => {
+    const tap = { target: 'terminal', session: 's1', crew: 'scout' };
+    const crew = [{ name: 'scout', status: 'needs_you', terminal }] as unknown as Ship['crew'];
+    expect(alertDestination(tap, { ...none, ships: [ship({ status: 'underway', crew })] })).toBe('/app/ships/s1');
+    expect(alertSearch(tap)).toBe('?tab=terminal&crew=scout');
+  });
+
+  it('opens the Inbox alone once the prompt is gone', () => {
+    expect(alertDestination({ target: 'terminal', session: 's1' }, { ...none, ships: [ship({})] })).toBe('/app/inbox');
+    expect(alertDestination({ target: 'terminal', session: 's1', crew: 'scout' }, { ...none, ships: [ship({ terminal })] })).toBe('/app/inbox');
+  });
+});
+
 describe('the fleet a tap carries', () => {
   it('is the alert’s own fleet, not the one on show', () => {
     expect(alertSearch({ fleet: 'zulu' })).toBe('?fleet=zulu');

@@ -1,0 +1,40 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+╭────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮  
+│                                                                                                                    │  
+│  ╭─╮╭─╮                             │  Getting started                                                             │
+│  ╰─╯╰─╯  Copilot v1.0.129 uses AI.  │  Use the tabs above to explore your sessions and pull requests               │  
+│  █ ▘▝ █  Check for mistakes.        │  /model — Switch models across providers, or use Copilot Fusion              │
+│   ▔▔▔▔   /experimental              │                                                                              │  
+│                                                                                                                    │
+├────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┤  
+│ Discover Copilot Fusion                                                                                            │  
+│ Get 30% off Copilot Fusion usage through December 31, 2026.                                                        │  
+│ Click here or enter /model fusion to switch                                                                        │  
+│ ctrl+x → m switch for this session                                                                                 │  
+╰────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯  
+
+ ● MCP Servers reloaded: 1 server connected
+
+ ❯ Run this as one shell command: touch a.txt && sleep 150 . Then reply ok.                                      02:16
+
+ ◎ Touch file then sleep 150s · 7s                                                                                     
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ /srv/work/wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                   Session: 00.00 AIC used 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯                                                                                                                       
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 109 B ctrl+c interrupt                                                                     Claude Opus 5.5 

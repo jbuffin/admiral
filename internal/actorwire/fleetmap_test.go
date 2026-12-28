@@ -11,6 +11,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/actorwire"
+	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/campaigns/follow"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/crewapi"
@@ -82,7 +83,7 @@ func (f *mapFleets) as(fleet, path string) *httptest.ResponseRecorder {
 	req.Host = "127.0.0.1:7420"
 	req.Header.Set(actor.Header, f.token[fleet])
 	rec := httptest.NewRecorder()
-	f.h.ServeHTTP(rec, req)
+	f.h.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 	return rec
 }
 

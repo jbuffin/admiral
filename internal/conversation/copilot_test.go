@@ -322,3 +322,11 @@ func TestCopilotPermissionPromptMarksItsCallUntilAnswered(t *testing.T) {
 		t.Fatalf("once answered the call is %+v, want no longer approving", answered)
 	}
 }
+
+// Hand-made from probe notes of Copilot 1.0.117: no Windows event log is recorded in the repo.
+func TestCopilotPowerShellCallShowsItsCommand(t *testing.T) {
+	items := readLines(t, cl("tool.execution_start", "01.000", `{"toolCallId":"t1","toolName":"powershell","arguments":{"command":"Get-ChildItem","description":"List the files"},"turnId":"0"}`))
+	if len(items) != 1 || items[0].Tool == nil || items[0].Tool.Name != "powershell" || items[0].Tool.Input != "Get-ChildItem" {
+		t.Errorf("items = %+v, want one powershell call with its command", items)
+	}
+}

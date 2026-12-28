@@ -29,7 +29,7 @@ func TestCopilotSessionStartRunsAdmiralHookSessionStart(t *testing.T) {
 	var s struct {
 		Hooks map[string][]map[string]string `json:"hooks"`
 	}
-	raw := settingsJSON(t, copilotHooks().(map[string]any)["hooks"])
+	raw := settingsJSON(t, copilotHooks("darwin", "").(map[string]any)["hooks"])
 	if err := json.Unmarshal(raw, &s.Hooks); err != nil {
 		t.Fatal(err)
 	}

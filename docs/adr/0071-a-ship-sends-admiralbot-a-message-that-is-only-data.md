@@ -1,6 +1,6 @@
 # 71. A ship sends AdmiralBot a message that is only data
 
-Status: accepted; amended 2026-12-10 (AdmiralBot can answer the ship, see the end)
+Status: accepted; amended 2026-12-10 (AdmiralBot can answer the ship, see the end); loopback trust narrowed on Windows by [ADR 0083](0083-on-windows-a-local-request-is-trusted-only-from-an-unsandboxed-program-of-the-user.md)
 
 ## Context
 

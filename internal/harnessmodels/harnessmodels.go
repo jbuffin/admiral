@@ -47,7 +47,7 @@ func List(ctx context.Context, h config.Harness, timeout time.Duration) ([]strin
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return nil, fmt.Errorf("%s not found%s", h.Name, h.Refusal())
+		return nil, errors.New(h.NotStarted(h.Name + " not found"))
 	}
 	dir, err := os.MkdirTemp("", "admiral-models-")
 	if err != nil {

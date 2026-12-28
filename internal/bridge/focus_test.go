@@ -278,9 +278,10 @@ func (c *client) enter() joined {
 	return c.join()
 }
 
+// cond sees only the end of the output, where the news is: scanning all of it for every frame is quadratic.
 func (c *client) readUntil(what string, cond func(string) bool) {
 	c.p.t.Helper()
-	for !cond(c.got.String()) {
+	for !cond(c.got.String()[max(0, c.got.Len()-4096):]) {
 		if f := c.next(what); f.typ == websocket.MessageBinary {
 			c.got.Write(f.data)
 		}
@@ -399,7 +400,7 @@ func TestASecondBrowserGetsItsOwnJoinAndTheStreamFromThere(t *testing.T) {
 	second := p.browser()
 	j := second.enter()
 	at := highest(j.Screen)
-	second.readUntil("counting that went on after the second join", func(out string) bool { return highest(j.Screen+out) >= at+100 })
+	second.readUntil("counting that went on after the second join", func(out string) bool { return highest(out) >= at+100 })
 	p.do("stop")
 	second.readUntil("the end of the counting", func(out string) bool { return strings.Contains(out, "<end>") })
 

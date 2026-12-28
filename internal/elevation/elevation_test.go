@@ -42,7 +42,7 @@ func TestAnElevatedRunIsRefusedAndToldWhatToDoInstead(t *testing.T) {
 		// Help after -- belongs to the command being run.
 		{"lock", "r", "--", "cmd", "--help"},
 	} {
-		err := Check(args, true)
+		err := Check("darwin", args, true)
 		if err == nil {
 			t.Errorf("admiral %q ran elevated", args)
 			continue
@@ -54,13 +54,29 @@ func TestAnElevatedRunIsRefusedAndToldWhatToDoInstead(t *testing.T) {
 	}
 }
 
+func TestOnWindowsARefusedServiceVerbIsNotToldToStartTheService(t *testing.T) {
+	const same = "Admiral runs as you, not as administrator: run the same command in a normal terminal"
+	for _, verb := range []string{"install", "uninstall", "status"} {
+		args := []string{"service", verb}
+		if err := Check("windows", args, true); err == nil || err.Error() != same {
+			t.Errorf("admiral %q on Windows = %v, want %q", args, err, same)
+		}
+		if err := Check("darwin", args, true); err == nil || !strings.Contains(err.Error(), "admiral service start") {
+			t.Errorf("admiral %q on a Mac = %v, want the message unchanged", args, err)
+		}
+	}
+	if err := Check("windows", []string{"ships"}, true); err == nil || !strings.Contains(err.Error(), "admiral service start") {
+		t.Errorf("admiral ships on Windows = %v, want it to name admiral service start", err)
+	}
+}
+
 func TestAnElevatedRunMayUseTheExemptCommands(t *testing.T) {
 	for _, args := range [][]string{
 		{"service", "start"}, {"service", "stop"}, {"service", "restart"},
 		{"--version"}, {"help"}, {"--help"}, {"-h"},
 		{"ships", "--help"}, {"fleet", "-h"}, {"service", "--help"}, {"service", "start", "--help"},
 	} {
-		if err := Check(args, true); err != nil {
+		if err := Check("windows", args, true); err != nil {
 			t.Errorf("admiral %q elevated = %v, want it to run", args, err)
 		}
 	}
@@ -70,7 +86,7 @@ func TestARunThatIsNotElevatedIsNeverRefused(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"ships"}, {"guard", "pretooluse"}, {"service", "install"}, {"service", "start"},
 	} {
-		if err := Check(args, false); err != nil {
+		if err := Check("windows", args, false); err != nil {
 			t.Errorf("admiral %q = %v, want it to run", args, err)
 		}
 	}

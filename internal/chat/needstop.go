@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/chatlog"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/needcard"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -157,6 +158,8 @@ func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n 
 		writeError(w, http.StatusConflict, "item "+rec.Item+" is already answered")
 	case errors.As(err, &refused):
 		writeError(w, http.StatusBadRequest, refused.Msg)
+	case errors.Is(err, keymap.ErrHeld), errors.Is(err, keymap.ErrUnconfirmed):
+		writeError(w, http.StatusBadGateway, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())
 	}

@@ -110,6 +110,13 @@ func (l *Launcher) Clone(ctx context.Context, req Request, repo, text string) (s
 	if lerr := CheckGitBash(dock, l.hostOS(), l.isFile); lerr != nil {
 		return "", lerr
 	}
+	if req.Harness == "codex" {
+		profile, _ := userProfile()
+		// Before anything is made: the checkout to be is not judged until it exists.
+		if err := codexProfileRefusal(l.hostOS(), profile, "", slices.Concat(dock.Args, req.ExtraArgs)); err != nil {
+			return "", refuse(http.StatusBadRequest, "%v", err)
+		}
+	}
 	root := filepath.Dir(target)
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return "", refuse(http.StatusInternalServerError, "could not create %s: %v", root, err)

@@ -82,8 +82,9 @@ func (a *Auth) redeemOrFail(w http.ResponseWriter, code string, fail func(status
 
 func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 	api := r.URL.Path == "/api/v1/pair"
-	if rt.kind != pathLAN && rt.kind != pathTailnet {
-		pairFail(w, api, http.StatusForbidden, "open this from the device you are pairing")
+	stranger := rt.kind == pathStranger
+	if rt.kind != pathLAN && rt.kind != pathTailnet && !stranger {
+		pairFail(w, stranger, api, http.StatusForbidden, "open this from the device you are pairing")
 		return
 	}
 	var code, name string
@@ -95,20 +96,20 @@ func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 			Cookie     bool
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
-			pairFail(w, true, http.StatusBadRequest, "expected JSON {\"code\": \"…\"}")
+			pairFail(w, stranger, true, http.StatusBadRequest, "expected JSON {\"code\": \"…\"}")
 			return
 		}
 		code, name, cookie = body.Code, body.Name, body.Cookie
 	case r.Method == http.MethodGet:
 		code = r.URL.Query().Get("code")
 		if code == "" {
-			writeEntryPage(w, http.StatusOK, "")
+			writeEntryPage(w, stranger, http.StatusOK, "")
 			return
 		}
 	case r.Method == http.MethodPost:
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		if r.ParseForm() != nil {
-			writeEntryPage(w, http.StatusBadRequest, "That didn't come through. Try again.")
+			writeEntryPage(w, stranger, http.StatusBadRequest, "That didn't come through. Try again.")
 			return
 		}
 		code = r.PostForm.Get("code")
@@ -118,7 +119,7 @@ func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	if !a.redeemOrFail(w, code, func(status int, msg string) { pairFail(w, api, status, msg) }) {
+	if !a.redeemOrFail(w, code, func(status int, msg string) { pairFail(w, stranger, api, status, msg) }) {
 		return
 	}
 	name = cleanName(name)
@@ -127,7 +128,7 @@ func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 	d, token, err := a.add(name, rt.login)
 	if err != nil {
-		pairFail(w, api, http.StatusInternalServerError, "could not save the device")
+		pairFail(w, stranger, api, http.StatusInternalServerError, "could not save the device")
 		return
 	}
 	if api {
@@ -147,15 +148,21 @@ func (a *Auth) servePair(w http.ResponseWriter, r *http.Request, rt route) {
 	http.Redirect(w, r, "/", http.StatusFound)
 }
 
-func pairFail(w http.ResponseWriter, api bool, status int, msg string) {
+func pairFail(w http.ResponseWriter, stranger, api bool, status int, msg string) {
 	if api {
 		writeJSON(w, status, map[string]string{"error": msg})
 		return
 	}
-	writeEntryPage(w, status, msg)
+	writeEntryPage(w, stranger, status, msg)
 }
 
-func writeEntryPage(w http.ResponseWriter, status int, msg string) {
+// A browser on this computer that Admiral can't trust is told why it is asked to pair.
+const (
+	strangerSays  = "Admiral doesn't recognize this browser."
+	strangerWhere = "In a terminal on this PC"
+)
+
+func writeEntryPage(w http.ResponseWriter, stranger bool, status int, msg string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -163,19 +170,23 @@ func writeEntryPage(w http.ResponseWriter, status int, msg string) {
 	if msg != "" {
 		errLine = `<p role="alert" style="color: #b00020">` + html.EscapeString(msg) + `</p>`
 	}
+	heading, where := "Pair this device with Admiral", "On "+computer.The(computer.GOOS())
+	if stranger {
+		heading, where = strangerSays, strangerWhere
+	}
 	fmt.Fprintf(w, `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pair with Admiral</title></head>
 <body style="font-family: system-ui, sans-serif; margin: 3rem 1.5rem; max-width: 24rem">
-<h1 style="font-size: 1.25rem">Pair this device with Admiral</h1>
-<p>On %s, run <code>admiral pair</code> and type the code it shows.</p>
+<h1 style="font-size: 1.25rem">%s</h1>
+<p>%s, run <code>admiral pair</code> and type the code it shows.</p>
 %s
 <form method="post" action="/pair">
 <input name="code" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" placeholder="XXXX-XXXX" required autofocus
  style="font-size: 1.5rem; width: 100%%; padding: .5rem; box-sizing: border-box; letter-spacing: .1em">
 <button type="submit" style="font-size: 1.1rem; margin-top: 1rem; padding: .6rem 1.2rem">Pair</button>
 </form></body></html>
-`, computer.The(computer.GOOS()), errLine)
+`, html.EscapeString(heading), where, errLine)
 }
 
 func cleanName(name string) string {

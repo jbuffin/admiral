@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -64,6 +65,11 @@ func (h *pipeHost) SetOptions(ctx context.Context, t Target, opts []Option) erro
 		return err
 	}
 	return h.do(ctx, pipeproto.OpSetOptions, pipeproto.Request{Session: t.Session, Pane: string(t.Pane), Options: pipeOptions(opts)})
+}
+
+func (h *pipeHost) SetPaneOptionsIf(ctx context.Context, pane PaneID, held map[string]string, opts []Option) (bool, error) {
+	reply, err := h.op(ctx, pipeproto.OpSetOptionsIf, pipeproto.Request{Pane: string(pane), Held: held, Options: pipeOptions(opts)})
+	return reply.Wrote, err
 }
 
 func (h *pipeHost) SetPaneBatches(ctx context.Context, batches []PaneBatch) error {
@@ -161,6 +167,9 @@ func (h *pipeHost) ReadSession(ctx context.Context, name string) (Session, error
 
 func (h *pipeHost) ReadSessions(ctx context.Context) ([]Session, error) {
 	reply, err := h.op(ctx, pipeproto.OpReadSessions, pipeproto.Request{})
+	if errors.Is(err, ErrNoHost) {
+		return []Session{}, nil
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +214,9 @@ func (h *pipeHost) KillPane(ctx context.Context, pane PaneID) error {
 
 func (h *pipeHost) HasSession(ctx context.Context, name string) (bool, error) {
 	reply, err := h.op(ctx, pipeproto.OpHasSession, pipeproto.Request{Session: name})
+	if errors.Is(err, ErrNoHost) {
+		return false, nil
+	}
 	return reply.Found, err
 }
 

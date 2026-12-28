@@ -2,15 +2,25 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-const elevatedMain = "ADMIRAL_TEST_ELEVATED_MAIN"
+// Either makes the test binary run as admiral.
+const (
+	elevatedMain = "ADMIRAL_TEST_ELEVATED_MAIN"
+	plainMain    = "ADMIRAL_TEST_MAIN"
+)
 
 func TestMain(m *testing.M) {
 	if os.Getenv(elevatedMain) == "1" {
@@ -18,7 +28,61 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	if os.Getenv(plainMain) == "1" {
+		isElevated = func() bool { return false }
+		main()
+		os.Exit(0)
+	}
+	// On Windows the session host and the harness in its pane are this binary again.
+	if runtime.GOOS == "windows" && len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-test.") {
+		if os.Args[1] == "host" {
+			main()
+		} else {
+			reportPaneEnv()
+			_, _ = io.Copy(io.Discard, os.Stdin)
+		}
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
+}
+
+// Files beside this binary, where a pane finds them whatever environment it was given.
+const (
+	paneReport  = ".report-env"  // holds the address a pane reports to
+	paneFailure = ".report-fail" // holds why a pane could not
+)
+
+// reportPaneEnv sends the pane's environment to a test that asked for it, and ends the program if it cannot.
+func reportPaneEnv() {
+	exe, err := os.Executable()
+	if err == nil {
+		err = sendPaneEnv(exe)
+	}
+	if err != nil {
+		_ = os.WriteFile(exe+paneFailure, []byte(err.Error()), 0o600)
+		fmt.Fprintln(os.Stderr, "report the pane's environment:", err)
+		os.Exit(1)
+	}
+}
+
+func sendPaneEnv(exe string) error {
+	addr, err := os.ReadFile(exe + paneReport)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// Refused rather than reported, so that a run outside a pane takes no row's place.
+	if os.Getenv("ADMIRAL_PANE") == "" {
+		return errors.New("no ADMIRAL_PANE")
+	}
+	conn, err := net.Dial("tcp", string(addr))
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return json.NewEncoder(conn).Encode(os.Environ())
 }
 
 // runElevated runs this binary as an elevated admiral. Its data directory lies under a file and

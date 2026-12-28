@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,11 +12,13 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/tailscale"
 )
 
 // A station is offline once it has had no subscription for OfflineAfter and fails the version probe then (an answer
 // starts the wait over), at once when it shares no API version with this one, or from the start when its ships were
-// stored. Only a ships message brings it back.
+// stored. Only a ships message brings it back. A station offline because its name cannot be looked up gets no offline
+// line until a probe fails for another reason.
 
 type outage struct{ stop func() }
 
@@ -26,10 +29,44 @@ func (r *Relay) Offline() map[string]server.OfflineStation {
 	out := map[string]server.OfflineStation{}
 	for id, f := range r.feeds {
 		if f.offline {
-			out[id] = server.OfflineStation{Seen: f.seen, Reason: f.reason}
+			out[id] = server.OfflineStation{Seen: f.seen, Reason: f.why()}
 		}
 	}
 	return out
+}
+
+// why is the reason an offline station shows; called with Relay.mu held.
+func (f *stationFeed) why() string { return cmp.Or(f.reason, f.lookup) }
+
+func lookupReason(err error) string {
+	var lookup *tailscale.LookupError
+	if errors.As(err, &lookup) {
+		return lookup.Error()
+	}
+	return ""
+}
+
+// noteProbe keeps or clears the lookup reason, and adds the offline line it held back once the station is looked up
+// and still does not answer.
+func (r *Relay) noteProbe(ctx context.Context, f *stationFeed, err error) {
+	r.mu.Lock()
+	changed, due := false, false
+	at := r.clock()
+	if ctx.Err() == nil && r.feeds[f.station.ID] == f {
+		before := f.why()
+		f.lookup = lookupReason(err)
+		changed = f.offline && f.why() != before
+		if err != nil && f.lookup == "" && f.lineHeld {
+			f.lineHeld, due = false, true
+		}
+	}
+	r.mu.Unlock()
+	if due {
+		r.wentOffline(f, at)
+	}
+	if changed {
+		r.changed()
+	}
 }
 
 // probe asks the station's version; reason is set when it answers with no API version shared with this one. The route
@@ -42,7 +79,7 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 		return "", err
 	}
 	req.Header.Set("Authorization", "Bearer "+s.Token)
-	res, err := stationClient.Do(req)
+	res, err := r.client().Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -98,15 +135,21 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	r.mu.Lock()
 	at := r.clock()
 	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
+	held := false
 	if current && err == nil {
 		r.waitOutage(ctx, f)
 	} else if current {
 		f.outage, f.offline = nil, true
+		f.lookup = lookupReason(err)
+		held = f.lookup != ""
+		f.lineHeld = held
 		r.keep(f, true)
 	}
 	r.mu.Unlock()
 	if current && err != nil {
-		r.wentOffline(f, at)
+		if !held {
+			r.wentOffline(f, at)
+		}
 		call(r.AttentionChanged)
 		r.changed()
 	}
@@ -132,14 +175,18 @@ func (r *Relay) refuseVersion(f *stationFeed, reason string) {
 	changed := r.feeds[f.station.ID] == f && f.reason != reason
 	wasOffline := changed && f.offline
 	at := r.clock()
+	due := changed && (!f.offline || f.lineHeld)
 	if changed {
+		f.lineHeld = false
 		f.stopOutage()
 		f.offline, f.reason = true, reason
 		r.keep(f, true)
 	}
 	r.mu.Unlock()
-	if changed && !wasOffline {
+	if due {
 		r.wentOffline(f, at)
+	}
+	if changed && !wasOffline {
 		call(r.AttentionChanged)
 	}
 	if changed {

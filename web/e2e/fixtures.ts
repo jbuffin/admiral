@@ -86,7 +86,7 @@ export function homeSocks(home: string) {
 }
 
 // Every risk id of internal/riskaccept's table; an id a harness has no list for is harmless in the record.
-const riskIds = ['guard-unchecked', 'writer-no-sandbox', 'readonly-git-output', 'readonly-codex-rules', 'advisor-not-consulted', 'role-is-label'];
+const riskIds = ['guard-unchecked', 'writer-no-sandbox', 'codex-reads-home', 'readonly-git-output', 'readonly-codex-rules', 'advisor-not-consulted', 'role-is-label'];
 
 // Records the risk acceptance of every fleet in the home's config for Codex and Copilot, so a journey that is not about the gate launches those ships.
 function acceptRisks(home: string) {

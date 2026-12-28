@@ -149,6 +149,23 @@ func IdentityDir(harness string, env map[string]string) string {
 	if dir == "" {
 		dir = v.dir
 	}
+	return identityPath(dir, env)
+}
+
+// IdentityDirs are every folder a dock may run on: one naming no Claude folder gets the inherited one
+// from a process that holds it and the plain default from one that doesn't.
+func IdentityDirs(harness string, env map[string]string) []string {
+	dirs := []string{IdentityDir(harness, env)}
+	v := identityVars[harness]
+	if own, _ := childenv.Get(env, v.env); harness == "claude" && own == "" {
+		if def := identityPath(v.dir, env); def != dirs[0] {
+			dirs = append(dirs, def)
+		}
+	}
+	return dirs
+}
+
+func identityPath(dir string, env map[string]string) string {
 	if h, _ := childenv.Get(env, "HOME"); h != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
 		// A fleet that sets HOME keeps its default directories there.
 		return filepath.Clean(filepath.Join(h, dir[1:]))

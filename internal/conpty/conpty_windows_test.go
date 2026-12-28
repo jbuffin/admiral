@@ -683,3 +683,31 @@ func TestAHostThatDiesTakesItsPanesWithIt(t *testing.T) {
 	}
 	left.gone()
 }
+
+// MaxLine is what a launch is refused against, so it must be exactly what CreateProcess takes.
+func TestTheLongestCommandLineStartsAndOneMoreDoesNot(t *testing.T) {
+	c, err := config("127.0.0.1:1", "lingers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An empty argument is written as "" and a padded one bare, so the two quotes count toward the padding.
+	long := func(length int) []string {
+		empty := conpty.LineLength(append(slices.Clone(c.Args), ""))
+		return append(slices.Clone(c.Args), strings.Repeat("x", length-empty+2))
+	}
+	for _, over := range []int{0, 1} {
+		c := c
+		c.Args = long(conpty.MaxLine + over)
+		if n := conpty.LineLength(c.Args); n != conpty.MaxLine+over {
+			t.Fatalf("line of %d units, want %d", n, conpty.MaxLine+over)
+		}
+		p, err := conpty.Start(c)
+		if err == nil {
+			_ = p.Kill()
+			p.Wait()
+		}
+		if (err == nil) != (over == 0) {
+			t.Errorf("Start with %d units over the limit = %v", over, err)
+		}
+	}
+}

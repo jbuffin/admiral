@@ -8,6 +8,7 @@ export interface JoinMsg {
   modes: { alternate: boolean; application_cursor: boolean; bracketed_paste: boolean; mouse: boolean };
   size: { cols: number; rows: number };
   ship: { status: string; exit_code: number | null; exit_signal: string | null };
+  answers_queries?: boolean;
 }
 
 const ESC = '\x1b';

@@ -20,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/fsnotify"
 	"github.com/jbuffin/admiral/internal/judge"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -75,8 +76,12 @@ type Service struct {
 	Afloat func(session string) bool
 	// TypeResume types only while the ship waits at its prompt because its turn ended.
 	TypeResume func(session, text string) (afloat, typed bool, err error)
+	// Unsent tells the ship its answers may not have arrived.
+	Unsent func(session string, why error)
 	// AwaitHost holds a wake proposal's launch until the ships host's first read, outside the answer lock; nil never waits.
 	AwaitHost AwaitHostFunc
+	// HostRefusal is why the session host can start nothing, or nil.
+	HostRefusal func(ctx context.Context) *launcher.Error
 	// LaunchProposal starts a feedback round for a wake proposal.
 	LaunchProposal LaunchProposalFunc
 	// LaunchRoutine runs a routine proposal.

@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, homeSocks, machineNoun, test, type Admiral } from './fixtures';
-import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipFormPending, shipOption, shipUIServerAnswers, shipUIServerCalls, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, listShips, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
+import { installSkill, HOME, WORK, boatOf, boatReceived, boatSays, chip, expectSeededTurn, flotilla, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, appendLines, messageBox, outcomeEvents, paneOption, probeableClaude, received, releaseBoat, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setBoatState, setState, shipFormPending, shipOption, shipUIServerAnswers, shipUIServerCalls, shipViewUrl, stopDialog, stopShipButton, viewPanel, viewTab, watchPage, withFakeGh, AGENT_CUES, HOSTILE, seedInboxItem, setReason, chatAnswerFile, shipAnswerFile, chatAsks, chatCleared, chatReceived, chatSays, chatStarts, chatEnds, chatPrompts, chatTurnEnds, chatLaunches, chatLaunchReply, chatSession, launchAsAdmiralBot, listShips, mooringEnv, gitCheckout, dropFetchRedirect, holdReply, SPINNER_MIN_MS } from './shell';
 import { STATION_B, test as twoStations } from './stations';
 import { seedProvenScout } from './crew';
 import { decryptPush, newSubscriber, pushStub, startFakePush, stubSeen } from './push';
@@ -795,7 +795,7 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
     },
   };
   const formHooks = [hook('preToolUse', { toolName: 'ask_user', toolCallId: 'fake-form-call', toolArgs: {} }), notification].join('\n');
-  const pilot = await launchShip(admiral, { fleet: 'zulu', harness: 'copilot', cue: `record\nevents Copilot reads events.jsonl\nwait more\nevents Appended while the view was open\nask Which color?|Red|Green|Blue\n${hooks}\nwait green\nform ${JSON.stringify(review)}\n${formHooks}\nwait echo\nprompted Please rebase onto main\n` });
+  const pilot = await launchShip(admiral, { fleet: 'zulu', harness: 'copilot', cue: `copilotbox\nevents Copilot reads events.jsonl\nwait more\nevents Appended while the view was open\nask Which color?|Red|Green|Blue\n${hooks}\nwait green\nform ${JSON.stringify(review)}\n${formHooks}\nwait answered\ncompleted fake-ask-call fake-form-call\n${hook('postToolUse', { toolName: 'ask_user', toolCallId: 'fake-form-call', toolArgs: {} })}\nwait echo\nprompted Please rebase onto main\n` });
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
   await rowLink(page, pilot).tap();
   await expect(viewTab(page, 'Conversation')).toHaveAttribute('aria-selected', 'true');
@@ -832,6 +832,10 @@ test('a Copilot ship shows its conversation in the Conversation tab, shows a lin
   const accepted = [{ requestId: 'fake-form-req', result: { action: 'accept', content: { action: 'approve', edits: 'Tighten the intro' } } }];
   expect(shipUIServerAnswers(admiral, pilot)).toEqual(accepted);
   expect(received(admiral, pilot)).toBe('\x1b[B\r');
+
+  // Copilot moves on from the question; Admiral holds a message while the ship is still on one.
+  writeFileSync(join(admiral.home, 'rec', pilot.session, 'answered'), '');
+  await expect.poll(() => paneOption(admiral, pilot, 'state')).toBe('working');
 
   // The sent bubble stands until the conversation shows the echo, then the message shows once.
   await messageBox(page).fill('Please rebase onto main');

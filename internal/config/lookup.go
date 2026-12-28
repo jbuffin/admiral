@@ -217,11 +217,24 @@ func (h Harness) ResolveError() error {
 	return err
 }
 
-// Refusal is what Windows adds to "not found" for a file that is there, led by ": "; empty elsewhere.
-func (h Harness) Refusal() string {
-	err := h.ResolveError()
-	if runtime.GOOS != "windows" || err == nil || errors.Is(err, fs.ErrNotExist) {
-		return ""
+// NotStarted is missing, unless Windows refused a file that is there: then it says why.
+func (h Harness) NotStarted(missing string) string {
+	if why := Refused(runtime.GOOS, h.Name, h.ResolveError()); why != "" {
+		return why
 	}
-	return ": " + err.Error()
+	return missing
+}
+
+// untrustedMountPoint is Windows's ERROR_UNTRUSTED_MOUNT_POINT, which no other OS names.
+const untrustedMountPoint = syscall.Errno(448)
+
+// Refused says why goos would not start a harness's executable that is there; empty when err is not such a refusal.
+func Refused(goos, harness string, err error) string {
+	switch {
+	case goos != "windows" || err == nil || errors.Is(err, fs.ErrNotExist):
+		return ""
+	case errors.Is(err, untrustedMountPoint):
+		return harness + ": Windows refused the path to it (untrusted mount point), so set the fleet's executable to its real path"
+	}
+	return harness + " could not be started: " + err.Error()
 }

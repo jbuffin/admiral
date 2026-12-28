@@ -12,6 +12,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/stationload"
+	"github.com/jbuffin/admiral/internal/tailscale"
 )
 
 const (
@@ -90,7 +91,7 @@ type stationStatus struct {
 	Online bool `json:"online"`
 	Summary
 	Missing []string `json:"missing"`
-	// Reason is why an offline station that answered cannot be used.
+	// Reason is why an offline station cannot be used or reached.
 	Reason string `json:"reason,omitempty"`
 }
 
@@ -184,7 +185,7 @@ func (a *Auth) askStation(ctx context.Context, dns, token string) (probe, error)
 	return p, nil
 }
 
-// askStations is what each station answered, and why each one on another API version cannot be used.
+// askStations is what each station answered, and why each one on another API version or not looked up cannot be used.
 func (a *Auth) askStations(ctx context.Context) (map[string]probe, map[string]string) {
 	ctx, cancel := context.WithTimeout(ctx, a.statusWait)
 	defer cancel()
@@ -208,6 +209,11 @@ func (a *Auth) askStations(ctx context.Context) (map[string]probe, map[string]st
 			if other := (otherVersion{}); errors.As(err, &other) {
 				mu.Lock()
 				reasons[s.ID] = server.OtherVersionReason(a.apiVersions, other.theirs, self, s.Name)
+				mu.Unlock()
+			}
+			if lookup := (*tailscale.LookupError)(nil); errors.As(err, &lookup) {
+				mu.Lock()
+				reasons[s.ID] = lookup.Error()
 				mu.Unlock()
 			}
 			if err != nil {

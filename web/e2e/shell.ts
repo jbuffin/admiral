@@ -766,6 +766,8 @@ export function seedTurn(a: Admiral, ship: LaunchedShip) {
 /** The pane's size as tmux has it, `<cols>x<rows>`. */
 /** A ship's own `@admiral-<name>` session option, such as where Return to port has got to. */
 export const shipOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, ship.session, 'show-options', '-v', '-t', ship.session, `@admiral-${name}`).stdout.trim();
+/** A pane option, such as the state the hooks write. */
+export const paneOption = (a: Admiral, ship: LaunchedShip, name: string) => tmux(a, ship.session, 'show-options', '-pv', '-t', ship.session, `@admiral-${name}`).stdout.trim();
 export const paneSize = (a: Admiral, ship: LaunchedShip) => tmux(a, ship.session, 'display', '-p', '-t', ship.session, '#{window_width}x#{window_height}').stdout.trim();
 
 /** How long the inbox keeps an answered row before it leaves (`HOLD_MS` in web/src/app/inbox.ts); a test that installs the page clock fast-forwards it instead of waiting. */

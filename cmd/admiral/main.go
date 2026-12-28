@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,6 +76,7 @@ import (
 	"github.com/jbuffin/admiral/internal/usage"
 	"github.com/jbuffin/admiral/internal/usageapi"
 	"github.com/jbuffin/admiral/internal/uselive"
+	"github.com/jbuffin/admiral/internal/winservice"
 	"github.com/jbuffin/admiral/web"
 )
 
@@ -118,7 +120,7 @@ func main() {
 }
 
 func run(args []string) error {
-	if err := elevation.Check(args, isElevated()); err != nil {
+	if err := elevation.Check(runtime.GOOS, args, isElevated()); err != nil {
 		return &cli.ExitError{Code: refusalCode(args), Msg: err.Error()}
 	}
 	if len(args) == 1 && args[0] == "--version" {
@@ -134,6 +136,7 @@ func run(args []string) error {
 		return serve(args)
 	}
 	std := cli.Std()
+	cli.Version = version
 	if cli.WantsHelp(args) {
 		fmt.Println(cli.Usage(args[0]))
 		return nil
@@ -197,6 +200,8 @@ func run(args []string) error {
 		return cli.MCP(args[1:], std)
 	case "mcp-probe":
 		return cli.MCPProbe(args[1:], std)
+	case "host":
+		return cli.Host(args[1:], version, std)
 	case "codex-pane":
 		return cli.CodexPane(args[1:], std)
 	case "copilot-pane":
@@ -354,6 +359,8 @@ func listenHelp(goos string) string {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("admiral", flag.ContinueOnError)
 	listen := fs.String("listen", "", listenHelp(runtime.GOOS))
+	// admiralw's mark for finding this process again, which is not an option to list.
+	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == winservice.SupervisedFlag })
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -362,6 +369,7 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
+	supervision := supervised(takeStdin(&os.Stdin), func(d time.Duration, f func()) { time.AfterFunc(d, f) }, os.Exit)
 	// Before anything starts a program, so that none of them inherits the session Admiral was started in.
 	restoreEnv, err := childenv.Serve()
 	if err != nil {
@@ -423,15 +431,6 @@ func serve(args []string) error {
 		}
 	}
 
-	// Without tmux Admiral still serves its config; there are no ships and a
-	// launch is refused.
-	tmuxPath, err := sessionhost.FindTmux()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "admiral: tmux not found on PATH: ships are unavailable")
-		tmuxPath = ""
-	} else if tmuxPath, err = filepath.Abs(tmuxPath); err != nil {
-		return err
-	}
 	if err := launcher.WriteBundle(dir); err != nil {
 		return fmt.Errorf("hook bundle: %w", err)
 	}
@@ -444,7 +443,6 @@ func serve(args []string) error {
 	if err != nil {
 		return fmt.Errorf("state: %w", err)
 	}
-	sock := filepath.Join(dir, "tmux.sock")
 	hub := server.NewHub()
 	fleetKeys := func() []string {
 		var keys []string
@@ -453,16 +451,18 @@ func serve(args []string) error {
 		}
 		return keys
 	}
-	// One host over the station and every Fleet tmux server; chat, conversations and the bridge still read its view.
-	sessionHost := sessionhost.Start(dir, fleetKeys)
-	servers, host, _ := sessionhost.TmuxServers(sessionHost)
-	host.HoldReconnect = stationReconnectHold()
+	// Chat, conversations and the bridge read the same view of the ships as the dashboard.
+	shipsOn, err := openShipHost(dir, fleetKeys)
+	if err != nil {
+		return err
+	}
+	sessionHost := shipsOn.sessions
 	outcomeLog := outcomes.New(filepath.Join(dir, "outcomes"), func(format string, args ...any) {
 		fmt.Fprintf(os.Stderr, "admiral: "+format+"\n", args...)
 	})
 	outcomeLog.OnFail = outcomeWriteFailed
 	shipService := &ships.Service{StationID: ident.ID, Host: sessionHost, State: st, Hub: hub, Outcomes: outcomeLog, Launcher: &launcher.Launcher{
-		Tmux: tmuxPath, Socket: sock, Ops: sessionHost, Sessions: liveSessions(sessionHost), Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
+		Home: dir, Port: port, Build: version + " " + commit, Config: cfg.Current, Checkouts: launcher.GitCheckouts{}, Worktrees: launcher.GitWorktrees{},
 		Kept: func(session string) bool { _, ok := st.KeptInbox(session); return ok },
 		AutopilotGate: func(fleet config.Fleet, harness string) error {
 			return autopilotgate.Check(dir, fleet, harness)
@@ -495,12 +495,8 @@ func serve(args []string) error {
 	supervisor.OnChange = func() { sourceService.Notify() }
 	stopping := make(chan struct{})
 	lockRoute := &lockroute.Route{Set: resourceSet, Stopping: stopping, OnTake: func() { resourceService.Broadcast() }}
-	bridgeService := bridge.New(sock, shipService)
-	bridgeService.Host = sessionHost
-	bridgeService.Sockets = servers.SocketsOf
-	if exe, err := os.Executable(); err == nil && tmuxPath != "" {
-		bridgeService.Setup = &bridge.SetupCommand{Exe: exe, Home: dir}
-	}
+	bridgeService := bridge.New(shipsOn.socket, shipService)
+	shipsOn.wireBridge(bridgeService, dir)
 	absDir, err := filepath.Abs(dir)
 	if err != nil {
 		return err
@@ -522,6 +518,7 @@ func serve(args []string) error {
 		}
 		return dock.Environ(), ""
 	}}
+	shipsOn.wire(shipService.Launcher)
 	// A ship still afloat reads its answers itself: its resume text is typed at
 	// its prompt once its turn has ended, and no order launches a second ship.
 	inboxService.Fleet = func(key string) (inbox.FleetInfo, bool) {
@@ -543,6 +540,8 @@ func serve(args []string) error {
 		return ok && ships.IsLive(sh.Status)
 	}
 	inboxService.TypeResume = shipService.TypeResume
+	inboxService.Unsent = shipService.NoteUnsentAnswers
+	inboxService.HostRefusal = shipService.Launcher.Outdated
 	inboxService.AwaitHost = func(ctx context.Context) (int, string) {
 		if lerr := shipService.AwaitHost(ctx); lerr != nil {
 			return lerr.Status, lerr.Msg
@@ -609,6 +608,7 @@ func serve(args []string) error {
 		}
 		return vapidKey.Public()
 	}
+	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
 	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update"}
@@ -629,7 +629,7 @@ func serve(args []string) error {
 				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
 			}
 			return s
-		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()),
+		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
 		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
 			err := cfg.SetHomeStation(stationID)
 			if errors.Is(err, config.ErrConflict) {
@@ -664,6 +664,7 @@ func serve(args []string) error {
 		return true
 	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
+	pushFeed.Watcher.WithAnnouncements(shipService)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadFor("") }, Complete: sessionHost.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
@@ -673,15 +674,11 @@ func serve(args []string) error {
 	if err != nil {
 		return err
 	}
-	chatService := &chat.Service{Actor: minter, Host: sessionHost, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: tmuxPath, Socket: sock, Home: absDir, Outcomes: outcomeLog}
+	chatService := &chat.Service{Actor: minter, Host: sessionHost, Hub: hub, Launcher: shipService.Launcher, Config: cfg.Current, ConfigChanges: cfg.Subscribe, Tmux: shipsOn.tmux, Socket: shipsOn.socket, Home: absDir, Outcomes: outcomeLog}
 	chatService.Inbox = inboxService
 	inboxService.OnChange = func() { pushFeed.InboxChanged(); attentionService.Changed(); chatService.InboxChanged() }
 	inboxService.OnSettled = chatService.InboxSettled
 	shipService.Launcher.BeforeChat = chatService.WithdrawQuestions
-	// Without tmux there are no fleet servers, so no fleet chat is looked for on one.
-	if tmuxPath != "" {
-		shipService.Launcher.Fleets = sessionHost
-	}
 	shipService.ChatPrompt = chatService.PromptKey
 	shipService.PromptKey = chatService.PromptKey
 	chatService.Findings = shipService.Findings()
@@ -820,7 +817,7 @@ func serve(args []string) error {
 	chatService.ShipPane, chatService.EventShip = shipService.ShipPane, shipService.EventShip
 	routineScheduler.EndHarness = wallClockEnderVia(shipService)
 	lk := newLookout(absDir, cfg, fleetRepos(cfg, ""), supervisor)
-	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, tmuxPath != "", ident.ID)
+	wireEvents(supervisor, routineStore, routineScheduler, allShips, shipService.GroupClaims, lk, newReviewer(lk), lookoutActs, shipsOn.available(), ident.ID)
 	inboxService.LaunchEvent = launchEvent(routineScheduler)
 	inboxService.Choose = lk.Choose
 	wireStandingOrders(shipService.Launcher, routineStore, routineService, cfg)
@@ -882,6 +879,10 @@ func serve(args []string) error {
 			log.Printf("admiral: campaign draft card for fleet %s: %v", fleet, err)
 		}
 	}
+	var hostReport *ships.HostReport
+	if shipsOn.pipe {
+		hostReport = &ships.HostReport{Ships: shipService, Hub: hub}
+	}
 	inboxService.DismissRoutine = func(p inbox.RoutineProposal) { routineScheduler.Dismiss(p.Fleet, p.Routine, p.Trigger) }
 	shipService.OnChange = func() {
 		campaignService.ShipsChanged()
@@ -896,6 +897,9 @@ func serve(args []string) error {
 		routineScheduler.Changed()
 		commitmentRunner.Changed()
 		shipCards.Changed()
+		if hostReport != nil {
+			hostReport.Broadcast()
+		}
 	}
 	probeRunner := probes.NewDefault(dir)
 	probeRunner.SetModelLister(modelLists)
@@ -912,8 +916,12 @@ func serve(args []string) error {
 	shipService.ServerAnswer = convService.Answer
 	shipService.Approving = convService.ApprovalPending
 	shipService.CopilotPromptOpen = convService.CopilotPromptOpen
+	shipService.CopilotDelivery = convService.CopilotDelivery
 	shipService.ServerHandle = convService.OpenHandleOfItem
 	shipService.ServerPermissionOpen = convService.PermissionOpen
+	shipService.ServerPrompts = convService.OpenPermissions
+	shipService.ServerOvertaken = convService.Overtaken
+	shipService.TranscriptPrompts = convService.TranscriptPrompts
 	shipService.ServerItemSettled = convService.ItemSettled
 	shipService.PermissionOpen = convService.PermissionPending
 	updateBase, updateVersion, updateReachable := updateSeam(version)
@@ -926,6 +934,7 @@ func serve(args []string) error {
 	// A restart ends serve through the same path as a signal: the cause says which it was.
 	restartCtx, requestRestart := context.WithCancelCause(context.Background())
 	defer requestRestart(nil)
+	context.AfterFunc(supervision, func() { requestRestart(nil) })
 	upgrader := &update.Upgrader{Method: update.InstallFor(updateVersion, updateExe).Method, Version: updateVersion, Brew: findBrew, Run: update.RunCommand, Probe: update.ProbeVersion,
 		Restart: func(path string) { requestRestart(&restartRequest{path: path}) }}
 	if upgrader.Method == "homebrew" {
@@ -964,14 +973,20 @@ func serve(args []string) error {
 		}
 	}
 	stationOf := func(r *http.Request) string { id, _ := auth.StationID(r); return id }
-	s := &server.Server{Path: auth.PathName, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: stationOf, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
+	s := &server.Server{Path: auth.PathName, Known: auth.KnownBrowser, Version: version, Commit: commit, UI: web.UI(), Bearer: auth.BearerDevice, Device: func(r *http.Request) string { id, _ := auth.DeviceID(r); return id }, StationOf: stationOf, Messages: withMessage(withMessage(convService.Messages(), "push_follow", followers.Handle), "push_unfollow", followers.HandleUnfollow), Config: cfg,
 		Hub: hub, Modules: []server.Module{shipService, sourceService, inboxService, attentionService,
 			&launchorders.Service{Home: absDir, Config: cfg, State: st, Ships: shipService.List, Orders: campaignService, Resources: resourceSet.State, Latest: latestCommodore.Latest, StationOf: stationOf}, crewService, routineService, campaignService, bridgeService, resourceService, lockRoute, chatService, convService,
 			&usageapi.Service{Home: absDir, Config: cfg.Current, Live: liveUsage, Ships: shipService.List, Now: time.Now, Zone: time.Local},
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, riskService, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, Listening: lis.Listening, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
+	if hostReport != nil {
+		hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
+		hostReport.StationOf = s.StationOf
+		s.Modules = append(s.Modules, hostReport)
+	}
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
@@ -1044,6 +1059,8 @@ func serve(args []string) error {
 	supervisor.Start(bg)
 	go pushFeed.Run(bg)
 	convService.StartLive(bg)
+	// Before anything below can launch or serve.
+	shipsOn.start(bg, &background)
 	// The ships' run stops first and the log closes next, while the host is
 	// still up, so a written `ended` can still set its marker.
 	shipsCtx, stopShips := context.WithCancel(bg)
@@ -1082,8 +1099,11 @@ func serve(args []string) error {
 	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, latestCommodore.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}
-	if tmuxPath != "" {
-		runs = append(runs, sessionHost.Run, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+	if shipsOn.run != nil {
+		runs = append(runs, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
+	}
+	if hostReport != nil {
+		runs = append(runs, hostReport.Run)
 	}
 	for _, run := range runs {
 		background.Add(1)
@@ -1119,6 +1139,7 @@ func serve(args []string) error {
 	routes := s.Handler()
 	stationRelay.Local = routes
 	srv := &http.Server{Handler: guard.Middleware(actorGuard.Middleware(routes))}
+	checkLocalCallers(srv)
 	srv.RegisterOnShutdown(func() { close(stopping) }) // a held lock would hold up the shutdown
 	lis.serveWith(srv)
 

@@ -720,6 +720,10 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .card-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .approve-input { box-sizing: border-box; max-width: 100%; max-height: 30vh; margin: 0; padding: 8px 10px; overflow: auto; border: 1px solid var(--color-line2); border-radius: var(--shape-radius); font-family: var(--font-mono); font-size: var(--font-size-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .approve-note { margin: 0; overflow-wrap: anywhere; }
+.ship-row > .terminal-wait { margin: 0 0 8px 15px; }
+.crew-waits { flex: none; max-height: 40%; overflow-y: auto; margin-bottom: 8px; }
+.crew-waits > * + * { margin-top: 8px; }
+.terminal-wait-choices { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
 .approve-feedback { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .card-option {
   display: flex; flex-direction: column; align-items: flex-start; justify-content: center; box-sizing: border-box; min-height: 36px; margin: 0; padding: 0 14px; text-align: left;
@@ -1108,6 +1112,10 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
   background: var(--color-sel); color: var(--color-text);
 }
 .phone .holdfire-banner { margin: 0 8px 8px; }
+.host-banner > span { flex: 1 1 320px; min-width: 0; }
+.host-banner > .note { flex-basis: 100%; margin: 0; }
+/* The needs red is too faint to read as small text on the banner's tint, so it marks the edge instead. */
+.host-banner > .note.error-text { padding-left: 8px; border-left: 3px solid var(--color-needs); color: var(--color-text); }
 .routines-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
 .routines-head h1 { margin: 0; }
 .holdfire-toggles, .routine-switches { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }

@@ -15,6 +15,7 @@ import (
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/brief"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
@@ -308,18 +309,25 @@ func (s *Service) deliverMessage(name string) {
 	} else if !stopStillOpen(live, live, answered) {
 		return
 	}
-	undo := s.markStopAnswered(ctx, target{pane: pane, needsYou: true}, live, actor.Via)
-	// Saved as delivered before it is typed: a crash or a failed save from here on can't type it twice.
-	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
-		s.deliveryFailed(name, err)
-		s.keepWaiting(name, msg.ID)
-		undo()
-		return
-	}
 	typing := botMessageLead + msg.Text
 	// A nudge or notice asks for work, not an answer.
 	if !msg.Nudge && !msg.Notice {
 		typing += botMessageReply
+	}
+	// Looked at first: a held message is then never saved as delivered and back again.
+	if sess.Options["harness"] == "copilot" && !s.copilotFree(ctx, pane, name, typing) {
+		if s.deliveryFailed(name, keymap.ErrHeld) {
+			s.statusChanged(msg.Fleet)
+		}
+		return
+	}
+	done := s.answeringStop(ctx, target{pane: pane, needsYou: true, harness: sess.Options["harness"]}, live, actor.Via)
+	// Saved as delivered before it is typed: a crash or a failed save from here on can't type it twice.
+	if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageDelivered); err != nil {
+		s.deliveryFailed(name, err)
+		s.keepWaiting(name, msg.ID)
+		done(false)
+		return
 	}
 	_, typed, err := s.TypeResume(name, typing)
 	// A chat read while it was being typed saw it as delivered, so a new failure tells the chat too.
@@ -329,9 +337,17 @@ func (s *Service) deliverMessage(name string) {
 	} else {
 		s.deliverErrs.Delete(name)
 	}
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		done(false)
+		if err := s.State.SettleAdmiralBotMessage(name, msg.ID, state.MessageUnconfirmed); err != nil {
+			s.deliveryFailed(name, err)
+		}
+		s.statusChanged(msg.Fleet)
+		return
+	}
+	done(typed)
 	if !typed {
 		s.keepWaiting(name, msg.ID)
-		undo()
 		if said {
 			s.statusChanged(msg.Fleet)
 		}

@@ -428,7 +428,7 @@ func plainGet(path string) func(*mcpClient, json.RawMessage) (string, error) {
 const findingsLimit = 8000
 
 var mcpTools = []mcpTool{
-	{"list_ships", "List the ships of this fleet with their status, what they are working on and what they need. A lost ship's recover says whether resume_ship (resume) or relaunch_ship (fresh) can bring it back.", obj(nil, nil), plainGet("/api/ships")},
+	{"list_ships", "List the ships of this fleet with their status, what they are working on and what they need. A lost ship's recover says whether resume_ship (resume) or relaunch_ship (fresh) can bring it back. A ship or crew boat with terminal set waits on a prompt in its own terminal: you can't answer it, so tell the engineer to open that ship's Terminal tab, and to read the prompt before pressing Enter.", obj(nil, nil), plainGet("/api/ships")},
 	{"read_conversation", "Read a ship's conversation: what the engineer and the agent said, its tool calls and its pending questions.",
 		obj([]string{"session"}, map[string]any{"session": str(sessionDoc)}),
 		func(c *mcpClient, raw json.RawMessage) (string, error) {
@@ -580,7 +580,7 @@ var mcpTools = []mcpTool{
 			}
 			return c.post("/api/inbox/"+url.PathEscape(a.Session)+"/"+url.PathEscape(a.ID)+"/answer", map[string]json.RawMessage{"answers": a.Answers})
 		}},
-	{"answer_stop", "Answer a ship's stop with the engineer's choice: a permission prompt (card permission, choice allow or deny) or a question menu (card question, the item and an option or answers). stop_id and reason come from list_ships and must match what the ship is waiting on now; a stop that was already answered or has moved on is refused. Send only what the engineer chose: never pick a choice or option yourself.",
+	{"answer_stop", "Answer a ship's stop with the engineer's choice: a permission prompt (card permission, choice allow or deny) or a question menu (card question, the item and an option or answers). stop_id and reason come from list_ships and must match what the ship is waiting on now; a stop that was already answered or has moved on is refused. Send only what the engineer chose: never pick a choice or option yourself. A ship with terminal set can't be answered here.",
 		obj([]string{"session", "stop_id", "card", "reason"}, map[string]any{
 			"session": str(sessionDoc), "stop_id": str("the stop's id, as list_ships gives it"),
 			"card": str("permission or question"), "reason": str("the reason the ship waits on, as list_ships gives it"),

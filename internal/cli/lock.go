@@ -64,8 +64,8 @@ func Lock(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	if !serves(*port, dir) {
-		return fmt.Errorf("no running Admiral for this home on port %s", *port)
+	if _, err := probe(*port, dir); err != nil {
+		return err
 	}
 
 	q := url.Values{"label": {fmt.Sprintf("admiral lock (pid %d): %s", os.Getpid(), filepath.Base(command[0]))}}

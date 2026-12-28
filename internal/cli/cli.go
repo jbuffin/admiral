@@ -61,6 +61,7 @@ var usages = map[string]string{
 	"advise":       "usage: admiral advise   (a decision as JSON on stdin: {question, options, recommendation}; prints {stakes, reason, cost})",
 	"pair":         "usage: admiral pair [--port <n>] [--json]   (mints a single-use pairing code for a new device)",
 	"devices":      "usage: admiral devices [--port <n>] [--json]\n       admiral devices rename <name-or-id> <new-name> [--port <n>]\n       admiral devices revoke <name-or-id> | --all [--port <n>]",
+	"host":         "usage: admiral host   (holds the sessions of this home on Windows; the server starts it, not for typing)",
 	"codex-pane":   "usage: admiral codex-pane --socket <path> -- <codex> [args…]   (run by a Codex ship's or crew boat's pane: its own app-server, then the TUI on it)",
 	"copilot-pane": "usage: admiral copilot-pane --home <dir> -- <copilot> [args…]   (run by a Copilot chat's pane: Copilot with the engineer's login from <dir>/config.json in its environment)",
 	"mcp":          "usage: admiral mcp   (AdmiralBot's MCP server over stdio; needs ADMIRAL_ACTOR_TOKEN or ADMIRAL_ACTOR_TOKEN_FILE, and takes ADMIRAL_PORT, ADMIRAL_HOME and ADMIRAL_CHAT_FLEET)",

@@ -381,6 +381,10 @@ func (r *ServerReader) closeHandle(kind HandleKind, d promptData) {
 		if r.handleCalls[h.ToolCallID] == d.RequestID {
 			delete(r.handleCalls, h.ToolCallID)
 		}
+		if kind == HandlePermission {
+			r.overtake()
+			r.forgetOvertaken()
+		}
 	}
 	if r.ends == nil || len(r.ends) >= maxPending {
 		r.ends, r.endCalls = map[string]HandleEnd{}, map[string]string{}
@@ -397,6 +401,7 @@ func (r *ServerReader) dropHandles() {
 	clear(r.handles)
 	clear(r.handleCalls)
 	clear(r.dialogs)
+	r.overtaken = 0
 }
 
 // dialog records a prompt Admiral has no way to answer. A closed one is kept, so an older pending list cannot reopen it.

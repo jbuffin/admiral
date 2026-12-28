@@ -237,7 +237,7 @@ const rawFormat = "#{session_name}" + sep + "#{pane_dead}" + sep + "#{pane_dead_
 	"#{@admiral-launched}" + sep + "#{@admiral-first-launched}" + sep + "#{@admiral-title}" + sep + "#{@admiral-url}" + sep + "#{@admiral-link}" + sep + "#{@admiral-titled}" + sep + "#{@admiral-issues}" + sep + "#{@admiral-panel}" + sep + "#{@admiral-resources}" + sep + "#{@admiral-prs}" + sep + "#{@admiral-reviewing}" + sep + "#{@admiral-launch-prs}" + sep +
 	"#{@admiral-origin-source}" + sep + "#{@admiral-origin-panel}" + sep + "#{@admiral-model}" + sep + "#{@admiral-skill-kind}" + sep + "#{@admiral-round}" + sep + "#{@admiral-via}" + sep + "#{@admiral-chat}" + sep + "#{@admiral-routine}" + sep + "#{@admiral-commitment}" + sep + "#{@admiral-scout}" + sep + "#{@admiral-drafting}" + sep + "#{@admiral-local-only}" + sep + "#{@admiral-branch}" + sep + "#{@admiral-prompt-key}" + sep +
 	"#{@admiral-" + OptEnded + "}" + sep + "#{@admiral-" + OptNeedsCount + "}" + sep +
-	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep + "#{@admiral-" + OptSeenAlive + "}" + sep + "#{" + ConversationOption + "}" + sep +
+	"#{@admiral-" + OptNeedsSecs + "}" + sep + "#{@admiral-" + OptStopSince + "}" + sep + "#{@admiral-" + OptClosedCrew + "}" + sep + "#{@admiral-" + OptReturning + "}" + sep + "#{@admiral-" + OptStoppedBy + "}" + sep + "#{@admiral-" + OptHanding + "}" + sep + "#{@admiral-" + OptHandFailed + "}" + sep + "#{@admiral-" + OptUnsent + "}" + sep + "#{@admiral-" + OptStopID + "}" + sep + "#{@admiral-" + OptStopAnswered + "}" + sep + "#{@admiral-" + OptAutopilot + "}" + sep + "#{" + CrewDoneOption + "}" + sep + "#{" + CopilotVersionOption + "}" + sep + "#{@admiral-" + OptSeenAlive + "}" + sep + "#{" + ConversationOption + "}" + sep +
 	CrewNameFormat + sep + "#{pane_id}" + sep + "#{window_id}" + sep + "#{" + ActivityOption + "}" + sep +
 	"#{@admiral-role}" + sep + "#{" + CrewTranscriptOption + "}" + sep + "#{" + SubagentsOption + "}" + sep + "#{pane_current_path}" + sep + "#{" + accessOption + "}" + sep + "#{" + launchArgsOption + "}" + sep + "#{pid}"
 
@@ -248,7 +248,15 @@ const (
 	OptNeedsSecs  = "needs-s"
 	OptStopSince  = "stop-since"
 	// OptStopID is the id of the prompt the pane waits on; OptStopAnswered is "<stop id> <via>" once a ships route answered it.
-	OptStopID       = "stop-id"
+	OptStopID = "stop-id"
+	// OptRaised is when a Copilot pane's prompt was raised, in Unix milliseconds, until Admiral has seen it end.
+	OptRaised = "raised-at"
+	// OptAnswered is when a Copilot pane's question was last answered, in Unix milliseconds.
+	OptAnswered = "answered-at"
+	// OptWaiting is what a Copilot pane without a server waits on in its terminal.
+	OptWaiting = "waiting"
+	// OptTold is the stop id of the terminal prompt last announced.
+	OptTold         = "announced"
 	OptStopAnswered = "stop-answered"
 	// OptReturning is "queued" until the clean-up prompt is typed, then "sent" until the ship is stopped.
 	OptReturning = "returning"
@@ -262,6 +270,8 @@ const (
 	OptHanding = "handing"
 	// OptHandFailed is why the last hand to Commodore failed on a ship that stayed live; the next hand clears it.
 	OptHandFailed = "hand-failed"
+	// OptUnsent is why a prompt Admiral typed by itself may not have arrived; the next turn unsets it.
+	OptUnsent = "unsent"
 	// OptAutopilot is "1" on a ship launched with autopilot.
 	OptAutopilot = "autopilot"
 	// OptCrewDone is CrewDoneOption as a session's Options name it.
@@ -281,7 +291,7 @@ const tailFields = 11
 
 // optionNames are in the order format lists them.
 var optionNames = []string{"name", "fleet", "fleet-name", "fleet-color", "harness", "dir",
-	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion, OptSeenAlive, OptConversation}
+	"skill", "source", "order", "order_station", "launching-station", "launching-fleet", "launched", "first-launched", "title", "url", "link", "titled", "issues", "panel", "resources", "prs", "reviewing", "launch-prs", "origin-source", "origin-panel", "model", "skill-kind", "round", "via", "chat", "routine", "commitment", "scout", "drafting", "local-only", "branch", "prompt-key", OptEnded, OptNeedsCount, OptNeedsSecs, OptStopSince, OptClosedCrew, OptReturning, OptStoppedBy, OptHanding, OptHandFailed, OptUnsent, OptStopID, OptStopAnswered, OptAutopilot, OptCrewDone, OptCopilotVersion, OptSeenAlive, OptConversation}
 
 type Session struct {
 	Name       string

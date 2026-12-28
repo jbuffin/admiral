@@ -1,0 +1,55 @@
+{
+  "hooks": {
+    "agentStop": [
+      {
+        "bash": "admiral hook agentStop",
+        "type": "command"
+      }
+    ],
+    "notification": [
+      {
+        "bash": "admiral hook notification",
+        "matcher": "permission_prompt|elicitation_dialog",
+        "type": "command"
+      }
+    ],
+    "postToolUse": [
+      {
+        "bash": "admiral hook postToolUse",
+        "type": "command"
+      }
+    ],
+    "preToolUse": [
+      {
+        "bash": "admiral hook preToolUse",
+        "matcher": "ask_user",
+        "type": "command"
+      }
+    ],
+    "sessionStart": [
+      {
+        "bash": "admiral hook sessionStart",
+        "type": "command"
+      }
+    ],
+    "subagentStart": [
+      {
+        "bash": "admiral hook subagentStart",
+        "type": "command"
+      }
+    ],
+    "subagentStop": [
+      {
+        "bash": "admiral hook subagentStop",
+        "type": "command"
+      }
+    ],
+    "userPromptSubmitted": [
+      {
+        "bash": "admiral hook userPromptSubmitted",
+        "type": "command"
+      }
+    ]
+  },
+  "version": 1
+}

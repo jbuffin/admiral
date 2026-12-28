@@ -7,12 +7,14 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/capabilities"
@@ -56,6 +58,16 @@ type codexEvent struct {
 	} `json:"item"`
 }
 
+// codexLinkFailure words a login that couldn't be linked into the probe's home, which only the Codex chat needs.
+func codexLinkFailure(goos string, err error) string {
+	// ERROR_PRIVILEGE_NOT_HELD: a symlink without Developer Mode.
+	if goos == "windows" && errors.Is(err, syscall.Errno(1314)) {
+		// The chat gate ends the sentence itself.
+		return strings.TrimSuffix(config.CodexChatNeedsDeveloperMode, ".")
+	}
+	return "could not link the Codex login: " + err.Error()
+}
+
 // runCodexExec runs `codex exec --json` in a throwaway CODEX_HOME that holds only a link to the engineer's login,
 // hands what it saw to judge before the home is removed, and fails on its own for a missing login or a run that hangs.
 func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) string, extra func(runDir string) []string,
@@ -66,10 +78,7 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		if runtime.GOOS == "windows" {
-			return Outcome{Detail: capabilities.HarnessFailure(runtime.GOOS, "codex", h.ResolveError())}
-		}
-		return Outcome{Detail: "codex was not found"}
+		return Outcome{Detail: h.NotStarted("codex was not found")}
 	}
 	auth := launcher.CodexLoginPath(h)
 	if _, err := os.Stat(auth); err != nil {
@@ -96,7 +105,7 @@ func runCodexExec(ctx context.Context, t Target, prompt func(runDir string) stri
 	err = launcher.LinkCodexLogin(root, filepath.Join("codex-home", "auth.json"), auth)
 	root.Close()
 	if err != nil {
-		return Outcome{Detail: "could not link the Codex login: " + err.Error()}
+		return Outcome{Detail: codexLinkFailure(runtime.GOOS, err)}
 	}
 
 	small, _, _ := config.ModelPair("codex")

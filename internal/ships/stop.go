@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -68,6 +68,9 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if status(sess, time.Now()) == StatusAnchored || live["state"] != "needs_you" || live["reason"] != a.Reason || !stopStillOpen(a.StopID, live[sessionhost.OptStopID], live[sessionhost.OptStopAnswered]) {
 		return ErrStopMoved
 	}
+	if a.Reason != "stop" && s.terminalOnly(sess.Options["harness"], sess.Options["launched"], pane) {
+		return &StopRefused{answerInTerminal}
+	}
 	via := viaOfCtx(ctx)
 	mark := a.StopID
 	if via != "" {
@@ -80,18 +83,27 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 			return &StopRefused{"a finished turn takes text, not a choice"}
 		case !inbox.Typable(text):
 			return &StopRefused{"the text is empty or holds a control character, so it can't be typed at a prompt"}
-		case via != "" && (strings.HasPrefix(strings.TrimSpace(text), "/") || strings.HasPrefix(strings.TrimSpace(text), "!")):
+		case via != "" && runsAsCommand(text):
 			return &StopRefused{"AdmiralBot may give a ship a prompt, never a harness command: the text can't start with / or !"}
 		case len(text) > sessionhost.MaxPaste:
 			return &StopRefused{fmt.Sprintf("the text is %d bytes; at most %d", len(text), sessionhost.MaxPaste)}
 		}
-		if err := s.markStopAnsweredOn(ctx2, pane, mark); err != nil {
-			return err
+		// A Copilot message can be held, which answers nothing, so its stop is marked only once it is sent.
+		copilot := sess.Options["harness"] == "copilot"
+		if !copilot {
+			if err := s.markStopAnsweredOn(ctx2, pane, mark); err != nil {
+				return err
+			}
 		}
-		typed, err := s.typeAtPrompt(ctx2, pane, sess.Options["harness"], text)
-		if !typed {
+		typed, err := s.typeAtPrompt(ctx2, pane, session, sess.Options["harness"], text)
+		sent := typed && !errors.Is(err, keymap.ErrUnconfirmed)
+		switch {
+		case sent && copilot:
+			_ = s.markStopAnsweredOn(context.WithoutCancel(ctx2), pane, mark)
+		case !sent && !copilot:
 			_ = s.markStopAnsweredOn(ctx2, pane, "")
-		} else {
+		}
+		if sent {
 			s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, via)}, nil)
 		}
 		return err
@@ -108,6 +120,7 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 	if why != "" {
 		return &StopRefused{why}
 	}
+	another := t.harness == "copilot" && len(s.serverPrompts(session)) > 1
 	if err := s.markStopAnsweredOn(ctx2, pane, mark); err != nil {
 		return err
 	}
@@ -115,5 +128,9 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 		_ = s.markStopAnsweredOn(ctx2, pane, "")
 		return fmt.Errorf("could not send the answer: %w", err)
 	}
-	return s.finishPermission(ctx2, t, session, a.Choice, "keys", "", false)
+	if err := s.finishPermission(ctx2, t, session, a.Choice, "keys", "", another); err != nil || !another {
+		return err
+	}
+	s.stopForTheRest(ctx2, t, session)
+	return nil
 }

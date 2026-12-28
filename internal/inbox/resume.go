@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/state"
 )
 
@@ -216,7 +218,12 @@ func (s *Service) typeResume(key string, r state.Resume) int {
 		if ferr := s.Kept.FinishResume(key); ferr != nil {
 			fmt.Fprintf(os.Stderr, "admiral: ship %s: its resume cannot be marked done: %v\n", r.Session, ferr)
 		}
-		if s.Outcomes != nil {
+		// A text that may not have arrived is not typed again, and not reported as resumed.
+		unconfirmed := errors.Is(err, keymap.ErrUnconfirmed)
+		if unconfirmed && s.Unsent != nil {
+			s.Unsent(r.Session, err)
+		}
+		if s.Outcomes != nil && !unconfirmed {
 			s.Outcomes.Enqueue(outcomes.Record{Ship: r.Session, Event: "resumed", Fields: map[string]any{"live": true}}, nil)
 		}
 		return liveTyped
@@ -228,7 +235,7 @@ func (s *Service) typeResume(key string, r state.Resume) int {
 
 // Typable is whether text can be typed at a prompt: not blank, no control character but a newline or tab.
 func Typable(text string) bool {
-	return strings.TrimSpace(text) != "" && !strings.ContainsFunc(text, func(r rune) bool {
+	return strings.TrimSpace(sessionhost.PastedText(text, true)) != "" && !strings.ContainsFunc(text, func(r rune) bool {
 		return (r < 0x20 && r != '\n' && r != '\t') || r == 0x7f
 	})
 }

@@ -25,7 +25,7 @@ func newTypedRig(t *testing.T) *nextRig {
 	t.Helper()
 	r := newWakeRig(t, 0)
 	testexe.Write(t, filepath.Join(r.rec, "fake-claude"), strings.Replace(wakeClaudeScript(r.rec),
-		`while [ ! -s "`+r.rec+`/exit" ]; do sleep 0.1; done`, `stty raw -echo
+		wakeClaudeWait(r.rec), `stty raw -echo
 : > "`+r.rec+`/raw"
 exec cat > "`+r.rec+`/typed"`, 1))
 	r.launchRound(t, 0)

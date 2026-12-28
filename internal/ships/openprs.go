@@ -9,10 +9,12 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -26,6 +28,11 @@ type openState struct {
 	heads  map[string]string // head branch by PR URL, as GitHub answered
 	tried  bool              // a moor was attempted for this report
 	over   bool              // that attempt has returned, so while tried nothing more will moor the ship on it
+
+	parked  string // the stop whose prompt was held or unconfirmed: nothing more is read for it
+	held    bool   // the parked stop's prompt was typed none of, so a box that takes text lifts the parking
+	looking bool   // a look at that box is under way
+	said    bool   // the hold was logged, until a prompt is next typed
 
 	pending  []string // the report's PRs until GitHub answers
 	inflight bool
@@ -176,8 +183,19 @@ func (s *Service) autoMoor(ctx context.Context) {
 		if acted != "" && acted == sess.Options[sessionhost.OptStopID] {
 			continue
 		}
+		stop := sess.Options[sessionhost.OptStopID]
 		s.openMu.Lock()
 		st := s.open[sess.Name]
+		if st != nil && st.parked != "" {
+			switch {
+			case st.parked != stop:
+				st.parked, st.tried = "", false
+			case st.held && !st.looking:
+				st.looking = true
+				s.settleWG.Add(1)
+				go s.unpark(ctx, sess, st)
+			}
+		}
 		due := st != nil && !st.tried && moorsOn(st, carried)
 		var prs []string
 		if due {
@@ -197,6 +215,32 @@ func (s *Service) autoMoor(ctx context.Context) {
 			s.openMu.Unlock()
 		}()
 	}
+}
+
+// unpark lifts the parking of a held prompt once the box takes text, so a later pass reads GitHub afresh.
+func (s *Service) unpark(ctx context.Context, sess sessionhost.Session, st *openState) {
+	defer s.settleWG.Done()
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	pane := sessionhost.PaneID(sess.PaneID)
+	free := s.copilotFree(ctx, pane, sess.Name, "")
+	// A message that went in meanwhile has answered this stop.
+	answered, err := s.readPaneOption(ctx, pane, sessionhost.OptStopAnswered)
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	st.looking = false
+	if free && err == nil && !strings.HasPrefix(answered, st.parked) {
+		st.parked, st.tried = "", false
+	}
+}
+
+// park leaves the ship's stop alone after a prompt that was held or unconfirmed; first is a hold not yet logged.
+func (s *Service) park(st *openState, stop string, held bool) (first bool) {
+	s.openMu.Lock()
+	defer s.openMu.Unlock()
+	first = held && !st.said
+	st.parked, st.held, st.said = stop, held, held
+	return first
 }
 
 // moorOrResolve moors a done ship, or types a prompt into it when a fresh read finds a conflict on its own PRs, or else
@@ -248,20 +292,36 @@ func (s *Service) promptResolve(ctx context.Context, sess sessionhost.Session, s
 		s.rearm(sess, st)
 		return true
 	}
-	undo := s.markStopAnswered(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true}, "", "")
+	done := s.answeringStop(ctx, target{pane: sessionhost.PaneID(cur.PaneID), needsYou: true, harness: cur.Options["harness"]}, "", "")
 	_, typed, err := s.TypeResume(sess.Name, prompt)
+	done(typed && err == nil)
+	// Nothing was typed, so the ship is neither moored nor counted as prompted: it is tried again once the box is free.
+	if errors.Is(err, keymap.ErrHeld) {
+		if s.park(st, sess.Options[sessionhost.OptStopID], true) {
+			fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to fix its PRs before it moors: %v\n", sess.Name, err)
+		}
+		return true
+	}
 	if err != nil {
 		fmt.Fprintf(s.log(), "admiral: ship %s: the prompt to fix its PRs before it moors: %v\n", sess.Name, err)
 	}
-	if !typed || err != nil {
-		undo()
+	unconfirmed := errors.Is(err, keymap.ErrUnconfirmed)
+	if !unconfirmed && (!typed || err != nil) {
 		return false
 	}
 	s.mooredMu.Lock()
 	rs := s.runState(sess)
-	rs.resolvePrompts++
+	if !unconfirmed {
+		rs.resolvePrompts++
+	}
 	rs.resolveStop = sess.Options[sessionhost.OptStopID]
 	s.mooredMu.Unlock()
+	if unconfirmed {
+		s.park(st, sess.Options[sessionhost.OptStopID], false)
+		s.noteUnsent(sess.Name, "The prompt to fix its PRs", err)
+		return true
+	}
+	s.park(st, "", false)
 	s.rearm(sess, st)
 	return true
 }
