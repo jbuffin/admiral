@@ -213,6 +213,7 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
   // A new note that reads as proposed is shown once.
   const same = c.action === 'add' && proposals.length === 1 && proposals[0].note === c.note;
   const from = (n: CrewNote) => shown(n.sources.map((s) => s.ship).join(', ') || ship);
+  const label = c.action === 'add' ? 'Note:' : 'Becomes:';
   return (
     <div class={`inbox-finding${left ? ' crew-left-out' : ''}`} role="group" aria-label={`Change ${at}`}>
       <span class="inbox-eyebrow">{left ? `${ACTION[c.action]} · left out` : lost ? `${ACTION[c.action]} · ${c.action === 'drop' ? 'stays' : lost === 'edited' ? 'comes up again' : 'left out'}` : ACTION[c.action]}</span>
@@ -221,8 +222,13 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
         <SavedFact key={i} label="Saved:" line={bare(line)} />
       ))}
       {!same && proposals.map((n) => <Text key={n.id} label={`Proposed by ${from(n)}:`} src={n.note} />)}
-      {writes(c) && note === undefined && <Text label={c.action === 'add' ? 'Note:' : 'Becomes:'} src={c.note} />}
-      {writes(c) && note !== undefined && !left && <input class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />}
+      {writes(c) && note === undefined && <Text label={label} src={c.note} />}
+      {writes(c) && note !== undefined && !left && (
+        <div class="inbox-why">
+          <b>{label} </b>
+          <input class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
+        </div>
+      )}
       {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
       {c.reason && <Text label="Why:" src={c.reason} />}
       {c.ships.length > 0 && <span class="inbox-hint">From {shown(c.ships.join(', '))}</span>}

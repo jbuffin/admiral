@@ -390,6 +390,13 @@ test('editing a change shows the saved line it covered as staying because it was
   expect(nth(region, 2).textContent).not.toMatch(/Stays, because/);
 });
 
+test('the box an edit opens keeps the label of the text it replaces', () => {
+  show(coveredRemoval());
+  const region = open('ada');
+  press(nth(region, 1), 'Edit');
+  says(nth(region, 1), /Becomes: ?Why:/);
+});
+
 test('a skipped proposal whose cover is left out or edited says what becomes of it', () => {
   show(coveredProposal());
   const region = open('ada');

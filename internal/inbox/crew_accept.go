@@ -193,7 +193,7 @@ func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewCh
 	}
 	for id := range req.Plans {
 		if !slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.ID == id }) {
-			return c, nil, invalid("the item has no scope %q", id)
+			return c, nil, invalid("the item has no plan %q", id)
 		}
 	}
 	var named []CrewScope
