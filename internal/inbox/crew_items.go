@@ -376,6 +376,9 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 		if m.folding && (len(rest) > 0 || skipped) {
 			return "", fmt.Errorf("inbox: the proposals of run %s would take the crew notes item past %d bytes, so none were added", m.run, maxItem)
 		}
+		if skipped {
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s is near its size limit: some sources of its notes were left off\n", id)
+		}
 		next.Overflow = dedupeNotes(slices.Concat(next.Overflow, rest))
 		next.Tidies = dedupeScopes(slices.Concat(next.Tidies, queued))
 		if fresh && len(obj.Notes) == 0 && len(obj.Scopes) == 0 {
