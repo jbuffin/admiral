@@ -47,7 +47,7 @@ func TestAnAcceptACrashCutShortIsSettledAtStartup(t *testing.T) {
 			left := it.scope(t, "bosun", "acme/widgets")
 
 			r.crashAt(c.hook, func() {
-				_ = r.s.AcceptCrewPlans(it.ID, inbox.AcceptRequest{Plans: map[string]string{named.ID: named.Plan}})
+				_, _ = r.s.AcceptCrewPlans(it.ID, inbox.AcceptRequest{Plans: map[string]string{named.ID: named.Plan}})
 			})
 
 			if !c.answered {

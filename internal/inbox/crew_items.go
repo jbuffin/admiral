@@ -314,6 +314,7 @@ type crewMerge struct {
 	tidies  []NoteScope
 	pull    bool
 	folding bool
+	undone  bool // proposals an undo gives back wait again, though a copy of one was dismissed here
 }
 
 // mergeCrewNotes puts proposals on the fleet's open crew notes item, or opens one dated by now, and gives its id.
@@ -343,7 +344,7 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 		fresh := id == ""
 		pull := m.pull || fresh
 		waiting, tidies := slices.Clone(m.notes), m.tidies
-		canonicalRepos(home, fleet.Key, obj, state, waiting)
+		canonicalRepos(home, fleet.Key, obj, state, waiting, nil)
 		next := state
 		next.Overflow = slices.Clone(state.Overflow)
 		joined := false
@@ -359,6 +360,8 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 				return at >= 0
 			})
 		}
+		tidies = slices.Clone(tidies)
+		canonicalRepos(home, fleet.Key, obj, state, waiting, tidies)
 		if len(waiting) == 0 && len(tidies) == 0 {
 			if joined {
 				return id, writeCrewState(home, fleet.Key, next)
@@ -374,7 +377,7 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 			return json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
 				"title": "Crew notes for " + fleet.Name, KindCrewNotes: o})
 		}
-		touched, rest, skipped, err := addNotes(&obj, &next, waiting, item)
+		touched, rest, skipped, err := addNotes(&obj, &next, waiting, m.undone, item)
 		if err != nil {
 			return "", err
 		}
@@ -486,7 +489,7 @@ const (
 // addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own while the item has
 // room, measured without plans, which can be made again. It returns the scopes it added to, the proposals there was no
 // room for, and whether a row is missing runs it had no room for.
-func addNotes(obj *CrewObject, state *crewState, notes []CrewNote, item func(CrewObject) ([]byte, error)) (touched []string, rest []CrewNote, skipped bool, err error) {
+func addNotes(obj *CrewObject, state *crewState, notes []CrewNote, undone bool, item func(CrewObject) ([]byte, error)) (touched []string, rest []CrewNote, skipped bool, err error) {
 	size, err := bareSize(*obj, item)
 	if err != nil {
 		return nil, nil, false, err
@@ -513,8 +516,13 @@ func addNotes(obj *CrewObject, state *crewState, notes []CrewNote, item func(Cre
 	for _, n := range notes {
 		// A dismissed note stays dismissed on this item: its new runs go on the dismissed row.
 		if at := slices.IndexFunc(obj.Dismissed, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
-			grow(&obj.Dismissed[at], n.Sources)
-			continue
+			if !undone {
+				grow(&obj.Dismissed[at], n.Sources)
+				continue
+			}
+			n.Sources = withRuns(slices.Clone(n.Sources), obj.Dismissed[at].Sources)
+			delete(used, obj.Dismissed[at].ID)
+			obj.Dismissed = slices.Delete(obj.Dismissed, at, at+1)
 		}
 		if at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
 			if grow(&obj.Notes[at], n.Sources) {

@@ -119,6 +119,12 @@ func (s *Service) writeAnswered(session, id, kind string, build func(Item) (file
 		proposalMu.Lock()
 		defer proposalMu.Unlock()
 	}
+	// A halfway accept answers its item first, so nothing else answers it for the accept.
+	if session == AdmiralSession && kind == KindCrewNotes {
+		if err := s.settleItem(id); err != nil {
+			return err
+		}
+	}
 	return s.writeAnsweredLocked(session, id, kind, build)
 }
 

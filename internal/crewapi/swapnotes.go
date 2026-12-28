@@ -5,8 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -43,6 +47,15 @@ func SwapNotes(home, key string, swaps []NoteSwap) error {
 	if err := j.check(); err != nil {
 		return err
 	}
+	// A filesystem that ignores case holds one file for both.
+	paths := map[string]bool{}
+	for _, s := range swaps {
+		p := strings.ToLower(s.Member + "/" + s.Repo)
+		if paths[p] {
+			return fmt.Errorf("two swaps of %s's notes file for %q", s.Member, s.Repo)
+		}
+		paths[p] = true
+	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	if err := recoverNotes(home); err != nil {
@@ -72,6 +85,20 @@ func SwapNotes(home, key string, swaps []NoteSwap) error {
 	for i, s := range swaps {
 		if sameText(s.From, s.To) {
 			continue
+		}
+		// An edit made while the files before this one were written is the engineer's, and is kept.
+		cur, err := j.read(home, s)
+		if err == nil && !sameText(cur, s.From) {
+			if err := j.putBack(home, swaps[:i]); err != nil {
+				return err
+			}
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			return &NotesChangedError{Scopes: []int{i}}
+		}
+		if err != nil {
+			return errors.Join(err, recoverNotes(home))
 		}
 		if err := j.put(home, s, s.To); err != nil {
 			return errors.Join(err, recoverNotes(home))
@@ -116,25 +143,43 @@ func recoverNotes(home string) error {
 		return err
 	}
 	var j journal
-	if err := json.Unmarshal(raw, &j); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	err = json.Unmarshal(raw, &j)
+	if err == nil {
+		err = j.check()
 	}
-	if err := j.check(); err != nil {
-		return fmt.Errorf("%s: %w", path, err)
+	if err != nil {
+		return setAside(path, err)
 	}
-	for _, s := range j.Swaps {
+	if err := j.putBack(home, j.Swaps); err != nil {
+		return err
+	}
+	return os.Remove(path)
+}
+
+// setAside keeps a journal no restart could read, so it stops blocking every fleet's swaps.
+func setAside(path string, why error) error {
+	kept := strings.TrimSuffix(path, ".json") + ".unreadable-" + strconv.FormatInt(time.Now().UnixNano(), 10) + ".json"
+	if err := savefile.Rename(path, kept, nil); err != nil {
+		return err
+	}
+	log.Printf("crew notes: the swap journal can't be read (%v); kept as %s", why, kept)
+	return nil
+}
+
+// putBack restores every file that holds its swap's new text; one that holds neither was edited since.
+func (j journal) putBack(home string, swaps []NoteSwap) error {
+	for _, s := range swaps {
 		cur, err := j.read(home, s)
 		if err != nil {
 			return err
 		}
-		// A file that holds neither text was edited since, and the edit is kept.
 		if !sameText(cur, s.From) && sameText(cur, s.To) {
 			if err := j.put(home, s, s.From); err != nil {
 				return err
 			}
 		}
 	}
-	return os.Remove(path)
+	return nil
 }
 
 func (j journal) check() error {

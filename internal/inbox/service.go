@@ -169,6 +169,7 @@ func (s *Service) List() []Item {
 		p, ok := it.RoutineProposal()
 		return ok && p.expired(now)
 	})
+	records := &changeRecords{home: s.Home}
 	for i := range items {
 		if items[i].Session == AdmiralSession {
 			items[i].Name = "Admiral"
@@ -197,7 +198,7 @@ func (s *Service) List() []Item {
 					items[i].FleetName, items[i].FleetColor = f.Name, f.Color
 				}
 			}
-			items[i] = s.servedWaiting(s.servedScopes(items[i]))
+			items[i] = s.servedWaiting(s.servedScopes(items[i], records))
 			if o, ok := items[i].CrewObject(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color

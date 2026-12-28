@@ -283,7 +283,7 @@ func TestAcceptingAScopeFullOfSavedNotesKeepsItAtTheCap(t *testing.T) {
 	// Leaving out the merge would make 31.
 	id := s.change(t, "combine").ID
 	code, body := r.accept(r.view().ID, plansOf(s), map[string]any{id: map[string]any{"leave_out": true}})
-	if msg, _ := json.Marshal(body); (code != 400 && code != 409) || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
+	if msg, _ := json.Marshal(body); code != 400 || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
 		t.Fatalf("accept past the cap = %d %s, want it refused naming %s or %s", code, msg, id, s.ID)
 	}
 	r.wantRawNotes("bosun", "", strings.Join(fullScope(30), "\n")+"\n")
@@ -352,9 +352,8 @@ func TestAReplaceWritesTheNewLineAndRemovesTheOldOne(t *testing.T) {
 	if want := []string{oldPort, "- 2026-11-10 (Saltpaw): the build needs ninja"}; !slices.Equal(got, want) {
 		t.Errorf("notes = %q, want %q", got, want)
 	}
-	// Per-note answers record a kept proposal that replaces as kept; the design also lists replaced.
-	if recs := r.crewNoteRecords(); len(recs) != 1 || (recs[0]["event"] != "crew_note_replaced" && recs[0]["event"] != "crew_note_kept") {
-		t.Errorf("records = %v, want one kept or replaced", recs)
+	if recs := r.crewNoteRecords(); len(recs) != 1 || recs[0]["event"] != "crew_note_replaced" {
+		t.Errorf("records = %v, want one replaced", recs)
 	}
 }
 
@@ -645,7 +644,7 @@ func TestAcceptRefusesAChoiceItCannotTakeAndWritesNothing(t *testing.T) {
 			code, body := r.accept(it.ID, plansOf(it.CrewNotes.Scopes...), map[string]any{id: c.choice})
 
 			msg, _ := json.Marshal(body)
-			if (code != 400 && code != 409) || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
+			if code != 400 || !(strings.Contains(string(msg), id) || strings.Contains(string(msg), s.ID)) {
 				t.Errorf("accept = %d %s, want it refused naming %s or %s", code, msg, id, s.ID)
 			}
 			r.wantRawNotes("bosun", "", handKept)
@@ -665,7 +664,7 @@ func TestAcceptRefusesARequestThatNamesNoScopeOfTheItem(t *testing.T) {
 
 			code, body := r.accept(it.ID, plans, nil)
 
-			if code != 400 && code != 409 {
+			if code != 400 {
 				t.Errorf("accept = %d %v, want it refused", code, body)
 			}
 			r.wantRawNotes("bosun", "", handKept)
@@ -834,7 +833,7 @@ func TestUndoIsRefusedWhenAScopeChangedSinceTheAccept(t *testing.T) {
 func TestUndoNeedsAnAcceptAndItsFleet(t *testing.T) {
 	t.Run("never accepted", func(t *testing.T) {
 		r, it := twoScopesPlanned(t)
-		if code, body := r.undo(it.ID); body["error"] == nil || (code != 409 && code != 404) {
+		if code, body := r.undo(it.ID); body["error"] == nil || code != 409 {
 			t.Errorf("undo = %d %v, want it refused", code, body)
 		}
 		r.wantRawNotes("bosun", "", handKept)

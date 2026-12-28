@@ -228,3 +228,63 @@ func TestSwappingNotesStaysInsideTheFleetsCrewDirectory(t *testing.T) {
 		}
 	})
 }
+
+func TestANoteEditedWhileASwapIsWritingIsKeptAndTheSwapUndone(t *testing.T) {
+	f := newFixture(t)
+	f.writeRaw(f.fleetPath("bosun"), swapFleetText)
+	f.writeRaw(f.repoPath("lookout"), swapRepoText)
+	was := *crewapi.AfterNoteSwapWrite
+	t.Cleanup(func() { *crewapi.AfterNoteSwapWrite = was })
+	*crewapi.AfterNoteSwapWrite = func(i int) {
+		if i == 0 {
+			f.writeRaw(f.repoPath("lookout"), "- edited by hand\n")
+		}
+	}
+
+	err := crewapi.SwapNotes(f.home, "work", twoScopes(text(swapFleetText), text("- new\n"), text(swapRepoText), text("- new too\n")))
+
+	var changed *crewapi.NotesChangedError
+	if !errors.As(err, &changed) || !slices.Equal(changed.Scopes, []int{1}) {
+		t.Errorf("error = %v, want scope 1 changed", err)
+	}
+	wantRaw(t, f.fleetPath("bosun"), text(swapFleetText))
+	wantRaw(t, f.repoPath("lookout"), text("- edited by hand\n"))
+}
+
+func TestASwapOfOneFileUnderTwoSpellingsIsRefused(t *testing.T) {
+	f := newFixture(t)
+
+	err := crewapi.SwapNotes(f.home, "work", []crewapi.NoteSwap{
+		{Member: "bosun", Repo: "acme/widgets", To: text("- one\n")},
+		{Member: "bosun", Repo: "Acme/Widgets", To: text("- two\n")},
+	})
+
+	var changed *crewapi.NotesChangedError
+	if err == nil || errors.As(err, &changed) {
+		t.Errorf("error = %v, want the swap refused for good", err)
+	}
+	wantRaw(t, filepath.Join(f.memDir(), "bosun", "repos", "acme", "widgets.md"), nil)
+}
+
+func TestAnUnreadableSwapJournalIsSetAsideAndSwapsGoOn(t *testing.T) {
+	for name, journal := range map[string]string{
+		"not JSON":             "{half",
+		"not a member's scope": `{"key":"work","swaps":[{"member":"../x"}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			f.writeRaw(filepath.Join(f.home, "crew-swap.json"), journal)
+
+			if err := crewapi.SwapNotes(f.home, "work", []crewapi.NoteSwap{{Member: "bosun", To: text("- n\n")}}); err != nil {
+				t.Fatal(err)
+			}
+
+			wantRaw(t, f.fleetPath("bosun"), text("- n\n"))
+			kept, err := filepath.Glob(filepath.Join(f.home, "crew-swap.*"))
+			if err != nil || len(kept) != 1 {
+				t.Fatalf("set aside = %v %v, want one file", kept, err)
+			}
+			wantRaw(t, kept[0], &journal)
+		})
+	}
+}

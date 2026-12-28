@@ -100,20 +100,39 @@ func itemChange(home, itemID string) (crewChange, bool, error) {
 	return crewChange{}, false, nil
 }
 
-// acceptedShips is, for each line accepts have written to the scope, every ship it came from. A record that
-// can't be read is left out, so it never stops a plan.
-func acceptedShips(home, fleetKey string, scope NoteScope) map[string][]string {
-	dir := filepath.Join(home, "crew-changes", fleetKey)
+// changeRecords reads a fleet's accepted changes once, when first needed, for one request.
+type changeRecords struct {
+	home     string
+	accepted map[string][]crewChange // by fleet
+}
+
+func (r *changeRecords) of(fleetKey string) []crewChange {
+	if changes, ok := r.accepted[fleetKey]; ok {
+		return changes
+	}
+	dir := filepath.Join(r.home, "crew-changes", fleetKey)
 	files, _ := os.ReadDir(dir)
-	ships := map[string][]string{}
+	var changes []crewChange
 	for _, f := range files {
 		if !strings.HasSuffix(f.Name(), ".json") {
 			continue
 		}
-		c, err := readChange(filepath.Join(dir, f.Name()))
-		if err != nil || c.State != changeAccepted {
-			continue
+		if c, err := readChange(filepath.Join(dir, f.Name())); err == nil && c.State == changeAccepted {
+			changes = append(changes, c)
 		}
+	}
+	if r.accepted == nil {
+		r.accepted = map[string][]crewChange{}
+	}
+	r.accepted[fleetKey] = changes
+	return changes
+}
+
+// acceptedShips is, for each line accepts have written to the scope, every ship it came from. A record that
+// can't be read is left out, so it never stops a plan.
+func (r *changeRecords) acceptedShips(fleetKey string, scope NoteScope) map[string][]string {
+	ships := map[string][]string{}
+	for _, c := range r.of(fleetKey) {
 		for _, s := range c.Scopes {
 			if s.Member != scope.Member || s.Repo != scope.Repo {
 				continue
@@ -187,10 +206,12 @@ func sameNotes(a, b *string) bool {
 // startup, with Fleet set, before anything reads the notes files.
 func (s *Service) SettleCrewNotes() error {
 	if err := crewapi.RecoverNotes(s.Home); err != nil {
+		s.settleLater(true)
 		return err
 	}
 	paths, err := filepath.Glob(filepath.Join(s.Home, "crew-changes", "*", "*.json"))
 	if err != nil {
+		s.settleLater(true)
 		return err
 	}
 	s.answerMu.Lock()
@@ -254,6 +275,12 @@ func (s *Service) settle(c crewChange) (crewChange, error) {
 			// The item is still open with every proposal on it.
 			return crewChange{}, os.Remove(changePath(s.Home, c.Fleet, c.Item))
 		}
+		if err := s.finishSwap(c, false); err != nil {
+			return c, err
+		}
+		if err := s.carryFromItem(&c); err != nil {
+			return c, err
+		}
 		if err := s.answerChange(c); err != nil {
 			return c, err
 		}
@@ -272,9 +299,44 @@ func (s *Service) settle(c crewChange) (crewChange, error) {
 			c.State = changeAccepted
 			return c, writeChange(s.Home, c)
 		}
+		if err := s.finishSwap(c, true); err != nil {
+			return c, err
+		}
 		return s.finishUndo(c)
 	}
 	return c, nil
+}
+
+// finishSwap writes the files still at their old text, which only a swap whose journal was lost leaves behind.
+func (s *Service) finishSwap(c crewChange, undo bool) error {
+	var left []crewapi.NoteSwap
+	for _, swap := range c.swaps(undo) {
+		if sameNotes(swap.From, swap.To) {
+			continue
+		}
+		cur, err := crewapi.ReadNotes(s.Home, c.Fleet, swap.Member, swap.Repo)
+		if err != nil {
+			return err
+		}
+		if sameNotes(cur, swap.From) {
+			left = append(left, swap)
+		}
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	return crewapi.SwapNotes(s.Home, c.Fleet, left)
+}
+
+// carryFromItem sets what moves on from the item as it now stands, which may have taken proposals since the
+// accept, and saves it before the answer closes the item.
+func (s *Service) carryFromItem(c *crewChange) error {
+	_, o, err := s.unansweredCrewItem(c.Item)
+	if err != nil {
+		return err
+	}
+	c.carry(o)
+	return writeChange(s.Home, *c)
 }
 
 // answerChange publishes the item's answer file. The caller holds answerMu and proposalMu.
@@ -307,7 +369,7 @@ func (s *Service) finishUndo(c crewChange) (crewChange, error) {
 		}
 	}
 	if len(c.Notes) > 0 || len(tidies) > 0 {
-		m := crewMerge{notes: slices.Clone(c.Notes), tidies: tidies}
+		m := crewMerge{notes: slices.Clone(c.Notes), tidies: tidies, undone: true}
 		if _, err := mergeCrewNotesLocked(s.Home, s.fleetInfo(c.Fleet), s.now, m); err != nil {
 			return c, err
 		}
