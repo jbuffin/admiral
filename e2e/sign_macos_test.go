@@ -473,6 +473,7 @@ func TestPackagingSignMacRefusesAFailedNotarization(t *testing.T) {
 		{"rejected with exit 0", answer("Invalid"), "0", true},
 		{"timed out", answer("In Progress"), "1", true},
 		{"failed with no answer", "", "1", false},
+		{"accepted with exit 1", answer("Accepted"), "1", true},
 		{"unreadable", "Processing complete\n  status: Accepted", "0", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
