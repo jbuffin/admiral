@@ -1,6 +1,6 @@
 # Admiral
 
-Admiral is a visual dashboard that launches coding-agent sessions. It shows the engineer's work queues, lets them hand an order to a harness in one of their fleets by dragging it onto a dock, runs that session in the background, and shows every running session as a ship they can board to read and type into its terminal.
+Admiral is a coding agent orchestrator with a visual dashboard that launches coding-agent sessions. It shows the engineer's work queues, lets them hand an order to a harness in one of their fleets with its Launch button, runs that session in the background, and shows every running session as a ship they can board to read and type into its terminal.
 
 Use these words in UI copy and in code alike.
 
@@ -263,7 +263,7 @@ The harbor on the land side of the screen that belongs to one fleet. It holds on
 _Avoid_: shipyard, yard (older design names)
 
 **Dock**:
-One harness within one fleet (Work Fleet's Claude dock). Dropping an order on a dock opens launch orders for that fleet and harness, as does picking the dock in the phone's dock sheet after tapping an order, and tapping a dock with no order selected opens launch orders without one.
+One harness within one fleet (Work Fleet's Claude dock). The engineer picks the dock in launch orders.
 _Avoid_: slot, target
 
 **Model list**:
@@ -271,7 +271,7 @@ The model names a dock's harness offers, which Admiral asks the harness for at s
 _Avoid_: model probe, model catalog
 
 **Launch orders**:
-The dialog that opens on a dock, with an order dropped on it or with none. With an order, the engineer chooses what the session starts with: Commodore (the default, a task force), a used skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the order's text to the harness as it is. Without an order there is no skill to choose: the engineer may type the text the harness starts with, or leave it empty to start the harness idle, and the ship has no order.
+The dialog the Launch button opens, on an order or with none. The engineer chooses what the session starts with: Commodore (the default, a task force), a used skill, a custom skill typed in with type-ahead over installed skills, or no skill at all, which sends the text to the harness as it is. Without an order the engineer may type that text; with no skill and no text the harness starts idle, and the ship has no order. A campaign slice has no skill to choose.
 _Avoid_: launch menu, modal
 
 **Skill use**:
@@ -279,7 +279,7 @@ A ship the engineer launched from launch orders with a named skill; Commodore an
 _Avoid_: recent skill, skill history, configured skill
 
 **Installed skill**:
-A skill a harness on this Mac can load for a fleet's dock, from the harness's own skills folder or its plugins. A skill inside a repo counts only for that repo. The same skill can be installed on several harnesses, under its plain name on one and a plugin's name on another, and is still one skill.
+A skill a harness on this computer can load for a fleet's dock, from the harness's own skills folder or its plugins. A skill inside a repo counts only for that repo. The same skill can be installed on several harnesses, under its plain name on one and a plugin's name on another, and is still one skill.
 
 **AdmiralBot**:
 A fleet's coordinator, which the engineer talks to in that fleet's chat from any device. It does no work itself but one thing, fixing its own fleet's **Commodore**, which needs the engineer's current instruction and never a commitment. Otherwise it reads Admiral and the fleet's map, and acts by launching ships (a scout, a quick ship or a Commodore ship, its choice), working a campaign, drafting a campaign (a drafting ship, or a draft the engineer confirms in Admiral), adding orders, answering inbox items and need cards, giving a ship its next prompt, waking, stopping and dismissing ships, drafting a routine or turning one off, turning Hold fire on in its fleet and keeping its ledger, only on the engineer's instruction or a commitment they agreed to, and everything it writes is marked **via AdmiralBot**. Each fleet has its own, with a disposable context refilled from its brief. It is not a ship and takes no part in caps or resources. When it needs the engineer to choose, it asks a **chat question**, which shows in the Inbox as an "AdmiralBot asked" item while it waits and is answered there or in the chat.
@@ -325,11 +325,11 @@ One harness session and the identity that outlives it, launched by the engineer,
 _Avoid_: boat (for the lead), agent, card
 
 **Session host**:
-The process that owns ships' terminals on a station and keeps them running when Admiral restarts or upgrades: tmux on a Mac (one **Fleet tmux server** per fleet and the **Station tmux server**), and Admiral's own ConPTY host (`admiral host`) on Windows. It is the only record of a live ship.
+The process that owns ships' terminals on a station and keeps them running when Admiral restarts or upgrades: tmux on a Mac or Linux (one **Fleet tmux server** per fleet and the **Station tmux server**), and Admiral's own ConPTY host (`admiral host`) on Windows. It is the only record of a live ship.
 _Avoid_: tmux (for both), terminal server, multiplexer
 
 **Fleet tmux server**:
-The tmux server that runs one fleet's ships, crew windows and chat on a Mac, on its own socket under `<home>/tmux/`. It starts on the first launch into the fleet and is not restarted when it dies: its ships are lost, other fleets carry on, and the next launch starts it again.
+The tmux server that runs one fleet's ships, crew windows and chat on a Mac or Linux, on its own socket under `<home>/tmux/`. It starts on the first launch into the fleet and is not restarted when it dies: its ships are lost, other fleets carry on, and the next launch starts it again.
 _Avoid_: fleet server, the tmux server (when one fleet's is meant)
 
 **Station tmux server**:
@@ -422,7 +422,7 @@ A helper the harness runs inside a session, drawn as a small bot on its ship's d
 _Avoid_: crew boat (for a subagent), mark
 
 **Open water**:
-The ocean in the middle of the screen where ships sail once launched. Work Fleet ships drift toward the top and Home Fleet ships toward the bottom; the engineer can drag ships anywhere.
+The ocean in the middle of the screen where ships sail once launched. Work Fleet ships drift toward the top and Home Fleet ships toward the bottom.
 
 **Needs you**:
 A ship whose session cannot move until the engineer does: a question, an approval, a finished turn whose report is partial or failed, a crew boat that needs you, or a session that has not started (no hook since launch, often Claude's folder-trust prompt, which the engineer answers in its Terminal tab). It waves its flag fast, plays a chime, pushes and counts toward the attention number.

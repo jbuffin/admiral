@@ -1,6 +1,6 @@
 # Admiral
 
-Visual dashboard that launches coding-agent sessions in the background and lets the engineer watch and attach to them. The build has started; designs live in `designs/`.
+A coding agent orchestrator: a visual dashboard that launches coding-agent sessions in the background and lets the engineer watch and attach to them. Designs live in `designs/`.
 
 ## Agent skills
 
@@ -21,8 +21,8 @@ Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/ag
 Before writing code, read in this order:
 
 1. `GLOSSARY.md`: the words Admiral uses.
-2. `designs/redesign/` and the [wireframe canvas](https://claude.ai/artifact/MS8gLZsMr1NJUiCjw6arqu): the reference for the new shell's look, layout and motion. `designs/prototype/index.html` and `designs/README.md` describe the old UI, which is frozen until the new shell replaces it.
-3. [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45): what to build, as user stories and implementation decisions. Behavior wins over the designs; the designs win on visual detail.
+2. `designs/redesign/` and the [wireframe canvas](https://claude.ai/artifact/MS8gLZsMr1NJUiCjw6arqu): the reference for the new shell's look, layout and motion. `designs/prototype/index.html` and `designs/README.md` describe the old UI, which stays at `/classic/` as a watch-only dashboard.
+3. [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45) (closed): what the MVP was built from, as user stories and implementation decisions; your issue says what to build now. Behavior wins over the designs; the designs win on visual detail.
 4. `docs/adr/`. Open questions are GitHub issues. Do not build a part that depends on one until it is resolved and recorded.
 
 Wherever the UI shows markdown, render it with the shared renderer in `web/src/app/markdown.ts` (`renderMarkdown`, or its restricted variants for short text). Never show it as raw text and never add a second renderer.
