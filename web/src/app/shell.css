@@ -1000,6 +1000,9 @@ textarea.crew-edit { resize: none; overflow: hidden; }
 .crew-scope-count { flex: none; white-space: nowrap; }
 .crew-scope .inbox-hint { min-width: 0; }
 .crew-scope-count { font-variant-numeric: tabular-nums; }
+.phone .btn.crew-scope { padding-block: 6px; line-height: normal; }
+.phone .crew-scope .label { flex-wrap: wrap; row-gap: 2px; }
+.phone .crew-scope-name { flex-basis: 100%; max-width: 100%; }
 .crew-left-out { border-style: dashed; color: var(--color-muted); }
 .crew-lost { margin: 0; font-weight: 600; }
 .crew-source { padding: 0 6px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); font-size: var(--font-size-meta); color: var(--color-muted); overflow-wrap: anywhere; }
