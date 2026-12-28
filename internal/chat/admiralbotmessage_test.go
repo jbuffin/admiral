@@ -63,10 +63,10 @@ func TestAMessageAdmiralBotSendsAShipIsInTheChatWithItsStatusOfTheMoment(t *test
 	}
 	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
 
-	if err := r.PostAdmiralBotMessage("work", "calm-otter", "m-1", "rebase on main first", at); err != nil {
+	if err := r.PostAdmiralBotMessage("work", "calm-otter", "m-1", "rebase on main first", "", at); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.PostAdmiralBotMessage("work", "brisk-heron", "m-2", "hold on", at.Add(time.Second)); err != nil {
+	if err := r.PostAdmiralBotMessage("work", "brisk-heron", "m-2", "hold on", "", at.Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 
@@ -187,7 +187,7 @@ func TestAChangeInAMessagesStatusReachesAnOpenWindowEvenOfAChatThatIsOff(t *test
 	var status atomic.Value
 	status.Store("waiting")
 	r.AdmiralBotMessageStatus = func(string, string) (string, bool) { return status.Load().(string), true }
-	if err := r.PostAdmiralBotMessage("quiet", "calm-otter", "m-1", "hold on", r.now); err != nil {
+	if err := r.PostAdmiralBotMessage("quiet", "calm-otter", "m-1", "hold on", "", r.now); err != nil {
 		t.Fatal(err)
 	}
 	r.Hub = server.NewHub()
@@ -225,5 +225,29 @@ func TestAChangeInAMessagesStatusReachesAnOpenWindowEvenOfAChatThatIsOff(t *test
 
 	if got := chatOf("quiet"); len(got) != 1 || got[0].Card["status"] != "delivered" {
 		t.Errorf("sent = %+v, want the message delivered", got)
+	}
+}
+
+func TestOnlyANudgesEntryCarriesItsStallSign(t *testing.T) {
+	t.Parallel()
+	r := newShipMessageRig(t)
+	at := time.Date(2026, 11, 17, 12, 0, 0, 0, time.UTC)
+
+	if err := r.PostAdmiralBotMessage("work", "calm-otter", "m-1", "carry on", "no_report", at); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.PostAdmiralBotMessage("work", "calm-otter", "m-2", "rebase on main first", "", at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	got := served(t, r.mux)
+	if len(got) != 2 {
+		t.Fatalf("%d admiralbot_message entries served, want 2", len(got))
+	}
+	if sign := got[0].Card["nudge"]; sign != "no_report" {
+		t.Errorf("the nudge's card nudge = %v, want no_report", sign)
+	}
+	if sign, ok := got[1].Card["nudge"]; ok {
+		t.Errorf("an ordinary message's card has nudge = %q, want no such field", sign)
 	}
 }

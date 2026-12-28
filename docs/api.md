@@ -782,7 +782,7 @@ A ship is stalled when it has waited at one ended turn (`needs_you`, reason `sto
 
 The autopilot mark is read at the ship's session and the crew-done mark at its pane, so a tmux `set -g` of either stalls no ship.
 
-Admiral types a stalled ship a nudge: its own words naming the sign, stored, limited and posted as an `admiralbot_message` is, and typed with no reply line. A ship with a message already waiting gets that instead.
+Admiral types a stalled ship a nudge: its own words naming the sign, stored, limited and posted as an `admiralbot_message` is, and typed with no reply line. Its entry's `card` also carries `nudge`, the sign. A ship with a message already waiting gets that instead.
 
 A nudge belongs to the stop it was written for. It is typed only while that stop is still the live one, nothing else has answered it, and the pane still says `needs_you` with reason `stop`. Otherwise it is dropped as `undelivered`, with a log line, and is never typed at a later stop.
 
@@ -792,11 +792,13 @@ After two typed nudges, and another stall wait or a new stalled stop, Admiral re
 
 ### AdmiralBot's messages to a ship
 
-An `admiralbot_message` is the chat entry for each message AdmiralBot sends a ship with `message_ship`, posted when the route accepts it. It starts no turn, sends no push and reaches clients through the `chat` WebSocket message. `id` is `botmsg:<random>`, `text` is the message and `card` is:
+An `admiralbot_message` is the chat entry for each message sent to a ship in AdmiralBot's name: AdmiralBot's own with `message_ship`, posted when the route accepts it, and Admiral's stall nudges and PR notices. It starts no turn, sends no push and reaches clients through the `chat` WebSocket message. `id` is `botmsg:<random>`, `text` is the message and `card` is:
 
 ```json
 {"ship": "calm-otter", "name": "Calm Otter", "first_launched": "2026-11-17T10:00:00Z", "status": "waiting"}
 ```
+
+A stall nudge's `card` also has `nudge`, the sign (`no_report`, `crew_done` or `open_task`; see Stalls and nudges). Every other entry, PR notices included, has no `nudge` field, and neither does a nudge posted before the field existed. A client can fold marked entries without matching on `text`.
 
 `status` is `waiting` (for the ship's turn to end), `delivered`, `undelivered` (the ship stopped running first) or `unconfirmed` ([typed into Copilot with no sign it arrived](#typing-into-copilot)). Admiral saves a message as delivered just before typing it, so a crash can't type it twice, and puts it back to waiting if the typing fails. The fleet's `chat` message is sent again when a status changes. The status is added when the entry is served, not kept in the log, and is left off once Admiral no longer holds the message: it keeps a ship's newest 50 delivered and undelivered ones, and once the ship no longer exists drops each of them when its message is a day old.
 

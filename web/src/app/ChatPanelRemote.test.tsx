@@ -240,13 +240,8 @@ const sameSession = (extra: Record<string, unknown> = {}) => [ship(SELF, 'saltpa
 test("a stop card on another station's fleet chat shows that station's ship's tail, never a same-session local ship's", async () => {
   const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(stopCard)) });
   page.link.ships.value = sameSession();
-  const card = await vi.waitFor(() => {
-    const el = document.querySelector('.chat-card') as HTMLElement;
-    expect(el).not.toBeNull();
-    return el;
-  });
-  await vi.waitFor(() => expect(card.querySelector('.need-tail')?.textContent).toContain('the far ship line'));
-  expect(card.textContent).not.toContain('a local ship line');
+  await vi.waitFor(() => expect(screen.getByRole('main').textContent).toContain('the far ship line'));
+  expect(screen.getByRole('main').textContent).not.toContain('a local ship line');
 });
 
 test("a stop card on another station's fleet chat opens that station's ship", async () => {
@@ -262,7 +257,11 @@ test("a closed card on another station's fleet chat names that station's ship, n
   const closed = { ...stopCard, card: { ...stopCard.card, state: 'answered', answered_in: 'chat' } };
   const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(closed)) });
   page.link.ships.value = sameSession();
-  await vi.waitFor(() => expect(screen.getByText('Faraway · Answered in the chat')).toBeTruthy());
+  const open = await screen.findByRole('link', { name: 'Open ship Faraway' });
+  expect(open.textContent).toBe('Faraway');
+  expect(open.getAttribute('href')).toMatch(new RegExp(`^/app/stations/${STUDIO}/ships/saltpaw(\\?|$)`));
+  await vi.waitFor(() => expect(screen.getByRole('main').textContent).toContain('finished its turn'));
+  expect(screen.getByRole('main').textContent).toContain('Answered in the chat');
   expect(screen.queryByText(/Nearby/)).toBeNull();
 });
 
