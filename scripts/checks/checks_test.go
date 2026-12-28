@@ -451,6 +451,172 @@ var checkCases = []check{
 		want:  "internal/a/a.go:3:",
 		clean: respawnKillClean,
 	},
+	{
+		name:  "fifo-read",
+		hint:  "hold the FIFO with os.OpenFile(x, os.O_RDWR, 0) before its writer starts and read from that handle: macOS can leave a reader asleep in open",
+		bad:   fifoReadBad(),
+		want:  "internal/sessionhost/ran_test.go:6:",
+		clean: fifoReadClean,
+	},
+}
+
+// The calls fifo-read looks for, split so the rule passes this file.
+const (
+	makeFIFO    = "mkfi" + "fo("
+	syscallFIFO = "syscall.Mkfi" + "fo("
+	readFile    = "os.Read" + "File("
+	openFile    = "os.Op" + "en("
+)
+
+// fifoReadShapes is every way a test can wait in open on its own FIFO, with the lines of the reads the rule must name.
+var fifoReadShapes = []struct {
+	path  string
+	body  []string
+	lines []int
+}{
+	{"internal/sessionhost/ran_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\tif err := " + makeFIFO + "ran, 0o600); err != nil {",
+		"\t}",
+		"\tif got, err := " + readFile + "ran); err != nil || string(got) != \"ran\\n\" {",
+		"\t}",
+		"}",
+	}, []int{6}},
+	{"internal/sessionhost/arrived_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\tfor _, p := range []string{arrived, release} {",
+		"\t\tif err := " + makeFIFO + "p, 0o600); err != nil {",
+		"\t\t}",
+		"\t}",
+		"\tgo func() {",
+		"\t\t_, _ = " + readFile + "arrived)",
+		"\t}()",
+		"}",
+	}, []int{9}},
+	{"internal/capabilities/open_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\tif err := " + makeFIFO + "fifo, 0o600); errors.Is(err, errors.ErrUnsupported) {",
+		"\t}",
+		"\tgo func() {",
+		"\t\tr, err := " + openFile + "fifo)",
+		"\t}()",
+		"}",
+	}, []int{7}},
+	{"internal/a/syscall_read_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\tif err := " + syscallFIFO + "running, 0o600); err != nil {",
+		"\t}",
+		"\t_, _ = " + readFile + "running)",
+		"}",
+	}, []int{6}},
+	{"e2e/syscall_open_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\t_ = " + syscallFIFO + "gate, 0o600)",
+		"\tr, _ := " + openFile + "gate)",
+		"}",
+	}, []int{5}},
+	{"internal/a/loop_later_test.go", []string{
+		"package a",
+		"",
+		"func f() {",
+		"\tfor _, p := range []string{first, second, third} {",
+		"\t\t_ = " + syscallFIFO + "p, 0o600)",
+		"\t}",
+		"\tr, _ := " + openFile + "second)",
+		"\t_, _ = " + readFile + "third)",
+		"}",
+	}, []int{7, 8}},
+}
+
+func fifoReadBad() map[string]string {
+	files := map[string]string{}
+	for _, sh := range fifoReadShapes {
+		files[sh.path] = strings.Join(sh.body, "\n") + "\n"
+	}
+	return files
+}
+
+// fifoReadClean holds what fifo-read must leave alone.
+var fifoReadClean = map[string]string{
+	"internal/a/held_test.go": strings.Join([]string{
+		"package a",
+		"",
+		"func f() {",
+		"\t_ = " + makeFIFO + "ran, 0o600)",
+		"\tr, _ := os.OpenFile(ran, os.O_RDWR, 0)",
+		"}",
+		"",
+	}, "\n"),
+	"internal/a/readonly_test.go": strings.Join([]string{
+		"package a",
+		"",
+		"func f() {",
+		"\t_ = " + syscallFIFO + "fifo, 0o600)",
+		"\thold, _ := os.OpenFile(fifo, os.O_RDWR, 0)",
+		"\tr, _ := os.OpenFile(fifo, os.O_RDONLY, 0)",
+		"}",
+		"",
+	}, "\n"),
+	"internal/a/other_file_test.go": strings.Join([]string{
+		"package a",
+		"",
+		"func f() {",
+		"\t_ = " + makeFIFO + "ran, 0o600)",
+		"\t_, _ = " + readFile + "filepath.Join(dir, \"respawn\"))",
+		"\t_, _ = " + readFile + "ranLog)",
+		"\t_, _ = " + openFile + "ran2)",
+		"}",
+		"",
+	}, "\n"),
+	"internal/a/other_loop_test.go": strings.Join([]string{
+		"package a",
+		"",
+		"func f() {",
+		"\tfor _, s := range []string{out, log} {",
+		"\t\t_ = os.Remove(s)",
+		"\t}",
+		"\tfor _, p := range []string{arrived, release} {",
+		"\t\t_ = " + makeFIFO + "p, 0o600)",
+		"\t}",
+		"\t_, _ = " + readFile + "out)",
+		"\t_, _ = " + openFile + "log)",
+		"}",
+		"",
+	}, "\n"),
+	// ran is a FIFO in the files above, and an ordinary file here.
+	"internal/a/plain_test.go": "package a\n\nfunc f() { _, _ = " + readFile + "ran) }\n",
+	"internal/a/a.go":          "package a\n\nfunc f() {\n\t_ = " + makeFIFO + "ran, 0o600)\n\t_, _ = " + readFile + "ran)\n}\n",
+}
+
+func TestFifoReadNamesEveryShape(t *testing.T) {
+	res := run(t, fixtureRepo(t, fifoReadBad()), "scripts/checks/fifo-read.sh")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for _, sh := range fifoReadShapes {
+		for _, line := range sh.lines {
+			if hit := fmt.Sprintf("%s:%d:", sh.path, line); !strings.Contains(res.stderr, hit) {
+				t.Errorf("stderr lacks %q:\n%s", hit, res.stderr)
+			}
+		}
+	}
+}
+
+func TestFifoReadPassesOnTheTree(t *testing.T) {
+	res := run(t, repoRoot(t), "scripts/checks/fifo-read.sh")
+	if res.code != 0 || res.stdout+res.stderr != "" {
+		t.Errorf("exit %d, want 0 and no output\n%s%s", res.code, res.stdout, res.stderr)
+	}
 }
 
 // lockWith is a lock file whose listed packages run an install script and one more does not.
