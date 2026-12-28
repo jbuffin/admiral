@@ -57,7 +57,7 @@ func loadCrewState(home, fleetKey string) (crewState, error) {
 		}
 		aside = path + ".broken-" + strconv.Itoa(n)
 	}
-	if rerr := os.Rename(path, aside); rerr != nil {
+	if rerr := savefile.Rename(path, aside, nil); rerr != nil {
 		return crewState{}, rerr
 	}
 	fmt.Fprintf(os.Stderr, "admiral: fleet %s: %s could not be read (%v), so it is now %s\n", fleetKey, path, err, aside)

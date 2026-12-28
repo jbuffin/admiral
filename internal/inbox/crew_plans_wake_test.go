@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
+	"github.com/jbuffin/admiral/internal/testexe"
 )
 
 const readCap = 1 << 20
@@ -149,9 +150,9 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	r := newPlanRig(t)
 	l, w := r.startNote()
 	dir := filepath.Join(r.home, "inbox", inbox.AdmiralSession)
-	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
 	r.judge.during = func(planCall) {
-		if err := os.Chmod(dir, 0o500); err != nil {
+		if err := testexe.ChmodDir(dir, 0o500); err != nil {
 			t.Error(err)
 		}
 	}
@@ -162,7 +163,7 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	if retry.d != time.Minute {
 		t.Fatalf("wait after a failed save = %v, want 1m", retry.d)
 	}
-	if err := os.Chmod(dir, 0o700); err != nil {
+	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	if len(l.called) != 0 {
