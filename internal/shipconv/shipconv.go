@@ -94,6 +94,8 @@ type Service struct {
 	// liveReadEvery is how often a running Codex ship's or boat's pane options are read again when its panes have not changed.
 	liveReadEvery time.Duration
 	observers     map[string]*observer
+	promptReaders sync.Map                // *promptReader by key(session, crew)
+	servedLaunch  sync.Map                // whether a launch passed --ui-server, by servedKey
 	repoKey       func(dir string) string // tests replace launcher.RepoKey
 
 	threads  codexThreads                     // where each Codex ship's thread is recorded
@@ -101,7 +103,7 @@ type Service struct {
 	peers    func() []ships.Ship              // tests replace the ships with a session, which needs the host
 
 	// Tests set these delays short; zero keeps the production value.
-	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry time.Duration
+	pollEvery, findEvery, relocateEvery, reconcileEvery, uiRetry, stopHold time.Duration
 
 	cands candidates
 
@@ -147,6 +149,7 @@ type where struct {
 	configDir    string
 	harness      string // of the ship, or of the boat
 	port         int    // of the pane's --ui-server, zero when it has none
+	served       bool   // started with a --ui-server, whether or not its transcript bound
 	sandboxArg   bool   // the launch passed --sandbox
 	pane         string // the ship's own pane, or the boat's
 }
@@ -181,17 +184,18 @@ func (s *Service) optionOf(sh ships.Ship) (raw, startCmd, configDir string, ok b
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), "transcript")
+	// startCmd is returned whenever it was read, so served hears of a server even when the rest fails.
+	startCmd, err := s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
 	if err != nil {
 		return "", "", "", false
 	}
-	startCmd, err = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
+	raw, err = s.Ships.Host.ReadOption(ctx, sessionhost.PaneTarget(sessionhost.PaneID(pane)), "transcript")
 	if err != nil {
-		return "", "", "", false
+		return "", startCmd, "", false
 	}
 	dir, found := s.configDir(sh, sh.Harness)
 	if !found {
-		return "", "", "", false
+		return "", startCmd, "", false
 	}
 	return raw, startCmd, dir, true
 }
@@ -272,6 +276,7 @@ func (s *Service) locateShip(sh ships.Ship, crew string) (w where, ok, none bool
 		return w, true, true
 	}
 	raw, startCmd, configDir, has := s.optionOf(sh)
+	w.served = s.served(sh.Harness, key(sh.Session, ""), sh.Launched, startCmd)
 	if !has {
 		return w, true, true
 	}
@@ -310,6 +315,29 @@ func bindRecorded(harness, raw, startCmd, configDir string, codex transcriptfs.C
 	return w, false
 }
 
+func servedKey(k, launched string) string { return k + "\x00" + launched }
+
+// served is whether a Copilot launch passed --ui-server. It is remembered, since a failed read of the start command
+// must not turn a launch known to have a server into one without.
+func (s *Service) served(harness, k, launched, startCmd string) bool {
+	if harness != "copilot" {
+		return false
+	}
+	if startCmd == "" {
+		v, _ := s.servedLaunch.Load(servedKey(k, launched))
+		on, _ := v.(bool)
+		return on
+	}
+	on := copilotServed(harness, startCmd)
+	s.servedLaunch.Store(servedKey(k, launched), on)
+	return on
+}
+
+func copilotServed(harness, startCmd string) bool {
+	_, on := uiServerPort(startCmd)
+	return harness == "copilot" && on
+}
+
 // codexShip is what binds a Codex rollout to the ship.
 func (s *Service) codexShip(sh ships.Ship, startCmd string) transcriptfs.CodexShip {
 	src := ships.CodexSource{Rollouts: s.rollouts, Ships: s.peers}
@@ -344,12 +372,18 @@ func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 		return where{}, false, false
 	}
 	w.crew, w.boatLaunched, w.harness, w.pane = name, boat.Launched, boat.Harness, boat.PaneID
+	var raw, startCmd string
+	var launched bool
+	// Only Copilot: a Claude or Codex boat's hooks write this option too.
+	if boat.Harness == "copilot" {
+		raw, startCmd, launched = s.boatLaunch(boat.PaneID)
+		w.served = s.served(boat.Harness, key(w.ship.Session, name), boat.Launched, startCmd)
+	}
 	if !ships.HasConversation(boat.Harness) || configDir == "" {
 		return w, true, true
 	}
-	// Only Copilot: a Claude or Codex boat's hooks write this option too.
 	if boat.Harness == "copilot" {
-		if raw, startCmd, ok := s.boatLaunch(boat.PaneID); ok {
+		if launched {
 			bound, none := bindRecorded(boat.Harness, raw, startCmd, configDir, transcriptfs.CodexShip{})
 			w.raw, w.path, w.id, w.configDir, w.port = bound.raw, bound.path, bound.id, bound.configDir, bound.port
 			return w, true, none
@@ -366,20 +400,17 @@ func (s *Service) locateCrew(w where, name string) (where, bool, bool) {
 	return w, true, false
 }
 
-// boatLaunch reads the boat pane's own transcript option and start command; ok is false when it has no option.
+// boatLaunch reads the boat pane's start command and own transcript option; ok is false when it has no option.
 func (s *Service) boatLaunch(pane string) (raw, startCmd string, ok bool) {
 	if pane == "" || s.Ships == nil || s.Ships.Host == nil {
 		return "", "", false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	raw, err := s.Ships.Host.ReadOwnOption(ctx, sessionhost.PaneID(pane), "transcript")
-	if err != nil || raw == "" {
-		return "", "", false
-	}
 	// A failed read leaves no start command, which binds nothing.
 	startCmd, _ = s.Ships.Host.ReadPaneStartCommand(ctx, sessionhost.PaneID(pane))
-	return raw, startCmd, true
+	raw, err := s.Ships.Host.ReadOwnOption(ctx, sessionhost.PaneID(pane), "transcript")
+	return raw, startCmd, err == nil && raw != ""
 }
 
 // open tries the recorded path, then (find) any project dir holding the session id.
@@ -1076,8 +1107,15 @@ func (s *Service) pendingQuestions(session, crew string) []conversation.Item {
 	if err != nil {
 		return nil
 	}
+	var start time.Time
+	if loc.harness == "copilot" && !loc.served {
+		start, _ = launchStart(loc, crew)
+	}
 	var out []conversation.Item
 	for _, it := range items {
+		if at, err := time.Parse(time.RFC3339, it.At); err == nil && it.Kind == conversation.KindQuestion && at.Before(start) {
+			continue
+		}
 		if it.Kind == conversation.KindUser || it.Kind == conversation.KindTurnEnd || it.Kind == conversation.KindInterrupted {
 			out = nil
 		}

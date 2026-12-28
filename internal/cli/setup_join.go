@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
 
@@ -25,6 +26,10 @@ func (s *session) offerJoin() error {
 	}
 	w := s.io.Out
 	base, _, err := serverFor(defaultPort(), s.dir)
+	if errors.Is(err, errRefused) {
+		fmt.Fprintf(w, "\nCould not offer to join a group of stations: %s\n", err)
+		return nil
+	}
 	if err != nil {
 		fmt.Fprintln(w, "\nTo join a group of stations, run `admiral pair` once Admiral is running, and enter its code, not the link, on a station already in the group.")
 		return nil

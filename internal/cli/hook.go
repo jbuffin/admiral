@@ -29,7 +29,9 @@ func Hook(args []string, std IO) error {
 		return nil
 	}
 	// A missing tmux fails each call below by itself, and the permission log is kept without it.
-	ops, id, err := sessionhost.OpenFromEnv()
+	run := startPaneRun()
+	defer run.end(std.Err)
+	ops, id, err := sessionhost.OpenFromEnv(run.open)
 	pane := string(id)
 	if err != nil {
 		warnLocator(std.Err, err)
@@ -73,6 +75,7 @@ func Hook(args []string, std IO) error {
 			own = append(own, unset(crewHeldOption)...)
 			own = append(own, unset(sessionhost.CrewDoneOption)...)
 		}
+		own = append(own, raisedStamp(args[0], p, w, now)...)
 		if w.crewHeld {
 			own = append(own, set(crewHeldOption, "1")...)
 		}
@@ -91,8 +94,10 @@ func Hook(args []string, std IO) error {
 		recordPermission(pane, args[0], p)
 	}
 	if ops != nil {
-		// No deadline: the harness bounds its own hook.
-		_ = ops.SetPaneBatches(context.Background(), append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...))
+		// No deadline on a tmux: the harness bounds its own hook.
+		ctx, cancel := run.bound(0)
+		defer cancel()
+		run.note(ops.SetPaneBatches(ctx, append([]sessionhost.PaneBatch{{Pane: id, Options: own}}, later...)))
 	}
 	return nil
 }
@@ -102,6 +107,25 @@ func warnLocator(w io.Writer, err error) {
 	if errors.Is(err, sessionhost.ErrLocator) {
 		_, _ = fmt.Fprintln(w, "admiral:", err)
 	}
+}
+
+// raisedStamp records when a Copilot prompt was raised, unconditionally, so an earlier prompt's end never reads as this one's.
+func raisedStamp(event string, p hookPayload, w hookWrite, now time.Time) []sessionhost.Option {
+	switch {
+	case event == "userPromptSubmitted" && w.state == "working":
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Unset: true}}
+	// An answered question may not be in the transcript yet, where it would read as one a hook hid.
+	case event == "postToolUse" && p.ToolNameCopilot == "ask_user":
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Unset: true}, {Name: sessionhost.OptAnswered, Value: strconv.FormatInt(now.UnixMilli(), 10)}}
+	case (event == "notification" || event == "preToolUse") && w.state == "needs_you":
+		at := now.UnixMilli()
+		var written int64
+		if json.Unmarshal(p.Timestamp, &written) == nil && written > 0 {
+			at = written
+		}
+		return []sessionhost.Option{{Name: sessionhost.OptRaised, Value: strconv.FormatInt(at, 10)}}
+	}
+	return nil
 }
 
 // keepsQuestion drops a subagent's working write while the pane's reason says the lead asks its own question.
@@ -122,16 +146,18 @@ func paneReason(pane string) string {
 	return strings.TrimSpace(out)
 }
 
-// paneRead runs one read of the pane's host, each within a deadline of its own.
+// paneRead runs one call on the pane's host: on a tmux each within a deadline of its own.
 func paneRead[T any](read func(context.Context, sessionhost.Ops) (T, error)) (T, error) {
-	ops, _, err := sessionhost.OpenFromEnv()
+	ops, _, err := sessionhost.OpenFromEnv(running.open)
 	if err != nil {
 		var none T
 		return none, err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), sessionhost.CurrentDeadline)
+	ctx, cancel := running.bound(sessionhost.CurrentDeadline)
 	defer cancel()
-	return read(ctx, ops)
+	v, err := read(ctx, ops)
+	running.note(err)
+	return v, err
 }
 
 // ownOption does not fall back to the window's and the session's option.
@@ -179,6 +205,7 @@ type hookPayload struct {
 	ToolInput             json.RawMessage `json:"tool_input"`             // Claude Code, Codex
 	PermissionSuggestions json.RawMessage `json:"permission_suggestions"` // Claude Code: PermissionRequest
 	Cwd                   string          `json:"cwd"`
+	Timestamp             json.RawMessage `json:"timestamp"` // Copilot: Unix milliseconds
 	// A nil slice is "absent" and an empty one is `[]`: Codex's Stop sends none,
 	// which tells it from Claude's.
 	BackgroundTasks []backgroundTask `json:"background_tasks"`

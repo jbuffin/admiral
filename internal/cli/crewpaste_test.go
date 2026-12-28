@@ -47,7 +47,7 @@ func TestSubmitSendsACrewBoatTheTextThenEnter(t *testing.T) {
 			pane := run("new-session", "-d", "-s", "ship", "-P", "-F", "#{pane_id}", "sh", "-c", script)
 			run("wait-for", "ready")
 
-			err = (&crewShip{tmux: tmux, sock: sock}).submit(sessionhost.Crew{Name: "scout", PaneID: pane, Harness: "claude"}, tc.text)
+			err = (&crewShip{tmux: tmux, sock: sock, ops: sessionhost.OpenAt(tmux, sock)}).submit(sessionhost.Crew{Name: "scout", PaneID: pane, Harness: "claude"}, tc.text)
 
 			if err != nil {
 				t.Fatalf("submit: %v", err)

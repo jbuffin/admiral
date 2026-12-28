@@ -33,7 +33,8 @@ func pack(dist, name string) error {
 		if err != nil {
 			return err
 		}
-		w, err := z.Create(name + "/" + e.Name())
+		// The same folder in every version: WinGet upgrades in place, and the logon task stores admiralw.exe's path.
+		w, err := z.Create("admiral/" + e.Name())
 		if err != nil {
 			return err
 		}

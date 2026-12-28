@@ -2,11 +2,13 @@ package ships
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -126,14 +128,44 @@ func (s *Service) advanceScouts() {
 // sendReturnPrompt types the prompt, then marks the pane working before it marks the prompt sent, so no pass sees a
 // sent ship still at the stop the prompt ended.
 func (s *Service) sendReturnPrompt(name string) {
-	_, typed, _ := s.TypeResume(name, ReturnPrompt)
+	opened := s.copilotStopBefore(name)
+	_, typed, err := s.TypeResume(name, ReturnPrompt)
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		// Marked sent, a ship still at this stop would be stopped and its worktree removed.
+		s.noteUnsent(name, "Return to port", err)
+		s.cancelReturn(name, err)
+		return
+	}
 	if !typed {
+		if errors.Is(err, keymap.ErrHeld) {
+			s.noteHeldReturn(name, err)
+		}
 		return // the next pass tries again while the turn is still over
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setShipWorking(ctx, name)
+	if !opened(ctx) {
+		_ = s.setShipWorking(ctx, name)
+	}
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: "sent"})
+	_ = s.Host.SyncSession(ctx, name)
+	s.broadcast()
+}
+
+// noteHeldReturn says why the ship is still returning, once: every pass tries the prompt again.
+func (s *Service) noteHeldReturn(name string, why error) {
+	const what = "Return to port"
+	if sess, ok := s.find(name); ok && sess.Options[sessionhost.OptUnsent] != what+": "+why.Error() {
+		s.noteUnsent(name, what, why)
+	}
+}
+
+// cancelReturn takes the ship off its return, so the prompt is not typed again.
+func (s *Service) cancelReturn(name string, why error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	fmt.Fprintf(s.log(), "admiral: ship %s: its return to port is canceled: %v\n", name, why)
+	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptReturning: ""})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
 }

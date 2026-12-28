@@ -8,7 +8,7 @@ Each crew boat (a teammate, an entry of the ship's `crew`) has a WebSocket too, 
 - **Focus.** A pane that asked for focus reporting (`?1004`) is told it has focus while at least one visible browser is on it, and that it lost focus when the last one leaves or is hidden.
 - **Pane and window.** The ship's bridge always targets the ship's own pane, never the session's current window, which moves when anyone attaches to or selects a crew window. A crew boat's bridge targets the boat's pane. The bridge names a pane only by its id.
 - **Sizing is per window** (`resize-window`). The latest active browser on a bridge sizes that bridge's window alone: a browser on the ship never resizes a crew window, and the reverse. The pane keeps its last size after the detach.
-- **Gates follow the boat.** On a crew boat's bridge, input, resize and `refused` follow the crew boat's status, never the ship's: an anchored ship keeps its live crew boats, and they stay typeable and sizable. Input to an anchored crew boat is refused with its status as the reason. Input on a crew boat's bridge clears that boat's needs you (it writes `@admiral-state` `working` on its pane by pane id) and leaves the ship's alone; input on the ship's bridge clears only the ship's.
+- **Gates follow the boat.** On a crew boat's bridge, input, resize and `refused` follow the crew boat's status, never the ship's: an anchored ship keeps its live crew boats, and they stay typeable and sizable. Input to an anchored crew boat is refused with its status as the reason. Input on a crew boat's bridge that holds more than [terminal reports](#terminal-reports) clears that boat's needs you (it writes `@admiral-state` `working` on its pane by pane id) and leaves the ship's alone; input on the ship's bridge clears only the ship's.
 - **The `ship` object** on a crew boat's bridge (in `join` and the `ship` message) describes the crew boat: `status` (`underway`, `idle`, `needs_you` or `anchored`; a boat with no hook since launch reads `needs_you` after 10 seconds), and `exit_code` or `exit_signal` once it is anchored. The field keeps the name `ship`, so a client reads both bridges the same way.
 - **It closes with the boat.** When the crew boat's window is gone (the close route, `admiral crew close`, the harness's window closed by hand, or the ship ending), the bridge on it closes at once (as soon as tmux reports the window closed, so a boat closed and relaunched under the same name inside one poll still ends the old bridge) with a normal close; the ship's bridge and the other crew boats' stay open.
 
@@ -36,7 +36,7 @@ A refused handshake is a plain HTTP answer with `{"error"}`:
 | 401 | A paired station called, so a call is never relayed twice (auth answers with its HTML page, not `{"error"}`; the relay's own 403 is a second layer behind it) |
 | 404 | `<id>` is neither this station nor a paired one; `<session>` or `<name>` is `.` or `..`; or the ship's station has no such ship or crew boat; `<session>` starts with `_`; or the fleet's station has no running chat session for `<fleet>` |
 | 426 | The request is not a WebSocket upgrade (the ship's station is not dialled) |
-| 502 | The ship's station is offline, answered 401 or 403 to the token, or redirected (redirects are not followed) |
+| 502 | The ship's station is offline or [can't be looked up](api.md#reaching-another-station-by-name), answered 401 or 403 to the token, or redirected (redirects are not followed) |
 | 503 | The station hasn't finished joining; or `<id>` is this station and it cannot serve its ships yet |
 | 504 | The ship's station did not answer within 20 seconds |
 
@@ -52,13 +52,13 @@ Browser to server, JSON text frames:
 | `{"type":"resize","cols":C,"rows":R}` | A new size. The browser becomes active and the pane takes its size. |
 | `{"type":"active"}` | The browser was tapped, clicked or typed in. It sets the pane to the size it last reported. |
 | `{"type":"visible","visible":false}` | The tab is hidden: it stops receiving output and can't become active. `true` makes it rejoin like a joining browser. |
-| `{"type":"input","data":"..."}` | Bytes for the pane, exactly as given. Each input clears needs you first, then the session host sends it to the pane byte for byte. |
+| `{"type":"input","data":"..."}` | Bytes for the pane, exactly as given. Each input clears needs you first, unless it holds only [terminal reports](#terminal-reports), then the session host sends it to the pane byte for byte. |
 
 Server to browser:
 
 | message | meaning |
 | --- | --- |
-| `{"type":"join","screen","scrollback","cursor":{"x","y","visible"},"modes":{"alternate","application_cursor","bracketed_paste","mouse","focus"},"size":{"cols","rows"},"ship":{"status","exit_code","exit_signal"}}` | Sent after `join`, and again after `visible: true`. `screen` and `scrollback` (at most 2,000 lines) come from `capture-pane -p -e`, with SGR colors, lines joined by `\n`. `modes.focus` says the pane asked for focus reporting; it is always false on tmux older than 3.8, which cannot say, and `modes.bracketed_paste` is always false on tmux older than 3.7. A pane in the alternate screen, or with no history yet, has an empty `scrollback`. Output frames follow with nothing missing or repeated. |
+| `{"type":"join","screen","scrollback","cursor":{"x","y","visible"},"modes":{"alternate","application_cursor","bracketed_paste","mouse","focus"},"size":{"cols","rows"},"ship":{"status","exit_code","exit_signal"},"answers_queries"}` | Sent after `join`, and again after `visible: true`. `screen` and `scrollback` (at most 2,000 lines) come from `capture-pane -p -e`, with SGR colors, lines joined by `\n`. `modes.focus` says the pane asked for focus reporting; it is always false on tmux older than 3.8, which cannot say, and `modes.bracketed_paste` is always false on tmux older than 3.7. A pane in the alternate screen, or with no history yet, has an empty `scrollback`. Output frames follow with nothing missing or repeated. `answers_queries` is true when the session host answers the programs' terminal queries itself (Windows), and absent on tmux: the browser then sends only what the person typed, pasted, clicked or scrolled, mouse reports in the old encoding included, and drops its terminal's replies and focus reports. |
 | binary frame | The pane's output bytes, as the session host delivers them. Write them to xterm.js as bytes: a UTF-8 character can be split across two frames. |
 | `{"type":"size","cols","rows"}` | The pane's size changed. The browsers that didn't set it resize xterm.js to this grid and scale it, never reflowing. |
 | `{"type":"ship","status","exit_code","exit_signal"}` | The ship's status changed (the crew boat's, on a crew boat's bridge). A ship's `status` is `underway`, `needs_you`, `standing_by` (its turn ended with nothing to answer) or `anchored`; the bridge works for `standing_by` as for `underway` and `needs_you`. (Not `status`: that is the ship's own field.) |
@@ -74,3 +74,13 @@ The order's web URL rides the ship as `url` (the twelfth session option, `@admir
 When the server goes away an open bridge keeps its last screen, dims, says "Reconnecting…", disables input and queues nothing. The page's own socket and the bridge retry after 1 s, doubling to 10 s, and the bridge rejoins as a new browser. Browsers don't expose why a WebSocket handshake failed, so each failed reconnect asks `GET /api/ships` (a v1 client asks `GET /api/v1/ships`): a 401 stops every retry and shows "Open the URL Admiral printed"; a ship missing from the list closes the bridge.
 
 The terminal is xterm.js (MIT) with the fit and WebGL addons, loaded when the first bridge opens.
+
+### Terminal reports
+
+An `input` made only of what a terminal sends without an answer from the person goes to the pane like any other and leaves needs you set. Exited and gone ships and crew boats get the same replies as for any input. The reports, in the forms xterm.js sends:
+
+- mouse reports (motion, press, release, wheel): SGR (`ESC [ <`), and the older `ESC [ M` with three characters;
+- focus reports (`ESC [ I`, `ESC [ O`);
+- replies to a program's queries: cursor position, device attributes and status, mode, window size, color and status string. A cursor position in row 1, columns 2 to 16, has the bytes of F3 with a modifier, so it counts as a key.
+
+One `input` may hold several. Anything else in it, a report cut short included, makes it a key, and nothing is carried over from one `input` to the next. In the alternate screen of a program with no mouse mode, xterm.js sends the wheel as arrow keys, which count as keys.

@@ -144,6 +144,7 @@ func TestHandToCommodoreRelaunchesACopilotShipResumingItsConversation(t *testing
 	t.Parallel()
 	r := newHandRig(t)
 	id, _ := r.onCopilot(t)
+	r.drawCopilotBox(t)
 	writeRef(t, r.queue(t, `{"kind":"issue"}`), "https://github.com/Acme/Widgets/issues/9\n")
 	r.endTurn(t)
 
@@ -158,6 +159,20 @@ func TestHandToCommodoreRelaunchesACopilotShipResumingItsConversation(t *testing
 	if o := r.options(t, "saltpaw"); o["harness"] != "copilot" {
 		t.Errorf("relaunched options = %v, want a Copilot ship", o)
 	}
+}
+
+// drawCopilotBox swaps saltpaw's program for one that shows Copilot's message box, which a prompt is only typed into.
+func (r *handRig) drawCopilotBox(t *testing.T) {
+	t.Helper()
+	// Renamed into place, so the program never reads half a command.
+	box := filepath.Join(r.rec, "box")
+	if err := os.WriteFile(box+".tmp", []byte(copilotBoxCommand("/dev/null")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(box+".tmp", box); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, "Copilot's message box", func() bool { return strings.Contains(r.fullPane(t), "❯") })
 }
 
 // wantRefusedBeforeAnySideEffect asserts the status, a JSON error and that nothing was queued, typed or logged.

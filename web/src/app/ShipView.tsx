@@ -6,6 +6,7 @@ import { ShipOrder, ShipRepo, webUrl } from './ShipOrder';
 import { followConversation, type Conversation } from './conversation';
 import { cardFor } from './answerCard';
 import { ConversationView } from './ConversationView';
+import { CrewTerminalWaits } from './TerminalWaiting';
 import { hasConversationAdapter } from './conversationGate';
 import { ShipInboxCue, ShipInboxRail } from './ShipInboxRail';
 import { DraftingLine } from './DraftingLine';
@@ -24,7 +25,7 @@ import { useSeenOnLeave } from './seen';
 import { autoMergeInHead, NO_RESUME_NOTE, prLabel, reviews } from './moored';
 import { usageRow, watchUsage, type ShipUsage } from './shipUsage';
 import { boxState } from './messageBox';
-import { handAction, handFailure } from './hand';
+import { handAction, handFailure, unsentNote } from './hand';
 import { ShipHeadActions } from './ShipHeadActions';
 import { lostGoneTitle, LostNotes } from './lostActions';
 import { OpenInVSCodeNote, useEditors } from './OpenInVSCode';
@@ -324,6 +325,7 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
         {!moored && handFailure(ship) ? (
           <p class="note warn hand-note">{`Not handed to Commodore: ${handFailure(ship)}`}</p>
         ) : null}
+        {!moored && unsentNote(ship) ? <p class="note warn hand-note">{unsentNote(ship)}</p> : null}
       </div>
       <UsageRow ship={ship} />
       <SandboxWarning ship={ship} />
@@ -366,7 +368,13 @@ function ShipTabs({ ship, title, phone, remote }: { ship: Ship; title: boolean; 
       <div role="tabpanel" id="view-panel" aria-labelledby={`tab-${tab}`} class={`view-panel${tab === 'Terminal' ? ' terminal' : ''}`}>
         {tab === 'Conversation' ? (
           <>
-            {boat ? <AccessStrip boat={boat} /> : null}
+            {boat ? (
+              <AccessStrip boat={boat} />
+            ) : ship.crew.some((b) => b.terminal) ? (
+              <div class="crew-waits">
+                <CrewTerminalWaits ship={ship} open={(name) => (setCrew(name), setTab('Terminal'))} />
+              </div>
+            ) : null}
             <div class="convo-area">
               {moored && !(conv.state === 'ok' && conv.items.length > 0) ? (
                 mooredCard
@@ -434,7 +442,7 @@ function OfflineShip({ ship, title, gone }: { ship: Ship; title: boolean; gone: 
         {ship.status === 'standing_by' && ship.stop_since ? <p class="line">{`Last stop: ${relativeTime(ship.stop_since, now)}`}</p> : null}
         {ship.status === 'needs_you' && ship.reason ? (
           <p class="line">
-            {`Last Needs you: ${ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}
+            {`Last Needs you: ${ship.terminal ? (ship.terminal.uncertain ? 'May be waiting in its terminal' : ship.terminal.permission ? 'Needs your approval in its terminal' : 'Waiting in its terminal') : ship.reason === 'crew' ? 'A crew boat is waiting on you' : reasonWords(ship.reason)}`}
             {ship.stop_since ? ` · ${relativeTime(ship.stop_since, now)}` : ''}
           </p>
         ) : null}

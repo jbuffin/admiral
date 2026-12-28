@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import { thisStation } from './shipAddress';
-import { inboxItems, openRemoteFleet, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats } from './shipsLink';
+import { inboxItems, openRemoteFleet, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats, sessionHost } from './shipsLink';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -183,6 +183,18 @@ describe('watchShips', () => {
     expect(sources.value.map((s) => s.key)).toEqual(['near']);
     expect(sourcesLoaded.value).toBe(true);
     expect(remoteSources.value).toEqual({});
+  });
+
+  it('holds no session host state until the server reports one, and then the latest', () => {
+    stop = watchShips();
+    last().open();
+    expect(sessionHost.value).toBeNull();
+
+    last().send({ type: 'session_host', host: { state: 'outdated', version: '0.9.0', ships: 2 } });
+    expect(sessionHost.value).toEqual({ state: 'outdated', version: '0.9.0', ships: 2 });
+
+    last().send({ type: 'session_host', host: { state: 'ok', version: '1.0.0', ships: 0 } });
+    expect(sessionHost.value?.state).toBe('ok');
   });
 
   it('holds no attention count until the server serves one, and then the latest, 0 included', () => {

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
 )
 
 // PaneID is the host's opaque address of one pane, unique across the host. Only the host reads it.
@@ -57,7 +59,9 @@ type PaneSpec struct {
 	Access     string
 	LaunchArgs []string
 	Env        map[string]string
-	Command    []string
+	// Unset names are removed from the pane's copy of the session's environment and Env; tmux refuses them.
+	Unset   []string
+	Command []string
 	// PaneOptions are set before the harness starts, so no reader races it.
 	PaneOptions [][2]string
 }
@@ -91,6 +95,21 @@ var (
 	ErrHostUnavailable = errors.New("the session host is unavailable")
 	// ErrHostOutdated is a host too old for what the caller asked; tmux never returns it.
 	ErrHostOutdated = errors.New("the session host is too old")
+	// ErrNoHost is no pipe to connect to, the one failure that says no host is running.
+	ErrNoHost = errors.New("no session host is running")
+	// ErrHostClosing is a host that gave up its pipe and has not exited; it is not ErrNoHost, since its programs may still run.
+	ErrHostClosing = errors.New("the session host is still closing")
+	// ErrNotOurHost is a pipe under the host's name that another account owns or will not let this one open, or
+	// that a less trusted process made.
+	ErrNotOurHost = errors.New("the session host's pipe belongs to another account or a less trusted process")
+	// ErrHostNotEmpty is a host that stayed because it holds a session or is at work on one.
+	ErrHostNotEmpty = errors.New("the session host still has work")
+	// ErrHostStayed is a host that was still there when the time it had to go ran out.
+	ErrHostStayed = errors.New("the session host did not go in time")
+	// ErrHostUnreached is a host that let no new connection in and was never reached before, so it cannot be ended.
+	ErrHostUnreached = errors.New("cannot reach the session host to restart it")
+	// ErrNoShutdown is a host from before the shutdown operation.
+	ErrNoShutdown = errors.New("the session host cannot be told to shut down")
 	// ErrAmbiguousSession is a name held in two places; nothing is read or written by that name.
 	ErrAmbiguousSession = errors.New("more than one session has that name")
 	// ErrSessionExists is StartSession's refusal of a name the host already holds.
@@ -147,6 +166,8 @@ type Ops interface {
 	HasSession(ctx context.Context, name string) (bool, error)
 	// SetOptions applies the writes in the caller's order as one unit. It stops at the first failing write and keeps the earlier ones: there is no rollback. A batch too big for one invocation is a *LimitError and applies nothing.
 	SetOptions(ctx context.Context, target Target, opts []Option) error
+	// SetPaneOptionsIf is SetOptions on a pane, applied only while each held name still reads as given, "" for unset. Nothing lands between the comparison and the writes.
+	SetPaneOptionsIf(ctx context.Context, pane PaneID, held map[string]string, opts []Option) (bool, error)
 	// ReadOption is the option's value on the target, "" when unset; a session target reads it as the session's active pane sees it, so a pane's own value wins.
 	ReadOption(ctx context.Context, target Target, name string) (string, error)
 	// ReadSession fills Session.Socket.
@@ -222,10 +243,17 @@ type SessionHost interface {
 // Open gives the Ops of the host under home. fleets is read at each StartSession with a Fleet; nil refuses one.
 func Open(home string, fleets func() []string) Ops { return newTmuxOps(home, fleets) }
 
+// PipeOpener gives the Ops of the session host that serves pipe. It starts no host.
+type PipeOpener func(pipe string) (Ops, error)
+
 // OpenFromEnv gives a hook the Ops of the one server its pane runs on, and its own pane; it needs no home.
-// ADMIRAL_SESSION_HOST names the tmux and the server; a pane without it gets the tmux on PATH and CurrentSocket.
+// ADMIRAL_SESSION_HOST names a session host's pipe, which open reaches, or the tmux and the server; a pane without it
+// gets the tmux on PATH and CurrentSocket.
 // Its calls by name see only that server, so they cannot report a name also held on another. It starts no session.
-func OpenFromEnv() (Ops, PaneID, error) {
+func OpenFromEnv(open PipeOpener) (Ops, PaneID, error) {
+	if body, ok := strings.CutPrefix(os.Getenv(SessionHostEnv), pipeScheme); ok {
+		return openPipe(body, open)
+	}
 	tmux, socket, err := envLocator()
 	if err != nil {
 		return nil, "", err
@@ -243,6 +271,28 @@ func OpenFromEnv() (Ops, PaneID, error) {
 	}
 	o.only = socket
 	return o, pane, nil
+}
+
+// InPipePane is true in a pane of a session host, whose commands reach it through OpenFromEnv.
+func InPipePane() bool { return strings.HasPrefix(os.Getenv(SessionHostEnv), pipeScheme) }
+
+func openPipe(body string, open PipeOpener) (Ops, PaneID, error) {
+	name, err := parsePipeLocator(body)
+	if err != nil {
+		return nil, "", err
+	}
+	pane, err := PaneAt(pipeproto.Socket, CurrentPane())
+	if err != nil {
+		return nil, "", err
+	}
+	if open == nil {
+		return nil, "", errors.New("sessionhost: this command cannot reach a session host")
+	}
+	ops, err := open(name)
+	if err != nil {
+		return nil, "", err
+	}
+	return ops, pane, nil
 }
 
 // OpenHomeFromEnv is Open(home, nil) for an in-pane command that also runs tmux itself, with the tmux both run, chosen as OpenFromEnv chooses it.
@@ -330,7 +380,7 @@ func StateOptions(reason string, ifUnset bool, state string) []Option {
 	case "needs_you":
 		opts = append(opts, Option{Name: OptStopID, Value: NewStopID(), IfUnset: ifUnset})
 	case "working":
-		opts = append(opts, Option{Name: OptStopID, Unset: true})
+		opts = append(opts, Option{Name: OptStopID, Unset: true}, Option{Name: OptUnsent, Unset: true})
 	}
 	return append(opts, Option{Name: "state", Value: state})
 }

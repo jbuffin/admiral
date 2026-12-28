@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -54,18 +55,42 @@ func (p *answerPane) launchedAgo(age time.Duration) time.Time {
 
 const command = "/sandbox disable session\r"
 
-// newCopilotPane draws Copilot's input line, or with a prompt open its menu in that line's place.
-func newCopilotPane(t *testing.T, prompt bool) *answerPane {
+// newCopilotPane draws Copilot's message box, holding what has been read since the last CR, or with a prompt open its
+// menu in the box's place. With opens, the menu takes the box's place as soon as something is typed.
+func newCopilotPane(t *testing.T, prompt bool, opens ...bool) *answerPane {
 	t.Helper()
-	draw := `$b eq "\r" ? "\r\n❯ " : $b`
-	first := "❯ "
-	if prompt {
-		draw, first = `""`, "❯ /sandbox disable session\r\n│ ❯ 1. Yes │\r\n"
+	const script = `
+$| = 1;
+open(L, ">", $ARGV[0]);
+my ($menu, $opens) = @ARGV[1, 2];
+my $rule = "\xe2\x94\x80" x 40;
+my $t = $menu ? "/sandbox disable session" : "";
+sub draw {
+	print "\e[2J\e[H";
+	print $menu ? "\xe2\x9d\xaf $t\r\n\xe2\x94\x82 1. Yes \xe2\x94\x82\r\n" : "$rule\r\n\xe2\x9d\xaf $t\r\n$rule\r\n / commands";
+}
+draw();
+while (sysread(STDIN, my $b, 4096)) {
+	my $read = $b;
+	$b =~ s/\e\[[0-9;?]*[ -\/]*[\@-~]//g;
+	for (split /(\r)/, $b) { if ($_ eq "\r") { $t = "" } else { $t .= $_ } }
+	$menu ||= $opens;
+	draw();
+	syswrite(L, $read);
+}`
+	flag := func(on bool) string {
+		if on {
+			return "1"
+		}
+		return "0"
 	}
-	// The screen is drawn before the key is logged, so a test that has seen the key sees the screen too.
+	// The screen is drawn before the keys are logged, so a test that has seen a key sees the screen too.
 	return newPaneRunning(t, "copilot", nil, func(stdin string) string {
-		return "stty raw -echo; exec perl -e '$|=1; open(L,\">\",$ARGV[0]); print $ARGV[1]; " +
-			"while(sysread(STDIN,$b,1)){print(" + draw + "); syswrite(L,$b)}' " + stdin + " '" + first + "'"
+		file := stdin + ".pl"
+		if err := os.WriteFile(file, []byte(script), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return "stty raw -echo; exec perl " + file + " " + stdin + " " + flag(prompt) + " " + flag(len(opens) > 0 && opens[0])
 	})
 }
 
@@ -154,14 +179,35 @@ func TestTurningTheSandboxOffWaitsForAPromptTheHooksMissedAndForTheShipToStart(t
 	p.holdSent("")
 }
 
+func TestTurningTheSandboxOffWithUnreadablePromptsNeedsTheMessageBox(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "copilot", nil)
+	p.needsYou("stop")
+	p.s.TranscriptPrompts = func(string, string) (conversation.Prompts, bool) { return conversation.Prompts{}, true }
+	if code, body := p.sandboxOff(); code != http.StatusConflict {
+		t.Errorf("POST sandbox-off = %d %s, want 409", code, body)
+	}
+	p.holdSent("")
+}
+
 func TestTurningTheSandboxOffNeverPressesEnterOnAPromptThatJustOpened(t *testing.T) {
 	t.Parallel()
 	t.Run("that only the screen shows", func(t *testing.T) {
 		t.Parallel()
 		p := newCopilotPane(t, true)
 		p.needsYou("stop")
-		if code, body := p.sandboxOff(); code != http.StatusBadGateway {
-			t.Errorf("POST sandbox-off = %d %s, want 502", code, body)
+		if code, body := p.sandboxOff(); code != http.StatusConflict {
+			t.Errorf("POST sandbox-off = %d %s, want 409", code, body)
+		}
+		p.holdSent("")
+	})
+	t.Run("that takes the box as the command is typed", func(t *testing.T) {
+		t.Parallel()
+		p := newCopilotPane(t, false, true)
+		p.needsYou("stop")
+		p.s.TranscriptPrompts = func(string, string) (conversation.Prompts, bool) { return conversation.Prompts{Known: true}, true }
+		if code, body := p.sandboxOff(); code != http.StatusConflict {
+			t.Errorf("POST sandbox-off = %d %s, want 409", code, body)
 		}
 		p.holdSent(strings.TrimSuffix(command, "\r"))
 	})

@@ -34,6 +34,7 @@ type target struct {
 	reason    string // the pane's own hook reason, "" unless it needs you
 	crew      string
 	clearSeen func() error
+	terminal  bool // only the pane's terminal answers its prompts
 }
 
 // notStarted: a trust dialog may be on screen, and Enter or Esc would answer it for the engineer.
@@ -62,6 +63,7 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		st := status(sess, time.Now())
 		return target{pane: pane, what: "ship " + session, exited: st == StatusAnchored || st == StatusSailingOff,
 			harness: sess.Options["harness"], needsYou: st == StatusNeedsYou, reason: reasonOf(sess),
+			terminal:  s.terminalOnly(sess.Options["harness"], sess.Options["launched"], pane),
 			clearSeen: func() error { _, err := s.InputSeen(session); return err }}, true
 	}
 	for _, c := range sess.Crew {
@@ -69,11 +71,47 @@ func (s *Service) resolve(w http.ResponseWriter, session, name string) (target, 
 		if c.Name == name {
 			return target{pane: sessionhost.PaneID(c.PaneID), what: "crew boat " + name, exited: c.State == sessionhost.CrewAnchored,
 				harness: c.Harness, needsYou: c.State == sessionhost.CrewNeedsYou, reason: c.Reason, crew: name,
+				terminal:  s.terminalOnly(c.Harness, c.Launched, sessionhost.PaneID(c.PaneID)),
 				clearSeen: func() error { _, err := s.CrewInputSeen(session, c.WindowID); return err }}, true
 		}
 	}
 	writeError(w, http.StatusNotFound, "crew boat "+name+" not found")
 	return target{}, false
+}
+
+// sendMessage sends the engineer's message to a ship or boat and marks the stop it answers; seen then clears needs you.
+func (s *Service) sendMessage(ctx context.Context, t target, session, text, via string) (seen func() error, err error) {
+	if t.harness != "copilot" {
+		done := s.answeringStop(ctx, t, "", via)
+		err := s.Host.PasteMessage(ctx, t.pane, text)
+		done(err == nil)
+		return t.clearSeen, err
+	}
+	mu := s.paneLock(t.pane)
+	mu.Lock()
+	defer mu.Unlock()
+	var written func(string) bool
+	if s.CopilotDelivery != nil {
+		written = s.CopilotDelivery(session, t.crew)
+	}
+	done := s.answeringStop(ctx, t, "", via)
+	before, readErr := s.stopAt(ctx, t.pane)
+	_, err = s.sendCopilot(ctx, t.pane, session, t.crew, text, true)
+	if err == nil {
+		err = s.confirmCopilot(ctx, t.pane, text, written)
+	}
+	done(err == nil)
+	// Delivery is waited for, so a prompt may have opened by now: only the stop read before the input is cleared.
+	return func() error {
+		// From working there is nothing to clear, and clearing would count an overtaken prompt as seen.
+		if readErr != nil || before.state == "working" {
+			return nil
+		}
+		if now, err := s.stopAt(ctx, t.pane); err != nil || now != before {
+			return nil
+		}
+		return t.clearSeen()
+	}, err
 }
 
 func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
@@ -109,13 +147,16 @@ func (s *Service) serveSendInput(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent message.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
-	if err := s.Host.PasteMessage(ctx, t.pane, text); err != nil {
-		undo()
-		writeError(w, http.StatusBadGateway, "could not send the message: "+err.Error())
+	seen, err := s.sendMessage(ctx, t, session, text, viaOf(r))
+	if err != nil {
+		why := "could not send the message: " + err.Error()
+		if errors.Is(err, keymap.ErrHeld) || errors.Is(err, keymap.ErrUnconfirmed) {
+			why = err.Error()
+		}
+		writeError(w, http.StatusBadGateway, why)
 		return
 	}
-	if err := t.clearSeen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
+	if err := seen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -138,7 +179,31 @@ func (s *Service) serveInterrupt(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// Esc rejects an open permission, so a terminal-only pane gets it only over the message box, which no dialog draws.
+	refuse := func() {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": t.what + " may be showing a prompt, which Esc would reject: press Esc in its Terminal tab", "code": "answer_in_terminal"})
+	}
+	if t.terminal {
+		open, err := s.showsPrompt(ctx, t, session)
+		if err != nil {
+			writeError(w, http.StatusBadGateway, t.what+" could not be read: "+err.Error())
+			return
+		}
+		if open {
+			refuse()
+			return
+		}
+	}
 	undo := s.markStopAnswered(ctx, t, "", viaOf(r))
+	if t.terminal {
+		// Read last, right before the key.
+		screen, err := s.Host.Capture(ctx, t.pane)
+		if _, box := keymap.CopilotBox(screen); err != nil || !box {
+			undo()
+			refuse()
+			return
+		}
+	}
 	if err := s.Host.SendKey(ctx, t.pane, sessionhost.KeyEscape); err != nil {
 		undo()
 		writeError(w, http.StatusBadGateway, "could not interrupt: "+err.Error())
@@ -169,6 +234,10 @@ func inputImages(screen string) int {
 // Claude Code reads the clipboard of the computer it runs on, so only a browser on that computer may ask: from anywhere else it would attach the wrong image.
 func (s *Service) servePasteImage(w http.ResponseWriter, r *http.Request) {
 	if !auth.IsLocal(r) {
+		if auth.PathName(r) == "" {
+			writeError(w, http.StatusForbidden, "Admiral doesn't recognize this browser, so it can't paste images from this PC's clipboard")
+			return
+		}
 		writeError(w, http.StatusForbidden, "open Admiral at localhost on the computer the ship runs on to paste images: Claude Code reads that computer's clipboard")
 		return
 	}
@@ -241,7 +310,7 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	// Not the request's context: a client that hangs up must not leave a half-sent command.
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	state, open, err := s.copilotPrompt(ctx, t.pane, session)
+	state, open, err := s.copilotPrompt(ctx, t.pane, session, "")
 	launched := ""
 	if err == nil {
 		launched, err = s.readPaneOption(ctx, t.pane, "launched")
@@ -262,6 +331,16 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 	}
 	pane := paneIO{capture: func(ctx context.Context) (string, error) { return s.Host.Capture(ctx, t.pane) }}
 	screen, err := pane.capture(ctx)
+	// A dialog the transcript and hooks have not shown yet takes the message box's place.
+	blind := func(screen string) bool {
+		_, box := keymap.CopilotBox(screen)
+		return !box
+	}
+	const unread = " may be showing a prompt: check the Terminal tab"
+	if err == nil && blind(screen) {
+		writeError(w, http.StatusConflict, t.what+unread)
+		return
+	}
 	// An attempt that stopped before Enter leaves the command typed.
 	if err == nil && !sandboxOffTyped(screen) {
 		err = s.Host.Paste(ctx, t.pane, sandboxOffCommand, true)
@@ -272,7 +351,14 @@ func (s *Service) serveSandboxOff(w http.ResponseWriter, r *http.Request) {
 		typed, err = pane.waitFor(ctx, sandboxOffTyped, stepWait)
 	}
 	if err == nil && typed {
-		_, open, err = s.copilotPrompt(ctx, t.pane, session)
+		_, open, err = s.copilotPrompt(ctx, t.pane, session, "")
+	}
+	if err == nil && typed && !open {
+		screen, err = pane.capture(ctx)
+		if err == nil && blind(screen) {
+			writeError(w, http.StatusConflict, t.what+unread)
+			return
+		}
 	}
 	switch {
 	case err != nil:
@@ -305,8 +391,8 @@ func sandboxOffTyped(screen string) bool {
 	return last == sandboxOffCommand
 }
 
-// copilotPrompt reads the pane's state and whether Enter there could answer a prompt.
-func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, session string) (state string, open bool, err error) {
+// copilotPrompt reads the pane's state and whether Enter there could answer a prompt; crew names a boat of the ship.
+func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, session, crew string) (state string, open bool, err error) {
 	// The poll cache can trail a hook, so the pane's own options are read.
 	state, err = s.readPaneOption(ctx, pane, "state")
 	if err != nil {
@@ -317,9 +403,13 @@ func (s *Service) copilotPrompt(ctx context.Context, pane sessionhost.PaneID, se
 		return "", false, err
 	}
 	// The pane's state can be stale while the hooks are stopped, so the transcript and the server are asked too.
-	return state, state == "needs_you" && reason != "stop" ||
-		s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session) ||
-		s.Questions != nil && len(s.Questions(session, "")) > 0, nil
+	open = state == "needs_you" && reason != "stop" || s.Questions != nil && len(s.Questions(session, crew)) > 0
+	if s.TranscriptPrompts != nil {
+		if p, applies := s.TranscriptPrompts(session, crew); applies {
+			return state, open || len(p.Open) > 0, nil
+		}
+	}
+	return state, open || crew == "" && s.CopilotPromptOpen != nil && s.CopilotPromptOpen(session), nil
 }
 
 // sandboxedSince is whether this launch, not an earlier one of the same conversation, ran a call in the sandbox.
@@ -497,6 +587,9 @@ func (a answerRequest) valid() bool {
 // maxAnswerBody fits four form fields of conversation.MaxFormText multi-byte characters, each escaped.
 const maxAnswerBody = 1 << 20
 
+// answerInTerminal is what every answer to a prompt of a Copilot ship without a server gets.
+const answerInTerminal = "Admiral can't answer this Copilot ship: answer it in its terminal"
+
 // serveAnswer picks an item of the pane's permission or question menu, but only while the pane is on that very card.
 func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	var req answerRequest
@@ -519,6 +612,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 	session := r.PathValue("session")
 	t, ok := s.resolve(w, session, r.PathValue("name"))
 	if !ok {
+		return
+	}
+	// Before anything is read, so nothing about the ship can open a way round.
+	if t.terminal {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": answerInTerminal, "code": "answer_in_terminal"})
 		return
 	}
 	if len(req.Fields) > 0 && t.harness != "copilot" {
@@ -561,6 +659,11 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			refuse(http.StatusConflict, t.what+" could not be read: "+err.Error())
 			return
 		case !stopStillOpen(req.StopID, liveID, answered):
+			// Parallel prompts were asked under one id, so a named prompt still open is reached by it once another used it.
+			if used, _, _ := strings.Cut(answered, " "); used == req.StopID && s.permissionRoute(r, t, req) != nil {
+				req.StopID = ""
+				break
+			}
 			refuse(http.StatusConflict, "that stop of "+t.what+" is already answered or has moved on")
 			return
 		}
@@ -601,6 +704,8 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Keys answer one prompt, so with another open the stop is that one's.
+	another := req.Card == "permission" && t.crew == "" && t.harness == "copilot" && len(s.serverPrompts(session)) > 1
 	if !served {
 		keys, plan, why := s.answerKeys(ctx, t, session, req)
 		if why != "" {
@@ -641,9 +746,12 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 			// Keys answered whichever prompt was in front, so a repeat of this item must not type them again.
 			s.sentAnswers.put(session, req.Item, handleRequest, conversation.AnswerOutcome{Status: conversation.Answered})
 		}
-		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", false); err != nil {
+		if err := s.finishPermission(ctx, t, session, req.Choice, sent, "", another); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
+		}
+		if another {
+			s.stopForTheRest(ctx, t, session)
 		}
 	} else if err := t.clearSeen(); err != nil && !errors.Is(err, ErrExited) && !errors.Is(err, ErrNotFound) {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -712,14 +820,13 @@ func (s *Service) sendPermission(ctx context.Context, w http.ResponseWriter, r *
 	s.sentAnswers.put(session, req.Item, send.requestID, out)
 	switch {
 	case out.Status == conversation.Answered:
-		// Parallel prompts share one stop id, so a stop kept for another open prompt must stay answerable by that stop_id.
 		keep := s.ServerPermissionOpen != nil && s.ServerPermissionOpen(session, send.requestID)
-		if keep {
-			undo()
-		}
 		if err := s.finishPermission(ctx, t, session, req.Choice, "server", send.requestID, keep); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return "", true
+		}
+		if keep {
+			s.stopForTheRest(ctx, t, session)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"answered": true, "sent": "server"})
 		return "", true
@@ -749,6 +856,35 @@ func (s *Service) sendPermission(ctx context.Context, w http.ResponseWriter, r *
 		}
 	}
 	return out.Reason, false
+}
+
+func (s *Service) serverPrompts(session string) []string {
+	if s.ServerPrompts == nil {
+		return nil
+	}
+	return s.ServerPrompts(session)
+}
+
+// stopForTheRest gives the prompts still open a stop id of their own, so the one just answered can't answer them. The pane's answer lock is held.
+func (s *Service) stopForTheRest(ctx context.Context, t target, session string) {
+	for name, want := range map[string]string{"state": "needs_you", "reason": permissionPromptReason} {
+		// Anything else is a newer write, which the overtaken pass mends when the prompt is still open.
+		if v, err := s.readPaneOption(ctx, t.pane, name); err != nil || v != want {
+			return
+		}
+	}
+	opts := sessionhost.StateOptions(permissionPromptReason, false, "needs_you")
+	for _, o := range opts {
+		if o.Name == sessionhost.OptStopID {
+			s.restored.Store(ruledPane{session, string(t.pane)}, restoredStop{s.serverPrompts(session), o.Value})
+		}
+	}
+	if err := s.Host.SetOptions(ctx, sessionhost.PaneTarget(t.pane), opts); err != nil {
+		log.Printf("admiral: new stop of %s: %v", t.what, err)
+		return
+	}
+	_ = s.Host.SyncSession(ctx, session)
+	s.broadcast()
 }
 
 // finishPermission is what follows an answer to a permission prompt: the permission log, then the pane's new state, which keepStop leaves alone because another prompt still needs the engineer.

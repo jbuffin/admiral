@@ -96,7 +96,7 @@ func TestU12_S1_SetupUnattended(t *testing.T) {
 		if w.tilde(zc.Env["CLAUDE_CONFIG_DIR"]) != filepath.Join(w.userHom, ".claude-x") || zc.Env["EXTRA_VAR"] != "1" {
 			t.Fatalf("zulu claude env = %v", zc.Env)
 		}
-		// The identity variable is always written, here as the harness default.
+		// CODEX_HOME is always written, here as the harness default.
 		zx := c.dock(t, "zulu", "codex")
 		if zx.Executable != w.fakeExe2("codex") {
 			t.Fatalf("zulu codex executable = %q, want %q", zx.Executable, w.fakeExe2("codex"))

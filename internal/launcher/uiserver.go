@@ -2,6 +2,7 @@ package launcher
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -17,6 +18,22 @@ import (
 
 // Flags that make Copilot a server, or choose how it listens, or are refused beside --ui-server.
 var uiServerConflicts = []string{"--ui-server", "--server", "--headless", "--stdio", "--connect", "--host", "--port"}
+
+// refuseCopilotServer refuses on Windows the arguments of a dock or an order that start Copilot's server.
+func refuseCopilotServer(goos, harness string, lists ...[]string) error {
+	if goos != "windows" || harness != "copilot" {
+		return nil
+	}
+	for _, args := range lists {
+		for _, a := range args {
+			// --acp is a server mode too, and nothing after -- is let through.
+			if name, _, _ := strings.Cut(a, "="); name == "--ui-server" || name == "--server" || name == "--headless" || name == "--acp" {
+				return fmt.Errorf("the argument %q is refused on Windows: Copilot's server asks for no password, so any program on this computer could answer its permission prompts", a)
+			}
+		}
+	}
+	return nil
+}
 
 // uiServerFlags is what a Copilot ship's or boat's observer needs: the server on a loopback port Admiral chose.
 // It is nil when the order or the dock already picks a session, a port or a server mode.
@@ -102,7 +119,11 @@ func freeLoopbackPort() (int, bool) {
 }
 
 // uiServerLaunchFlags is the flags for a ship or boat launch, or none when the binary does not accept them.
-func uiServerLaunchFlags(req Request, dock config.Harness, exe string) []string {
+func uiServerLaunchFlags(req Request, dock config.Harness, exe, goos string) []string {
+	// Copilot's server takes no token, so Windows runs none (ADR 0084).
+	if goos == "windows" {
+		return nil
+	}
 	port, ok := freeLoopbackPort()
 	if !ok {
 		return nil

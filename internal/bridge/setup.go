@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"os"
+	"runtime"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/childenv"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -94,16 +95,33 @@ func (s *Service) serveSetupStatus(w http.ResponseWriter, r *http.Request) {
 
 // Every browser that asks joins the one running session.
 func (s *Service) serveSetupStart(w http.ResponseWriter, r *http.Request) {
+	if s.Unavailable != nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal cannot run, because the session host cannot be readied: " + s.Unavailable.Error()})
+		return
+	}
 	if s.Setup == nil || s.Host == nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal needs tmux"})
+		needs := "tmux"
+		if runtime.GOOS == "windows" {
+			needs = "a session host"
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "the setup terminal needs " + needs})
 		return
 	}
 	s.setupMu.Lock()
 	defer s.setupMu.Unlock()
 	// Spelled out, so a tmux server that outlived an earlier Admiral hands setup none of its environment.
 	path, _ := childenv.Lookup(childenv.Base(), "PATH")
-	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + os.Getenv("HOME"), "PATH=" + path}
+	home, _ := childenv.Lookup(childenv.Base(), "HOME")
+	env := []string{"ADMIRAL_HOME=" + s.Setup.Home, sessionhost.SetupTerminalEnv + "=1", "HOME=" + home, "PATH=" + path}
+	// Setup writes this one into a new fleet, so it gets Admiral's or none.
+	if dir, _ := childenv.Lookup(childenv.Base(), "CLAUDE_CONFIG_DIR"); dir != "" {
+		env = append(env, "CLAUDE_CONFIG_DIR="+dir)
+	}
 	if err := sessionhost.StartSetup(context.Background(), s.Host, env, []string{s.Setup.Exe, "setup"}); err != nil {
+		if lerr := launcher.OutdatedRefusal(err); lerr != nil {
+			writeJSON(w, lerr.Status, lerr.Body())
+			return
+		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not start setup: " + err.Error()})
 		return
 	}

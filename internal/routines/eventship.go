@@ -68,7 +68,7 @@ func refusalReason(e *launcher.Error) (string, bool) {
 		return ReasonQuotaHold, true
 	case launcher.CauseResources:
 		return ReasonResources, true
-	case launcher.CauseHost:
+	case launcher.CauseHost, launcher.CauseHostOutdated:
 		return ReasonHostUnk, true
 	case launcher.CauseRoutineHeld:
 		return ReasonBusy, true

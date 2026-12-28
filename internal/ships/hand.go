@@ -20,7 +20,9 @@ import (
 
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/fsguard"
+	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/sessionhost"
@@ -76,6 +78,11 @@ func (s *Service) handDir(session string) (string, bool) {
 // serveHand starts Hand to Commodore: the ship is asked for a ref once its turn has ended, and when the turn that
 // ask starts has ended the ref is checked and the ship is stopped and relaunched as Commodore on it.
 func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
+	// An outdated host cannot be asked for the ship, which would read as an ambiguous name.
+	if lerr := s.Launcher.Outdated(r.Context()); lerr != nil {
+		writeRefusal(w, r, lerr)
+		return
+	}
 	session := r.PathValue("session")
 	sess, ok, err := s.findOne(session)
 	if err != nil {
@@ -323,14 +330,21 @@ func (s *Service) sendHandPrompt(sess sessionhost.Session, e *handEntry) {
 	dir, _ := s.handDir(name)
 	ref := filepath.Join(dir, handRefFile)
 	_ = os.Remove(ref)
-	_, typed, _ := s.TypeResume(name, handPrompt(e, ref))
+	opened := s.copilotStopBefore(name)
+	_, typed, err := s.TypeResume(name, handPrompt(e, ref))
+	if errors.Is(err, keymap.ErrUnconfirmed) {
+		s.failHand(sess, e, err.Error())
+		return
+	}
 	if !typed {
 		return // the next pass tries again while the turn is still over
 	}
 	e.sent.Store(true)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = s.setShipWorking(ctx, name)
+	if !opened(ctx) {
+		_ = s.setShipWorking(ctx, name)
+	}
 	_ = s.setSessionOptions(ctx, name, map[string]string{sessionhost.OptHanding: "sent"})
 	_ = s.Host.SyncSession(ctx, name)
 	s.broadcast()
@@ -414,6 +428,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	req.Text = ref
 	s.hands.Delete(name) // stopShip would read a hand still held as one the engineer cut short
 	defer s.relaunch(name)()
+	kept, recorded := s.launchRecord(name) // the stop drops it
 	if err := s.stopShip(name, map[string]any{"handed": true, "ref": ref, "conversation": e.id}); err != nil {
 		s.failHand(sess, e, "the ship could not be stopped: "+err.Error())
 		return
@@ -424,14 +439,26 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		return
 	}
 	req.AutoMerge = s.State.AutoMerge(name) // read last: the engineer may switch it while the ship stops
+	// Over a pipe the stop ended the session, so a ship not running again has to be left lost.
+	strand := s.Launcher.Pipe && recorded
+	kept.Conversation = e.id
 	release, lerr := s.admit(req)
 	if lerr != nil {
+		if strand {
+			s.loseStopped(kept)
+		}
 		s.recordHandFailure(name, e.id, "the relaunch was refused: "+lerr.Msg)
 		return
 	}
 	got, lerr := s.LaunchOrder(req)
+	if lerr != nil && lerr.Wait == launcher.WaitHostClosing {
+		got, lerr = s.launchOnceHostGone(req)
+	}
 	if lerr != nil {
 		release()
+		if strand {
+			s.loseUnlessRunning(kept, lerr.Wait == launcher.WaitHostClosing)
+		}
 		s.recordHandFailure(name, e.id, "the relaunch failed: "+lerr.Msg)
 		return
 	}
@@ -439,6 +466,42 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 	s.releaseWhenListed(got.Session, release)
 	s.record(outcomes.Record{Ship: got.Session, Event: "handed", Fields: map[string]any{"ref": ref, "conversation": e.id}}, nil)
 	s.broadcast()
+}
+
+// loseUnlessRunning leaves a ship whose relaunch failed lost, unless its session started after all. A closing
+// host runs none.
+func (s *Service) loseUnlessRunning(r moor.LaunchRecord, closing bool) {
+	if !closing {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if running, err := s.Launcher.OpsOn(r.Socket).HasSession(ctx, r.Session); running || err != nil {
+			// Kept unmarked, for a later pass to lose it once the host says it is not there.
+			s.recordsMu.Lock()
+			_ = s.saveLaunch(r)
+			s.recordsMu.Unlock()
+			return
+		}
+	}
+	s.loseStopped(r)
+}
+
+// hostGoneWithin bounds the wait for a closing host, which a client gives ten seconds before ending it.
+const hostGoneWithin = 30 * time.Second
+
+// launchOnceHostGone is LaunchOrder once the host that is closing has gone, which the first read after it shows.
+func (s *Service) launchOnceHostGone(req launcher.Request) (Ship, *launcher.Error) {
+	bound := s.hostGone
+	if bound == nil {
+		bound = func() (context.Context, context.CancelFunc) {
+			return context.WithTimeout(context.Background(), hostGoneWithin)
+		}
+	}
+	ctx, cancel := bound()
+	defer cancel()
+	if err := s.Host.AwaitRead(ctx, req.Fleet); err != nil {
+		return Ship{}, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: err.Error(), Wait: launcher.WaitHostClosing}
+	}
+	return s.LaunchOrder(req)
 }
 
 // relaunch holds what state keeps of a ship across its stop, until the returned func.

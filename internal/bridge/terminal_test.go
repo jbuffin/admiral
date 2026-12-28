@@ -2,6 +2,7 @@
 package bridge
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -258,13 +259,25 @@ exec cat
 
 // A tmux server that outlived an earlier Admiral must not hand setup that one's environment.
 func TestSetupTerminalStartsOnceWithItsOwnEnvironment(t *testing.T) {
+	for name, claude := range map[string]string{"Admiral has no Claude folder": "", "Admiral has a Claude folder": "/admiral/claude"} {
+		t.Run(name, func(t *testing.T) { setupTerminalStartsOnce(t, claude) })
+	}
+}
+
+func setupTerminalStartsOnce(t *testing.T, claude string) {
+	t.Setenv("CLAUDE_CONFIG_DIR", claude)
+	if claude == "" {
+		if err := os.Unsetenv("CLAUDE_CONFIG_DIR"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	r := newRig(t)
-	stale := []string{"ADMIRAL_HOME=/stale", "HOME=/stale", "PATH=/usr/bin:/bin"}
+	stale := []string{"ADMIRAL_HOME=/stale", "HOME=/stale", "PATH=/usr/bin:/bin", "CLAUDE_CONFIG_DIR=/stale"}
 	r.run(stale, "new-session", "-d", "-s", "other", "exec cat")
 
 	record := filepath.Join(r.dir, "record")
 	exe := r.script("admiral", `printf '%s\n' "args=$*" "ADMIRAL_HOME=$ADMIRAL_HOME" "ADMIRAL_SETUP_TERMINAL=$ADMIRAL_SETUP_TERMINAL" \
-	"HOME=$HOME" "PATH=$PATH" "size=$(stty size)" "pid=$$" >>`+record+`
+	"HOME=$HOME" "PATH=$PATH" "claude=${CLAUDE_CONFIG_DIR-unset}" "size=$(stty size)" "pid=$$" >>`+record+`
 $T wait-for -S setup-ran
 exec cat
 `)
@@ -302,7 +315,7 @@ exec cat
 	}
 	pid := r.run(nil, "display-message", "-p", "-t", "=_setup:", "#{pane_pid}")
 	want := []string{"args=setup", "ADMIRAL_HOME=" + home, "ADMIRAL_SETUP_TERMINAL=1",
-		"HOME=" + filepath.Join(r.dir, "user"), "PATH=" + path, "size=30 100", "pid=" + pid}
+		"HOME=" + filepath.Join(r.dir, "user"), "PATH=" + path, "claude=" + cmp.Or(claude, "unset"), "size=30 100", "pid=" + pid}
 	if got := lines(strings.TrimSpace(string(data))); !slices.Equal(got, want) {
 		t.Errorf("setup ran with %q, want %q", got, want)
 	}

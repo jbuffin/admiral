@@ -33,6 +33,7 @@ type joinSetup struct {
 	answers    bool
 	paired     bool
 	mintStatus int
+	refuses    bool
 
 	mu    sync.Mutex
 	mints int
@@ -49,6 +50,10 @@ func newJoinSetup(t *testing.T) *joinSetup {
 func (j *joinSetup) serve(t *testing.T) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if j.refuses {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		switch r.Method + " " + strings.Replace(r.URL.Path, "/api/v1/", "/api/", 1) {
 		case "GET /api/ships":
 			_ = json.NewEncoder(w).Encode(map[string]any{"ships": []any{}, "home": home.ID(j.dir)})
@@ -204,5 +209,20 @@ func TestSetupEndsOfferingJoinStations(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), joinQuestion) || !strings.Contains(out.String(), "ABCD-EFGH") {
 		t.Errorf("setup's end did not offer to join:\n%q", out)
+	}
+}
+
+func TestSetupSaysARunningAdmiralRefusedItRatherThanThatNoneRuns(t *testing.T) {
+	j := newJoinSetup(t)
+	j.refuses = true
+	refusals(t, true)
+	j.serve(t)
+	s, out := j.session(t, "y\n")
+
+	if err := s.offerJoin(); err != nil {
+		t.Fatal(err)
+	}
+	if got := out.String(); !strings.Contains(got, "Could not offer to join") || !strings.Contains(got, "likely doesn't trust this program") {
+		t.Errorf("output = %q", got)
 	}
 }

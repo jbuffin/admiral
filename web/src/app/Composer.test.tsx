@@ -157,6 +157,18 @@ test('a refused or lost send shows an error beside the box and keeps the text', 
   expect(screen.queryByText('Keep this text', { selector: '.msg' })).toBeNull();
 });
 
+test('a message Admiral held keeps the text and says to check the Terminal tab', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"Message held. Check the Terminal tab."}', { status: 502 })));
+  render(<Sender />);
+  const box = screen.getByRole('textbox', { name: 'Message' }) as HTMLTextAreaElement;
+
+  fireEvent.input(box, { target: { value: 'Keep this text' } });
+  fireEvent.keyDown(box, { key: 'Enter' });
+
+  expect((await screen.findByRole('alert')).textContent).toBe('Message held. Check the Terminal tab.');
+  expect(box.value).toBe('Keep this text');
+});
+
 const pointer = (coarse: boolean) => vi.stubGlobal('matchMedia', (q: string) => ({ matches: q.includes('coarse') ? coarse : !q.includes('coarse'), addEventListener() {}, removeEventListener() {} }));
 const dropped = (data: Record<string, string>, files: unknown[] = []) => ({ getData: (type: string) => data[type] ?? '', files, types: Object.keys(data) });
 const pasteAnywhere = (data: Record<string, string>, files: unknown[] = []) => fireEvent.paste(document.body, { clipboardData: dropped(data, files) });

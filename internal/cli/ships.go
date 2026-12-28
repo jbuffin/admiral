@@ -24,27 +24,40 @@ type shipsBody struct {
 }
 
 // probe checks the server's `home` field because another Admiral may hold the port.
-func probe(port, dir string) (shipsBody, bool) {
+func probe(port, dir string) (shipsBody, error) {
+	none := fmt.Errorf("no running Admiral for this home on port %s", port)
 	base, err := loopbackURL(port)
 	if err != nil {
-		return shipsBody{}, false
+		return shipsBody{}, none
 	}
 	client := &http.Client{Timeout: time.Second}
 	resp, err := client.Get(base + "/api/ships")
 	if err != nil {
-		return shipsBody{}, false
+		return shipsBody{}, none
 	}
 	defer resp.Body.Close()
+	// A 401 names no home, so this can't say whose Admiral it is.
+	if serverRefuses && resp.StatusCode == http.StatusUnauthorized {
+		return shipsBody{}, fmt.Errorf("the Admiral on port %s likely doesn't trust this program (%w), as it does one that runs sandboxed or as another user. Try again. In a Codex ship, approve the command to run it outside the sandbox", port, errRefused)
+	}
 	var body shipsBody
 	ok := resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&body) == nil && body.Home == home.ID(dir)
-	return body, ok
+	if !ok {
+		return body, none
+	}
+	return body, nil
 }
 
 // readShips prefers the running server so the status matches the dashboard, and
 // falls back to tmux with the server down.
 func readShips(port, dir string, warn io.Writer) (list []ships.Ship, running bool, err error) {
-	if body, ok := probe(port, dir); ok {
+	body, err := probe(port, dir)
+	if err == nil {
 		return body.Ships, true, nil
+	}
+	// A refused program is not to get the same list another way.
+	if errors.Is(err, errRefused) {
+		return nil, false, err
 	}
 	list, err = shipsFromTmux(dir, warn)
 	return list, false, err
@@ -71,10 +84,22 @@ func shipSessions(dir string) ([]sessionhost.Session, error) {
 	return shipSessionsWarning(dir, io.Discard)
 }
 
+// shipOps reads the ships with the server down: from the session host where ships run on one, else from tmux.
+func shipOps(dir string) (sessionhost.Ops, error) {
+	if pipeHosted || sessionhost.InPipePane() {
+		return crewHost(dir)
+	}
+	return sessionhost.Open(dir, nil), nil
+}
+
 // shipSessionsWarning is shipSessions that says which servers it could not read, when the others answered.
 func shipSessionsWarning(dir string, warn io.Writer) ([]sessionhost.Session, error) {
-	sessions, err := sessionhost.Open(dir, nil).ReadSessions(context.Background())
-	if errors.Is(err, sessionhost.ErrHostUnavailable) && len(sessions) == 0 {
+	ops, err := shipOps(dir)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err := ops.ReadSessions(context.Background())
+	if !pipeHosted && errors.Is(err, sessionhost.ErrHostUnavailable) && len(sessions) == 0 {
 		return nil, fmt.Errorf("tmux not found on PATH")
 	}
 	if err != nil && len(sessions) == 0 {
@@ -172,7 +197,11 @@ func Ships(args []string, std IO) error {
 		return err
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].Session < list[j].Session })
-	notice := "Admiral is not running for this home; these ships are read from tmux directly."
+	from := "tmux"
+	if pipeHosted {
+		from = "the session host"
+	}
+	notice := "Admiral is not running for this home; these ships are read from " + from + " directly."
 	if *names {
 		if !running {
 			fmt.Fprintln(std.Err, notice)
@@ -235,7 +264,7 @@ func Attach(args []string, std IO) error {
 		return err
 	}
 	if computer.GOOS() == "windows" {
-		return errors.New("admiral attach has no Windows form yet: ships there run in Admiral's own host, not tmux. Open the ship in the dashboard")
+		return errors.New("admiral attach has no Windows form yet: ships there run in Admiral's own host. Open the ship in the dashboard")
 	}
 	dir, err := admiralHome()
 	if err != nil {

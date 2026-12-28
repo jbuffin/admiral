@@ -22,6 +22,7 @@ import (
 	"github.com/jbuffin/admiral/internal/testexe"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/station"
 )
 
@@ -537,5 +538,19 @@ func TestAddStationRecordsAPairedStation(t *testing.T) {
 	}
 	if got := filesHolding(t, home, fakeTokenStationB); len(got) != 1 {
 		t.Errorf("the other station's token is held in %v, want one file", got)
+	}
+}
+
+// The merge token is the engineer's: a paired station's own token passes the middleware but must not get it.
+func TestAStationTokenDoesNotGetTheMergeToken(t *testing.T) {
+	g, _ := newStationRig(t)
+	token := g.pairStation()
+	srv := &server.Server{Known: auth.KnownBrowser, Bearer: auth.BearerDevice, StationOf: func(r *http.Request) string {
+		id, _ := auth.StationID(r)
+		return id
+	}}
+	g.h = g.a.Middleware(srv.Handler())
+	if rec := g.asStation("GET", "/api/v1/merge-token", token, alice, stationBIP); rec.Code != http.StatusForbidden {
+		t.Errorf("a station asking for the merge token: %d %s; want 403", rec.Code, rec.Body)
 	}
 }

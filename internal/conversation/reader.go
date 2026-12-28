@@ -3,6 +3,7 @@ package conversation
 import (
 	"bytes"
 	"io"
+	"maps"
 	"os"
 	"time"
 )
@@ -54,7 +55,8 @@ func (o Options) bytes() int {
 // splitter hands whole lines to fn and drops a line over maxLine without holding it.
 type splitter struct {
 	pending []byte
-	skip    bool // dropping the rest of an over-long line
+	skip    bool              // dropping the rest of an over-long line
+	dropped func(head []byte) // head is the line's start, not to be kept
 }
 
 func (s *splitter) feed(data []byte, fn func(line []byte)) {
@@ -64,6 +66,7 @@ func (s *splitter) feed(data []byte, fn func(line []byte)) {
 			if !s.skip {
 				s.pending = append(s.pending, data...)
 				if len(s.pending) > maxLine {
+					s.drop(s.pending)
 					s.pending, s.skip = nil, true
 				}
 			}
@@ -81,9 +84,16 @@ func (s *splitter) feed(data []byte, fn func(line []byte)) {
 		}
 		s.pending = nil
 		if len(line) > maxLine {
+			s.drop(line)
 			continue
 		}
 		fn(line)
+	}
+}
+
+func (s *splitter) drop(head []byte) {
+	if s.dropped != nil {
+		s.dropped(head)
 	}
 }
 
@@ -119,6 +129,17 @@ func (h *held) reset() {
 	h.byID, h.touched = map[string]int{}, map[string]struct{}{}
 	h.sawContent, h.sawObject = false, false
 	h.partial, h.firstPrompt, h.title = false, "", ""
+}
+
+// missed is told of lines the reader passed over.
+func (h *held) missed(head []byte) {
+	// An attachment's line is often over the limit and asks for nothing.
+	if bytes.HasPrefix(head, []byte(`{"type":"session.binary_asset"`)) {
+		return
+	}
+	if d, ok := h.dec.(*copilotDecoder); ok {
+		d.missed = true
+	}
 }
 
 func (h *held) line(raw []byte) {
@@ -279,6 +300,19 @@ type Reader struct {
 	info   os.FileInfo // to tell a replaced file
 	offset int64
 	split  splitter
+	// fromStart reads a long file whole instead of from tailStart before its end.
+	fromStart bool
+	// tail is the last bytes a whole read of a Copilot transcript took: /undo cuts it, and a new turn can grow it past offset again.
+	tail []byte
+}
+
+const tailKept = 256
+
+// rewritten is whether what was read last is no longer where it was.
+func (r *Reader) rewritten(f *os.File) bool {
+	now := make([]byte, len(r.tail))
+	n, _ := f.ReadAt(now, r.offset-int64(len(now)))
+	return n < len(now) || !bytes.Equal(now, r.tail)
 }
 
 type Update struct {
@@ -291,7 +325,7 @@ type Update struct {
 func NewReader(o Options) *Reader { return &Reader{h: newHeld(o, true)} }
 
 func (r *Reader) ToEnd(size int64) {
-	r.offset, r.split = size, splitter{}
+	r.offset, r.split, r.tail = size, splitter{}, nil
 	r.h.partial = r.h.partial || size > 0
 }
 
@@ -346,18 +380,26 @@ func (r *Reader) ApprovalPending() bool {
 // are read per call. A file that shrank or was replaced starts over and says Reset.
 func (r *Reader) Refresh(f *os.File, info os.FileInfo) (Update, error) {
 	var up Update
-	if r.info != nil && (!os.SameFile(r.info, info) || info.Size() < r.offset) {
+	if r.info != nil && (!os.SameFile(r.info, info) || info.Size() < r.offset || r.fromStart && r.rewritten(f)) {
+		old, copilot := r.h.dec.(*copilotDecoder)
 		r.h.reset()
-		r.offset, r.split = 0, splitter{}
+		if copilot {
+			d := r.h.dec.(*copilotDecoder)
+			d.settlers, d.stale = old.settlers, maps.Clone(old.settlers)
+		}
+		r.offset, r.split, r.tail = 0, splitter{}, nil
 		r.info = nil
+		r.h.missed(nil) // what the old file held open may still be on screen
 		up.Reset = true
 	}
 	first := r.info == nil
 	r.info = info
 	size := info.Size()
-	if first && r.offset == 0 && size > tailStart {
+	r.split.dropped = r.h.missed
+	if first && r.offset == 0 && size > tailStart && !r.fromStart {
 		r.offset, r.split.skip = size-tailStart, true
 		r.h.partial = true
+		r.h.missed(nil)
 	}
 	buf := make([]byte, readChunk)
 	for budget := readBudget; r.offset < size && budget > 0; {
@@ -368,6 +410,10 @@ func (r *Reader) Refresh(f *os.File, info os.FileInfo) (Update, error) {
 		r.offset += int64(n)
 		budget -= n
 		r.split.feed(buf[:n], r.h.line)
+		if _, copilot := r.h.dec.(*copilotDecoder); copilot {
+			r.tail = append(r.tail, buf[:n]...)
+			r.tail = append([]byte(nil), r.tail[max(0, len(r.tail)-tailKept):]...)
+		}
 	}
 	up.Items = r.h.changed()
 	return up, r.h.result()

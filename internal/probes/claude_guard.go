@@ -41,7 +41,7 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return Outcome{Detail: "claude was not found"}
+		return Outcome{Detail: h.NotStarted("claude was not found")}
 	}
 	bash, err := gitBashEnv(h)
 	if err != nil {
@@ -58,7 +58,7 @@ func runClaudeGuard(ctx context.Context, t Target) Outcome {
 	if err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}
-	defer os.RemoveAll(root)
+	defer removeProbeDir(root, filepath.Join(root, "bundle"))
 	if root, err = filepath.EvalSymlinks(root); err != nil {
 		return Outcome{Detail: "could not make a temporary directory: " + err.Error()}
 	}

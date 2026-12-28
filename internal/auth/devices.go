@@ -9,6 +9,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"sync"
@@ -78,6 +80,8 @@ type Auth struct {
 	peers        func(context.Context) ([]TailnetPeer, error)
 	apiVersions  []int
 	peerURL      func(dnsName string) string
+	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
+	client       *http.Client
 	// discoveryDeadline bounds the list of machines to add.
 	discoveryDeadline time.Duration
 	spread            spreader // guarded by mu
@@ -182,6 +186,7 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	for _, o := range opts {
 		o(a)
 	}
+	a.client = newStationClient(a.dial)
 	if a.start.IsZero() {
 		a.start = a.now()
 	}
@@ -296,6 +301,7 @@ func (a *Auth) closeSockets(id string) {
 }
 
 // authenticate returns the device id when the token is a paired device's and the request came in by the route that device paired on.
+// A device with no login paired over the LAN or from this computer, and works on both.
 func (a *Auth) authenticate(token string, rt route) (string, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -309,7 +315,7 @@ func (a *Auth) authenticate(token string, rt route) (string, bool) {
 			found = d
 		}
 	}
-	if found == nil || found.ThisMac || found.Login != rt.login || (rt.kind != pathLAN && rt.kind != pathTailnet) {
+	if found == nil || found.ThisMac || found.Login != rt.login || (rt.kind != pathLAN && rt.kind != pathTailnet && rt.kind != pathStranger) {
 		return "", false
 	}
 	if now := a.now(); now.Sub(found.LastSeen) > touchEvery {

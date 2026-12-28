@@ -10,9 +10,11 @@ const (
 	MessageWaiting     = "waiting"
 	MessageDelivered   = "delivered"
 	MessageUndelivered = "undelivered"
+	// MessageUnconfirmed may have reached the ship, so it is never typed again.
+	MessageUnconfirmed = "unconfirmed"
 )
 
-// settledKept bounds the delivered and undelivered messages held per session.
+// settledKept bounds the messages no longer waiting that are held per session.
 const settledKept = 50
 
 // AdmiralBotMessage is one of AdmiralBot's messages to a ship.

@@ -1,0 +1,40 @@
+ [Current]  Sessions   Issues   Pull requests   Gists
+
+ one hundred eighty-seven                                                                                              ┃
+ one hundred eighty-eight                                                                                              ┃
+ one hundred eighty-nine                                                                                               ┃
+ one hundred ninety                                                                                                    ┃
+ one hundred ninety-one                                                                                                ┃
+ one hundred ninety-two                                                                                                ┃
+ one hundred ninety-three                                                                                              ┃
+ one hundred ninety-four                                                                                               ┃
+ one hundred ninety-five                                                                                               ┃
+ one hundred ninety-six                                                                                                ┃
+ one hundred ninety-seven                                                                                              ┃
+ one hundred ninety-eight                                                                                              ┃
+ one hundred ninety-nine                                                                                               ┃
+ two hundred                                                                                                           ┃
+ two hundred one                                                                                                       ┃
+ two hundred two                                                                                                       ┃
+ two hundred three                                                                                                     ┃
+ two hundred four                                                                                                      ┃
+ two hundred five                                                                                                      ┃
+ two hundred six                                                                                                       ┃
+ two hundred seven                                                                                                     ┃
+ two hundred eight                                                                                                     ┃
+ two hundred nine                                                                                                      ┃
+ two hundred ten                                                                                                       ┃
+ two hundred eleven                                                                                                    ┃
+ two hundred twelve                                                                                                    ┃
+ two hundred thirteen                                                                                                  ┃
+ two hundred fourteen                                                                                                  ┃
+ two hundred fifteen                                                                                                   ┃
+ two hundred sixtee                                                                                                    ┃
+ ❯ then say done                                                                                                 02:20 ┃
+   └ [pending · ↑ recall]                                                                                              ┃
+                                                                                                                       ┃
+ /srv/work/wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww                                   Session: 00.00 AIC used 
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯                                                                                                                       
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ◎ Working · 3.5 KiB ctrl+c interrupt                                                                   Claude Opus 5.5 

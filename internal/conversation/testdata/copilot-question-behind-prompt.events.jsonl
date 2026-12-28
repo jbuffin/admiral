@@ -1,0 +1,13 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"c489209e-e542-4b28-8ffd-278bf373e23d","timestamp":"2026-12-27T16:24:21.060Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"cf8ecced-1e41-48fa-9c05-91b281539a8b","timestamp":"2026-12-27T16:24:21.929Z"}
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"452795fe-8cb9-4278-8565-8d38a40012a6","timestamp":"2026-12-27T16:24:49.927Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_011cjZZxnkEfLUjKyLMLgfnj","toolName":"ask_user","arguments":{"message":"Which color?","requestedSchema":{"properties":{"color":{"type":"string","title":"Color","enum":["red","blue"]}}}}},"id":"1dd0d1b5-223b-4392-ae82-e603735a2044","timestamp":"2026-12-27T16:24:51.631Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01BDpQ8oS51e9EPhJWzocQQG","toolName":"powershell","arguments":{"command":"New-Item -ItemType File q1.txt"}},"id":"bc234278-95d7-49ef-9427-3bf6c79346d6","timestamp":"2026-12-27T16:24:51.658Z"}
+{"type":"permission.requested","data":{"requestId":"8c5ba74d-8949-430b-8c10-2230618e58c5","permissionRequest":{"kind":"shell","toolCallId":"toolu_01BDpQ8oS51e9EPhJWzocQQG","fullCommandText":"New-Item -ItemType File q1.txt"}},"id":"732203ad-42cb-4750-9958-026e5cfb8967","timestamp":"2026-12-27T16:24:52.117Z"}
+{"type":"permission.completed","data":{"requestId":"8c5ba74d-8949-430b-8c10-2230618e58c5","toolCallId":"toolu_01BDpQ8oS51e9EPhJWzocQQG","result":{"kind":"approved"}},"id":"176b8559-9d6a-4901-b536-9b21ce4bd1e9","timestamp":"2026-12-27T16:26:44.773Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_01BDpQ8oS51e9EPhJWzocQQG","success":true},"id":"a25f6ef6-6618-42f5-9de6-1099564cbc69","timestamp":"2026-12-27T16:26:45.749Z"}
+{"type":"human_response.recorded","data":{"requestId":"d7bd8556-f13f-4552-968c-39b06eabe597","toolCallId":"toolu_011cjZZxnkEfLUjKyLMLgfnj"},"id":"2aee9bf0-ce72-4036-8fa5-4f22de9a6cb9","timestamp":"2026-12-27T16:28:14.026Z"}
+{"type":"tool.execution_complete","data":{"toolCallId":"toolu_011cjZZxnkEfLUjKyLMLgfnj","success":true},"id":"3908818c-3b4d-4d24-ab4a-c95600341236","timestamp":"2026-12-27T16:28:14.222Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"b5f0e754-c65d-4843-853e-e9d5e877e9f2","timestamp":"2026-12-27T16:28:14.230Z"}
+{"type":"assistant.turn_start","data":{"turnId":"1"},"id":"d6908e4a-7b23-4e4d-b1b3-720c8fcdaec4","timestamp":"2026-12-27T16:28:14.230Z"}
+{"type":"assistant.turn_end","data":{"turnId":"1"},"id":"fabf5eef-a039-496d-bfe6-5e1f078696a8","timestamp":"2026-12-27T16:28:15.484Z"}

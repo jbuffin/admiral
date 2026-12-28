@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/actor"
+	"github.com/jbuffin/admiral/internal/auth"
 )
 
 type rig struct {
@@ -75,7 +76,7 @@ func (r *rig) do(method, target, body, token, remote string) *httptest.ResponseR
 		req.Header.Set("Content-Type", "application/json")
 	}
 	rec := httptest.NewRecorder()
-	r.h.ServeHTTP(rec, req)
+	r.h.ServeHTTP(rec, req.WithContext(auth.WithCaller(req.Context(), auth.Known(true))))
 	return rec
 }
 
@@ -142,6 +143,7 @@ func TestAnActorReachesOnlyTheRoutesAdmiralBotMayCall(t *testing.T) {
 func TestAnActorIsRefusedEverythingOffTheList(t *testing.T) {
 	for _, prefix := range []string{"/api", "/api/v1"} {
 		for _, c := range []struct{ method, path string }{
+			{"POST", "/session-host/restart"},
 			{"POST", "/ships/p-1/pr/rerequest"},
 			{"POST", "/ships/p-1/crew/boat/answer"},
 			{"POST", "/ships/p-1/messages"},

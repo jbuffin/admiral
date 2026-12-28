@@ -158,7 +158,7 @@ func (s *Service) backfillLaunch(ctx context.Context, sess sessionhost.Session, 
 	// A killed ship's row outlives its record until the host reads the kill.
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	if live, err := sessionhost.OpenAt(s.Launcher.Tmux, sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
+	if live, err := s.Launcher.OpsOn(sess.Socket).HasSession(ctx, sess.Name); err != nil || !live {
 		skip[sess.Socket] = err != nil
 		return
 	}
@@ -319,7 +319,7 @@ func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed
 			continue
 		}
 		check, cancel := context.WithTimeout(ctx, 5*time.Second)
-		has, err := sessionhost.OpenAt(s.Launcher.Tmux, r.Socket).HasSession(check, r.Session)
+		has, err := s.Launcher.OpsOn(r.Socket).HasSession(check, r.Session)
 		cancel()
 		skip[r.Socket] = err != nil
 		if err != nil || has {
@@ -328,6 +328,19 @@ func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed
 		changed = s.lose(r) || changed
 	}
 	return changed
+}
+
+// loseStopped brings back, as lost, a ship Admiral stopped to start again and could not.
+func (s *Service) loseStopped(r moor.LaunchRecord) {
+	s.recordsMu.Lock()
+	r.LostAt = time.Now().UTC().Truncate(time.Second)
+	r.Resuming, r.ResumeStopped, r.FailedExit = time.Time{}, false, nil
+	err := s.saveLaunch(r)
+	s.recordsMu.Unlock()
+	if err == nil {
+		s.recordLoss(r)
+		s.broadcast()
+	}
 }
 
 // lose takes a ship whose session went: an ended or moored one just goes, any other is now lost.

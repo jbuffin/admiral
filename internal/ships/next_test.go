@@ -207,7 +207,7 @@ func TestAWakeByAnActorStampsTheWokenRecordViaAdmiralbot(t *testing.T) {
 
 func TestNextRefusesAnActorsHarnessCommandButTypesItsOrdinaryText(t *testing.T) {
 	t.Parallel()
-	for _, text := range []string{"/compact", "  /clear", "!rm -rf x", "\n!ls"} {
+	for _, text := range []string{"/compact", "  /clear", "!rm -rf x", "\n!ls", "\u0080/allow-all", "\u009b!ls"} {
 		t.Run(text, func(t *testing.T) {
 			r := newNextRig(t)
 			r.turn(t, "needs_you", "stop")

@@ -93,7 +93,7 @@ func runRestricted(ctx context.Context, t Target, commands func(r *restrictedRun
 	}
 	exe, ok := h.Resolve()
 	if !ok {
-		return nil, Outcome{Detail: "claude was not found"}, false
+		return nil, Outcome{Detail: h.NotStarted("claude was not found")}, false
 	}
 	bash, err := gitBashEnv(h)
 	if err != nil {
@@ -231,7 +231,7 @@ func makeClone(ctx context.Context, tmp, clone string) error {
 // cleanup removes the run's directory and the ship's temp link, which lives outside it.
 func (r *restrictedRun) cleanup() {
 	launcher.RemoveRestrictedTemp(r.home, "probe")
-	os.RemoveAll(r.tmp)
+	removeProbeDir(r.tmp, filepath.Join(r.tmp, "bundle"), r.home)
 }
 
 // finish turns the run's own failures into an outcome: a missed deadline, no init record, or none at all.

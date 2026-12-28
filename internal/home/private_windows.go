@@ -13,6 +13,7 @@ import (
 	"golang.org/x/sys/windows"
 
 	"github.com/jbuffin/admiral/internal/pathid"
+	"github.com/jbuffin/admiral/internal/proctree"
 )
 
 const inherit = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
@@ -25,7 +26,7 @@ const (
 	deniedCallbackObjectAce = 12
 )
 
-var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set}
+var system = guard{target: pathid.Resolve, owned: owned, above: above, private: private, set: set, codex: codex, restricted: proctree.Restricted}
 
 // prepare makes dir if it is missing and closes it to other accounts.
 func prepare(dir string) error {
@@ -35,7 +36,7 @@ func prepare(dir string) error {
 		err = create(at)
 	}
 	if err != nil {
-		return fmt.Errorf("create %s: %w", dir, err)
+		return createFailed(dir, err, system)
 	}
 	return keepPrivate(dir, at, system)
 }
@@ -80,6 +81,31 @@ func currentUser() (string, error) {
 		return "", err
 	}
 	return user.User.Sid.String(), nil
+}
+
+// accountName reads only the process's own token, which a sandboxed process can always do.
+func accountName() (string, error) {
+	user, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil {
+		return "", err
+	}
+	name, _, _, err := user.User.Sid.LookupAccount("")
+	return name, err
+}
+
+func codex() bool {
+	name, err := accountName()
+	return err == nil && isCodexAccount(name)
+}
+
+// CodexRefusal is the error to give when this process is Codex's sandbox account and the home at dir is
+// not its own, and nil otherwise. It makes and changes nothing, for commands that never open the home.
+func CodexRefusal(dir string) error {
+	at, err := filepath.Abs(dir)
+	if err != nil {
+		return nil
+	}
+	return refuseCodex(dir, at, system)
 }
 
 // ownersOnly is what a new home gets: the user as owner, even from an elevated prompt, and a list that
@@ -201,6 +227,40 @@ var userProfile = func() (string, error) {
 	}
 	defer token.Close()
 	return token.GetUserProfileDirectory()
+}
+
+// UserProfile is the user's profile folder.
+func UserProfile() (string, error) { return userProfile() }
+
+// Replaceable names what of the programs, their folders and the folders above, another account can change.
+func Replaceable(programs ...string) ([]string, error) {
+	var found []string
+	for _, program := range programs {
+		folder := filepath.Dir(program)
+		// What a junction leads to is what runs.
+		target, err := pathid.Resolve(folder)
+		if err != nil {
+			return nil, err
+		}
+		user, parents, err := above(folder, target)
+		if err != nil {
+			return nil, err
+		}
+		var own []parent
+		for _, path := range []string{filepath.Join(target, filepath.Base(program)), target} {
+			read, err := parentAt(path)
+			if err != nil {
+				return nil, fmt.Errorf("read who may change %s: %w", path, err)
+			}
+			own = append(own, read)
+		}
+		for _, path := range replaceable(user, own, parents) {
+			if !slices.Contains(found, path) {
+				found = append(found, path)
+			}
+		}
+	}
+	return found, nil
 }
 
 // above reads the folders that hold the home, on the path as given and on the one it leads to.

@@ -267,6 +267,8 @@ function Answering({
     sending.current = true;
     setBusy(true);
     setFrom(button);
+    // Read again: a tap on an option has just kept its pick.
+    const now = () => drafts.get(dk) ?? d;
     const res = await post(
       "POST",
       `${shipUrl(ship, crew)}/answer`,
@@ -286,7 +288,7 @@ function Answering({
     sending.current = false;
     setBusy(false);
     setFrom("");
-    commit({ ...(drafts.get(dk) ?? d), step: 0, refused: res.error });
+    commit({ ...now(), step: 0, refused: res.error });
   };
   const updatePick = (i: number) => (p: Pick) =>
     commit({ ...d, picks: picks.map((x, j) => (j === i ? p : x)) });

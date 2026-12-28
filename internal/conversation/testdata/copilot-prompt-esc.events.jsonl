@@ -1,0 +1,6 @@
+{"type":"assistant.turn_start","data":{"turnId":"0"},"id":"7599b2df-e4ed-4437-a470-5c8a7039bec9","timestamp":"2026-12-27T15:09:48.592Z"}
+{"type":"tool.execution_start","data":{"toolCallId":"toolu_01RxGBYzzwgmZPoHgUbZWPio","toolName":"powershell","arguments":{"command":"New-Item -ItemType File esc.txt"}},"id":"42bcce60-2ad4-4020-b2f7-2221a7863f42","timestamp":"2026-12-27T15:09:49.969Z"}
+{"type":"permission.requested","data":{"requestId":"3d58066b-87e0-4d4b-bcb2-5eb5f528da8e","permissionRequest":{"kind":"shell","toolCallId":"toolu_01RxGBYzzwgmZPoHgUbZWPio","fullCommandText":"New-Item -ItemType File esc.txt"},"ownerSessionId":"586def70-1c35-4e6b-b8fc-d25efd3657c2"},"id":"01293de4-e53f-403a-9581-d972e99825dd","timestamp":"2026-12-27T15:09:50.199Z"}
+{"type":"abort","data":{"reason":"user_initiated"},"id":"92754007-c23d-4aca-9290-972eb5a3944a","timestamp":"2026-12-27T15:10:08.697Z"}
+{"type":"permission.completed","data":{"requestId":"3d58066b-87e0-4d4b-bcb2-5eb5f528da8e","result":{"kind":"cancelled","reason":"Session aborted"},"toolCallId":"toolu_01RxGBYzzwgmZPoHgUbZWPio"},"id":"8238edbc-f61a-420e-a0e4-7ce3b5d806c6","timestamp":"2026-12-27T15:10:08.698Z"}
+{"type":"assistant.turn_end","data":{"turnId":"0"},"id":"a4e6cb63-6833-46ca-a9e7-b205cfa633ed","timestamp":"2026-12-27T15:10:08.701Z"}

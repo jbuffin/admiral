@@ -1,6 +1,6 @@
 # 31. Remote access goes through `tailscale serve`, and a proxied request is remote
 
-Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node), and on 2026-12-03 for Windows (loopback by default, and a second look at Tailscale after startup), and on 2026-12-23 (a failed move to loopback keeps the LAN and warns)
+Status: accepted, amended by [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md) (the second factor is a per-device token tied to the pairing login, and the QR carries a pairing code), and by [ADR 0054](0054-stations-pair-with-a-device-code-and-hold-tokens-bound-to-their-mac.md) (Admiral calls `tailscale whois` to bind a station to its node), and on 2026-12-03 for Windows (loopback by default, and a second look at Tailscale after startup), and on 2026-12-23 (a failed move to loopback keeps the LAN and warns). On Windows, which requests count as local is narrowed by [ADR 0083](0083-on-windows-a-local-request-is-trusted-only-from-an-unsandboxed-program-of-the-user.md).
 
 ## Context
 

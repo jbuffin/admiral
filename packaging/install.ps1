@@ -1,9 +1,10 @@
 # Installs Admiral from a release zip. Needs no administrator rights and writes only
-# under PREFIX and, to add its bin folder, to your own PATH.
+# under PREFIX and, to add its bin folder, to your own PATH. When your Admiral service
+# runs from that folder, it restarts it.
 #
 #   irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
 #
-# $env:PREFIX           where bin\admiral.exe goes (default %LOCALAPPDATA%\Programs\Admiral)
+# $env:PREFIX           where bin\admiral.exe and bin\admiralw.exe go (default %LOCALAPPDATA%\Programs\Admiral)
 # $env:ADMIRAL_VERSION  the release to download (default: the newest that carries a
 #                       zip for this machine)
 # $env:ADMIRAL_ZIP      a local zip to install instead; its checksum is the file
@@ -157,29 +158,138 @@ function Add-UserPath($dir) {
     return $true
 }
 
-# Install-Programs moves the unpacked programs into $bin. Windows lets a running program be renamed, not replaced.
+# Install-Programs moves the unpacked programs into $bin as a pair. Windows lets a running program be renamed, not replaced.
 function Install-Programs($from, $bin) {
-    New-Item -ItemType Directory -Force -Path $bin | Out-Null
-    foreach ($name in @('admiral.exe')) {
-        # An earlier run's renamed program, and nothing else; one that is still running stays.
-        Get-ChildItem -LiteralPath $bin -File | Where-Object { $_.Name -match "^$([regex]::Escape($name))\.old-[0-9a-f]{32}$" } |
-            Remove-Item -Force -ErrorAction SilentlyContinue
+    $programs = @(foreach ($name in @('admiral.exe', 'admiralw.exe')) {
         $new = Join-Path $from $name
         if (-not (Test-Path -LiteralPath $new)) { throw "the zip has no $name" }
         $target = Join-Path $bin $name
-        $aside = $null
-        if (Test-Path -LiteralPath $target) {
-            $aside = "$target.old-$([Guid]::NewGuid().ToString('N'))"
-            Move-Item -LiteralPath $target -Destination $aside
+        New-Object psobject -Property @{ New = $new; Target = $target; Had = (Test-Path -LiteralPath $target); Aside = "$target.old-$([Guid]::NewGuid().ToString('N'))" }
+    })
+    New-Item -ItemType Directory -Force -Path $bin | Out-Null
+    $done = $false
+    # finally, not catch: Ctrl+C skips a catch.
+    try {
+        foreach ($program in $programs) {
+            if (Test-Path -LiteralPath $program.Target) { Move-Item -LiteralPath $program.Target -Destination $program.Aside }
         }
-        try { Move-Item -LiteralPath $new -Destination $target }
-        catch {
-            if ($aside) { Move-Item -LiteralPath $aside -Destination $target }
-            throw
+        foreach ($program in $programs) { Move-Item -LiteralPath $program.New -Destination $program.Target }
+        $done = $true
+    } finally {
+        if (-not $done) { foreach ($program in $programs) { Restore-Program $program } }
+    }
+    # This run's and an earlier one's renamed programs, and nothing else; one that is still running stays.
+    Get-ChildItem -LiteralPath $bin -File | Where-Object { $_.Name -match '^admiralw?\.exe\.old-[0-9a-f]{32}$' } |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+    foreach ($program in $programs) { Write-Host "Installed $($program.Target)" }
+}
+
+# Restore-Program undoes what Install-Programs did to one program. It never throws, so the other is restored too.
+function Restore-Program($program) {
+    try {
+        # A move to another drive can copy and leave its source, so a missing source is not the only sign the target is new.
+        $replaced = -not $program.Had -or (Test-Path -LiteralPath $program.Aside) -or -not (Test-Path -LiteralPath $program.New)
+        # The new program may be running, so it is renamed, not deleted.
+        if ($replaced -and (Test-Path -LiteralPath $program.Target)) {
+            $rejected = "$($program.Target).old-$([Guid]::NewGuid().ToString('N'))"
+            Move-Item -LiteralPath $program.Target -Destination $rejected
+            Remove-Item -LiteralPath $rejected -Force -ErrorAction SilentlyContinue
         }
-        # A program still running can't be deleted; the next run takes it.
-        if ($aside) { Remove-Item -LiteralPath $aside -Force -ErrorAction SilentlyContinue }
-        Write-Host "Installed $target"
+        if (Test-Path -LiteralPath $program.Aside) { Move-Item -LiteralPath $program.Aside -Destination $program.Target }
+    } catch {
+        Write-Host "warning: could not put $($program.Target) back: $_"
+        if (Test-Path -LiteralPath $program.Aside) { Write-Host "The old one is $($program.Aside)" }
+    }
+}
+
+# The Task Scheduler, which this script only reads.
+function Connect-Scheduler {
+    $scheduler = New-Object -ComObject Schedule.Service
+    $scheduler.Connect()
+    $scheduler
+}
+
+# A missing task or folder, however deep PowerShell wrapped it.
+function Test-NotFound($failure) {
+    for ($e = $failure.Exception; $e; $e = $e.InnerException) {
+        if ($e.HResult -eq -2147024894 -or $e.HResult -eq -2147024893) { return $true }
+    }
+    return $false
+}
+
+# Get-ServiceTask returns your Admiral task, or nothing when there is none. It throws when it can't tell.
+function Get-ServiceTask {
+    $scheduler = Connect-Scheduler
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    # The names admiral service looks for, in its order.
+    foreach ($at in @(@('\Admiral', $sid), @('\', "Admiral-$sid"))) {
+        try { return $scheduler.GetFolder($at[0]).GetTask($at[1]) }
+        catch { if (-not (Test-NotFound $_)) { throw } }
+    }
+}
+
+# Test-SameFolder asks the file system: a task holds the resolved path, and $bin may be linked or short.
+function Test-SameFolder($bin, $program) {
+    try {
+        if ([IO.Path]::GetFileName($program) -ne 'admiralw.exe') { return $false }
+        $mark = ".admiral-install-$([Guid]::NewGuid().ToString('N'))"
+        $here = Join-Path $bin $mark
+        [IO.File]::Create($here).Dispose()
+        try { return [IO.File]::Exists([IO.Path]::Combine([IO.Path]::GetDirectoryName($program), $mark)) }
+        finally { [IO.File]::Delete($here) }
+    } catch { return $false }
+}
+
+# Invoke-Restart says whether the new admiral.exe restarted the service. Its own output goes to the person.
+function Invoke-Restart($exe) {
+    # Not Stop: 5.1 can make an error of a native command's stderr, and 7 of its exit code.
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    try { & $exe service restart | Out-Host }
+    catch {
+        Write-Host $_.ToString()
+        return $false
+    }
+    return $LASTEXITCODE -eq 0
+}
+
+# Update-AdmiralService restarts the service when it runs from $bin, and says what is left to the person.
+function Update-AdmiralService($bin) {
+    $exe = Join-Path $bin 'admiral.exe'
+    # Named in full: another install may come first on PATH.
+    $admiral = "& '$($exe -replace "(['\u2018\u2019\u201a\u201b])", '$1$1')'"
+    $byHand = 'An Admiral you started in a terminal is not the service''s: restart it yourself.'
+    try {
+        $task = Get-ServiceTask
+        if ($task) {
+            $program = [string]$task.Definition.Actions.Item(1).Path
+            $running = $task.State -eq 4
+        }
+    } catch {
+        Write-Host "warning: could not read Admiral's service, so it was not restarted: $_"
+        Write-Host "If you run Admiral as a service, restart it: $admiral service restart"
+        Write-Host $byHand
+        return
+    }
+    if (-not $task) {
+        Write-Host $byHand
+        Write-Host 'Next, on a new install: admiral setup, then admiral service install'
+    } elseif ($program -ne (Join-Path $bin 'admiralw.exe') -and -not (Test-SameFolder $bin $program)) {
+        Write-Host "Admiral's service runs $program, not this install, so it was not restarted."
+        Write-Host "To run this install as the service instead: $admiral service install"
+        Write-Host $byHand
+    } elseif (-not $running) {
+        Write-Host "Admiral's service is not running, so it was left that way. Start it with: admiral service start"
+        Write-Host $byHand
+    } elseif (Invoke-Restart $exe) {
+        Write-Host "Restarted Admiral's service. If its page doesn't load, see logs\admiral.log in Admiral's data folder."
+        Write-Host $byHand
+    } else {
+        Write-Host $byHand
+        # Write-Host: an error record wraps, which would split the command.
+        Write-Host "Admiral's service did not restart. Run: $admiral service restart"
+        # throw, not exit: under irm | iex, exit closes the person's shell.
+        throw "install.ps1: the new version is installed. See the message above."
     }
 }
 
@@ -235,14 +345,21 @@ function Install-Admiral {
         }
     }
 
-    if (Add-UserPath $bin) { Write-Host "Added $bin to your PATH. Open a new terminal to use admiral." }
+    # A locked-down registry must not leave the service on the old version.
+    $noPath = $false
+    try {
+        if (Add-UserPath $bin) { Write-Host "Added $bin to your PATH. Open a new terminal to use admiral." }
+    } catch {
+        $noPath = $true
+        Write-Host "warning: PATH was not set, so add $bin to it yourself: $_"
+    }
     if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
         # Write-Host: Write-Warning wraps, which would split the command.
         Write-Host 'warning: Git is missing, and Admiral needs it. Install it with:'
         Write-Host '    winget install Git.Git'
     }
-    # Nothing restarts a running Admiral, so the person is told to.
-    Write-Host 'If Admiral is running, restart it. Next, on a new install: admiral setup'
+    Update-AdmiralService $bin
+    if ($noPath) { throw 'install.ps1: PATH was not set. See the warning above.' }
 }
 
 # Dot-sourcing only defines the functions. Under iex, $MyInvocation is the caller's, so both are checked.

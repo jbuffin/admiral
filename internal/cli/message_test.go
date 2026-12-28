@@ -169,6 +169,61 @@ func TestAShipMessageAdmiralRefusesSaysWhy(t *testing.T) {
 	}
 }
 
+// asCodexSandbox is Codex's sandbox account refused at dir, and records which folders were asked about.
+func asCodexSandbox(t *testing.T) (refusal error, asked *[]string) {
+	t.Helper()
+	refusal, asked = errors.New("Codex is running this command as another Windows account"), new([]string)
+	old := codexRefusal
+	codexRefusal = func(dir string) error {
+		*asked = append(*asked, dir)
+		return refusal
+	}
+	t.Cleanup(func() { codexRefusal = old })
+	return refusal, asked
+}
+
+func TestAShipInCodexsSandboxSaysSoAndSendsNothing(t *testing.T) {
+	for name, run := range map[string]func() (string, error){
+		"message": func() (string, error) { return runMessage("", "admiralbot", "hi") },
+		"campaigns follow": func() (string, error) {
+			err, out, _ := runCampaigns("follow", followedIssue)
+			return out, err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ship, f := asMessagingShip(t, http.StatusOK, `{}`)
+			refusal, asked := asCodexSandbox(t)
+			out, err := run()
+			refused(t, f, out, err, refusal.Error())
+			if len(*asked) != 1 || (*asked)[0] != ship.home {
+				t.Errorf("asked about %v, want the ship's home %q", *asked, ship.home)
+			}
+		})
+	}
+}
+
+// The ship's fleet is behind the pipe, which refuses Codex's account.
+func TestCampaignsLinkInCodexsSandboxSaysSoWhenItCannotTellTheFleet(t *testing.T) {
+	ship := asCampaignShip(t, "")
+	refusal, asked := asCodexSandbox(t)
+	err, out, _ := runCampaigns("link", followedIssue)
+	if err == nil || err.Error() != refusal.Error() || out != "" {
+		t.Errorf("link = %v, printed %q; want the Codex refusal and nothing printed", err, out)
+	}
+	if len(*asked) != 1 || (*asked)[0] != ship.home {
+		t.Errorf("asked about %v, want the ship's home %q", *asked, ship.home)
+	}
+}
+
+func TestCampaignsLinkInCodexsSandboxStillPrintsTheLinkForANamedFleet(t *testing.T) {
+	asCampaignShip(t, "")
+	asCodexSandbox(t)
+	err, out, _ := runCampaigns("link", "--fleet", "work", followedIssue)
+	if err != nil || !strings.HasPrefix(out, "/app/orders?fleet=work&") {
+		t.Errorf("link --fleet = %v, printed %q; want the link", err, out)
+	}
+}
+
 func TestTheMessageUsageSaysHowToSendTextThatHoldsHelpFlag(t *testing.T) {
 	if u := Usage("message"); !strings.Contains(u, "--help") {
 		t.Errorf("usage of message = %q, want it to say how to send text holding --help", u)

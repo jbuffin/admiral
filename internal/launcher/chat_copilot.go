@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -38,12 +39,20 @@ var copilotExcludedTools = []string{"bash", "read_bash", "stop_bash", "list_bash
 	"session_store_sql", "read_agent", "list_agents", "write_agent", "rg", "grep", "glob", "task", "edit", "create",
 	"ask_user", "store_memory"}
 
+// Windows has PowerShell tools in place of the bash ones, under these names in Copilot 1.0.117.
+func copilotExcluded(goos string) []string {
+	if goos != "windows" {
+		return copilotExcludedTools
+	}
+	return slices.Concat(copilotExcludedTools, []string{"powershell", "read_powershell", "stop_powershell", "list_powershell"})
+}
+
 // CopilotBaseFenceArgs is the fence without a server: none of the built-in MCP servers, no question to the engineer,
 // no self-update, no implicit access to the temp dir, no sync of the session to the engineer's GitHub account (chat
 // history holds ship output) and every built-in tool excluded. A run in a home of its own takes it so that nothing else loads.
 func CopilotBaseFenceArgs() []string {
 	return []string{"--disable-builtin-mcps", "--no-ask-user", "--no-auto-update", "--disallow-temp-dir", "--sync-session=off",
-		"--excluded-tools=" + strings.Join(copilotExcludedTools, ",")}
+		"--excluded-tools=" + strings.Join(copilotExcluded(runtime.GOOS), ",")}
 }
 
 // CopilotFenceArgs are the flags that fence a Copilot run to the one MCP server named: the base fence and that
@@ -249,7 +258,7 @@ func CopilotChatInstructions() string { return chatPromptFor("copilot") + "\n" }
 // CopilotHookTypes are the hook events Admiral's own Copilot plugin registers.
 func CopilotHookTypes() []string {
 	var out []string
-	for k := range copilotHooks().(map[string]any)["hooks"].(map[string]any) {
+	for k := range copilotHooks(runtime.GOOS, "").(map[string]any)["hooks"].(map[string]any) {
 		out = append(out, k)
 	}
 	slices.Sort(out)

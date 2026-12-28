@@ -26,6 +26,7 @@ import (
 	"github.com/jbuffin/admiral/internal/codexpane"
 	"github.com/jbuffin/admiral/internal/commodore"
 	"github.com/jbuffin/admiral/internal/config"
+	"github.com/jbuffin/admiral/internal/conpty"
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/moor"
@@ -279,7 +280,7 @@ func (e *Error) Body() map[string]string {
 		extra = map[string]string{"cause": e.Cause, "held_by": e.HeldBy, "held_station": e.HeldStation, "held_station_id": e.HeldStationID}
 	case CauseRiskUnaccepted:
 		extra = map[string]string{"cause": e.Cause, "fleet": e.Fleet, "harness": e.Harness, "platform": e.Platform}
-	case CauseClosedURLs, CauseNoConversation:
+	case CauseClosedURLs, CauseNoConversation, CauseHostOutdated:
 		extra = map[string]string{"cause": e.Cause}
 	default:
 		return body
@@ -294,12 +295,14 @@ func (e *Error) Body() map[string]string {
 
 // Why a launch was refused, for a caller that handles each differently.
 const (
-	CauseCap         = "global_cap"
-	CauseQuota       = "quota_hold"
-	CauseResources   = "resources"
-	CauseHost        = "host_unknown"
-	CauseRoutineHeld = "routine_busy"
-	CauseIssueHeld   = "issue_held"
+	CauseCap       = "global_cap"
+	CauseQuota     = "quota_hold"
+	CauseResources = "resources"
+	CauseHost      = "host_unknown"
+	// CauseHostOutdated is a session host too old to use, which only restarting it clears.
+	CauseHostOutdated = "host_outdated"
+	CauseRoutineHeld  = "routine_busy"
+	CauseIssueHeld    = "issue_held"
 	// CauseAlreadyLaunched: the commitment, chat message or order already has a ship, so a held copy of it has nothing left to start.
 	CauseAlreadyLaunched = "already_launched"
 	// CauseRiskUnaccepted: nobody has accepted the harness's risks for the fleet on this station.
@@ -341,8 +344,14 @@ type Fleets interface {
 var _ Fleets = sessionhost.SessionHost(nil)
 
 type Launcher struct {
-	Tmux   string // the tmux binary
-	Socket string
+	Tmux string // the tmux binary
+	// Pipe is true where ships run on a session host's pipe: there is no tmux, and Ops reaches them all.
+	Pipe bool
+	// Unavailable is why the session host cannot be readied; nil where it can.
+	Unavailable error
+	// LineLength measures a session host pane's command line; nil measures it as Windows composes it.
+	LineLength func(argv []string) int
+	Socket     string
 	// Ops is the session host's calls. Crew windows need it; a start without one reaches the server it picked.
 	Ops sessionhost.Ops
 	// Sessions lists the host's ships, whose names count as taken beside tmux's own list.
@@ -448,6 +457,9 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	if !fleet.CanLaunch() {
 		return Checked{}, refuse(http.StatusBadRequest, "fleet %s has no search roots, so nothing can be launched from it", fleet.Name)
+	}
+	if err := refuseCopilotServer(goos, req.Harness, dock.Args, req.ExtraArgs); err != nil {
+		return Checked{}, asError(err)
 	}
 	skill, err := skillName(req.Skill)
 	if err != nil {
@@ -569,10 +581,14 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	exe, found := dock.Resolve()
 	if !found {
-		return Checked{}, refuse(http.StatusBadRequest, "%s executable %s not found for fleet %s%s", req.Harness, dock.Executable, fleet.Name, dock.Refusal())
+		return Checked{}, refuse(http.StatusBadRequest, "%s", dock.NotStarted(fmt.Sprintf("%s executable %s not found for fleet %s", req.Harness, dock.Executable, fleet.Name)))
 	}
 	if req.Harness == "codex" {
 		if err := codexDockRefusal(fleet, dock); err != nil {
+			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
+		}
+		profile, _ := userProfile()
+		if err := codexProfileRefusal(goos, profile, req.Dir, slices.Concat(dock.Args, memberArgs, req.ExtraArgs)); err != nil {
 			return Checked{}, refuse(http.StatusBadRequest, "%v", err)
 		}
 	}
@@ -628,8 +644,11 @@ func CheckGitBash(dock config.Harness, goos string, isFile func(string) bool) *E
 
 // Nothing is created when Launch refuses.
 func (l *Launcher) Launch(req Request) (*Launched, error) {
-	if l.Tmux == "" {
-		return nil, refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so ships cannot be launched")
+	if !l.HasHost() {
+		return nil, l.NoHost("ships cannot be launched")
+	}
+	if lerr := l.Outdated(context.Background()); lerr != nil {
+		return nil, lerr
 	}
 	chk, lerr := checkSpec(l.Config(), l.Home, req, l.hostOS())
 	if lerr != nil {
@@ -667,7 +686,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	argv = append(argv, sessionFlags...)
 	if len(sessionFlags) > 0 && req.Harness == "copilot" {
 		// Only a session Admiral named is observed, so the server rides with the session id.
-		argv = append(argv, uiServerLaunchFlags(req, dock, exe)...)
+		argv = append(argv, uiServerLaunchFlags(req, dock, exe, l.hostOS())...)
 	}
 	prompt := askedPrompt(req, skill, memberPrompt)
 	if !req.Resume() {
@@ -725,13 +744,24 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		paneOpts = append(paneOpts, opt)
 	}
 	env := l.shipEnv(dock)
-	tooLong := func() error {
+	tooLong := func(argv []string) error {
+		if l.Pipe {
+			if n, over := l.pipeLine(argv); over {
+				return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d characters and Windows takes at most %d", n, conpty.MaxLine)
+			}
+			return nil
+		}
 		if n := sessionhost.CommandSize(argv); n > sessionhost.MaxMessage {
 			return refuse(http.StatusBadRequest, "the order is too long to launch: its command line is %d bytes and tmux carries at most %d", n, sessionhost.MaxMessage)
 		}
 		return nil
 	}
-	if err := tooLong(); err != nil {
+	// Windows takes far less than tmux, so there the order is counted before anything is made for it.
+	first := argv
+	if l.Pipe {
+		first = addPrompt(slices.Clone(argv), prompt)
+	}
+	if err := tooLong(first); err != nil {
 		return nil, err
 	}
 
@@ -781,7 +811,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 		}
 		if restricted || evented {
 			argv = addPrompt(argv, prompt)
-			if err := tooLong(); err != nil {
+			if err := tooLong(argv); err != nil {
 				return nil, err
 			}
 		}
@@ -810,7 +840,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 				opts[i][1] = made.checkout
 			}
 		}
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}
@@ -844,7 +874,7 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 	}
 	if !restricted && !evented {
 		argv = addPrompt(argv, prompt)
-		if err := tooLong(); err != nil {
+		if err := tooLong(argv); err != nil {
 			return nil, err
 		}
 	}
@@ -908,6 +938,10 @@ func (l *Launcher) Launch(req Request) (*Launched, error) {
 			unset = append(unset, k)
 		}
 	}
+	// A dock without it means Claude Code's own default, which a crew boat of any ship may need.
+	if !childenv.Has(env, claudeFolderVar) {
+		unset = append(unset, claudeFolderVar)
+	}
 
 	// A Commodore on Claude compacts at 200k tokens; only the fleet's own env
 	// overrides that, not a value Admiral inherited.
@@ -954,23 +988,53 @@ func roundOption(round int) string {
 	return strconv.Itoa(round)
 }
 
+func (l *Launcher) HasHost() bool { return l.Unavailable == nil && (l.Pipe || l.Tmux != "") }
+
+// NoHost is the refusal where there is no host: cannot says what that stops.
+func (l *Launcher) NoHost(cannot string) *Error {
+	err := refuse(http.StatusServiceUnavailable, "tmux not found on PATH, so %s", cannot)
+	if l.Unavailable != nil {
+		err = refuse(http.StatusServiceUnavailable, "the session host cannot be readied, so %s: %s", cannot, l.Unavailable)
+		err.Cause = CauseHost
+	}
+	return err
+}
+
+// OpsOn reaches the server on sock.
+func (l *Launcher) OpsOn(sock string) sessionhost.Ops {
+	if l.Pipe {
+		return l.Ops
+	}
+	return sessionhost.OpenAt(l.Tmux, sock)
+}
+
 // startOn is the socket a launch into the fleet starts on, with that server up when it is the fleet's own.
 func (l *Launcher) startOn(fleet string) (string, *Error) {
 	sock, serr := l.FleetServer(fleet)
 	if serr != nil || l.Fleets == nil {
 		return sock, serr
 	}
+	// Before the bound, which counts from when an old host has been retired; the wait has a bound of its own.
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.EnsureFleet(ctx, fleet); err != nil {
-		return "", refuse(http.StatusServiceUnavailable, "the fleet's tmux server cannot be started: %s", err)
+		if lerr := OutdatedRefusal(err); lerr != nil {
+			return "", lerr
+		}
+		what := "the fleet's tmux server"
+		if l.Pipe {
+			what = "the session host"
+		}
+		return "", refuse(http.StatusServiceUnavailable, "%s cannot be started: %s", what, err)
 	}
 	return sock, nil
 }
 
 // FleetServer is the socket of the server a fleet's ships and chat start on.
 func (l *Launcher) FleetServer(fleet string) (string, *Error) {
-	if l.Fleets == nil {
+	// One session host holds every fleet.
+	if l.Fleets == nil || l.Pipe {
 		return l.Socket, nil
 	}
 	var keys []string
@@ -990,10 +1054,18 @@ func (l *Launcher) viewReady(fleet string) *Error {
 	if l.Fleets == nil {
 		return nil
 	}
+	_ = sessionhost.AwaitRetired(context.Background(), l.Fleets)
 	ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
 	defer cancel()
 	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
-		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading its tmux servers")
+		if lerr := OutdatedRefusal(err); lerr != nil {
+			return lerr
+		}
+		what := "its tmux servers"
+		if l.Pipe {
+			what = "the session host"
+		}
+		return refuse(http.StatusServiceUnavailable, "Admiral has not finished reading %s", what)
 	}
 	return nil
 }
@@ -1016,7 +1088,7 @@ func (l *Launcher) dropDead(session string) {
 	st.mu.Unlock()
 	for s, h := range made {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := sessionhost.OpenAt(l.Tmux, h.sock).HasSession(ctx, s)
+		has, err := l.OpsOn(h.sock).HasSession(ctx, s)
 		cancel()
 		if has || err != nil { // no answer in time is not gone
 			continue
@@ -1072,7 +1144,7 @@ func (l *Launcher) serversRunning(session, own string) ([]string, error) {
 	var unanswered error
 	for _, sock := range asked {
 		ctx, cancel := context.WithTimeout(context.Background(), cmp.Or(l.EnsureTimeout, 10*time.Second))
-		has, err := sessionhost.OpenAt(l.Tmux, sock).HasSession(ctx, session)
+		has, err := l.OpsOn(sock).HasSession(ctx, session)
 		cancel()
 		switch {
 		case err != nil:
@@ -1330,7 +1402,11 @@ func (l *Launcher) shipEnv(dock config.Harness) map[string]string {
 	if p := env["PATH"]; p != "" {
 		path += string(os.PathListSeparator) + p
 	}
-	env["PATH"] = path + string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	// An empty entry would put the checkout on PATH.
+	if l.Tmux != "" {
+		path += string(os.PathListSeparator) + filepath.Dir(l.Tmux)
+	}
+	env["PATH"] = path
 	// Every launch has refused a dock without one before it gets here.
 	if bash, err := dock.GitBash(l.hostOS(), l.isFile); err == nil && bash != "" {
 		env[config.GitBashEnv] = bash
@@ -1640,7 +1716,7 @@ func (l *Launcher) createSession(sock, fleet, session, dir string, opts, paneOpt
 	// The host routes a start by its fleet; without one, as in the CLI, the server on sock is reached directly.
 	ops := l.Ops
 	if ops == nil {
-		ops = sessionhost.OpenAt(l.Tmux, sock)
+		ops = l.OpsOn(sock)
 	} else if l.Fleets != nil {
 		spec.Fleet = fleet
 	}
@@ -1686,4 +1762,35 @@ func ContextFile(home, session string) (path string, ok bool) {
 		return "", false
 	}
 	return strings.TrimSuffix(report, ".json") + ".context.md", true
+}
+
+// WaitHostOutdated is what held work says it waits for. It names no version or count, so holding it again is no news.
+const WaitHostOutdated = "Waiting for the session host to be restarted"
+
+const hostOutdatedMsg = "the session host is from an older version of Admiral and cannot be used: restart the session host, which ends the ships running on it"
+
+// WaitHostClosing is what held work says it waits for while a session host that was told to stop has not gone.
+const WaitHostClosing = "Waiting for the session host to close"
+
+const hostClosingMsg = "the session host is still closing: try again in a moment"
+
+// OutdatedRefusal is the refusal for an err that found a session host too old to use or still closing, else nil.
+func OutdatedRefusal(err error) *Error {
+	if errors.Is(err, sessionhost.ErrHostClosing) && !errors.Is(err, sessionhost.ErrHostOutdated) {
+		return &Error{Status: http.StatusServiceUnavailable, Msg: hostClosingMsg, Wait: WaitHostClosing, Cause: CauseHost}
+	}
+	var old *sessionhost.OutdatedError
+	if !errors.As(err, &old) {
+		return nil
+	}
+	return &Error{Status: http.StatusConflict, Msg: hostOutdatedMsg, Wait: WaitHostOutdated, Cause: CauseHostOutdated}
+}
+
+// Outdated refuses what needs a session host when the one there is too old to use. It asks the host if none is
+// connected, so it holds before the first read.
+func (l *Launcher) Outdated(ctx context.Context) *Error {
+	if !l.Pipe {
+		return nil
+	}
+	return OutdatedRefusal(sessionhost.Outdated(ctx, l.Fleets))
 }

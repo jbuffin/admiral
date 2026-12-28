@@ -458,7 +458,7 @@ A ship whose harness has exited with an error. It stays anchored, still in open 
 _Avoid_: docked, finished, done
 
 **Lost**:
-A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux session or tmux server (only the ships on that Fleet tmux server or the Station tmux server are lost). A ship whose Resume ended before the harness started its conversation is lost again. It keeps its name and waits in open water until the engineer resumes it under the same name, relaunches it fresh when its conversation can't be resumed (a new conversation with what its latest launch sent), or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
+A ship whose session disappeared without ending, through a reboot, a crash or a killed tmux session or tmux server (only the ships on that Fleet tmux server or the Station tmux server are lost) or, on Windows, a session host that stopped. A ship whose Resume ended before the harness started its conversation is lost again. It keeps its name and waits in open water until the engineer resumes it under the same name, relaunches it fresh when its conversation can't be resumed (a new conversation with what its latest launch sent), or dismisses it. Only its own station marks it lost: a ship on a station that can't be reached is offline, not lost.
 _Avoid_: crashed, dead, orphaned
 
 **Moored**:
@@ -494,7 +494,7 @@ Text a **ship** sends to its fleet's AdmiralBot with `admiral message admiralbot
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **AdmiralBot message to a ship**:
-Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** and a **PR notice** are such messages that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next stop that a finished turn raised, needs-you or standing by, never at a question or an approval) and **undelivered** (the ship stopped running first). Those not yet delivered are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
+Text AdmiralBot sends one ship, typed at the ship's prompt as its next prompt and marked as from AdmiralBot. It is never the engineer's instruction or approval. A **Nudge** and a **PR notice** are such messages that Admiral writes itself. Unlike a next prompt, which a ship that isn't waiting for one refuses, it waits for the ship's turn to end. Its statuses are **waiting** for the ship's turn to end, **delivered** (typed at its next stop that a finished turn raised, needs-you or standing by, never at a question or an approval), **unconfirmed** (typed at a Copilot ship with no sign that it arrived, so it is not typed again) and **undelivered** (the ship stopped running first). Those still waiting are AdmiralBot's waiting messages to a ship; they are not items in the **Inbox**, and it is not a **Report turn**.
 _Avoid_: notification, callback, chat message, queued, message queue
 
 **Stall**:

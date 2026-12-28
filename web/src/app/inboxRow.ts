@@ -1,4 +1,4 @@
-import type { Fleet } from './api';
+import type { Fleet, TerminalWait } from './api';
 import { readCrewMember, readMission } from './crewItems';
 import { fleetPaint } from './fleetPaint';
 import type { Entry } from './inbox';
@@ -44,6 +44,12 @@ export const rowVia = (e: Entry): string => (e.item?.kind === 'campaign_draft' ?
 
 const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
+/** The words after a waiting ship's name; a permission is named whenever one may be open. */
+export const terminalVerb = (wait: TerminalWait) => (wait.uncertain ? 'may be waiting in its terminal' : wait.permission ? 'needs your approval in its terminal' : 'is waiting in its terminal');
+
+/** What a stop row's ship or boat waits for in its terminal. */
+export const stopWait = (e: Entry, ship = e.ship) => (e.type !== 'stop' ? undefined : e.crew ? ship?.crew?.find((b) => b.name === e.crew!.name)?.terminal : ship?.terminal);
+
 // The phrase reads after the ship name: "Dory asked", "Dory wants to run Bash".
 export function rowVerb(e: Entry): string {
   if (e.type === 'lost') return '';
@@ -54,6 +60,8 @@ export function rowVerb(e: Entry): string {
     return `${first?.author ? `@${first.author} ` : ''}responded on #${first ? prNumber(first.url) : ''}${rest}`;
   }
   if (e.type === 'standing_by') return 'is standing by';
+  const wait = stopWait(e);
+  if (wait) return terminalVerb(wait);
   if (e.type === 'stop') return lower(reasonWords(e.crew?.reason ?? e.ship?.reason ?? ''));
   switch (e.item?.kind) {
     case 'question':

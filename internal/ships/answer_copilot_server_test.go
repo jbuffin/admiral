@@ -81,6 +81,11 @@ func newServerRig(t *testing.T) *serverRig {
 		}
 		return false
 	}
+	r.s.ServerPrompts = func(string) []string {
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		return append([]string(nil), r.otherOpen...)
+	}
 	return r
 }
 
@@ -374,7 +379,7 @@ func TestAServerAllowKeepsTheStopWhileAnotherPromptIsOpenAndAKeysAnswerDoesNot(t
 	}
 }
 
-func TestAServerAnswerWithAnotherPromptOpenReleasesItsMarkSoTheOtherCanBeAnswered(t *testing.T) {
+func TestAServerAnswerWithAnotherPromptOpenLeavesTheOtherAnswerableByItsItem(t *testing.T) {
 	t.Parallel()
 	for _, choice := range []string{"allow", "deny"} {
 		t.Run(choice, func(t *testing.T) {
@@ -390,18 +395,18 @@ func TestAServerAnswerWithAnotherPromptOpenReleasesItsMarkSoTheOtherCanBeAnswere
 			if code, msg := r.post(body("r1:ev-1")); code != http.StatusOK {
 				t.Fatalf("the first answer = %d %s, want 200", code, msg)
 			}
-			if got := r.option(sessionhost.OptStopAnswered); got != "" {
-				t.Errorf("the stop's answered mark = %q, want it released while another prompt is open", got)
+			if next := r.stopID(); next == id {
+				t.Errorf("the stop id is still %q, want one of the other prompt's own", id)
 			}
 			if st, why := r.option("state"), r.reason(); st != "needs_you" || why != permReason {
 				t.Errorf("the pane = %s %s, want it untouched for the other prompt", st, why)
 			}
-			// The first prompt's completion has been read; the other prompt is answered under the same stop.
+			// The first prompt's completion has been read; the other prompt is answered by its item, though its stop id is old.
 			r.mu.Lock()
 			r.settled = map[string]bool{"r1:ev-1": true}
 			r.mu.Unlock()
 			if code, msg := r.post(body("r1:ev-2")); code != http.StatusOK {
-				t.Errorf("the second prompt's answer under the same stop = %d %s, want 200", code, msg)
+				t.Errorf("the second prompt's answer by item under the old stop = %d %s, want 200", code, msg)
 			}
 		})
 	}
@@ -676,5 +681,81 @@ func TestARepeatOfAnItemAnsweredByKeysTypesNothing(t *testing.T) {
 				t.Errorf("the pane's state = %q, want it unchanged: keys would have moved it on", st)
 			}
 		})
+	}
+}
+
+func TestAnAnsweredStopIdCannotAnswerTheNextPrompt(t *testing.T) {
+	t.Parallel()
+	t.Run("server", func(t *testing.T) {
+		t.Parallel()
+		r := newServerRig(t)
+		r.otherOpen = []string{"req-2"}
+		r.needsYou(permReason)
+		id := r.stopID()
+		if code, got := r.permission("allow", "r1:ev-1", "", id); code != http.StatusOK {
+			t.Fatalf("the first answer = %d %v, want 200", code, got)
+		}
+		if code, got := r.permission("allow", "", "", id); code != http.StatusConflict {
+			t.Errorf("the same stop_id again = %d %v, want 409", code, got)
+		}
+		if keys := r.keysAfter(); keys != "" {
+			t.Errorf("the pane read %q, want no keys", keys)
+		}
+	})
+	t.Run("keys", func(t *testing.T) {
+		t.Parallel()
+		r := newServerRig(t)
+		r.otherOpen = []string{"req-1", "req-2"}
+		r.needsYou(permReason)
+		id := r.stopID()
+		if code, got := r.permission("allow", "", "", id); code != http.StatusOK {
+			t.Fatalf("the first answer = %d %v, want 200", code, got)
+		}
+		if code, got := r.permission("allow", "", "", id); code != http.StatusConflict {
+			t.Errorf("the same stop_id again = %d %v, want 409", code, got)
+		}
+		if keys := r.keysAfter(); keys != "1" {
+			t.Errorf("the pane read %q, want one answer", keys)
+		}
+		if code, got := r.permission("allow", "", "", r.stopID()); code != http.StatusOK {
+			t.Errorf("the other prompt's own stop_id = %d %v, want 200", code, got)
+		}
+	})
+}
+
+func TestAStopRestoredAfterAKeysAnswerKeepsTheOtherPromptsOwnID(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.otherOpen = []string{"req-1", "req-2"}
+	r.s.ServerOvertaken = func(string) (int64, string, bool) { return 1, "req-2", true }
+	r.needsYou(permReason)
+	id := r.stopID()
+	r.permission("allow", "", "", id)
+	next := r.stopID()
+	if next == id {
+		t.Fatalf("the stop id is still %q after the answer", id)
+	}
+
+	r.working() // the answered prompt's tool hook
+	r.s.restoreOvertakenStops()
+
+	if got := r.stopID(); got != next {
+		t.Errorf("stop id = %q, want %q again: one prompt would alert twice", got, next)
+	}
+}
+
+func TestAStopCardAnswerLeavesTheOtherPromptAStopOfItsOwn(t *testing.T) {
+	t.Parallel()
+	r := newServerRig(t)
+	r.otherOpen = []string{"req-1", "req-2"}
+	r.needsYou(permReason)
+	id := r.stopID()
+
+	if err := r.answerStop(context.Background(), StopAnswer{StopID: id, Reason: permReason, Choice: "allow"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if state, next := r.option("state"), r.stopID(); state != "needs_you" || next == id {
+		t.Errorf("pane = %s under stop %q, want the other prompt's own stop", state, next)
 	}
 }

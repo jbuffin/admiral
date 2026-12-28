@@ -36,6 +36,8 @@ func TestHookReason(t *testing.T) {
 		{"a working event", "UserPromptSubmit", `{"prompt":"go"}`, ""},
 		// Copilot.
 		{"copilot ask_user is a question", "preToolUse", `{"toolName":"ask_user","toolArgs":{"question":"which?"}}`, "question"},
+		// Copilot's shell tool on Windows, hand-made: it is no question.
+		{"copilot powershell sets no reason", "preToolUse", `{"toolName":"powershell","toolArgs":{"command":"Get-ChildItem"}}`, ""},
 		{"copilot agentStop of the lead", "agentStop", `{"stopReason":"end_turn"}`, "stop"},
 		{"copilot agentStop of a subagent", "agentStop", `{"agentId":"788718ef","stopReason":"end_turn"}`, ""},
 		{"copilot notification with a bad type sets no state", "notification", `{"notification_type":"elicitation dialog"}`, ""},

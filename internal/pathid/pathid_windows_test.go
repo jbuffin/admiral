@@ -18,6 +18,7 @@ func TestWindowsSameIgnoresCaseAndSlashDirection(t *testing.T) {
 		"upper case":      strings.ToUpper(dir),
 		"lower case":      strings.ToLower(dir),
 		"forward slashes": filepath.ToSlash(dir),
+		"verbatim":        `\\?\` + dir,
 	} {
 		if got, err := pathid.Same(dir, other); err != nil || !got {
 			t.Errorf("%s: Same(%q, %q) = %v, %v; want true, nil", name, dir, other, got, err)

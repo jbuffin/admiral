@@ -10,8 +10,10 @@ import (
 )
 
 const (
-	Protocol   = 1
-	MaxPayload = 1 << 20
+	// ProtocolSetOptionsIf is the first protocol with set_options_if.
+	ProtocolSetOptionsIf = 2
+	Protocol             = ProtocolSetOptionsIf
+	MaxPayload           = 1 << 20
 
 	KindJSON   byte = 'J'
 	KindOutput byte = 'B'
@@ -25,6 +27,7 @@ const (
 	CodePaneDead   = "pane_dead"
 	CodeLimit      = "limit"
 	CodeUnknownOp  = "unknown_op"
+	CodeNotEmpty   = "not_empty"
 	CodeBadRequest = "bad_request"
 
 	CodeSessionExists = "session_exists"

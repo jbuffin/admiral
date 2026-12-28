@@ -59,6 +59,7 @@ type Event struct {
 	// Card is the need card the event asks on, with the choices one tap answers it with; only the follower feed carries them.
 	Card    string
 	Choices []needcard.Choice
+	stop    string // the terminal prompt to remember once announced
 }
 
 const (
@@ -66,6 +67,8 @@ const (
 	TargetShip    = "ship"
 	TargetRoutine = "routine"
 	TargetChat    = "chat"
+	// A tap lands on Session's Terminal tab, Crew's when set: the prompt is answered nowhere else.
+	TargetTerminal = "terminal"
 )
 
 // Reply is AdmiralBot's reply to a report turn, as the push describes it.

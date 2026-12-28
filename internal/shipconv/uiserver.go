@@ -82,6 +82,22 @@ func (s *Service) PermissionOpen(session, except string) bool {
 	return r != nil && r.PermissionOpen(except)
 }
 
+// OpenPermissions is the request ids of the permission prompts Admiral hasn't answered on the ship's server.
+func (s *Service) OpenPermissions(session string) []string {
+	if r := s.serverOf(session); r != nil {
+		return r.OpenPermissions()
+	}
+	return nil
+}
+
+// Overtaken names a permission prompt still waiting after something beside it finished, as the server says.
+func (s *Service) Overtaken(session string) (mark int64, requestID string, ok bool) {
+	if r := s.serverOf(session); r != nil {
+		return r.Overtaken()
+	}
+	return 0, "", false
+}
+
 // Answer sends the engineer's answer to a ship's open request.
 func (s *Service) Answer(ctx context.Context, session, requestID string, a conversation.Answer) conversation.AnswerOutcome {
 	r := s.serverOf(session)

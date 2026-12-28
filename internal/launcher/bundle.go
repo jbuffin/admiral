@@ -13,7 +13,7 @@ import (
 
 // The hook bundle is rewritten at every start and shared by all fleets.
 
-// Except in Claude's Windows form, the binary is found through the ship's PATH ($ADMIRAL_HOME/bin).
+// Except in Windows' exec forms, the binary is found through the ship's PATH ($ADMIRAL_HOME/bin).
 func hookCommand(event string) string { return "admiral hook " + event }
 
 // statusLine replaces the engineer's own (and its padding and refreshInterval); the wrapper
@@ -206,9 +206,12 @@ func claudeChatSettings(goos, home string) map[string]any {
 }
 
 // Copilot 1.0.109 loads this plugin from --plugin-dir and runs these hooks, as its session-state events show.
-func copilotHooks() any {
+func copilotHooks(goos, home string) any {
 	entry := func(matcher, event string) map[string]any {
 		e := map[string]any{"type": "command", "bash": hookCommand(event)}
+		if goos == "windows" {
+			e = map[string]any{"type": "command", "exec": AdmiralBinary(goos, home), "args": []string{"hook", event}}
+		}
 		if matcher != "" {
 			e["matcher"] = matcher
 		}
@@ -260,7 +263,7 @@ func writeBundle(goos, dir string) error {
 		filepath.Join(root, "chat-claude-settings.json"): claudeChatSettings(goos, home),
 		filepath.Join(root, "copilot", "plugin.json"): map[string]any{"name": "admiral",
 			"description": "Tells Admiral when a ship needs you", "version": "1.0.0"},
-		filepath.Join(root, "copilot", "hooks.json"): copilotHooks(),
+		filepath.Join(root, "copilot", "hooks.json"): copilotHooks(goos, home),
 	}
 	for p, v := range files {
 		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {

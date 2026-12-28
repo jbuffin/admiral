@@ -53,6 +53,8 @@ type Server struct {
 	Hub      *Hub
 	// Path names how a request reached Admiral, for the move message; nil leaves every client's path unknown.
 	Path func(*http.Request) string
+	// Known is whether a page request's sender may hold the merge token; nil means none may.
+	Known func(*http.Request) bool
 	// Bearer is whether a request authenticated with a bearer token; nil means none did.
 	Bearer func(*http.Request) bool
 	// Device is the paired device id behind a request, empty when none; nil means none.
@@ -92,9 +94,7 @@ func (s *Server) token() string {
 func (s *Server) MergeGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// The auth middleware skips its origin check for a bearer token; the merge route does not.
-		origin := r.Header.Get("Origin")
-		badOrigin := origin != "" && !strings.EqualFold(origin, "http://"+r.Host) && !strings.EqualFold(origin, "https://"+r.Host)
-		if badOrigin || subtle.ConstantTimeCompare([]byte(r.Header.Get(MergeTokenHeader)), []byte(s.token())) != 1 {
+		if foreignOrigin(r) || subtle.ConstantTimeCompare([]byte(r.Header.Get(MergeTokenHeader)), []byte(s.token())) != 1 {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte(`{"error":"` + MergeRefusedMessage + `"}` + "\n"))
@@ -102,6 +102,26 @@ func (s *Server) MergeGuard(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func foreignOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return origin != "" && !strings.EqualFold(origin, "http://"+r.Host) && !strings.EqualFold(origin, "https://"+r.Host)
+}
+
+// serveMergeToken gives the token to a page that was served without it: a cross-site navigation sends no cookie.
+// A station and a bearer token pass KnownBrowser but never get the page, so they are refused by name.
+func (s *Server) serveMergeToken(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	station := s.StationOf != nil && s.StationOf(r) != ""
+	bearer := s.Bearer != nil && s.Bearer(r)
+	if foreignOrigin(r) || station || bearer || s.Known == nil || !s.Known(r) {
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = w.Write([]byte(`{"error":"` + MergeRefusedMessage + `"}` + "\n"))
+		return
+	}
+	_ = json.NewEncoder(w).Encode(map[string]string{"token": s.token()})
 }
 
 var APIVersions = []int{1}
@@ -138,6 +158,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/fleets/{key}/drafting", s.serveDraftingGet)
 	mux.HandleFunc("PUT /api/fleets/{key}/drafting", s.serveDraftingPut)
 	mux.HandleFunc("GET /api/version", s.serveVersion)
+	mux.HandleFunc("GET /api/merge-token", s.serveMergeToken)
 	mux.HandleFunc("GET /api/logos/{harness}", serveLogo)
 	for _, m := range s.Modules {
 		m.Routes(mux)
@@ -456,7 +477,11 @@ func (s *Server) serveUI(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	if name == "app/index.html" {
-		meta := `<meta name="admiral-merge-token" content="` + s.token() + `">`
+		meta := ""
+		// The page is open to all, and the token lets its holder merge.
+		if s.Known != nil && s.Known(r) {
+			meta = `<meta name="admiral-merge-token" content="` + s.token() + `">`
+		}
 		// A cached shell compares this stamp with /api/version to notice a server it no longer matches.
 		meta += fmt.Sprintf(`<meta name="admiral-build" content="%s %s">`, html.EscapeString(s.Version), html.EscapeString(s.Commit))
 		data = bytes.Replace(data, []byte("</head>"), []byte(meta+"</head>"), 1)

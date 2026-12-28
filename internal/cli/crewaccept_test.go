@@ -31,6 +31,10 @@ func TestMain(m *testing.M) {
 	if server := os.Getenv("ADMIRAL_FAKE_GH"); server != "" && strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe") == "gh" {
 		os.Exit(runFakeGH(server))
 	}
+	if os.Getenv(paneStandIn) != "" {
+		runPaneStandIn()
+		os.Exit(0)
+	}
 	autopilotgate.SetPlatform("darwin")
 	computer.SetGOOS("darwin")
 	// No test may start the engineer's real bubblewrap through doctor or setup.

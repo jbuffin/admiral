@@ -68,7 +68,7 @@ func recordPermission(pane, event string, p hookPayload) {
 		recordCopilot(home, pane, p)
 		return
 	}
-	openPath := filepath.Join(home, permlog.Dir, ".open", number)
+	openPath := filepath.Join(permlog.OpenDir(home), number)
 	open := readOpen(openPath)
 	switch event {
 	case "PermissionRequest":

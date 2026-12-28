@@ -47,3 +47,14 @@ test('the harness card counts a standing_by ship as running under the accepted r
   render(<HarnessCapabilities fleet={{ key: 'zulu', name: 'Westwind' } as Fleet} />);
   expect(await screen.findByText(/1 ship running/)).toBeTruthy();
 });
+
+test('an offline station’s ship waiting in its terminal is not said to have asked a question', () => {
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 404 }));
+  thisStation.value = SELF;
+  offline.value = { [STUDIO]: {} };
+  ships.value = [ship(STUDIO, 's1', 'Dory', { status: 'needs_you', reason: 'question', terminal: { permission: false } })];
+  shipsLoaded.value = true;
+  loc.value = { path: `/app/stations/${STUDIO}/ships/s1`, search: '' };
+  render(<Shell />);
+  expect(screen.getByText('Last Needs you: Waiting in its terminal')).toBeTruthy();
+});

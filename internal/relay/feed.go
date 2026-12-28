@@ -48,6 +48,10 @@ type stationFeed struct {
 	offline bool
 	// reason is set while the station is on another API version.
 	reason string
+	// lookup is why the last probe could not look the station's name up; unlike reason, it stops nothing.
+	lookup string
+	// lineHeld is set while this outage has no offline line because of lookup.
+	lineHeld bool
 	// outage is the running wait before the station counts as offline.
 	outage *outage
 }
@@ -215,6 +219,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 		r.startOutage(ctx, f)
 		var listed bool
 		reason, err := r.probe(ctx, f.station)
+		r.noteProbe(ctx, f, err)
 		if err != nil {
 			// A failed probe says nothing of the version, so a known mismatch stands.
 			reason = r.reasonOf(f)
@@ -262,6 +267,7 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
 		changed = f.offline || !f.listed || len(f.ships) > 0 || len(ships) > 0
 		f.ships, f.listed, f.offline, f.reason, f.unlistedSince = ships, true, false, "", time.Time{}
+		f.lookup, f.lineHeld = "", false
 		r.keep(f, false)
 	}
 	r.mu.Unlock()
@@ -386,7 +392,7 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 	dialCtx, cancelDial := context.WithTimeout(ctx, dialTimeout)
 	defer cancelDial()
 	conn, _, err := websocket.Dial(dialCtx, strings.TrimSuffix(f.station.URL, "/")+"/ws/v1", &websocket.DialOptions{
-		HTTPClient: stationClient,
+		HTTPClient: r.client(),
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + f.station.Token}},
 	})
 	if err != nil {

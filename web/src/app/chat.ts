@@ -78,7 +78,7 @@ export interface ShipMessageCard {
 
 /** What AdmiralBot sent a ship names; the words are the entry's text and `status` is merged in as the server serves it. */
 export interface AdmiralBotMessageCard extends ShipMessageCard {
-  status?: 'waiting' | 'delivered' | 'undelivered';
+  status?: 'waiting' | 'delivered' | 'undelivered' | 'unconfirmed';
 }
 
 export interface ChatEntry {
@@ -304,7 +304,7 @@ export function shipMessageView(item: Extract<ThreadItem, { kind: 'ship_message'
   return { name: c.name || c.ship, shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '' };
 }
 
-const MESSAGE_STATUS = { waiting: "Waiting for the ship's turn to end", delivered: 'Delivered', undelivered: 'Undelivered: the ship stopped running' };
+const MESSAGE_STATUS = { waiting: "Waiting for the ship's turn to end", delivered: 'Delivered', undelivered: 'Undelivered: the ship stopped running', unconfirmed: 'Delivery unconfirmed. Check the Terminal tab before sending again.' };
 
 /** Where AdmiralBot's message to a ship stands, in words; empty for a status this version does not know. */
 export const messageStatus = (card: AdmiralBotMessageCard): string => (card.status && Object.hasOwn(MESSAGE_STATUS, card.status) ? MESSAGE_STATUS[card.status] : '');

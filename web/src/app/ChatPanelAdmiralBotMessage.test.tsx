@@ -107,6 +107,7 @@ test.each([
   ['waiting', /waiting/i, /delivered/i],
   ['delivered', /delivered/i, /undelivered|waiting/i],
   ['undelivered', /undelivered/i, /waiting/i],
+  ['unconfirmed', /delivery unconfirmed/i, /waiting|delivered\b/i],
 ])('a %s message says so', async (status, says, not) => {
   chatWith(status, 'rebase on main first');
   await shown();

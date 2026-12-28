@@ -6,6 +6,7 @@ import (
 	"maps"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"golang.org/x/sys/windows"
 
+	"github.com/jbuffin/admiral/internal/pathid"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -26,6 +28,18 @@ func userSID(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return user.User.Sid.String()
+}
+
+// Codex's sandbox account is known by the name on the process's token.
+func TestTheAccountNameIsTheTokensUsers(t *testing.T) {
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, err := accountName()
+	if want := current.Username[strings.LastIndex(current.Username, `\`)+1:]; err != nil || !strings.EqualFold(name, want) {
+		t.Errorf("accountName() = %q, %v, want %q", name, err, want)
+	}
 }
 
 // setList replaces path's access list; an empty sddl leaves a NULL list, which lets everyone in.
@@ -435,5 +449,53 @@ func TestWindowsTheSystemFolderBelongsToTheInstaller(t *testing.T) {
 	}
 	if read.owner != installerSID {
 		t.Errorf("owner %s, want %s", read.owner, installerSID)
+	}
+}
+
+func TestAProgramEveryoneCanWriteIsNamedAsReplaceable(t *testing.T) {
+	program := filepath.Join(looseDir(t), "admiral.exe")
+	if err := os.WriteFile(program, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if open, err := Replaceable(program); err != nil || len(open) != 0 {
+		t.Fatalf("open = %v, %v", open, err)
+	}
+	setList(t, program, "D:(A;;FA;;;"+userSID(t)+")(A;;0x2;;;WD)")
+	if open, err := Replaceable(program); err != nil || !slices.Equal(open, []string{program}) {
+		t.Errorf("open = %v, %v", open, err)
+	}
+}
+
+func TestAProgramBehindAJunctionIsJudgedWhereItIs(t *testing.T) {
+	dir := looseDir(t)
+	real, link := filepath.Join(dir, "real"), filepath.Join(dir, "current")
+	if err := os.Mkdir(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(real, "admiral.exe"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("cmd", "/c", "mklink", "/J", link, real).CombinedOutput(); err != nil {
+		t.Fatalf("mklink: %v: %s", err, out)
+	}
+	openToEveryone(t, real)
+	open, err := Replaceable(filepath.Join(link, "admiral.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(open, func(p string) bool {
+		same, _ := pathid.Same(p, real)
+		return same
+	}) {
+		t.Errorf("open = %v, want %s", open, real)
+	}
+}
+
+func TestTheUserProfileIsNotTakenFromTheEnvironment(t *testing.T) {
+	elsewhere := t.TempDir()
+	t.Setenv("USERPROFILE", elsewhere)
+	got, err := UserProfile()
+	if err != nil || got == "" || strings.EqualFold(got, elsewhere) {
+		t.Errorf("UserProfile() = %q, %v; want the token's profile", got, err)
 	}
 }

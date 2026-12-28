@@ -1,4 +1,4 @@
-import type { CrewBoat, CardField, Item, Ship } from './api';
+import type { CrewBoat, CardField, Item, Ship, TerminalWait } from './api';
 import type { Conversation } from './conversation';
 
 export type AnswerCard =
@@ -7,6 +7,7 @@ export type AnswerCard =
   | { kind: 'terminal'; why?: string }
   | { kind: 'form'; reason: string; item: string; text: string; fields: CardField[] }
   | { kind: 'not_started'; dir: string }
+  | { kind: 'waiting'; wait: TerminalWait }
   | { kind: 'permission'; tool: string; reason: string; call?: Item }
   | { kind: 'question'; reason: string; item: string; text: string; options: string[]; descriptions: string[]; questions: CardQuestion[] };
 
@@ -130,6 +131,7 @@ export function answerCard({ harness, status, reason, conv }: { harness: string;
 /** The card for what the view targets: the picked boat, else the ship, each by its own harness, status and reason. */
 export function cardFor(ship: Ship, boat: CrewBoat | undefined, conv: Conversation): AnswerCard {
   const t = boat ?? ship;
+  if (t.terminal) return { kind: 'waiting', wait: t.terminal };
   // The session never ran a hook, so there is no transcript; it usually waits on a prompt only the engineer may answer.
   if (t.status === 'needs_you' && t.reason === 'not_started') return { kind: 'not_started', dir: boat ? (boat.dir ?? '') : (ship.worktree ?? ship.dir ?? ship.repo) };
   return answerCard({ harness: t.harness, status: t.status, reason: t.reason, conv });

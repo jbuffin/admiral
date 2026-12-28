@@ -12,12 +12,12 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/childenv"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// Setup always writes the identity variable, the harness default when the
-// answers leave it out; fleets and keys the answers don't name are left alone.
+// Setup leaves alone fleets and keys the answers don't name.
 func Setup(args []string, std IO) error {
 	err := setup(args, std)
 	if err != nil && os.Getenv(sessionhost.SetupTerminalEnv) != "" {
@@ -164,7 +164,9 @@ func identityInUse(cfg *config.Config) map[string]string {
 	used := map[string]string{}
 	for _, f := range cfg.Fleets {
 		for _, h := range f.Harnesses {
-			used[h.Name+"\x00"+config.IdentityDir(h.Name, h.Env)] = f.Key
+			for _, dir := range config.IdentityDirs(h.Name, h.Env) {
+				used[h.Name+"\x00"+dir] = f.Key
+			}
 		}
 	}
 	return used
@@ -317,6 +319,7 @@ func (s *session) apply(key string, a *config.Object) error {
 			fleet.Set(k, raw) // an unknown key is for the parser to refuse, naming its path
 			continue
 		}
+		_, stored := fleet.Get(k)
 		dock, err := dockOf(fleet, k)
 		if err != nil {
 			return fmt.Errorf("fleets.%s.%s: %w", key, k, err)
@@ -325,7 +328,7 @@ func (s *session) apply(key string, a *config.Object) error {
 		if err != nil {
 			return fmt.Errorf("fleets.%s.%s: %w", key, k, err)
 		}
-		if err := s.mergeDock(dock, given, k); err != nil {
+		if err := s.mergeDock(dock, given, k, !stored); err != nil {
 			return fmt.Errorf("fleets.%s.%s: %w", key, k, err)
 		}
 		fleet.Set(k, dock.JSON())
@@ -335,7 +338,7 @@ func (s *session) apply(key string, a *config.Object) error {
 	return nil
 }
 
-func (s *session) mergeDock(dock, given *config.Object, harness string) error {
+func (s *session) mergeDock(dock, given *config.Object, harness string, added bool) error {
 	for _, k := range given.Keys() {
 		raw, _ := given.Get(k)
 		switch k {
@@ -374,8 +377,20 @@ func (s *session) mergeDock(dock, given *config.Object, harness string) error {
 			fmt.Fprintf(s.io.Err, "setup: %s was not found; the fleet will look it up when it launches\n", harness)
 		}
 	}
-	_, def, _ := config.IdentityVar(harness)
-	return withIdentity(dock, harness, def)
+	v, dir, _ := config.IdentityVar(harness)
+	if harness == "claude" {
+		// Set, even to ~/.claude, it moves Claude Code's .claude.json and macOS login, so only a chosen one is written.
+		if dir = inherited(v); !added || dir == "" {
+			return nil
+		}
+	}
+	return withIdentity(dock, harness, dir)
+}
+
+// inherited is what a harness gets for name when its dock doesn't set it.
+func inherited(name string) string {
+	v, _ := childenv.Lookup(childenv.Base(), name)
+	return v
 }
 
 func mustRaw(v any) json.RawMessage {
@@ -440,6 +455,12 @@ var colorRe = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
 var errInputEnded = errors.New("input ended before setup was finished")
 
 func prompt(in *bufio.Reader, w io.Writer, label, def string) (string, error) {
+	answer, _, err := promptTyped(in, w, label, def)
+	return answer, err
+}
+
+// promptTyped also reports whether the person typed the answer rather than taking def.
+func promptTyped(in *bufio.Reader, w io.Writer, label, def string) (string, bool, error) {
 	if def != "" {
 		fmt.Fprintf(w, "%s [%s]: ", label, def)
 	} else {
@@ -448,14 +469,14 @@ func prompt(in *bufio.Reader, w io.Writer, label, def string) (string, error) {
 	line, err := in.ReadString('\n')
 	if err != nil && line == "" {
 		if errors.Is(err, io.EOF) {
-			return "", errInputEnded
+			return "", false, errInputEnded
 		}
-		return "", err
+		return "", false, err
 	}
 	if line = strings.TrimSpace(line); line != "" {
-		return line, nil
+		return line, true, nil
 	}
-	return def, nil
+	return def, false, nil
 }
 
 func confirm(in *bufio.Reader, w io.Writer, label string) (bool, error) {
@@ -688,20 +709,34 @@ func (s *session) askFleet(in *bufio.Reader, key string, taken map[string]string
 			dock.SetValue("executable", exe)
 		}
 		v, def, _ := config.IdentityVar(h)
+		stored, has := have.dir[h]
+		shell := ""
+		if h == "claude" {
+			shell = inherited(v)
+		}
 		suggest := def
-		if have.dir[h] != "" {
-			suggest = have.dir[h]
+		if stored != "" {
+			suggest = stored
+		} else if h == "claude" && has {
+			if shell != "" {
+				suggest = shell // the folder it runs on now
+			}
+		} else if shell != "" && !takenByOther(taken, h, expandTilde(shell, s.det.Home), key) {
+			suggest = shell
 		} else if s.det.hasIdentity(expandTilde(def+"-"+key, s.det.Home)) && !takenByOther(taken, h, expandTilde(def+"-"+key, s.det.Home), key) {
 			suggest = def + "-" + key // the detected ~/.<harness>-<key> made for this fleet
 		} else if takenByOther(taken, h, expandTilde(def, s.det.Home), key) {
 			suggest = def + "-" + key
 		}
-		dirAnswer, err := prompt(in, w, "Identity directory for "+h, suggest)
+		dirAnswer, typed, err := promptTyped(in, w, "Identity directory for "+h, suggest)
 		if err != nil {
 			return nil, err
 		}
 		env := config.NewObject()
-		env.SetValue(v, dirAnswer)
+		// Enter writes no Claude folder for a stored dock without one, nor for the plain default.
+		if h != "claude" || typed || stored != "" || (!has && (shell != "" || suggest != def)) {
+			env.SetValue(v, dirAnswer)
+		}
 		fmt.Fprintf(w, "Extra variables for %s (NAME=value lines, blank to finish):\n", h)
 		for {
 			line, err := prompt(in, w, "  NAME=value", "")
@@ -718,9 +753,19 @@ func (s *session) askFleet(in *bufio.Reader, key string, taken map[string]string
 			}
 			env.SetValue(n, val)
 		}
-		dock.Set("env", env.JSON())
+		if env.Len() > 0 {
+			dock.Set("env", env.JSON())
+		}
 		docks[h] = dock
-		taken[h+"\x00"+expandTilde(dirAnswer, s.det.Home)] = key
+		used := []string{dirAnswer}
+		if _, written := env.Get(v); !written && h == "claude" {
+			used = append(used, def, shell)
+		}
+		for _, dir := range used {
+			if dir != "" {
+				taken[h+"\x00"+expandTilde(dir, s.det.Home)] = key
+			}
+		}
 	}
 
 	if len(s.det.Suggested) > 0 {

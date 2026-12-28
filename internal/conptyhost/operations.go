@@ -33,6 +33,7 @@ var none pipeproto.Reply
 var operations = map[string]operation{
 	pipeproto.OpSetOptions:        {do: (*Host).setOptions},
 	pipeproto.OpSetPaneBatches:    {do: (*Host).setPaneBatches},
+	pipeproto.OpSetOptionsIf:      {do: (*Host).setOptionsIf},
 	pipeproto.OpReadOption:        {do: (*Host).readOption},
 	pipeproto.OpReadOptions:       {do: (*Host).readOptions},
 	pipeproto.OpReadOwnOption:     {do: (*Host).readOwnOption},
@@ -180,6 +181,30 @@ func (h *Host) setOptions(r *pipeproto.Request) (pipeproto.Reply, error) {
 	}
 	h.publish(s.name)
 	return none, nil
+}
+
+func (h *Host) setOptionsIf(r *pipeproto.Request) (pipeproto.Reply, error) {
+	if r.Pane == "" {
+		return none, fmt.Errorf("%w: no pane id", sessionhost.ErrPaneGone)
+	}
+	if err := checkNames(slices.Collect(maps.Keys(r.Held))...); err != nil {
+		return none, err
+	}
+	if err := sessionhost.CheckOptions(sessionhost.PaneTarget(bare(r.Pane)), options(r.Options)); err != nil {
+		return none, err
+	}
+	s, p, err := h.seen(r)
+	if err != nil {
+		return none, err
+	}
+	for name, want := range r.Held {
+		if s.value(p, name) != want {
+			return none, nil
+		}
+	}
+	apply(p.Options, r.Options)
+	h.publish(s.name)
+	return pipeproto.Reply{Wrote: true}, nil
 }
 
 func (h *Host) setPaneBatches(r *pipeproto.Request) (pipeproto.Reply, error) {
@@ -414,9 +439,14 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 	env := map[string]string{}
 	overlay(env, s.env, foldNames)
 	overlay(env, spec.Env, foldNames)
+	for _, k := range spec.Unset {
+		unset(env, k, foldNames)
+	}
 	if err := checkStartOptions(unborn, spec.PaneOptions); err != nil {
 		return none, err
 	}
+	// Taken before the program runs, so nothing it asks is dated before its launch.
+	launched := h.now().UTC().Format(time.RFC3339)
 	p, err := h.newPane(s.name, spec.Dir, spec.Command, env)
 	if err != nil {
 		return none, err
@@ -427,7 +457,7 @@ func (h *Host) startPane(r *pipeproto.Request) (pipeproto.Reply, error) {
 		return none, fmt.Errorf("%w: %s", sessionhost.ErrNoSession, s.name)
 	}
 	p.Window = map[string]string{"crew-name": spec.Name, "harness": spec.Harness, "dir": spec.Dir,
-		"launched": time.Now().UTC().Format(time.RFC3339), "access": spec.Access, "launch-args": sessionhost.EncodeLaunchArgs(spec.LaunchArgs)}
+		"launched": launched, "access": spec.Access, "launch-args": sessionhost.EncodeLaunchArgs(spec.LaunchArgs)}
 	if spec.Role != "" {
 		p.Window["role"] = spec.Role
 	}

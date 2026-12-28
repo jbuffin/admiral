@@ -28,6 +28,7 @@ import type { KeyAct } from './peekKeys';
 import { bridgeSearch } from './peekLink';
 import { go, surfacePath } from './router';
 import { targetFor, useShipConversation } from './ShipView';
+import { CrewTerminalWaits } from './TerminalWaiting';
 import { lastTurn } from './turns';
 import { useReadySeenOnLeave, useSeenOnLeave } from './seen';
 import { chats, offlineStation, ships, shipsLoaded } from './shipsLink';
@@ -59,9 +60,23 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
   // Only what the chat shows is cut; the card and the box read the whole conversation.
   const shown = { ...conv, items: lastTurn(conv.items), more: false };
   const readable = conv.state === 'ok';
-  if (item && !readable) return <>{children}</>;
+  const openTerminal = (crew?: string) => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', crew));
+  const crewWaits =
+    !boat && ship.crew.some((b) => b.terminal) ? (
+      <div class="crew-waits">
+        <CrewTerminalWaits ship={ship} open={openTerminal} />
+      </div>
+    ) : null;
+  if (item && !readable)
+    return (
+      <>
+        {crewWaits}
+        {children}
+      </>
+    );
   return (
     <>
+      {crewWaits}
       <div class="convo-area">
         <ConversationView
           conv={shown}
@@ -73,7 +88,7 @@ function ShipTurn({ ship, boat, fleetKey, item, primary, children }: { ship: Shi
           working={(boat ?? ship).status === 'underway'}
           noneTitle={boat ? 'No conversation for this boat' : undefined}
           goneTitle={lostGoneTitle(ship)}
-          openTerminal={() => go(shipPath(ship), bridgeSearch(fleetKey, 'terminal', boat?.name))}
+          openTerminal={() => openTerminal(boat?.name)}
           loadOlder={loadOlder}
         />
       </div>

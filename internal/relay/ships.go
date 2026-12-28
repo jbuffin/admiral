@@ -355,7 +355,7 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 		out.Header.Set("Content-Type", "application/json")
 	}
 	out.Header.Set("Authorization", "Bearer "+station.Token)
-	resp, err := stationClient.Do(out)
+	resp, err := r.client().Do(out)
 	if err != nil {
 		fail(err)
 		return 0, nil, nil, false
@@ -400,6 +400,10 @@ func writeAnswer(w http.ResponseWriter, status int, answer []byte) {
 
 // unreached answers for a call the station gave no answer to.
 func unreached(w http.ResponseWriter, station auth.PairedStation, err error) {
+	if reason := lookupReason(err); reason != "" {
+		writeError(w, http.StatusBadGateway, reason)
+		return
+	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		writeError(w, http.StatusGatewayTimeout, station.Name+" did not answer in time")
 		return
