@@ -6,6 +6,7 @@ import { fleets } from './fleets';
 import type { Entry } from './inbox';
 import { Peek } from './Peek';
 import { go, loc } from './router';
+import { loadStations } from './stations';
 import { inboxItems, ships } from './shipsLink';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
@@ -29,7 +30,7 @@ const twoScopes = (): Plan => ({
 let seq = 0;
 let id: string;
 let posts: { route: string; body: any }[];
-let replies: Record<string, (body: any) => Response>;
+let replies: Record<string, (body: any) => Response | Promise<Response>>;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const route = (verb: string) => `/inbox/_admiral/${id}/crew-notes/${verb}`;
@@ -640,7 +641,7 @@ test('the tidy message goes once the new plan is ready', async () => {
   tidyUp();
   await screen.findByText('Tidying up. The plan updates here.');
   const working = twoScopes();
-  working.scopes[0] = { ...working.scopes[0], state: 'working', plan: undefined };
+  working.scopes[0] = { ...working.scopes[0], state: 'working', tidy: true, plan: undefined };
   page.push(working);
   expect(screen.getByText('Tidying up. The plan updates here.')).toBeTruthy();
   const next = twoScopes();
@@ -895,7 +896,7 @@ test.each([
   ['failed', "The check didn't run for ada · Fleet.", () => failedScope('The model did not answer.')],
 ])('a scope turning %s is announced while another is still being tidied', async (_, said, turned) => {
   const other = scope('bosun', 5, 6, [add('c3', 'n3')]);
-  const working = { ...other, state: 'working' as const, plan: undefined, basis: undefined };
+  const working = { ...other, state: 'working' as const, tidy: true, plan: undefined, basis: undefined };
   const notes = [note('n1'), note('n3', 'bosun')];
   const page = show({ notes, scopes: [scope('ada', 1, 2, [add('c1', 'n1')]), other] });
   tidyUp();
@@ -926,4 +927,74 @@ test('a refused accept leaves the advice for a scope that is over as it stands, 
   expect(screen.getByText(advice)).toBeTruthy();
   fireEvent.click(within(screen.getByRole('region', { name: 'ada · Fleet' })).getByRole('button', { name: 'Leave out' }));
   expect(screen.queryByText(/would have/)).toBeNull();
+});
+
+test('a scope that is only taking in a new note is not said to be a tidy', async () => {
+  const page = show(twoScopes());
+  tidyUp();
+  await screen.findByText('Tidying up. The plan updates here.');
+  const next = twoScopes();
+  next.scopes[0] = { ...next.scopes[0], plan: 'p-ada-2' };
+  next.scopes[1] = { ...next.scopes[1], state: 'working', plan: undefined };
+  page.push(next);
+  expect(screen.queryByText('Tidying up. The plan updates here.')).toBeNull();
+});
+
+const mixed = (): Plan => ({
+  notes: [note('n1'), note('n3', 'bosun')],
+  scopes: [scope('ada', 1, 2, [add('c1', 'n1')]), scope('bosun', 5, 5, [], { state: 'failed', error: 'The model did not answer.', plan: undefined, basis: undefined })],
+});
+const adaReplanned = (plan: Plan) => (plan.scopes[0] = { ...plan.scopes[0]!, plan: 'p-ada-2' });
+const bosunReady = (plan: Plan) => (plan.scopes[1] = scope('bosun', 5, 6, [add('c3', 'n3')]));
+
+test.each([
+  ["Accept what's ready", () => route('accept'), bosunReady],
+  ['Retry', () => route('retry'), adaReplanned],
+  ['Tidy up all notes', () => TIDY, adaReplanned],
+])("%s failing is still said when another member's plan changes during the request", async (button, path, change) => {
+  let answer = (_: Response) => {};
+  replies[path()] = () => new Promise<Response>((resolve) => (answer = resolve));
+  const page = show(mixed());
+  fireEvent.click(screen.getByRole('button', { name: button }));
+  await waitFor(() => expect(posts).toHaveLength(1));
+  const next = mixed();
+  change(next);
+  page.push(next);
+  answer(json({ error: 'the notes file could not be written' }, 500));
+  expect(await screen.findByText('the notes file could not be written')).toBeTruthy();
+});
+
+// An older Admiral on another machine serves its item without scopes.
+const unplanned = (station?: string) => {
+  const e = entry({ notes: [note('n1', 'ada', 'the gate needs tmux')] } as unknown as Plan);
+  return render(<Peek entry={{ ...e, station } as Entry} fold={vi.fn()} />);
+};
+
+test.each([
+  ['f0e1d2c3b4a5f0e1d2c3b4a5f0e1d2c3', /update Admiral on Barnacle\b.*accept/i],
+  [undefined, /update Admiral on that machine.*accept/i],
+])('an item with no plan from station %s is read only and says to update Admiral there', async (station, advice) => {
+  const serve = globalThis.fetch;
+  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => (path.endsWith('/stations') ? json({ stations: [{ id: 'f0e1d2c3b4a5f0e1d2c3b4a5f0e1d2c3', name: 'Barnacle' }] }) : serve(path, init)));
+  await loadStations();
+  unplanned(station);
+  expect(screen.getByText(advice)).toBeTruthy();
+  expect(screen.getByText('the gate needs tmux')).toBeTruthy();
+  expect(screen.queryAllByRole('button', { name: /^(Keep|Edit|Drop|Send|Accept|Dismiss|Tidy)/ })).toHaveLength(0);
+  expect(screen.queryByRole('textbox')).toBeNull();
+});
+
+test('a stale refusal that lands after a plan changed during the request leaves no error', async () => {
+  let answer = (_: Response) => {};
+  replies[route('accept')] = () => new Promise<Response>((resolve) => (answer = resolve));
+  const page = show(twoScopes());
+  fireEvent.click(accept());
+  await waitFor(() => expect(posts).toHaveLength(1));
+  const next = twoScopes();
+  next.scopes[1] = { ...next.scopes[1]!, plan: 'p-bosun-2' };
+  page.push(next);
+  answer(json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409));
+  await waitFor(() => expect(accept().disabled).toBe(false));
+  expect(screen.queryByText('the notes changed since this plan was made')).toBeNull();
+  expect(screen.queryByText(/New notes arrived/)).toBeNull();
 });

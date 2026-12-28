@@ -628,3 +628,11 @@ test('a station too old to read the latest crew note change shows nothing', asyn
   await waitFor(() => expect(asked).toBe(1));
   expect(screen.queryByText(/latest crew note change/)).toBeNull();
 });
+
+test('a note change the server refuses as out of date says so in words the page uses', async () => {
+  server(withNotes(['ada runs make check']), () => new Response(JSON.stringify({ error: 'stale' }), { status: 409 }));
+  page('ada');
+  fireEvent.click(within(await rowOf('make check')).getByRole('button', { name: 'Delete note' }));
+  const said = await screen.findByText(/reloaded/);
+  expect(said.textContent).not.toMatch(/scope/i);
+});
