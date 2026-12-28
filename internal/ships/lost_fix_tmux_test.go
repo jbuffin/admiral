@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -252,11 +253,13 @@ func TestLostFixARunningShipWithNoRecordGetsOneOnALaterPass(t *testing.T) {
 	sh := r.mustLaunch(t, nil) // its record write fails
 	ended := r.mustLaunch(t, nil)
 	r.tmux(t, "set-option", "-w", "-t", "="+ended.Session+":", "remain-on-exit", "on")
-	r.tmux(t, "respawn-pane", "-k", "-t", "="+ended.Session+":", "false")
+	tmuxtest.Respawn(t, r.s.Launcher.Tmux, r.s.Launcher.Socket, "="+ended.Session+":", "false")
 	waitUntil(t, ended.Session+" to be anchored", func() bool {
 		pass()
+		// The pane Respawn ends reads as anchored too, so only the exit status shows the new program is over.
+		sess, _ := r.s.find(ended.Session)
 		got, ok := r.listed(ended.Session)
-		return ok && got.Status == StatusAnchored
+		return ok && sess.ExitStatus == 1 && got.Status == StatusAnchored
 	})
 	if err := os.Remove(blocked); err != nil {
 		t.Fatal(err)
