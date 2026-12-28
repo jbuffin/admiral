@@ -171,13 +171,12 @@ function keptLine(kept: Record<string, Kept>) {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: number) {
+function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: number, all: boolean) {
   if (scopes.length === 0) return `${plural(notes, 'note', 'notes')} proposed.`;
-  const proposed = scopes.reduce((n, s) => n + s.changes.reduce((m, c) => m + c.proposals.length, 0), 0);
   const parts = tally(picks, scopes);
-  const head = proposed > 0 ? `${plural(proposed, 'note', 'notes')} proposed${parts && `: ${parts}`}.` : parts ? `Tidy up: ${parts}.` : 'Nothing to change.';
+  const head = notes > 0 ? `${plural(notes, 'note', 'notes')} proposed${parts && `: ${parts}`}.` : parts ? `Tidy up: ${parts}.` : 'Nothing to change.';
   const over = scopes.filter((s) => afterOf(picks, s) > s.limit);
-  return over.length === 0 ? `${head} Everyone stays within ${scopes[0].limit} notes.` : head;
+  return all && over.length === 0 ? `${head} Everyone stays within ${scopes[0].limit} notes.` : head;
 }
 
 const sentence = (text: string) => shown(text).replace(/[.\s]+$/, '');
@@ -359,7 +358,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         </>
       ) : (
         <>
-          <p class="inbox-summary-text">{summaryOf(picks, accepted, item.notes.length)}</p>
+          <p class="inbox-summary-text">{summaryOf(picks, accepted, item.notes.length, accepted.length === scopes.length)}</p>
           <div class="inbox-send-row">
             <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0} onClick={() => void send('accept', accept)} />
             {waiting && <span class="inbox-hint">{waiting}</span>}

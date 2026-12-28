@@ -153,6 +153,14 @@ test('with nothing ready the button is disabled and the reason is beside it', ()
   expect(screen.getByText(/^1 is being worked out\./)).toBeTruthy();
 });
 
+test('while a check has not run, the summary counts every proposal and says nothing about the limit', () => {
+  show({
+    notes: [note('n1'), note('n2', 'bosun')],
+    scopes: [scope('ada', 2, 3, [add('c1', 'n1')]), scope('bosun', 30, 30, [], { state: 'failed', error: 'The model did not answer.', plan: undefined, basis: undefined })],
+  });
+  expect(screen.getByText(/notes? proposed/).textContent).toBe('2 notes proposed: 1 new.');
+});
+
 test('a failed check says why and that the notes are safe, and Retry asks for it again', async () => {
   const plan = twoScopes();
   plan.scopes[1] = scope('bosun', 5, 5, [], { state: 'failed', error: "The fleet's model did not answer in time.", plan: undefined, basis: undefined });
