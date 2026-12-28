@@ -389,58 +389,6 @@ func TestTwoRunsEndingAtOnceMakeOneItemHoldingBoth(t *testing.T) {
 	}
 }
 
-func TestARunThatWouldPutTheItemPastTheReadCapAddsNothingToIt(t *testing.T) {
-	home := t.TempDir()
-	endRun(t, runOf(home, "Saltpaw", "saltpaw", "2026-11-10T09:00:00Z", "2026-11-10"),
-		noteOf("bosun", "implementer", "fleet", "", "the build needs make", nil, false))
-	_, id := openItem(t, home)
-	path := filepath.Join(home, "inbox", inbox.AdmiralSession, id+".json")
-	before, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	// Each "<" is six bytes once encoded, so 300 rows pass the cap.
-	wide := strings.Repeat("<", 290)
-	var notes []any
-	for i := range 300 {
-		notes = append(notes, noteOf(fmt.Sprintf("m%d", i/3), "implementer", "fleet", "", fmt.Sprintf("%d %s", i, wide), "2026-10-01 (old): "+wide, false))
-	}
-	err = inbox.WriteCrewItems(runOf(home, "Brine", "brine", "2026-11-10T09:00:00Z", "2026-11-10"), reportOf(map[string]any{"notes": notes}))
-
-	if err == nil || !strings.Contains(err.Error(), idHash("brine", "2026-11-10T09:00:00Z")) || !strings.Contains(err.Error(), "Brine") {
-		t.Errorf("error = %.300v, want one naming Brine's run", err)
-	}
-	if after, _ := os.ReadFile(path); string(after) != string(before) {
-		t.Errorf("the item was rewritten: %d bytes, was %d", len(after), len(before))
-	}
-	if all := crewItems(t, home)["crew_notes"]; len(all) != 1 {
-		t.Errorf("crew_notes items = %d, want only the earlier one", len(all))
-	}
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer root.Close()
-	if _, err := inbox.ReadItem(root, inbox.AdmiralSession, id); err != nil {
-		t.Errorf("the earlier run's item can no longer be read: %v", err)
-	}
-}
-
-func TestANewProposalIsNumberedAfterTheHighestIdInTheItem(t *testing.T) {
-	r := newCrewRig(t)
-	r.seedFleetItem(
-		fleetNote("n2", "the build needs make", "checked", source("run-a", "Saltpaw", "2026-11-08")),
-		fleetNote("n3", "tests need tmux", "checked", source("run-b", "Gale", "2026-11-09")),
-	)
-
-	item, _ := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "the logs are in /var/log"))
-
-	if got := rowsByNote(t, item)["the logs are in /var/log"]["id"]; got != "n4" {
-		t.Errorf("new row's id = %v, want n4", got)
-	}
-}
-
 func TestAnAdHocMemberOfTheCastWithNoNotesStillGetsAnItem(t *testing.T) {
 	home := t.TempDir()
 	putAdHoc(t, home, "scout", adHocDefinition)

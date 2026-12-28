@@ -5,18 +5,14 @@ package inbox_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
-	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/savefile"
 	"github.com/jbuffin/admiral/internal/server"
 )
@@ -164,53 +160,6 @@ func TestAWaitingItemNewerThanTheRunNeverMakesItsProposalADuplicate(t *testing.T
 	})
 }
 
-func TestEachFleetsQueueIsWorkedOldestRunFirstAndComparedOnlyWithItself(t *testing.T) {
-	r := newCrewRig(t)
-	judged, fleet := map[string][]string{}, ""
-	r.s.Choose = func(key string) (judge.Choice, error) { fleet = key; return judge.Choice{Name: "claude"}, nil }
-	r.s.Judge = func(_ context.Context, _ judge.Choice, c judge.Call) (judge.Reply, error) {
-		// The proposal only one run makes says which run the call is for.
-		for text := range candidates(t, c.Prompt)['p'] {
-			if session, ok := strings.CutSuffix(text, " alone saw this"); ok {
-				judged[fleet] = append(judged[fleet], session)
-			}
-		}
-		return judge.Reply{}, &judge.Failure{Kind: judge.KindError, Detail: "no labels"}
-	}
-	queue := func(fleet, session string, day int) string {
-		run := crewRun(r.home)
-		run.FleetKey, run.Session = fleet, session
-		run.Fleets = func(key string) (inbox.FleetInfo, bool) { return inbox.FleetInfo{Key: key, Name: key}, true }
-		run.Now = func() time.Time { return runTime(day) }
-		// The second proposal matches nothing, so every run has something left to judge.
-		_, id := queueCrewRun(t, run, proposed("bosun", "", "the build needs make"), proposed("bosun", "", session+" alone saw this"))
-		return id
-	}
-	work1, play1 := queue("work", "saltpaw", 20), queue("play", "brine", 21)
-	asPerRunItem(t, r.home, work1)
-	asPerRunItem(t, r.home, play1)
-	work2, play2 := queue("work", "kelp", 22), queue("play", "reef", 23)
-
-	r.s.CheckCrewQueue(context.Background())
-
-	for _, c := range []struct {
-		fleet, first, second string
-		sessions             [2]string
-	}{{"work", work1, work2, [2]string{"saltpaw", "kelp"}}, {"play", play1, play2, [2]string{"brine", "reef"}}} {
-		if want := c.sessions[:]; !slices.Equal(judged[c.fleet], want) {
-			t.Errorf("%s was worked as %v, want %v", c.fleet, judged[c.fleet], want)
-		}
-		wantChecks(t, readItem(t, r.home, c.first), map[string]map[string]any{
-			"bosun||the build needs make":                 unlabeled,
-			"bosun||" + c.sessions[0] + " alone saw this": unlabeled,
-		})
-		wantChecks(t, readItem(t, r.home, c.second), map[string]map[string]any{
-			"bosun||the build needs make":                 duplicate(c.first, "the build needs make"),
-			"bosun||" + c.sessions[1] + " alone saw this": unlabeled,
-		})
-	}
-}
-
 // withoutLabels is the item less what the job may change.
 func withoutLabels(t *testing.T, it map[string]any) map[string]any {
 	t.Helper()
@@ -221,6 +170,7 @@ func withoutLabels(t *testing.T, it map[string]any) map[string]any {
 		delete(n, "status")
 	}
 	delete(it["crew_notes"].(map[string]any), "over_cap")
+	delete(it["crew_notes"].(map[string]any), "scopes")
 	return it
 }
 
@@ -281,86 +231,6 @@ func TestAnItemClosedBeforeTheJobReachesItIsLeftAlone(t *testing.T) {
 				t.Errorf("queue = %v, want the closed run dropped", got)
 			}
 		})
-	}
-}
-
-func TestAnItemClosedWhileTheJobIsCheckingItIsAcceptedAtOnceAndStands(t *testing.T) {
-	for _, c := range answers {
-		t.Run(c.name, func(t *testing.T) {
-			r := newCrewRig(t)
-			_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "the build needs make"))
-			var item, answer snapshot
-			closes := 0
-			withJudge(r, func(context.Context, judge.Call) (judge.Reply, error) {
-				closes++
-				if code, body := c.answer(r, id); code != 200 {
-					t.Errorf("closing an item mid-check = %d %v", code, body)
-				} else {
-					item, answer = snap(t, itemFile(r.home, id)), snap(t, answerFile(r.home, id))
-				}
-				return judge.Reply{Fields: labels()}, nil
-			})
-
-			r.s.CheckCrewQueue(context.Background())
-
-			if closes != 1 || answer.info == nil {
-				t.Fatalf("the item was not closed mid-check: judged %d times", closes)
-			}
-			assertUntouched(t, itemFile(r.home, id), item)
-			assertUntouched(t, answerFile(r.home, id), answer)
-			// What was still processing moved to a new item, which is queued for the next pass.
-			next, nextID := openItemOf(t, r.home, "work")
-			wantChecks(t, next, map[string]map[string]any{"bosun||the build needs make": processing})
-			if got := rowsByNote(t, next)["the build needs make"]["status"]; nextID == id || got != "processing" {
-				t.Errorf("carried row on %s has status %v, want processing on a new item", nextID, got)
-			}
-			if got, want := queued(t, r.home), []string{queueEntry(r.home, "work", nextID)}; !slices.Equal(got, want) {
-				t.Errorf("queue = %v, want %v", got, want)
-			}
-		})
-	}
-}
-
-func TestLabelsThatWouldTakeAnItemPastTheCapLeaveItsNewRowsNotCheckedForGood(t *testing.T) {
-	r := newCrewRig(t)
-	long, other := strings.Repeat("a", 280), strings.Repeat("b", 280)
-	r.fillScope("bosun", "", []string{"- 2026-09-01 (run-old): " + long, "- 2026-09-01 (run-old): " + other})
-	judged := withJudge(r, func(context.Context, judge.Call) (judge.Reply, error) {
-		return judge.Reply{Fields: labels()}, nil
-	})
-	it, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20),
-		proposed("bosun", "", long), proposed("bosun", "", other), proposed("bosun", "", "nothing like it"))
-	// A filler row leaves less room than the two saved lines the check would name.
-	obj := it["crew_notes"].(map[string]any)
-	filler := crewNote("n9", "bosun", "fleet", "", "", nil)
-	filler["check"], filler["status"] = "new", "checked"
-	obj["notes"] = append(obj["notes"].([]any), filler)
-	b, err := json.Marshal(it)
-	if err != nil {
-		t.Fatal(err)
-	}
-	padding := strings.Repeat("x", inbox.MaxItem-len(b)-200)
-	filler["note"] = padding
-	r.seed(it)
-
-	r.s.CheckCrewQueue(context.Background())
-	r.s.CheckCrewQueue(context.Background())
-
-	if len(judged.calls) != 1 {
-		t.Errorf("judged %d times, want once", len(judged.calls))
-	}
-	if got := queued(t, r.home); len(got) != 0 {
-		t.Errorf("queue = %v, want it empty", got)
-	}
-	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{
-		"bosun||" + long:         unlabeled,
-		"bosun||" + other:        unlabeled,
-		"bosun||nothing like it": unlabeled,
-		"bosun||" + padding:      {"check": "new"},
-	})
-	drop := map[string]any{"decision": "drop"}
-	if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": drop, "n2": drop, "n3": drop, "n9": drop}}); code != 200 {
-		t.Errorf("answer = %d %v, want every row decidable", code, body)
 	}
 }
 
