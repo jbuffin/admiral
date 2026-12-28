@@ -634,3 +634,52 @@ test('after Accept and after Undo the focus is on something still on the page', 
   await waitFor(() => expect(document.activeElement).not.toBe(document.body));
   expect(document.activeElement?.isConnected).toBe(true);
 });
+
+const heading = () => document.querySelector('.peek-head h2');
+
+test('a tap that neither accepts nor undoes leaves the focus where the reader is', async () => {
+  show(twoScopes());
+  replies[TIDY] = () => json({ id: '', changes: 0 });
+  tidyUp();
+  await screen.findByText('There is nothing to tidy.');
+  expect(document.activeElement).not.toBe(heading());
+  replies[route('accept')] = () => json({ error: 'the notes file could not be written' }, 500);
+  fireEvent.click(accept());
+  await screen.findByText('the notes file could not be written');
+  await waitFor(() => expect(accept().getAttribute('aria-busy')).not.toBe('true'));
+  expect(document.activeElement).not.toBe(heading());
+});
+
+test('a tidy message that has gone stays gone when the plans look as before, and the failed check is announced', async () => {
+  const plan = { notes: [note('n1')], scopes: [failedScope('The model did not answer.')] };
+  const page = show(plan);
+  tidyUp();
+  await screen.findByText('Tidying up. The plan updates here.');
+  page.push({ notes: [note('n1')], scopes: [workingScope()] });
+  page.push({ notes: [note('n1')], scopes: [failedScope('The model did not answer.')] });
+  expect(screen.queryByText('Tidying up. The plan updates here.')).toBeNull();
+  expect(status().textContent).toBe("The check didn't run for ada · Fleet.");
+});
+
+test('a message about a ready plan does not return when the same plan does', async () => {
+  replies[TIDY] = () => json({ id: '', changes: 0 });
+  const page = show(twoScopes());
+  tidyUp();
+  await screen.findByText('There is nothing to tidy.');
+  const working = twoScopes();
+  working.scopes[0] = { ...working.scopes[0], state: 'working' };
+  page.push(working);
+  page.push(twoScopes());
+  expect(screen.queryByText('There is nothing to tidy.')).toBeNull();
+});
+
+test('a tidy still being worked out does not say there is nothing to change', () => {
+  show({ notes: [], scopes: [scope('ada', 12, 12, [], { state: 'working', tidy: true, plan: undefined, basis: undefined })] });
+  expect(screen.queryByText(/Nothing to change/)).toBeNull();
+});
+
+test('a failed tidy opens to a line about the saved notes', () => {
+  show({ notes: [], scopes: [scope('ada', 12, 12, [], { state: 'failed', error: 'The model did not answer.', tidy: true, plan: undefined, basis: undefined })] });
+  expect(screen.queryByText(/Nothing to change/)).toBeNull();
+  says(open('ada'), /saved notes are as they were/);
+});

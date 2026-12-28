@@ -189,11 +189,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
   // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
   const heading = useRef<HTMLHeadingElement>(null);
-  const planBusy = useRef(crewPlan.sending);
   useLayoutEffect(() => {
-    if (planBusy.current && !crewPlan.sending && document.activeElement === document.body) heading.current?.focus();
-    planBusy.current = crewPlan.sending;
-  }, [crewPlan.sending]);
+    if (crewPlan.done && document.activeElement === document.body) heading.current?.focus();
+  }, [crewPlan.done]);
   // A refusal that names a note or a saved change shows beside it.
   const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (

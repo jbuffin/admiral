@@ -199,7 +199,9 @@ function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: Cre
       ? `${plural(notes.length, 'note', 'notes')} proposed${proposed && `: ${proposed}`}.${saved && ` Saved notes: ${saved}.`}`
       : saved
         ? `Tidy up: ${saved}.`
-        : 'Nothing to change.';
+        : scopes.every(ready)
+          ? 'Nothing to change.'
+          : '';
   const over = scopes.filter((s) => ready(s) && afterOf(picks, s) > s.limit);
   return all && over.length === 0 ? `${head} Everyone stays within ${scopes[0].limit} notes.` : head;
 }
@@ -311,6 +313,11 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const error = current ? (sent.error ?? '') : '';
   const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
   const news = useNews(entry.key, scopes);
+  const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
+  // Once its plans change, a message is gone for good, though they may come to look as before.
+  useLayoutEffect(() => {
+    if (!current) setSent((was) => ({ ...was, about: '' }));
+  }, [current]);
   const waiting = [
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
@@ -414,7 +421,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         </>
       ) : (
         <>
-          <p class="inbox-summary-text">{summaryOf(picks, scopes, item.notes, accepted.length === scopes.length)}</p>
+          {summary && <p class="inbox-summary-text">{summary}</p>}
           <div class="inbox-send-row">
             <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0} onClick={() => void send('accept', accept)} />
             {waiting && <span class="inbox-hint">{waiting}</span>}
@@ -474,6 +481,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                       />
                     ))}
                     {s.state === 'failed' && item.notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => <Proposed key={n.id} note={n} ship={item.ship} />)}
+                    {s.state === 'failed' && !item.notes.some((n) => scopeKey(n) === scopeKey(s)) && <p class="line">No new notes are waiting here. The saved notes are as they were.</p>}
                     {s.changes.length === 0 && s.state !== 'failed' && <p class="line">{s.state === 'working' ? 'Being worked out.' : s.tidy ? 'There is nothing to tidy.' : 'No changes.'}</p>}
                   </div>
                 )}
