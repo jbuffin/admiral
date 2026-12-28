@@ -141,10 +141,7 @@ func Make(ctx context.Context, in Input, ask Ask) Plan {
 			p.Error = why
 		}
 	}
-	covering := func(n *note) string { return n.text }
-	if p.Basis == "judge" {
-		covering = st.textNow
-	} else {
+	if p.Basis == "text" {
 		st = st.asWritten(in)
 	}
 
@@ -152,19 +149,30 @@ func Make(ctx context.Context, in Input, ask Ask) Plan {
 		return fail(p.Error)
 	}
 	p.State, p.After = "ready", len(st.live)
-	p.Changes = st.changes(in, p.Base, covering)
+	p.Changes = st.changes(in, p.Base)
 	p.Revision = revision(p.Base, p.Changes)
 	return p
 }
 
-// textNow is the text of the resulting note that holds what n held.
-func (st state) textNow(n *note) string {
-	for _, l := range st.live {
-		if len(n.saved) > 0 && slices.Contains(l.saved, n.saved[0]) || len(n.saved) == 0 && slices.Contains(l.props, n.props[0]) {
-			return l.text
+// covering is the text that now says what n held, or why nothing does.
+func (st state) covering(n *note) (text, why string) {
+	for {
+		holds := func(saved, props []int) bool {
+			if len(n.saved) > 0 {
+				return slices.Contains(saved, n.saved[0])
+			}
+			return slices.Contains(props, n.props[0])
 		}
+		if i := slices.IndexFunc(st.live, func(l *note) bool { return holds(l.saved, l.props) }); i >= 0 {
+			return st.live[i].text, ""
+		}
+		// A note a reply covers another with is kept by that reply, so only a later batch can have left it out.
+		i := slices.IndexFunc(st.left, func(l left) bool { return holds(l.saved, l.props) })
+		if st.left[i].by == nil {
+			return "", st.left[i].reason
+		}
+		n = st.left[i].by
 	}
-	return n.text
 }
 
 // asWritten places the pending notes without a model: an honored Replaces takes the line's place, the rest are added.
@@ -201,7 +209,7 @@ func savedLine(in Input, replaces string) int {
 }
 
 // changes derives each change's action from the sources of every result.
-func (st state) changes(in Input, base string, covering func(*note) string) []Change {
+func (st state) changes(in Input, base string) []Change {
 	out := []Change{}
 	add := func(c Change, saved, props []int) {
 		c.ID = fmt.Sprintf("%.12s-%d", base, len(out)+1)
@@ -253,7 +261,11 @@ func (st state) changes(in Input, base string, covering func(*note) string) []Ch
 		if len(l.props) > 0 {
 			c := Change{Action: "skip", Reason: l.reason}
 			if l.by != nil {
-				c.CoveredBy = covering(l.by)
+				text, why := st.covering(l.by)
+				c.CoveredBy = text
+				if text == "" {
+					c.Reason = why
+				}
 			}
 			add(c, nil, l.props)
 		}

@@ -414,3 +414,31 @@ func TestThePromptSaysWhichSavedNoteAProposalAsksToReplace(t *testing.T) {
 		})
 	}
 }
+
+func TestASkipNamesWhatNowSaysItsNote(t *testing.T) {
+	t.Parallel()
+	timeout := fails(&judge.Failure{Kind: judge.KindTimeout})
+	for name, tc := range map[string]struct {
+		reply             step
+		coveredBy, reason string
+	}{
+		"the covering note is dropped for another": {
+			answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}, by: tmuxFact}}), tmuxFact, "A saved note already says this."},
+		"the covering note is dropped": {
+			answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}}}), "", "because"},
+		"the covering note is replaced without a model": {timeout, nodeFact, "A saved note already says this."},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			in := input(saved(buildFact, tmuxFact), proposals(buildFact, nodeFact))
+			in.Proposals[1].Replaces = in.Saved[0].Line
+			in.Tidy = true
+			p := run(t, in, newModel(t, tc.reply))
+			ready(t, in, p)
+			i := slices.IndexFunc(p.Changes, func(c crewplan.Change) bool { return c.Action == "skip" })
+			if i < 0 || p.Changes[i].CoveredBy != tc.coveredBy || p.Changes[i].Reason != tc.reason {
+				t.Errorf("changes = %+v, want a skip covered by %q because %q", p.Changes, tc.coveredBy, tc.reason)
+			}
+		})
+	}
+}
