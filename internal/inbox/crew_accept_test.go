@@ -44,9 +44,8 @@ type accItem struct {
 	ID        string `json:"id"`
 	CrewNotes struct {
 		Notes []struct {
-			ID     string `json:"id"`
-			Note   string `json:"note"`
-			Status string `json:"status"`
+			ID   string `json:"id"`
+			Note string `json:"note"`
 		} `json:"notes"`
 		Scopes []accScope `json:"scopes"`
 	} `json:"crew_notes"`
@@ -90,11 +89,11 @@ func (it accItem) scope(t *testing.T, member, repo string) accScope {
 	return accScope{}
 }
 
-// noteIDs is each waiting proposal as "id text status".
+// noteIDs is each waiting proposal as "id text".
 func (it accItem) noteIDs() []string {
 	out := []string{}
 	for _, n := range it.CrewNotes.Notes {
-		out = append(out, n.ID+" "+n.Note+" "+n.Status)
+		out = append(out, n.ID+" "+n.Note)
 	}
 	slices.Sort(out)
 	return out
@@ -738,7 +737,7 @@ func TestUndoPutsEveryFileBackAndTheProposalsBackOnTheOpenItem(t *testing.T) {
 
 	r.wantRawNotes("bosun", "", handKept)
 	r.wantRawNotes("bosun", "acme/widgets", "(no file)")
-	if got := idTexts(r.view().noteIDs()); !slices.Equal(got, idTexts(waiting)) {
+	if got := r.view().noteIDs(); !slices.Equal(got, waiting) {
 		t.Errorf("open notes = %q, want the ids and texts of %q", got, waiting)
 	}
 	undone := 0
@@ -794,21 +793,10 @@ func TestUndoAddsTheProposalsBackToTheItemALaterReportOpened(t *testing.T) {
 
 	r.mustUndo(it.ID)
 
-	// The later note's status may move as it is planned; ids and texts must not.
-	want := idTexts(slices.Concat(waiting, later))
-	if got := idTexts(r.view().noteIDs()); !slices.Equal(got, want) {
+	want := slices.Sorted(slices.Values(slices.Concat(waiting, later)))
+	if got := r.view().noteIDs(); !slices.Equal(got, want) {
 		t.Errorf("open notes = %q, want %q", got, want)
 	}
-}
-
-// idTexts drops the status that ends each of noteIDs.
-func idTexts(notes []string) []string {
-	out := []string{}
-	for _, n := range notes {
-		out = append(out, n[:strings.LastIndex(n, " ")])
-	}
-	slices.Sort(out)
-	return out
 }
 
 func TestUndoIsRefusedWhenAScopeChangedSinceTheAccept(t *testing.T) {

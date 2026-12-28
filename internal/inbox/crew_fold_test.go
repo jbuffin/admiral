@@ -53,7 +53,6 @@ func TestFoldingPutsLegacyItemsOnTheFleetsOpenItemOldestFirstAndRemovesThem(t *t
 	open := r.seedFleetItem(fleetNote("n1", "the build needs make", "checked", source("run-a", "Opener", "2026-11-10")))
 	// The older item has the later id, so name order and age order differ.
 	older := crewNote("n1", "bosun", "fleet", "", "tests need tmux", "2026-10-01 (old): tests need nothing")
-	older["check"], older["check_item"] = "duplicate", "crew-notes-1111111111111111"
 	newer := bosunNote("n1", "tests need tmux")
 	newer["role"] = "reviewer"
 	first := legacyItem("ffffffffffffffff", "work", "Older", "2026-11-01", older, bosunNote("n2", "the repo uses go"))
@@ -75,14 +74,6 @@ func TestFoldingPutsLegacyItemsOnTheFleetsOpenItemOldestFirstAndRemovesThem(t *t
 	wantSources(t, rows["tests need tmux"], "ffffffffffffffff|Older|2026-11-01", "1111111111111111|Newer|2026-11-05")
 	wantSources(t, rows["the repo uses go"], "ffffffffffffffff|Older|2026-11-01")
 	wantSources(t, rows["the build needs make"], "run-a|Opener|2026-11-10", "1111111111111111|Newer|2026-11-05")
-	for text, row := range rows {
-		if row["status"] != "checked" || row["check"] == "duplicate" {
-			t.Errorf("%s: status %v, check %v, want checked and not a duplicate of a folded item", text, row["status"], row["check"])
-		}
-	}
-	if rows["the repo uses go"]["check"] != "covered" {
-		t.Errorf("a folded proposal that is saved = %v, want covered", rows["the repo uses go"])
-	}
 	if row := rows["tests need tmux"]; row["role"] != "implementer" || row["replaces"] != "2026-10-01 (old): tests need nothing" {
 		t.Errorf("row = %v, want the oldest item's role and replaces", row)
 	}

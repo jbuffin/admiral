@@ -577,7 +577,7 @@ func TestARepoNoteTakesTheSpellingOfTheSavedFile(t *testing.T) {
 	}
 }
 
-func TestASkipThatNamesNoSavedNoteIsNotCovered(t *testing.T) {
+func TestASkipThatNamesNoSavedNoteStaysASkip(t *testing.T) {
 	r := newPlanRig(t)
 	r.saveOne()
 	r.judge.reply = func(planCall) (judge.Reply, error) {
@@ -591,8 +591,5 @@ func TestASkipThatNamesNoSavedNoteIsNotCovered(t *testing.T) {
 	it := r.open()
 	if s := scopeOf(t, it, "bosun", ""); s.State != "ready" || len(s.Changes) != 1 || s.Changes[0].Action != "skip" {
 		t.Fatalf("scope = %+v, want one skip", s)
-	}
-	if got := it.CrewNotes.Notes[0].Check; got != "new" {
-		t.Errorf("check = %q, want new", got)
 	}
 }

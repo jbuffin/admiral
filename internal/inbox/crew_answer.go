@@ -147,8 +147,8 @@ func (s *Service) answerCrewMember(id, decision string, needFleet bool) (fileRem
 	return fileRemoved, err
 }
 
-// dropCrewNotes is Remove on a crew_notes item: every checked note dropped, which writes nothing and needs no configured
-// fleet. Processing ones move to the next item.
+// dropCrewNotes is Remove on a crew_notes item: every planned note dropped, which writes nothing and needs no configured
+// fleet. Those still being planned move to the next item.
 func (s *Service) dropCrewNotes(id string) error {
 	var fleet FleetInfo
 	var from Item
@@ -163,7 +163,7 @@ func (s *Service) dropCrewNotes(id string) error {
 			fleet = FleetInfo{Key: o.Fleet, Name: o.Fleet}
 		}
 		for _, n := range o.Notes {
-			if isProcessing(n) {
+			if o.unplanned(n) {
 				carried = append(carried, n)
 				continue
 			}

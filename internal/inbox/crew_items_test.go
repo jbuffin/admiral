@@ -154,9 +154,6 @@ func TestAReportWithNotesAndAnAdHocMemberWritesOneItemOfEachKindAndNothingToTheC
 	}
 	for _, n := range ns {
 		wantSources(t, n, src("saltpaw", "2026-11-10T09:00:00Z", "Saltpaw", "2026-11-10"))
-		if n["status"] != "processing" {
-			t.Errorf("note %v: status = %v, want processing", n["note"], n["status"])
-		}
 	}
 
 	cm := items["crew_member"][0]
@@ -311,11 +308,6 @@ func TestTwoRunsOfAFleetShareOneItemThatListsEachProposalsRuns(t *testing.T) {
 	wantSources(t, rows["the build needs make"], mine)
 	wantSources(t, rows["the map lives in docs"], mine)
 	wantSources(t, rows["tests need tmux"], src("brine", "2026-11-11T09:00:00Z", "Brine", "2026-11-11"))
-	for text, n := range rows {
-		if n["status"] != "processing" {
-			t.Errorf("%s: status = %v, want processing", text, n["status"])
-		}
-	}
 }
 
 func TestARepeatedProposalAddsItsRunToTheRowItRepeats(t *testing.T) {

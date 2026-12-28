@@ -1,6 +1,6 @@
 package inbox_test
 
-// Crew note proposals wait in a queue on disk, one per fleet, until a background job labels them.
+// Crew note proposals wait in a queue on disk, one per fleet, until a background job plans them.
 
 import (
 	"bytes"
@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,16 +75,27 @@ func assertUntouched(t *testing.T, path string, was snapshot) {
 	}
 }
 
-func TestAQueuedRunShowsAsProcessingUntilTheJobLabelsItAndCanThenBeAnswered(t *testing.T) {
+// states is the state of each scope of the item.
+func states(t *testing.T, it map[string]any) []string {
+	t.Helper()
+	list, _ := it["crew_notes"].(map[string]any)["scopes"].([]any)
+	out := []string{}
+	for _, e := range list {
+		state, _ := e.(map[string]any)["state"].(string)
+		out = append(out, state)
+	}
+	return out
+}
+
+func planned(t *testing.T, it map[string]any) bool {
+	t.Helper()
+	got := states(t, it)
+	return len(got) > 0 && !slices.Contains(got, "working")
+}
+
+func TestAQueuedRunShowsAsWorkingUntilTheJobPlansIt(t *testing.T) {
 	r := newCrewRig(t)
-	r.fillScope("bosun", "", []string{"- 2026-09-01 (run-old): the build needs make"})
-	r.seed(crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine",
-		[]map[string]any{crewNote("n1", "bosun", "fleet", "", "tests need tmux", nil)}))
-	_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20),
-		proposed("bosun", "", "The build needs make."),
-		proposed("bosun", "", "Tests need tmux."),
-		proposed("bosun", "", "nothing like it"),
-	)
+	_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "nothing like it"))
 	served := func() map[string]any {
 		for _, it := range listed(t, r.s) {
 			if it["id"] == id {
@@ -93,45 +105,26 @@ func TestAQueuedRunShowsAsProcessingUntilTheJobLabelsItAndCanThenBeAnswered(t *t
 		t.Fatalf("%s is not listed", id)
 		return nil
 	}
-	wantChecks(t, served(), map[string]map[string]any{
-		"bosun||The build needs make.": processing,
-		"bosun||Tests need tmux.":      processing,
-		"bosun||nothing like it":       processing,
-	})
+	if got := states(t, served()); !reflect.DeepEqual(got, []string{"working"}) {
+		t.Errorf("states = %v, want working", got)
+	}
 	if want := []string{queueEntry(r.home, "work", id)}; !reflect.DeepEqual(queued(t, r.home), want) {
 		t.Errorf("queue = %v, want %v", queued(t, r.home), want)
 	}
 
 	r.s.CheckCrewQueue(context.Background())
 
-	wantChecks(t, served(), map[string]map[string]any{
-		"bosun||The build needs make.": covered("2026-09-01 (run-old): the build needs make"),
-		"bosun||Tests need tmux.":      unlabeled,
-		"bosun||nothing like it":       unlabeled,
-	})
+	if got := states(t, served()); !reflect.DeepEqual(got, []string{"ready"}) {
+		t.Errorf("states = %v, want ready", got)
+	}
 	if got := queued(t, r.home); len(got) != 0 {
 		t.Errorf("queue after the job = %v, want it empty", got)
 	}
 }
 
-// withoutLabels is the item less what the job may change.
-func withoutLabels(t *testing.T, it map[string]any) map[string]any {
-	t.Helper()
-	for _, n := range notesIn(t, it, "crew_notes") {
-		delete(n, "check")
-		delete(n, "check_ref")
-		delete(n, "check_item")
-		delete(n, "status")
-	}
-	delete(it["crew_notes"].(map[string]any), "over_cap")
-	delete(it["crew_notes"].(map[string]any), "scopes")
-	return it
-}
-
-func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
+func TestTheJobReplacesTheItemChangingOnlyItsPlans(t *testing.T) {
 	r := newCrewRig(t)
-	r.fillScope("bosun", "", fullScope(30))
-	was, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "one more than thirty"))
+	was, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "the build needs make"))
 	before := snap(t, itemFile(r.home, id))
 	reader, err := savefile.Open(itemFile(r.home, id))
 	if err != nil {
@@ -142,11 +135,10 @@ func TestTheJobReplacesTheItemChangingOnlyItsLabelsAndCapFlags(t *testing.T) {
 	r.s.CheckCrewQueue(context.Background())
 
 	now := readItem(t, r.home, id)
-	if got := overCap(now); !reflect.DeepEqual(got, []string{"bosun|fleet|"}) {
-		t.Errorf("over_cap = %v, want the full scope", got)
-	}
-	if got := withoutLabels(t, now); !reflect.DeepEqual(got, withoutLabels(t, was)) {
-		t.Errorf("the job changed more than labels:\nwas %v\nnow %v", was, got)
+	delete(now["crew_notes"].(map[string]any), "scopes")
+	delete(was["crew_notes"].(map[string]any), "scopes")
+	if !reflect.DeepEqual(now, was) {
+		t.Errorf("the job changed more than plans:\nwas %v\nnow %v", was, now)
 	}
 	// A reader that already had the file open must never see it half written.
 	if b, err := io.ReadAll(reader); err != nil || !bytes.Equal(b, before.body) {
@@ -251,10 +243,12 @@ func TestAnUnreadableQueueEntryDoesNotHoldUpTheOtherRuns(t *testing.T) {
 
 	r.s.CheckCrewQueue(context.Background())
 
-	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{"bosun||the build needs make": fresh})
+	if it := readItem(t, r.home, id); !planned(t, it) {
+		t.Errorf("states = %v, want planned", states(t, it))
+	}
 }
 
-func TestARunThatCannotBeQueuedLeavesNoProposalProcessing(t *testing.T) {
+func TestARunThatCannotBeQueuedWritesNoItem(t *testing.T) {
 	r := newCrewRig(t)
 	if err := os.WriteFile(filepath.Join(r.home, "crew-check"), nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -265,12 +259,8 @@ func TestARunThatCannotBeQueuedLeavesNoProposalProcessing(t *testing.T) {
 	if err == nil {
 		t.Error("an unqueued run was not reported")
 	}
-	for _, it := range crewItems(t, r.home)["crew_notes"] {
-		for key, got := range checks(t, it) {
-			if reflect.DeepEqual(got, processing) {
-				t.Errorf("note %s is processing with nothing queued to check it", key)
-			}
-		}
+	if items := crewItems(t, r.home)["crew_notes"]; len(items) != 0 {
+		t.Errorf("items = %v, want none", items)
 	}
 }
 
@@ -295,11 +285,7 @@ func untilChecked(t *testing.T, home, id string, changes <-chan struct{}) map[st
 	t.Helper()
 	for {
 		it := readItem(t, home, id)
-		waiting := false
-		for _, got := range checks(t, it) {
-			waiting = waiting || reflect.DeepEqual(got, processing)
-		}
-		if !waiting {
+		if planned(t, it) {
 			return it
 		}
 		<-changes
@@ -314,8 +300,8 @@ func TestRunsStillQueuedAtStartAreCheckedAndEachItemRewrittenOnce(t *testing.T) 
 
 	s, changes := runInbox(t, r.home)
 
-	wantChecks(t, untilChecked(t, r.home, first, changes), map[string]map[string]any{"bosun||the build needs make": fresh})
-	wantChecks(t, untilChecked(t, r.home, second, changes), map[string]map[string]any{"bosun||the build needs make": fresh})
+	untilChecked(t, r.home, first, changes)
+	untilChecked(t, r.home, second, changes)
 	s.CheckCrewQueue(context.Background())
 	if got := queued(t, r.home); len(got) != 0 {
 		t.Errorf("queue = %v, want it empty", got)
@@ -343,8 +329,5 @@ func TestAKickedJobChecksARunQueuedWhileAdmiralRuns(t *testing.T) {
 
 	s.KickCrewCheck()
 
-	wantChecks(t, untilChecked(t, r.home, late, changes), map[string]map[string]any{
-		"bosun||the early fact": unlabeled,
-		"bosun||the late fact":  unlabeled,
-	})
+	untilChecked(t, r.home, late, changes)
 }

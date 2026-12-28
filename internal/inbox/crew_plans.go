@@ -13,7 +13,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/crew"
@@ -66,6 +65,11 @@ func (o *CrewObject) scope(s NoteScope, role string) *CrewScope {
 		at = len(o.Scopes) - 1
 	}
 	return &o.Scopes[at]
+}
+
+// unplanned is whether the note's scope is still waiting for its plan.
+func (o *CrewObject) unplanned(n CrewNote) bool {
+	return slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.noteScope() == scopeOf(n) && sc.State == scopeWorking })
 }
 
 // working marks the note's scope as out of date and gives its id.
@@ -452,8 +456,6 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
-	labelNotes(&o, sc.noteScope(), plan, savedNotes(s.Home, o.Fleet, sc.noteScope()))
-	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
 	b, err := withCrewObject(it, o)
 	if err != nil {
 		return false, false, err
@@ -465,7 +467,6 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		}
 		sc.State, sc.Error, sc.Changes = scopeFailed, planTooBig, []crewplan.Change{}
 		sc.Plan, sc.Basis = "", ""
-		labelNotes(&o, sc.noteScope(), crewplan.Plan{}, nil)
 		if b, err = withCrewObject(it, o); err != nil {
 			return false, false, err
 		}
@@ -525,7 +526,6 @@ func (s *Service) evictScope(it Item, o CrewObject, at int) error {
 		return err
 	}
 	o.Notes, o.Scopes = kept, slices.Delete(o.Scopes, at, at+1)
-	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
 	b, err := withCrewObject(it, o)
 	if err != nil {
 		return err
@@ -550,49 +550,6 @@ func (s *Service) replanLater(fleetKey string, d dueScope) {
 	if err := writeQueueEntry(s.Home, fleetKey, d.item, entry); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: crew notes item %s: not queued: %v\n", d.item, err)
 	}
-}
-
-// labelNotes fills the fields today's page shows each proposal by, from the plan of its scope.
-func labelNotes(o *CrewObject, scope NoteScope, plan crewplan.Plan, lines []string) {
-	for i := range o.Notes {
-		n := &o.Notes[i]
-		if scopeOf(*n) != scope {
-			continue
-		}
-		n.Check, n.CheckRef, n.CheckItem, n.Status = checkNotChecked, "", "", statusChecked
-		at := slices.IndexFunc(plan.Changes, func(c crewplan.Change) bool { return slices.Contains(c.Proposals, n.ID) })
-		if at < 0 || plan.State != scopeReady {
-			continue
-		}
-		c := plan.Changes[at]
-		switch {
-		case c.Action == "skip" || c.Action == "drop":
-			if line, ok := savedLine(lines, c.CoveredBy); ok {
-				n.Check, n.CheckRef = checkCovered, line
-				continue
-			}
-		case c.Action != "add" && len(c.Saved) > 0:
-			line, ok := savedLine(lines, c.Saved[0])
-			if !ok {
-				line = strings.TrimPrefix(c.Saved[0], "- ")
-			}
-			n.Check, n.CheckRef = checkExtends, line
-			continue
-		}
-		if plan.Error == "" {
-			n.Check = checkNew
-		}
-	}
-}
-
-// savedLine is the saved line a plan names, which it may give without its date and ship.
-func savedLine(lines []string, named string) (string, bool) {
-	named = strings.TrimPrefix(named, "- ")
-	at := slices.IndexFunc(lines, func(line string) bool { return line == named || crew.NoteFact(line) == named })
-	if named == "" || at < 0 {
-		return "", false
-	}
-	return lines[at], true
 }
 
 // serveRetry plans again, at once, every scope of the item whose model run failed. The answer is small, since a relay
@@ -753,7 +710,6 @@ func (s *Service) migrateItem(it Item) error {
 	size := len(b)
 	var out []CrewNote
 	for _, n := range missing {
-		n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
 		cost := rowSize(&o, n)
 		if len(out) > 0 || size+cost > maxProposalBytes && len(o.Notes) > 0 {
 			out = append(out, n)

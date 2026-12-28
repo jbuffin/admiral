@@ -69,7 +69,7 @@ func TestProposalsThatJoinAHalfAcceptedItemAreCarriedOn(t *testing.T) {
 
 	r.wantSettled(it.ID)
 	open := r.view()
-	if want := []string{"n2 a later ship's fact checked"}; open.ID == it.ID || !slices.Equal(open.noteIDs(), want) {
+	if want := []string{"n2 a later ship's fact"}; open.ID == it.ID || !slices.Equal(open.noteIDs(), want) {
 		t.Errorf("open item %s holds %v, want %v on a new one", open.ID, open.noteIDs(), want)
 	}
 }
@@ -138,7 +138,7 @@ func TestAnUndoneProposalWaitsAgainThoughItsCopyWasDismissed(t *testing.T) {
 	r.mustUndo(it.ID)
 
 	got := r.view().noteIDs()
-	if want := "n1 tests need tmux processing"; !slices.Contains(got, want) || len(got) != 2 {
+	if want := "n1 tests need tmux"; !slices.Contains(got, want) || len(got) != 2 {
 		t.Errorf("open notes = %v, want %q and the other one", got, want)
 	}
 }
