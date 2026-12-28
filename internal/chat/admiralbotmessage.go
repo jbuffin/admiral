@@ -10,7 +10,7 @@ import (
 )
 
 // PostAdmiralBotMessage logs what AdmiralBot sent a ship. The log holds no status: recent merges the one of the moment.
-func (s *Service) PostAdmiralBotMessage(fleet, session, id, text string, at time.Time) error {
+func (s *Service) PostAdmiralBotMessage(fleet, session, id, text, nudge string, at time.Time) error {
 	if _, _, ok := s.Config().ChatFleet(fleet); !ok {
 		return fmt.Errorf("no fleet %s", fleet)
 	}

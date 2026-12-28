@@ -154,8 +154,8 @@ func TestAStalledShipIsTypedOneNudgeWithAChatPostAndARecord(t *testing.T) {
 				t.Fatalf("messages = %+v, want one nudge", msgs)
 			}
 			msg := msgs[0]
-			if got := r.chatPosts(); len(got) != 1 || got[0].fleet != "work" || got[0].session != "saltpaw" || got[0].id != msg.ID || got[0].text != msg.Text {
-				t.Errorf("chat posts = %+v, want the nudge %+v once", got, msg)
+			if got := r.chatPosts(); len(got) != 1 || got[0].fleet != "work" || got[0].session != "saltpaw" || got[0].id != msg.ID || got[0].text != msg.Text || got[0].nudge != c.sign {
+				t.Errorf("chat posts = %+v, want the nudge %+v once with sign %q", got, msg, c.sign)
 			}
 			if got := r.screen(t); strings.Contains(got, replyLine) {
 				t.Errorf("pane = %q, want the nudge typed with no reply line", got)

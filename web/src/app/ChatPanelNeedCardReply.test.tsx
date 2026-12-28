@@ -68,7 +68,6 @@ test.each([
 });
 
 test.each([
-  ['a stop card', stopCard()],
   ['a not-started card', notStarted()],
   ['a permission card answered in the terminal', permission('need-t', false)],
   ['an answered card', { ...question('need-a'), card: { ...question('need-a').card, state: 'answered', answered_in: 'chat' } }],
@@ -82,12 +81,11 @@ test.each([
   expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
 });
 
-test('a stop card has no reply box and a question keeps its placeholder', async () => {
-  const s = stopCard();
+test('a stop card draws no box of its own, and a question keeps its placeholder', async () => {
   const q = question();
-  await shown(s, q);
-  expect(replyBox(cardOf(s.text))).toBeNull();
-  expect(within(cardOf(s.text)).queryByPlaceholderText('Or ask AdmiralBot about it')).toBeNull();
+  await shown(stopCard(), q);
+  const outside = screen.getAllByRole('textbox').filter((b) => !cardOf(q.text).contains(b));
+  expect(outside).toEqual([screen.getByRole('textbox', { name: 'Message AdmiralBot' })]);
   expect(replyBox(cardOf(q.text))?.getAttribute('placeholder')).toBe('Reply to AdmiralBot');
 });
 

@@ -315,3 +315,69 @@ describe('which bubbles show a time', () => {
     expect(shown([])).toEqual([]);
   });
 });
+
+describe("folding a ship's nudges and ended turns", () => {
+  type Entry = ChatSnapshot['messages'][number];
+  const at = (n: number) => `2026-01-02T03:${String(n).padStart(2, '0')}:00Z`;
+  const entry = (id: string, n: number, over: Record<string, unknown>) => ({ id, text: id, at: at(n), ...over }) as unknown as Entry;
+  const VOYAGE = '2026-01-02T03:04:05Z';
+  const nudge = (id: string, n: number, ship = 'calm-otter', first_launched = VOYAGE) =>
+    entry(id, n, { kind: 'admiralbot_message', card: { ship, name: ship, first_launched, status: 'delivered', nudge: 'no_report' } });
+  const stop = (id: string, n: number, ship = 'calm-otter', over: Record<string, unknown> = {}) =>
+    entry(id, n, { kind: 'need_card', card: { ship, item: id, item_kind: 'stop', answerable: true, state: 'open', ...over } });
+  // One array per thing drawn: a folded entry's members, or the entry itself.
+  const drawn = (messages: Entry[]) =>
+    threadOf(snap({ messages })).map((i) => ('members' in i ? (i as unknown as { members: { id: string }[] }).members.map((m) => m.id) : [i.id]));
+
+  it('folds nudges and stops of one ship, settled stops included, into one entry', () => {
+    expect(drawn([nudge('n1', 1), stop('s1', 2, 'calm-otter', { state: 'moved_on' }), nudge('n2', 3), stop('s2', 4)])).toEqual([['n1', 's1', 'n2', 's2']]);
+  });
+
+  it('places the entry where its newest member falls, past another ship', () => {
+    expect(drawn([nudge('n1', 1), stop('h1', 2, 'brisk-heron'), stop('s1', 3)])).toEqual([['h1'], ['n1', 's1']]);
+  });
+
+  it("folds each ship's own entries when two ships take turns", () => {
+    expect(drawn([nudge('n1', 1), nudge('h1', 2, 'brisk-heron'), stop('s1', 3), stop('h2', 4, 'brisk-heron')])).toEqual([['n1', 's1'], ['h1', 'h2']]);
+  });
+
+  it.each([
+    ['an engineer message', { kind: 'message', role: 'user' }],
+    ['an AdmiralBot message', { kind: 'message', role: 'assistant' }],
+    ['a reset', { kind: 'reset' }],
+    ['an interruption', { kind: 'interrupted' }],
+    ['a stall line', { kind: 'stall' }],
+    ["the ship's permission card", { kind: 'need_card', card: { ship: 'calm-otter', item: 'p1', item_kind: 'permission', tool: 'Bash', answerable: true, state: 'open' } }],
+    ['an unmarked message sent to the ship', { kind: 'admiralbot_message', card: { ship: 'calm-otter', first_launched: VOYAGE, status: 'delivered' } }],
+    ['a message from the ship', { kind: 'ship_message', card: { ship: 'calm-otter', first_launched: VOYAGE } }],
+    ["the ship's launch line", { kind: 'launch_line', card: { ship: 'calm-otter', first_launched: VOYAGE } }],
+    ["the ship's ship card", { kind: 'ship_card', card: { ship: 'calm-otter', first_launched: VOYAGE, prs: [] } }],
+  ])('does not fold across %s', (_name, over) => {
+    expect(drawn([nudge('n1', 1), stop('s1', 2), entry('x', 3, over), nudge('n2', 4), stop('s2', 5)])).toEqual([['n1', 's1'], ['x'], ['n2', 's2']]);
+  });
+
+  const otherCard = entry('ship-heron', 0, { kind: 'ship_card', card: { ship: 'brisk-heron', first_launched: VOYAGE, prs: [] } });
+  const turn = entry('t1', 2, { kind: 'message', role: 'user', thread: 'ship-heron' });
+
+  it("folds across a report turn that sits under another ship's card", () => {
+    expect(drawn([otherCard, nudge('n1', 1), turn, stop('s1', 3)])).toEqual([['ship-heron'], ['n1', 's1']]);
+  });
+
+  it('does not fold across a report turn still in the thread', () => {
+    expect(drawn([nudge('n1', 1), turn, stop('s1', 3)])).toEqual([['n1'], ['t1'], ['s1']]);
+  });
+
+  it('does not fold two voyages of one session, with or without a stop between them', () => {
+    const later = '2026-02-03T00:00:00Z';
+    expect(drawn([nudge('n1', 1), nudge('n2', 2, 'calm-otter', later)])).toEqual([['n1'], ['n2']]);
+    const groups = drawn([nudge('n1', 1), stop('s1', 2), nudge('n2', 3, 'calm-otter', later)]);
+    expect(groups.find((g) => g.includes('n1'))).not.toContain('n2');
+    expect(groups.flat().sort()).toEqual(['n1', 'n2', 's1']);
+  });
+
+  it('leaves unmarked messages and other need cards one entry each', () => {
+    const plain = (id: string, n: number) => entry(id, n, { kind: 'admiralbot_message', card: { ship: 'calm-otter', first_launched: VOYAGE, status: 'delivered' } });
+    const perm = (id: string, n: number) => entry(id, n, { kind: 'need_card', card: { ship: 'calm-otter', item: id, item_kind: 'not_started', answerable: false, state: 'open' } });
+    expect(drawn([plain('m1', 1), plain('m2', 2), perm('p1', 3), perm('p2', 4)])).toEqual([['m1'], ['m2'], ['p1'], ['p2']]);
+  });
+});

@@ -1,11 +1,11 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
 import type { NeedCard } from './chat';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
-import { loc } from './router';
-import { ships } from './shipsLink';
+import { chatMessagePath, loc } from './router';
+import { chats, ships } from './shipsLink';
 import type { Surface } from './surfaces';
 
 const nav = vi.hoisted(() => ({ go: vi.fn() }));
@@ -34,7 +34,8 @@ function serve(entries: () => unknown[], answer: () => Response = () => new Resp
   return posts;
 }
 
-const start = { loc: loc.value, fleets: fleets.value, ships: ships.value };
+const start = { loc: loc.value, fleets: fleets.value, ships: ships.value, chats: chats.value };
+const scroll = Element.prototype.scrollIntoView;
 beforeEach(() => {
   nav.go.mockClear();
   fleets.value = [alpha];
@@ -42,7 +43,10 @@ beforeEach(() => {
   loc.value = { path: '/app/chat', search: '?fleet=alpha' };
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+  Element.prototype.scrollIntoView = scroll;
+  chats.value = start.chats;
   loc.value = start.loc;
   fleets.value = start.fleets;
   ships.value = start.ships;
@@ -279,143 +283,190 @@ test('a permission card the menu cannot answer has no buttons and says to answer
   expect(el.textContent).toMatch(/terminal/i);
 });
 
-const finished = (over: Partial<NeedCard> = {}) => stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined, ...over });
-const nextPrompt = (el: HTMLElement) => within(el).getByRole('textbox', { name: 'Next prompt for Calm Otter' }) as HTMLInputElement;
+// An ended turn and Admiral's nudges draw as one row for each ship, found here by what it says, never by its markup.
+const VOYAGE = '2026-01-02T03:04:05Z';
+const at = (n: number) => `2026-01-02T03:${String(n).padStart(2, '0')}:00Z`;
+const nudge = (id: string, n: number, c: Record<string, unknown> = {}) => ({
+  id,
+  kind: 'admiralbot_message',
+  text: 'Admiral found this ship stalled: nothing has woken it.',
+  at: at(n),
+  card: { ship: 'calm-otter', name: 'Calm Otter', first_launched: VOYAGE, status: 'delivered', nudge: 'open_task', ...c },
+});
+const ended = (id: string, n: number, c: Partial<NeedCard> = {}) => ({ ...stop(id, 'Calm Otter finished its turn', { item: id, item_kind: 'stop', tool: undefined, ...c } as Partial<NeedCard>), at: at(n) });
+const resting = (over: Partial<Ship> = {}) => live({ status: 'standing_by', ...over } as Partial<Ship>);
+const waitingOnMe = (over: Partial<Ship> = {}) => live({ status: 'needs_you', reason: 'stop', ...over } as Partial<Ship>);
 
-test('an open stop card has one single-line next-prompt box and Send, which posts the text and nothing before', async () => {
-  const posts = serve(() => [finished()]);
-  const el = await shown();
-  const send = () => within(el).getByRole('button', { name: 'Send' }) as HTMLButtonElement;
-  expect(send().disabled).toBe(true);
-  expect(within(el).getAllByRole('textbox')).toHaveLength(1);
-  const box = nextPrompt(el);
-  expect(box.tagName).toBe('INPUT');
-  fireEvent.input(box, { target: { value: 'now run the tests' } });
-  expect(posts).toHaveLength(0);
-  fireEvent.click(send());
-  await waitFor(() => expect(posts).toHaveLength(1));
-  expect(posts[0].url).toBe('/api/v1/chat/alpha/need-cards/need-s/answer');
-  expect(posts[0].body).toEqual({ text: 'now run the tests' });
+const rows = async (...entries: unknown[]) => {
+  serve(() => entries);
+  render(<ChatPanel surface={surface} title phone />);
+  const main = screen.getByRole('main');
+  await waitFor(() => expect(main.textContent).toContain('Calm Otter'));
+  return main;
+};
+const otterLink = () => screen.getByRole('link', { name: 'Open ship Calm Otter' });
+const textboxes = () => screen.queryAllByRole('textbox');
+const composer = () => screen.getByRole('textbox', { name: 'Message AdmiralBot' });
+const dimmed = (main: HTMLElement) => main.querySelector('.convo .quiet') !== null;
+const COUNT = /nudged (once|\d+ times)/;
+
+test('nudge, stop, nudge, stop draws one entry with one ship link and no textbox but the composer', async () => {
+  ships.value = [resting()];
+  const main = await rows(nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3), ended('s2', 4));
+  expect(screen.getAllByRole('link', { name: /^Open ship/ })).toHaveLength(1);
+  expect(otterLink().textContent).toBe('Calm Otter');
+  expect(textboxes()).toEqual([composer()]);
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain('nudged 2 times');
+  expect(main.textContent).not.toContain('Admiral found');
+  expect(main.textContent).not.toContain('Sent to');
+  expect(main.textContent).not.toContain('Moved on');
 });
 
-test('Enter in the next-prompt box sends the same, and Enter on a blank box sends nothing', async () => {
-  const posts = serve(() => [finished()]);
-  const el = await shown();
-  const box = nextPrompt(el);
-  fireEvent.keyDown(box, { key: 'Enter' });
-  expect(posts).toHaveLength(0);
-  fireEvent.input(box, { target: { value: '   ' } });
-  fireEvent.keyDown(box, { key: 'Enter' });
-  expect(posts).toHaveLength(0);
-  fireEvent.input(box, { target: { value: 'now run the tests' } });
-  fireEvent.keyDown(box, { key: 'Enter' });
-  await waitFor(() => expect(posts).toHaveLength(1));
-  expect(posts[0].url).toBe('/api/v1/chat/alpha/need-cards/need-s/answer');
-  expect(posts[0].body).toEqual({ text: 'now run the tests' });
+test('Allow once, Deny and a question field of its own stay beside a folded entry', async () => {
+  const main = await rows(nudge('n1', 1), ended('s1', 2), { ...stop('need-p', 'Calm Otter wants to run Bash', {}), at: at(3) }, { ...entry('need-q', 'Pick a port'), at: at(4) });
+  expect(screen.getByRole('button', { name: 'Allow once' })).not.toBeNull();
+  expect(screen.getByRole('button', { name: 'Deny' })).not.toBeNull();
+  const before = textboxes().length;
+  fireEvent.click(screen.getByRole('radio', { name: /Other/ }));
+  expect(textboxes().length).toBeGreaterThan(before);
+  expect(main.querySelector('input[aria-label^="Next prompt"]')).toBeNull();
+  expect(main.textContent).toContain('nudged once');
 });
 
 test.each([
-  ['isComposing', { isComposing: true }],
-  ['keyCode 229', { keyCode: 229 }],
-  ['a held key repeating', { repeat: true }],
-])('Enter that confirms an input method (%s) sends nothing', async (_k, init) => {
-  const posts = serve(() => [finished()]);
-  const el = await shown();
-  const box = nextPrompt(el);
-  fireEvent.input(box, { target: { value: 'now run the tests' } });
-  fireEvent.keyDown(box, { key: 'Enter', ...init });
-  expect(posts).toHaveLength(0);
+  ['an ended turn alone', () => [ended('s1', 1)]],
+  ['a stop the server leaves to the terminal', () => [ended('s1', 1, { answerable: false } as Partial<NeedCard>)]],
+  ['a nudge alone', () => [nudge('n1', 1)]],
+])('%s has no textbox but the composer and no Open ship button', async (_k, make) => {
+  ships.value = [resting()];
+  await rows(...make());
+  expect(textboxes()).toEqual([composer()]);
+  expect(otterLink().textContent).toBe('Calm Otter');
+  expect(screen.getByRole('main').textContent).not.toContain('Sent to');
 });
 
-test('the next-prompt box says what it is for', async () => {
-  serve(() => [finished()]);
-  const el = await shown();
-  expect(nextPrompt(el).placeholder).toBe('Next prompt for Calm Otter');
+test.each([
+  ['a ship tail', 'Waiting on your sign-off'],
+  ['no tail', ''],
+])('an open stop the ship still waits on says Needs you, with %s, even under a newer nudge', async (_k, tail) => {
+  ships.value = [waitingOnMe({ tail })];
+  const main = await rows(ended('s1', 1), nudge('n1', 2));
+  expect(main.textContent).toContain('Needs you');
+  expect(main.textContent).toContain(tail);
+  expect(main.textContent).toContain('nudged once');
+  expect(main.textContent).not.toContain('looked stalled');
+  expect(dimmed(main)).toBe(false);
 });
 
-test('a tail with a bidi control written as a character reference shows no raw control', async () => {
-  ships.value = [live({ tail: 'safe &#x202E;txt.exe &#x2067; done' })];
-  serve(() => [finished()]);
-  const el = await shown();
-  const text = el.querySelector('.need-tail')!.textContent!;
-  expect(text).not.toMatch(/[‮⁧]/);
-  expect(text).toContain('U+202E');
+test('a ship that only stands by does not say Needs you, so its newer nudge is what shows', async () => {
+  ships.value = [resting()];
+  const main = await rows(ended('s1', 1), nudge('n1', 2));
+  expect(main.textContent).toContain('looked stalled, so Admiral nudged it');
+  expect(main.textContent).not.toContain('Needs you');
+  expect(main.textContent).not.toMatch(COUNT);
 });
 
-test('Send stays held while the next-prompt box holds only spaces', async () => {
-  serve(() => [finished()]);
-  const el = await shown();
-  fireEvent.input(nextPrompt(el), { target: { value: '   ' } });
-  expect((within(el).getByRole('button', { name: 'Send' }) as HTMLButtonElement).disabled).toBe(true);
+test('a settled newest stop does not say Needs you, whatever the ship waits on now', async () => {
+  ships.value = [waitingOnMe()];
+  const main = await rows(nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }));
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain('Moved on');
+  expect(main.textContent).toContain('nudged once');
+  expect(main.textContent).not.toContain('Needs you');
 });
 
-test('a failed next prompt shows its error under the box and keeps the text', async () => {
-  serve(() => [finished()], () => new Response(JSON.stringify({ error: 'tmux is gone' }), { status: 500 }));
-  const el = await shown();
-  fireEvent.input(nextPrompt(el), { target: { value: 'now run the tests' } });
-  fireEvent.click(within(el).getByRole('button', { name: 'Send' }));
-  await waitFor(() => expect(within(el).getByRole('alert').textContent).toContain('tmux is gone'));
-  expect(nextPrompt(el).value).toBe('now run the tests');
+test.each([
+  ['delivered', ''],
+  ['waiting', "Waiting for the ship's turn to end"],
+  ['unconfirmed', 'Delivery unconfirmed. Check the Terminal tab before sending again.'],
+])('a newest nudge that is %s says the ship looked stalled, with that status while it matters', async (status, words) => {
+  ships.value = [resting({ tail: 'a line from the ship' })];
+  const main = await rows(nudge('n1', 1, { status }));
+  expect(main.textContent).toContain('looked stalled, so Admiral nudged it');
+  expect(main.textContent).toContain(words);
+  expect(main.textContent).not.toContain('Delivered');
+  expect(main.textContent).not.toContain('a line from the ship');
+  expect(main.textContent).not.toMatch(COUNT);
 });
 
-test('an open stop card the server leaves to the terminal has no next-prompt box', async () => {
-  serve(() => [finished({ answerable: false })]);
-  const el = await shown();
-  expect(within(el).queryByRole('textbox')).toBeNull();
-  expect(within(el).queryByRole('button', { name: 'Send' })).toBeNull();
+test('an undelivered nudge after an open stop leaves the entry saying the turn finished', async () => {
+  ships.value = [resting({ tail: 'All tests pass' })];
+  const main = await rows(ended('s1', 1), nudge('n1', 2, { status: 'undelivered' }));
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain('All tests pass');
+  expect(main.textContent).not.toContain('looked stalled');
+  expect(main.textContent).not.toMatch(COUNT);
+  expect(textboxes()).toEqual([composer()]);
 });
 
-test('an open stop card shows no ship eyebrow, no waiting line and no AdmiralBot reply box', async () => {
-  serve(() => [finished()]);
-  const el = await shown();
-  expect(el.querySelector('.chat-card-eyebrow')).toBeNull();
-  expect(el.textContent).not.toContain("It's waiting for its next prompt.");
-  expect(within(el).queryByRole('textbox', { name: 'Reply to AdmiralBot' })).toBeNull();
-  expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
-  expect(within(el).queryByPlaceholderText('Or ask AdmiralBot about it')).toBeNull();
+test.each([
+  ['removed', {}, 'Removed'],
+  ['moved_on', {}, 'Moved on'],
+  ['settled_terminal', {}, 'Settled in the terminal'],
+  ['answered', { answered_in: 'inbox' }, 'Answered in the Inbox'],
+  ['answered', { answered_in: 'admiralbot' }, 'Answered via AdmiralBot'],
+  ['answered', { answered_in: 'chat' }, 'Answered in the chat'],
+])('a newest stop that is %s %j reads finished its turn, "%s", dimmed', async (state, over, words) => {
+  ships.value = [resting({ tail: 'a line from the ship' })];
+  const main = await rows(nudge('n1', 1), ended('s1', 2, { state, ...over } as Partial<NeedCard>));
+  expect(main.textContent).toContain('finished its turn');
+  expect(main.textContent).toContain(words);
+  expect(main.textContent).toContain('nudged once');
+  expect(main.textContent).not.toContain('a line from the ship');
+  expect(textboxes()).toEqual([composer()]);
+  expect(dimmed(main)).toBe(true);
 });
 
-test('an open stop card shows the ship tail as one line, with its markdown rendered', async () => {
-  ships.value = [live({ tail: 'Ran `go test ./...` and it passed' })];
-  serve(() => [finished()]);
-  const el = await shown();
-  const line = el.querySelector('.need-tail') as HTMLElement;
-  expect(line.textContent!.trim()).toBe('Ran go test ./... and it passed');
-  expect(line.querySelector('code')?.textContent).toBe('go test ./...');
+test('only undelivered nudges say the nudge was not delivered, dimmed', async () => {
+  ships.value = [resting()];
+  const main = await rows(nudge('n1', 1, { status: 'undelivered' }), nudge('n2', 2, { status: 'undelivered' }));
+  expect(main.textContent).toMatch(/looked stalled; the nudge wasn.t delivered/);
+  expect(main.textContent).not.toContain('the ship stopped running');
+  expect(main.textContent).not.toMatch(COUNT);
+  expect(screen.getAllByRole('link', { name: /^Open ship/ })).toHaveLength(1);
+  expect(dimmed(main)).toBe(true);
 });
 
-test('hostile HTML in a ship tail stays inert', async () => {
-  ships.value = [live({ tail: '<img src=x onerror="window.__tailRan = 1"> done <script>window.__tailRan = 2</script>' })];
-  serve(() => [finished()]);
-  const el = await shown();
-  expect(el.querySelector('.need-tail')).not.toBeNull();
-  expect(el.querySelector('img, script')).toBeNull();
+test('the count takes delivered and unconfirmed nudges only', async () => {
+  ships.value = [resting()];
+  const main = await rows(nudge('n1', 1), nudge('n2', 2, { status: 'undelivered' }), nudge('n3', 3, { status: 'unconfirmed' }), nudge('n4', 4, { status: 'waiting' }), ended('s1', 5));
+  expect(main.textContent).toContain('nudged 2 times');
+});
+
+test('a tail shows as text, never as markdown or HTML', async () => {
+  const tail = 'Ran `go test` <img src=x onerror="window.__tailRan = 1"> &#x202E; **done**';
+  ships.value = [resting({ tail })];
+  const main = await rows(ended('s1', 1));
+  expect(main.textContent).toContain(tail);
+  expect(main.querySelector('code, img, strong, script')).toBeNull();
   expect((window as unknown as { __tailRan?: number }).__tailRan).toBeUndefined();
 });
 
-test.each([
-  ['an empty tail', live({ tail: '' })],
-  ['no tail', live()],
-])('an open stop card with %s has no tail line', async (_k, ship) => {
-  ships.value = [ship];
-  serve(() => [finished()]);
-  const el = await shown();
-  expect(el.querySelector('.need-tail')).toBeNull();
-});
-
-test('a stop card for a ship not in the list has no tail line', async () => {
+test("a ship not in the list is named by its nudge, with no link and no tail", async () => {
   ships.value = [];
-  serve(() => [finished()]);
-  const el = await shown();
-  expect(el.querySelector('.need-tail')).toBeNull();
-  expect(el.textContent).toContain('Calm Otter finished its turn');
+  const main = await rows(ended('s1', 1), nudge('n1', 2, { name: 'Calm Otter' }));
+  expect(main.textContent).toContain('looked stalled');
+  expect(screen.queryByRole('link', { name: /^Open ship/ })).toBeNull();
+  expect(main.textContent).not.toContain('calm-otter');
 });
 
-test('an open stop card links to its ship, and a plain click opens it in the app', async () => {
-  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
-  const el = await shown();
-  const link = within(el).getByRole('link', { name: 'Open ship Calm Otter' });
-  expect(link.textContent).toBe('Open ship');
+test('an ended turn of a ship not in the list, with no nudge, goes by its session', async () => {
+  ships.value = [];
+  serve(() => [ended('s1', 1)]);
+  render(<ChatPanel surface={surface} title phone />);
+  const main = screen.getByRole('main');
+  await waitFor(() => expect(main.textContent).toContain('finished its turn'));
+  expect(main.textContent).toContain('calm-otter');
+  expect(main.textContent).not.toContain('Calm Otter');
+  expect(screen.queryByRole('link', { name: /^Open ship/ })).toBeNull();
+});
+
+test("an entry's ship link names the listed ship, and a plain click opens it in the app", async () => {
+  ships.value = [resting()];
+  await rows(ended('s1', 1));
+  const link = otterLink();
+  expect(link.textContent).toBe('Calm Otter');
   expect(link.getAttribute('href')).toBe('/app/ships/calm-otter?fleet=alpha');
   fireEvent.click(link, { metaKey: true });
   fireEvent.click(link, { button: 1 });
@@ -423,19 +474,100 @@ test('an open stop card links to its ship, and a plain click opens it in the app
   expect(nav.go.mock.calls).toEqual([['/app/ships/calm-otter', '?fleet=alpha']]);
 });
 
-test('an open permission card links to its ship and does not say it waits for a prompt', async () => {
-  serve(() => [stop('need-p', 'Calm Otter wants to run Bash', {})]);
-  const el = await shown();
-  expect(within(el).getByRole('link', { name: 'Open ship Calm Otter' }).getAttribute('href')).toBe('/app/ships/calm-otter?fleet=alpha');
-  expect(el.textContent).not.toContain('waiting for its next prompt');
+test('an entry loses its ship link when the ship leaves the list', async () => {
+  await rows(ended('s1', 1));
+  expect(otterLink().textContent).toBe('Calm Otter');
+  ships.value = [];
+  await waitFor(() => expect(screen.queryByRole('link', { name: /^Open ship/ })).toBeNull());
 });
 
-test('a stop card loses its ship link when the ship leaves the list', async () => {
-  serve(() => [stop('need-s', 'Calm Otter finished its turn', { item: 't-1', item_kind: 'stop', tool: undefined })]);
-  const el = await shown();
-  expect(within(el).getByRole('link', { name: 'Open ship Calm Otter' })).not.toBeNull();
-  ships.value = [];
-  await waitFor(() => expect(within(el).queryByRole('link', { name: /^Open ship/ })).toBeNull());
+test('an unmarked nudge from before the marker is drawn as a message sent to the ship', async () => {
+  const { nudge: _sign, ...old } = nudge('n1', 1).card;
+  const main = await rows({ ...nudge('n1', 1), card: old });
+  expect(main.textContent).toContain('Sent to');
+  expect(main.textContent).toContain('Admiral found this ship stalled: nothing has woken it.');
+  expect(main.textContent).not.toContain('looked stalled');
+});
+
+// A live chat: the two session reads of opening it, then snapshots pushed as the socket does.
+function liveChat(first: unknown[]) {
+  let served = first;
+  let reads = 0;
+  vi.stubGlobal('fetch', async (url: string) => {
+    if (!url.endsWith('/session')) return new Response('{}');
+    reads++;
+    return new Response(JSON.stringify({ fleet: 'alpha', running: true, state: 'idle', questions: [], messages: served }));
+  });
+  return {
+    settled: () => waitFor(() => expect(reads).toBe(2)),
+    push: (messages: unknown[]) =>
+      act(() => {
+        served = messages;
+        chats.value = { alpha: { fleet: 'alpha', running: true, state: 'idle', questions: [], messages } } as unknown as typeof chats.value;
+      }),
+  };
+}
+
+const spyScrolls = () => {
+  const scrolled: Element[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    scrolled.push(this);
+  };
+  return scrolled;
+};
+
+test.each(['n1', 's1', 'n2', 's2'])('opening the chat at folded member %s scrolls to its entry and lights it', async (id) => {
+  const scrolled = spyScrolls();
+  ships.value = [resting()];
+  const heron = { ...ended('h1', 0), card: { ...ended('h1', 0).card, ship: 'brisk-heron' } };
+  loc.value = { path: chatMessagePath('alpha', id), search: '?fleet=alpha' };
+  await rows(heron, nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3), ended('s2', 4));
+  await waitFor(() => expect(scrolled).toHaveLength(1));
+  expect(scrolled[0].contains(otterLink())).toBe(true);
+  expect(scrolled[0].textContent).toContain('nudged 2 times');
+  expect(scrolled[0].textContent).not.toContain('brisk-heron');
+  expect(scrolled[0].classList.contains('flash')).toBe(true);
+});
+
+test.each([
+  ['its stop settles', [nudge('n1', 1), ended('s1', 2, { state: 'moved_on' })], 'Moved on'],
+  ['the fold grows', [nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3)], 'looked stalled, so Admiral nudged it'],
+  ["the fold grows past another ship's entry", [nudge('n1', 1), ended('s1', 2), { ...ended('h1', 3), card: { ...ended('h1', 3).card, ship: 'brisk-heron' } }, nudge('n2', 4)], 'looked stalled, so Admiral nudged it'],
+])('focus stays on the ship link when %s', async (_k, next, words) => {
+  ships.value = [resting()];
+  const chat = liveChat([nudge('n1', 1), ended('s1', 2)]);
+  render(<ChatPanel surface={surface} title phone />);
+  const main = screen.getByRole('main');
+  await waitFor(() => expect(main.textContent).toContain('nudged once'));
+  await chat.settled();
+  const link = otterLink();
+  link.focus();
+  await chat.push(next);
+  expect(main.textContent).toContain(words);
+  expect(otterLink()).toBe(link);
+  expect(document.activeElement).toBe(link);
+});
+
+test.each([
+  ['a thread at the bottom follows', false, 1200],
+  ['a thread scrolled up stays put', true, 100],
+])('when a fold grows, %s', async (_k, scrolledUp, top) => {
+  let height = 900;
+  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(() => height);
+  ships.value = [resting()];
+  const chat = liveChat([nudge('n1', 1), ended('s1', 2)]);
+  render(<ChatPanel surface={surface} title phone />);
+  const main = screen.getByRole('main');
+  await waitFor(() => expect(main.textContent).toContain('nudged once'));
+  await chat.settled();
+  const convo = document.querySelector('.convo') as HTMLElement;
+  expect(convo.scrollTop).toBe(900);
+  if (scrolledUp) fireEvent.scroll(convo, { target: { scrollTop: 100 } });
+  height = 1200;
+  await chat.push([nudge('n1', 1), ended('s1', 2, { state: 'moved_on' }), nudge('n2', 3), ended('s2', 4)]);
+  expect(main.textContent).toContain('nudged 2 times');
+  expect(screen.getAllByRole('link', { name: /^Open ship/ })).toHaveLength(1);
+  expect(convo.scrollTop).toBe(top);
 });
 
 test('a not-started card has no buttons or text box and points to the Terminal tab', async () => {

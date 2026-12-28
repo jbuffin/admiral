@@ -281,7 +281,7 @@ type Service struct {
 	// sentNow is the clock an order sent to another station ages by; nil is time.Now.
 	sentNow func() time.Time
 	// PostAdmiralBotMessage puts AdmiralBot's message to a ship in its fleet's chat; nil posts nothing.
-	PostAdmiralBotMessage func(fleet, session, id, text string, at time.Time) error
+	PostAdmiralBotMessage func(fleet, session, id, text, nudge string, at time.Time) error
 	// OnMessageStatus tells a fleet's chat that a message of AdmiralBot's to a ship is no longer as it was.
 	OnMessageStatus func(fleet string)
 	// messageNow is the clock AdmiralBot's messages are limited by; nil is time.Now.
