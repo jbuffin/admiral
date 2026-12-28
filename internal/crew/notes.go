@@ -105,15 +105,12 @@ func readNoteFile(path, rel string) ([]string, *memoryProblem) {
 	return strings.Split(string(raw), "\n"), nil
 }
 
-// Characters the engineer can't see when approving a note; other spaces show as spaces and are allowed.
-func hiddenChar(s string) bool {
-	for _, r := range s {
-		if unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Co, unicode.Cn, unicode.Zl, unicode.Zp) {
-			return true
-		}
-	}
-	return false
+// HiddenRune reports whether the engineer can't see r when approving a note; other spaces show as spaces and are allowed.
+func HiddenRune(r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf, unicode.Cs, unicode.Co, unicode.Cn, unicode.Zl, unicode.Zp)
 }
+
+func hiddenChar(s string) bool { return strings.ContainsFunc(s, HiddenRune) }
 
 func realDate(year, month, day int) bool {
 	if year < 1 {

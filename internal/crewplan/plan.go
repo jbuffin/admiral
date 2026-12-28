@@ -35,6 +35,9 @@ type Input struct {
 }
 
 // Change is one entry of a plan.
+//
+// ID follows from the member, where, action, sources and note, so it lasts across plans and no two scopes share one.
+// Saved names lines by text: a line the file holds twice is listed once for each copy used.
 type Change struct {
 	ID        string   `json:"id"`
 	Action    string   `json:"action"`
@@ -94,7 +97,7 @@ type state struct {
 // textPass settles the proposals that say what a saved note or an earlier proposal says.
 func textPass(in Input) state {
 	var st state
-	seen := map[string]*note{}
+	seen, replacing := map[string]*note{}, map[string]*note{}
 	for i, s := range in.Saved {
 		n := &note{text: crew.NoteFact(s.Line), saved: []int{i}}
 		st.live = append(st.live, n)
@@ -108,6 +111,17 @@ func textPass(in Input) state {
 			st.pending = append(st.pending, n)
 			seen[key] = n
 		case len(same.saved) > 0:
+			// A request to replace a line that says something else is more than a repeat.
+			if t := savedLine(in, p.Replaces); t >= 0 && crew.NormalizeFact(crew.NoteFact(in.Saved[t].Line)) != key {
+				if n := replacing[key]; n != nil {
+					n.props = append(n.props, i)
+				} else {
+					n = &note{text: p.Note, props: []int{i}}
+					replacing[key] = n
+					st.pending = append(st.pending, n)
+				}
+				continue
+			}
 			st.left = append(st.left, left{props: []int{i}, by: same, reason: "A saved note already says this."})
 		default:
 			same.props = append(same.props, i)
@@ -143,13 +157,16 @@ func Make(ctx context.Context, in Input, ask Ask) Plan {
 	}
 	if p.Basis == "text" {
 		st = st.asWritten(in)
+		if p.Error != "" && len(st.live) > crew.NoteCap {
+			st = st.withoutRepeats(in)
+		}
 	}
 
 	if len(st.live) > crew.NoteCap {
 		return fail(p.Error)
 	}
 	p.State, p.After = "ready", len(st.live)
-	p.Changes = st.changes(in, p.Base)
+	p.Changes = st.changes(in)
 	p.Revision = revision(p.Base, p.Changes)
 	return p
 }
@@ -178,23 +195,82 @@ func (st state) covering(n *note) (text, why string) {
 // asWritten places the pending notes without a model: an honored Replaces takes the line's place, the rest are added.
 func (st state) asWritten(in Input) state {
 	st.live = slices.Clone(st.live)
-	for _, n := range st.pending {
-		at := -1
+	saying := func(text string) int {
+		key := crew.NormalizeFact(text)
+		return slices.IndexFunc(st.live, func(l *note) bool { return crew.NormalizeFact(l.text) == key })
+	}
+	target := func(n *note) int {
 		for _, i := range n.props {
-			if target := savedLine(in, in.Proposals[i].Replaces); target >= 0 {
-				at = slices.IndexFunc(st.live, func(l *note) bool { return len(l.props) == 0 && slices.Contains(l.saved, target) })
-				if at >= 0 {
-					break
+			if t := savedLine(in, in.Proposals[i].Replaces); t >= 0 {
+				if at := slices.IndexFunc(st.live, func(l *note) bool { return len(l.props) == 0 && slices.Contains(l.saved, t) }); at >= 0 {
+					return at
 				}
 			}
 		}
-		if at < 0 {
+		return -1
+	}
+	place := func(n *note) {
+		if at := target(n); at >= 0 {
+			st.live[at] = &note{text: n.text, saved: st.live[at].saved, props: n.props, replaces: true}
+		} else {
 			st.live = append(st.live, n)
-			continue
 		}
-		st.live[at] = &note{text: n.text, saved: st.live[at].saved, props: n.props, replaces: true}
+	}
+	// Those a saved note already says go last, once it is known which lines still say it.
+	var said []*note
+	for _, n := range st.pending {
+		if saying(n.text) >= 0 {
+			said = append(said, n)
+		} else {
+			place(n)
+		}
+	}
+	for _, n := range said {
+		same, at := saying(n.text), target(n)
+		switch {
+		case same < 0:
+			place(n)
+		case at < 0:
+			st.left = append(st.left, left{props: n.props, by: st.live[same], reason: "A saved note already says this."})
+		default:
+			old := st.live[same]
+			st.live[same] = &note{text: old.text, saved: append(slices.Clip(old.saved), st.live[at].saved...),
+				props: append(slices.Clip(old.props), n.props...), replaces: true}
+			st.live = slices.Delete(st.live, at, at+1)
+		}
 	}
 	st.pending = nil
+	return st
+}
+
+// withoutRepeats leaves out saved notes that another note says, keeping the newest.
+func (st state) withoutRepeats(in Input) state {
+	newer := func(n, than *note) bool {
+		date := func(n *note) string {
+			if len(n.props) > 0 {
+				return "~" // sorts after every date
+			}
+			line := in.Saved[n.saved[0]].Line
+			return line[:min(len(line), len("- 2006-01-02"))]
+		}
+		return date(n) >= date(than)
+	}
+	newest := map[string]*note{}
+	for _, n := range st.live {
+		key := crew.NormalizeFact(n.text)
+		if newest[key] == nil || newer(n, newest[key]) {
+			newest[key] = n
+		}
+	}
+	all := st.live
+	st.live = nil
+	for _, n := range all {
+		if by := newest[crew.NormalizeFact(n.text)]; by != n && len(n.props) == 0 {
+			st.left = append(st.left, left{saved: n.saved, by: by, reason: "Another note says the same."})
+		} else {
+			st.live = append(st.live, n)
+		}
+	}
 	return st
 }
 
@@ -209,10 +285,10 @@ func savedLine(in Input, replaces string) int {
 }
 
 // changes derives each change's action from the sources of every result.
-func (st state) changes(in Input, base string) []Change {
+func (st state) changes(in Input) []Change {
 	out := []Change{}
+	ids := map[string]int{}
 	add := func(c Change, saved, props []int) {
-		c.ID = fmt.Sprintf("%.12s-%d", base, len(out)+1)
 		c.Saved, c.Proposals, c.Ships = []string{}, []string{}, []string{}
 		ship := func(ships ...string) {
 			for _, s := range ships {
@@ -235,6 +311,14 @@ func (st state) changes(in Input, base string) []Change {
 			c.Proposals = append(c.Proposals, in.Proposals[i].ID)
 			ship(in.Proposals[i].Ships...)
 		}
+		if c.Reason == "" {
+			c.Reason = unsaid[c.Action]
+		}
+		c.ID = changeID(in, c)
+		// Two copies of a line can be left out the same way, one change each.
+		if ids[c.ID]++; ids[c.ID] > 1 {
+			c.ID = fmt.Sprintf("%s-%d", c.ID, ids[c.ID])
+		}
 		out = append(out, c)
 	}
 	for _, n := range st.live {
@@ -255,22 +339,38 @@ func (st state) changes(in Input, base string) []Change {
 		add(c, n.saved, n.props)
 	}
 	for _, l := range st.left {
+		why, coveredBy := l.reason, ""
+		if l.by != nil {
+			text, gone := st.covering(l.by)
+			coveredBy = text
+			if text == "" {
+				why = gone
+			}
+		}
 		if len(l.saved) > 0 {
-			add(Change{Action: "drop", Reason: l.reason}, l.saved, nil)
+			add(Change{Action: "drop", Reason: why, CoveredBy: coveredBy}, l.saved, nil)
 		}
 		if len(l.props) > 0 {
-			c := Change{Action: "skip", Reason: l.reason}
-			if l.by != nil {
-				text, why := st.covering(l.by)
-				c.CoveredBy = text
-				if text == "" {
-					c.Reason = why
-				}
-			}
-			add(c, nil, l.props)
+			add(Change{Action: "skip", Reason: why, CoveredBy: coveredBy}, nil, l.props)
 		}
 	}
 	return out
+}
+
+// unsaid is the reason of a change that nothing gave one.
+var unsaid = map[string]string{
+	"add":     "A ship proposed this.",
+	"combine": "Merged or reworded.",
+	"replace": "A ship asked to replace a saved note.",
+	"drop":    "Left out of the merged notes.",
+	"skip":    "Not added to the notes.",
+}
+
+func changeID(in Input, c Change) string {
+	// Sources are sorted so the same change keeps its id however a reply orders them.
+	saved, proposals := slices.Sorted(slices.Values(c.Saved)), slices.Sorted(slices.Values(c.Proposals))
+	sum := sha256.Sum256(fmt.Appendf(nil, "%q %q %q %q %q %q", in.Member, in.Where, c.Action, saved, proposals, c.Note))
+	return hex.EncodeToString(sum[:8])
 }
 
 func sameFact(in Input, props []int) bool {

@@ -228,6 +228,9 @@ func ready(t *testing.T, in crewplan.Input, p crewplan.Plan) {
 			t.Errorf("change id %q is empty or repeated", c.ID)
 		}
 		changeIDs[c.ID] = true
+		if strings.TrimSpace(c.Reason) == "" {
+			t.Errorf("%s change has no reason", c.Action)
+		}
 		var ships []string
 		var sources []string
 		for _, id := range c.Proposals {
@@ -287,9 +290,12 @@ func ready(t *testing.T, in crewplan.Input, p crewplan.Plan) {
 			t.Errorf("proposal %s is in %d changes, want 1", n.ID, used[n.ID])
 		}
 	}
+	for _, l := range in.Saved {
+		usedSaved[l.Line]--
+	}
 	for l, n := range usedSaved {
-		if n > 1 {
-			t.Errorf("saved line %q is in %d changes", l, n)
+		if n > 0 {
+			t.Errorf("saved line %q is used %d times more than the file holds it", l, n)
 		}
 	}
 	if p.After != after {

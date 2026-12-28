@@ -3,6 +3,7 @@ package crewplan_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -440,5 +441,217 @@ func TestASkipNamesWhatNowSaysItsNote(t *testing.T) {
 				t.Errorf("changes = %+v, want a skip covered by %q because %q", p.Changes, tc.coveredBy, tc.reason)
 			}
 		})
+	}
+}
+
+// says answers with exactly these entries, for notes idOf can't tell apart.
+func says(kept []keep, left []leave) step {
+	return func(t *testing.T, _ string) (map[string]any, error) { return reply(t, kept, left), nil }
+}
+
+func TestAReplacementNamesTheSavedNoteItReplaces(t *testing.T) {
+	t.Parallel()
+	const fixed = "the build needs cmake"
+	in := input(saved(buildFact), proposals(fixed))
+	m := newModel(t,
+		says([]keep{{From: []string{"p1"}, Replaces: true}}, nil),
+		says([]keep{{From: []string{"s1", "p1"}, Note: fixed, Replaces: true}}, nil))
+	p := run(t, in, m)
+	ready(t, in, p)
+	m.calls(2)
+	changes(t, p, want{action: "replace", note: fixed, proposals: []string{"n1"}, saved: []string{in.Saved[0].Line}})
+}
+
+func TestWrittenTextDoesNotRepeatANoteThatStays(t *testing.T) {
+	t.Parallel()
+	t.Run("is refused", func(t *testing.T) {
+		t.Parallel()
+		in := input(saved(buildFact), proposals(nodeFact))
+		m := newModel(t,
+			answer([]kp{{of: []string{nodeFact}, note: "The build needs MAKE."}}, nil),
+			answer([]kp{{of: []string{nodeFact}}}, nil))
+		p := run(t, in, m)
+		ready(t, in, p)
+		m.calls(2)
+		changes(t, p, want{action: "add", note: nodeFact, proposals: []string{"n1"}})
+	})
+	t.Run("but the file's own repeats are not", func(t *testing.T) {
+		t.Parallel()
+		in := input(saved(buildFact, buildFact), proposals(nodeFact))
+		m := newModel(t, says([]keep{{From: []string{"s1"}}, {From: []string{"p1"}}}, nil))
+		ready(t, in, run(t, in, m))
+		m.calls(1)
+	})
+}
+
+func TestAProposalSaidByOneNoteThatReplacesAnother(t *testing.T) {
+	t.Parallel()
+	const cmake = "the build needs cmake"
+	build := func(extra ...string) crewplan.Input {
+		in := input(saved(buildFact, cmake), proposals(append(extra, buildFact)...))
+		for i := range in.Proposals {
+			in.Proposals[i].Replaces = in.Saved[1].Line
+		}
+		return in
+	}
+	timeout := fails(&judge.Failure{Kind: judge.KindTimeout})
+	t.Run("reaches the model, which may not repeat it", func(t *testing.T) {
+		t.Parallel()
+		in := build()
+		m := newModel(t,
+			says([]keep{{From: []string{"p1"}}}, nil),
+			says([]keep{{From: []string{"s1", "s2", "p1"}, Note: buildFact, Replaces: true}}, nil))
+		p := run(t, in, m)
+		ready(t, in, p)
+		m.calls(2)
+		changes(t, p, want{action: "replace", note: buildFact, proposals: []string{"n1"}, saved: []string{in.Saved[0].Line, in.Saved[1].Line}})
+	})
+	t.Run("replaces both lines without a model", func(t *testing.T) {
+		t.Parallel()
+		in := build()
+		p := run(t, in, newModel(t, timeout))
+		ready(t, in, p)
+		changes(t, p, want{action: "replace", note: buildFact, proposals: []string{"n1"}, saved: []string{in.Saved[0].Line, in.Saved[1].Line}})
+	})
+	t.Run("is skipped when the line is already taken", func(t *testing.T) {
+		t.Parallel()
+		in := build("the build needs cmake 4")
+		p := run(t, in, newModel(t, timeout))
+		ready(t, in, p)
+		changes(t, p,
+			want{action: "replace", note: "the build needs cmake 4", proposals: []string{"n1"}, saved: []string{in.Saved[1].Line}},
+			want{action: "skip", proposals: []string{"n2"}, coveredBy: buildFact})
+	})
+}
+
+func TestASavedNoteIsLeftOutWithRoomOnlyWhenAnotherSaysIt(t *testing.T) {
+	t.Parallel()
+	in := input(saved(buildFact, tmuxFact), proposals(nodeFact))
+	t.Run("with nothing that says it", func(t *testing.T) {
+		t.Parallel()
+		drop := answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}}})
+		m := newModel(t, drop, drop)
+		p := run(t, in, m)
+		ready(t, in, p)
+		m.calls(2)
+		changes(t, p, want{action: "add", note: nodeFact, proposals: []string{"n1"}})
+	})
+	t.Run("with a note that does", func(t *testing.T) {
+		t.Parallel()
+		p := run(t, in, newModel(t, answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}, by: tmuxFact}})))
+		ready(t, in, p)
+		changes(t, p,
+			want{action: "drop", saved: []string{in.Saved[0].Line}, coveredBy: tmuxFact},
+			want{action: "add", note: nodeFact, proposals: []string{"n1"}})
+	})
+}
+
+func TestIdenticalLinesAreUsedNoMoreThanTheFileHoldsThem(t *testing.T) {
+	t.Parallel()
+	in := input(saved(buildFact, buildFact), proposals(nodeFact))
+	in.Saved[1] = in.Saved[0]
+	in.Tidy = true
+	for name, tc := range map[string]struct {
+		reply step
+		count int
+	}{
+		"one combined, one dropped": {says([]keep{{From: []string{"s1", "p1"}, Note: "make and node build it"}},
+			[]leave{{From: []string{"s2"}}}), 2},
+		"both dropped": {says([]keep{{From: []string{"p1"}}}, []leave{{From: []string{"s1"}}, {From: []string{"s2"}}}), 3},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := run(t, in, newModel(t, tc.reply))
+			ready(t, in, p)
+			if len(p.Changes) != tc.count {
+				t.Errorf("changes = %+v, want %d", p.Changes, tc.count)
+			}
+		})
+	}
+}
+
+func TestRepeatsAreDroppedWithoutAModelOnlyToFit(t *testing.T) {
+	t.Parallel()
+	timeout := fails(&judge.Failure{Kind: judge.KindTimeout})
+	t.Run("to fit", func(t *testing.T) {
+		t.Parallel()
+		in := input(saved(append(numbered("saved fact", 30), "saved fact 000")...), proposals("saved fact 001"))
+		in.Saved[30].Line = "- 2026-11-01 (late): saved fact 000"
+		p := run(t, in, newModel(t, timeout))
+		ready(t, in, p)
+		if p.Basis != "text" || p.Error == "" || p.After != 30 {
+			t.Errorf("basis, error, after = %q, %q, %d; want text, the failure and 30", p.Basis, p.Error, p.After)
+		}
+		changes(t, p,
+			want{action: "drop", saved: []string{in.Saved[30].Line}, coveredBy: "saved fact 000"},
+			want{action: "skip", proposals: []string{"n1"}, coveredBy: "saved fact 001"})
+	})
+	t.Run("not when they fit", func(t *testing.T) {
+		t.Parallel()
+		in := input(saved(buildFact, buildFact), proposals(nodeFact))
+		p := run(t, in, newModel(t, timeout))
+		ready(t, in, p)
+		changes(t, p, want{action: "add", note: nodeFact, proposals: []string{"n1"}})
+	})
+}
+
+func TestAReasonIsNeverEmptyOrHidden(t *testing.T) {
+	t.Parallel()
+	in := input(saved(buildFact), proposals(nodeFact, gitFact))
+	m := newModel(t, says([]keep{
+		{From: []string{"p1"}, Reason: "ok\U000E0041\u2060\u00ad"},
+		{From: []string{"p2"}, Reason: "\u00ad"},
+	}, nil))
+	p := run(t, in, m)
+	ready(t, in, p)
+	if len(p.Changes) != 2 || p.Changes[0].Reason != "ok" {
+		t.Errorf("changes = %+v, want the first reason to be just ok", p.Changes)
+	}
+}
+
+func TestALaterBatchDecidesWhetherACombineReplaces(t *testing.T) {
+	t.Parallel()
+	in := input(saved(buildFact), proposals(numbered("new fact", 61)...))
+	first := []string{"s1"}
+	for i := range 60 {
+		first = append(first, fmt.Sprintf("p%d", i+1))
+	}
+	m := newModel(t,
+		says([]keep{{From: first, Note: "everything so far", Replaces: true}}, nil),
+		says([]keep{{From: []string{"s1", "p61"}, Note: "everything"}}, nil))
+	p := run(t, in, m)
+	ready(t, in, p)
+	m.calls(2)
+	if len(p.Changes) != 1 || p.Changes[0].Action != "combine" {
+		t.Errorf("changes = %+v, want one combine", p.Changes)
+	}
+}
+
+func TestAChangeKeepsItsIDAndScopesDoNotShareOne(t *testing.T) {
+	t.Parallel()
+	const merged = "make and node build it"
+	id := func(where string, from []string, extra ...string) string {
+		in := input(saved(buildFact), proposals(append([]string{nodeFact}, extra...)...))
+		in.Where = where
+		kept := []keep{{From: from, Note: merged}}
+		if len(extra) > 0 {
+			kept = append(kept, keep{From: []string{"p2"}})
+		}
+		p := run(t, in, newModel(t, says(kept, nil)))
+		ready(t, in, p)
+		for _, c := range p.Changes {
+			if c.Note == merged {
+				return c.ID
+			}
+		}
+		t.Fatalf("changes = %+v, want one that writes %q", p.Changes, merged)
+		return ""
+	}
+	first := id("fleet", []string{"s1", "p1"})
+	if again := id("fleet", []string{"p1", "s1"}, gitFact); again != first {
+		t.Errorf("the same change has ids %q and %q", first, again)
+	}
+	if other := id("repo admiral", []string{"s1", "p1"}); other == first {
+		t.Errorf("two scopes share the change id %q", first)
 	}
 }
