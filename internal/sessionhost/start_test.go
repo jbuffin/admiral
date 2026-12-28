@@ -307,9 +307,9 @@ exec ` + tmux + ` "$@"
 }
 
 // namelessTmux drops the name from new-session, as tmux does when its format time limit is up while it expands -s.
-// times is how many creates come out nameless.
-// The first times creates are nameless. guard "0" stands in for a kill in a create's call whose check ran out of time.
-func namelessTmux(t *testing.T, times int, guard string, others []string) Server {
+// The first times creates are nameless, and refused answers them as tmux 3.4 does. guard "0" stands in for a kill in a
+// create's call whose check ran out of time.
+func namelessTmux(t *testing.T, times int, refused bool, guard string, others []string) Server {
 	t.Helper()
 	s, sock := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
@@ -328,6 +328,7 @@ case " $* " in
 	made="$(dirname "$0")/nameless"
 	if [ "$(cat "$made" 2>/dev/null | wc -l)" -lt ` + strconv.Itoa(times) + ` ]; then
 		echo >> "$made"
+		if ` + strconv.FormatBool(refused) + `; then echo "invalid session: " >&2; exit 1; fi
 		prev=
 		for a do
 			shift
@@ -381,28 +382,39 @@ func TestANamelessSessionIsMadeAgainOnce(t *testing.T) {
 		{"beside another session", []string{"other"}},
 		{"on a server of its own", nil},
 	}
+	answers := []struct {
+		as      string
+		refused bool
+	}{
+		{"", false},
+		{" and refused as tmux 3.4 does", true},
+	}
 	for _, c := range namelessStarts {
 		for _, sv := range servers {
-			t.Run(c.name+" succeeds when only the first create is nameless "+sv.on, func(t *testing.T) {
-				s := namelessTmux(t, 1, "", sv.others)
-				if err := c.start(s, t.TempDir()); err != nil {
-					t.Fatal(err)
-				}
-				want := append([]string{c.session}, sv.others...)
-				slices.Sort(want)
-				if got := namesOnServer(t, s); !slices.Equal(got, want) {
-					t.Errorf("sessions = %q, want %q", got, want)
-				}
-			})
-			t.Run(c.name+" fails and leaves nothing when every create is nameless "+sv.on, func(t *testing.T) {
-				s := namelessTmux(t, 100, "", sv.others)
-				if err := c.start(s, t.TempDir()); err == nil || !strings.Contains(err.Error(), "no such pane") {
-					t.Errorf("start = %v, want the create's failure", err)
-				}
-				if got := namesOnServer(t, s); !slices.Equal(got, sv.others) {
-					t.Errorf("sessions = %q, want %q", got, sv.others)
-				}
-			})
+			for _, an := range answers {
+				t.Run(c.name+" succeeds when only the first create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 1, an.refused, "", sv.others)
+					if err := c.start(s, t.TempDir()); err != nil {
+						t.Fatal(err)
+					}
+					want := append([]string{c.session}, sv.others...)
+					slices.Sort(want)
+					if got := namesOnServer(t, s); !slices.Equal(got, want) {
+						t.Errorf("sessions = %q, want %q", got, want)
+					}
+				})
+				t.Run(c.name+" fails and leaves nothing when every create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 100, an.refused, "", sv.others)
+					err := c.start(s, t.TempDir())
+					// tmux 3.8 takes the empty name and fails after it; 3.4 refuses it.
+					if err == nil || !strings.Contains(err.Error(), "no such pane") && !strings.Contains(err.Error(), "invalid session") {
+						t.Errorf("start = %v, want the create's failure", err)
+					}
+					if got := namesOnServer(t, s); !slices.Equal(got, sv.others) {
+						t.Errorf("sessions = %q, want %q", got, sv.others)
+					}
+				})
+			}
 		}
 	}
 }
@@ -410,7 +422,7 @@ func TestANamelessSessionIsMadeAgainOnce(t *testing.T) {
 func TestANamelessSessionTheRetryDidNotEndIsStillEnded(t *testing.T) {
 	for _, c := range namelessStarts {
 		t.Run(c.name+" succeeds when the second create is named", func(t *testing.T) {
-			s := namelessTmux(t, 1, "0", []string{"other"})
+			s := namelessTmux(t, 1, false, "0", []string{"other"})
 			if err := c.start(s, t.TempDir()); err != nil {
 				t.Fatal(err)
 			}
@@ -421,7 +433,7 @@ func TestANamelessSessionTheRetryDidNotEndIsStillEnded(t *testing.T) {
 			}
 		})
 		t.Run(c.name+" fails and leaves nothing when the second create is nameless", func(t *testing.T) {
-			s := namelessTmux(t, 100, "0", []string{"other"})
+			s := namelessTmux(t, 100, false, "0", []string{"other"})
 			if err := c.start(s, t.TempDir()); err == nil {
 				t.Error("start succeeded, want the second create's failure")
 			}

@@ -230,20 +230,35 @@ func endNameless(pane string) []string {
 	return []string{"if-shell", "-F", "-t", pane, nameless, "kill-session -t " + pane}
 }
 
-// newSession runs a new-session that prints its pane id, again if tmux made the session with no name, and leaves nothing of a failed one.
+// newSession runs a new-session that prints its pane id, again if tmux lost the session's name, and leaves nothing of a failed one.
 func (s Server) newSession(name string, create []string, explain func(pane string, err error) error) (string, error) {
 	created, err := s.runSpawn(call{args: create})
 	own := paneIDLine.FindString(created)
-	if err != nil && own != "" && !errors.Is(err, ErrNoAnswer) {
-		if out, _ := s.run(call{args: []string{"display-message", "-p", "-t", own, nameless}}); strings.TrimSpace(out) == "1" {
-			log.Printf("admiral: tmux made the session %s without its name, making it again: %s", name, err)
+	first, again := "", false
+	switch {
+	case err == nil || errors.Is(err, ErrNoAnswer):
+	case own == "":
+		// tmux 3.4 refuses an empty name and makes nothing; later versions make the session without it.
+		again = tmuxOutput(err) == "invalid session:"
+	default:
+		out, _ := s.run(call{args: []string{"display-message", "-p", "-t", own, nameless}})
+		if strings.TrimSpace(out) == "1" {
+			first, again = own, true
+		}
+	}
+	if again {
+		log.Printf("admiral: tmux lost the name of the session %s, making it again: %s", name, err)
+		retry := create
+		if first != "" {
 			// In one call: a server left with no session exits, and a create sent after the kill can meet it on its way out.
-			first := own
-			created, err = s.runSpawn(call{args: append(append(endNameless(first), ";"), create...)})
+			retry = append(append(endNameless(first), ";"), create...)
+		}
+		created, err = s.runSpawn(call{args: retry})
+		if first != "" {
 			// Again on its own: a check that ran out of time in that call skipped the kill.
 			_, _ = s.run(call{args: endNameless(first)})
-			own = paneIDLine.FindString(created)
 		}
+		own = paneIDLine.FindString(created)
 	}
 	if err == nil || own == "" {
 		return created, err
