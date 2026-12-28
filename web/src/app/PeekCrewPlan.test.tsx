@@ -260,7 +260,7 @@ test('a new item updates the plan in place: unchanged scopes keep their choices 
 
   const next = twoScopes();
   next.notes.push(note('n4', 'bosun'));
-  next.scopes[1] = scope('bosun', 5, 7, [add('c3', 'n3'), add('c4', 'n4')], { plan: 'p-bosun-2' });
+  next.scopes[1] = scope('bosun', 5, 6, [change('c4', 'add', { proposals: ['n3', 'n4'] })], { plan: 'p-bosun-2' });
   page.push(next);
 
   expect(screen.getByRole('region', { name: 'ada · Fleet' })).toBe(ada);
@@ -655,15 +655,74 @@ test('a plan becoming ready and a check failing are each announced', () => {
   expect(region.textContent).toBe("The check didn't run for ada · Fleet.");
 });
 
-test('dropped choices are said to be dropped while the new plan is worked out and when it fails', () => {
+const replanned = (changes: Change[], extra: Partial<Scope> = {}) => {
+  const next = twoScopes();
+  next.scopes[0] = scope('ada', 20, 22, changes, { plan: 'p-ada-2', ...extra });
+  return next;
+};
+const reworded = (id: string, proposal: string) => change(id, 'add', { proposals: [proposal], note: `reworded ${id}` });
+const field = (n: number) => within(screen.getByRole('region', { name: 'ada · Fleet' })).getByRole<HTMLInputElement>('textbox', { name: 'Note' });
+const kept = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your edit' }).value;
+
+test('an edit and a left out note go to the change made from the same notes, and the field keeps the focus', async () => {
+  const page = show(twoScopes());
+  const ada = open('ada');
+  press(nth(ada, 1), 'Leave out');
+  edit(nth(ada, 2), 'my own words');
+  const box = field(2);
+  box.focus();
+  page.push(replanned([add('c9', 'n9'), reworded('c1b', 'n1'), reworded('c2b', 'n2')]));
+  const moved = within(screen.getByRole('region', { name: 'ada · Fleet' })).getByRole<HTMLInputElement>('textbox', { name: 'Note' });
+  expect(moved).toBe(box);
+  expect(moved.value).toBe('my own words');
+  expect(document.activeElement).toBe(box);
+  fireEvent.click(accept());
+  await waitFor(() => expect(sent('accept')).toHaveLength(1));
+  expect(sent('accept')[0].changes).toEqual({ c1b: { leave_out: true }, c2b: { note: 'my own words' } });
+});
+
+test('while the plan is worked out again the edit stays in its field and Accept waits for it', async () => {
+  const page = show(twoScopes());
+  edit(nth(open('ada'), 2), 'my own words');
+  const box = field(2);
+  box.focus();
+  page.push(replanned([], { state: 'working', plan: undefined, basis: undefined }));
+  expect(field(2)).toBe(box);
+  expect(box.disabled).toBe(false);
+  expect(document.activeElement).toBe(box);
+  expect(accept().disabled).toBe(true);
+  says(accept().parentElement!, /your edit in ada · Fleet/i);
+  page.push(replanned([reworded('c1b', 'n1'), reworded('c2b', 'n2')]));
+  expect(box.value).toBe('my own words');
+  expect(accept().disabled).toBe(false);
+});
+
+test('an edit whose notes changed stays on the page to be copied, through later choices', () => {
+  const page = show(twoScopes());
+  const ada = open('ada');
+  edit(nth(ada, 1), 'my own words');
+  page.push(replanned([change('c5', 'add', { proposals: ['n1', 'n2'] })]));
+  expect(kept()).toBe('my own words');
+  says(document.body, /notes under your edit changed/i);
+  press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out');
+  expect(kept()).toBe('my own words');
+});
+
+test('an edit is kept on the page when the new plan fails or its scope leaves the item', () => {
   const page = show(twoScopes());
   edit(nth(open('ada'), 1), 'my own words');
+  page.push(replanned([], { state: 'failed', error: 'The model did not answer.', plan: undefined, basis: undefined }));
+  expect(kept()).toBe('my own words');
   const next = twoScopes();
-  next.scopes[0] = scope('ada', 20, 20, [], { state: 'working', plan: undefined, basis: undefined });
+  next.scopes = [next.scopes[1]];
   page.push(next);
-  says(screen.getByRole('region', { name: 'ada · Fleet' }), /choices on them were dropped/);
-  next.scopes[0] = { ...next.scopes[0], state: 'failed', error: 'The model did not answer.' };
-  page.push({ ...next });
+  expect(kept()).toBe('my own words');
+});
+
+test('a left out note is said to be dropped when the new plan has no change for it', () => {
+  const page = show(twoScopes());
+  press(nth(open('ada'), 1), 'Leave out');
+  page.push(replanned([], { state: 'failed', error: 'The model did not answer.', plan: undefined, basis: undefined }));
   says(screen.getByRole('region', { name: 'ada · Fleet' }), /choices on them were dropped/);
 });
 

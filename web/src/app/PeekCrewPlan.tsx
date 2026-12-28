@@ -19,10 +19,11 @@ const bare = (line: string) => line.replace(/^- /, '');
 
 // Every string below was written by a ship or a model and renders only as text or through the approval markdown.
 
-/** A choice on one change, good only for the revision of the plan it was made on. */
+/** A choice on one change. It holds for any plan's change made from the same notes. */
 interface Pick_ {
   scope: string;
-  plan: string;
+  /** The scope's name, for an edit whose scope has gone. */
+  name: string;
   leaveOut?: boolean;
   note?: string;
 }
@@ -68,6 +69,8 @@ export function useCrewPlan(entry: Entry) {
   const [sent, setSent] = useState<Sent>({});
   // Busy follows the request, not the shared spinner minimum: a stale answer can be followed by another tap at once.
   const [sending, setSending] = useState('');
+  // A scope's last ready plan, so an open edit keeps its field while the next one is worked out.
+  const last = useRef(new Map<string, PlanScope>());
   useReleasePin(entry.key);
   const send = async (what: string, request: () => Promise<void>) => {
     setSending(what);
@@ -76,18 +79,16 @@ export function useCrewPlan(entry: Entry) {
   };
   // A scope planned again after its accept is a new proposal.
   const replanned = sent.done === 'applied' && item.scopes?.some((s) => ready(s) && sent.plans?.[s.id] && sent.plans[s.id] !== s.plan);
-  return { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, done: replanned ? undefined : sent.done };
+  return { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, last: last.current, done: replanned ? undefined : sent.done };
 }
 export type CrewPlanState = ReturnType<typeof useCrewPlan>;
 
 const ready = (s: PlanScope) => s.state === 'ready';
 const revisions = (scopes: PlanScope[]) => JSON.stringify(scopes.map((s) => [s.id, ready(s) ? s.plan : s.state]));
 
-/** The choice that still holds for the change. */
-const pickOf = (picks: Record<string, Pick_>, s: PlanScope, c: PlanChange) => {
-  const p = picks[c.id];
-  return p && p.scope === s.id && p.plan === s.plan ? p : undefined;
-};
+const keyOf = (s: PlanScope, c: PlanChange) => JSON.stringify([s.id, [...c.proposals].sort(), [...c.saved].sort()]);
+const pickOf = (picks: Record<string, Pick_>, s: PlanScope, c: PlanChange) => picks[keyOf(s, c)];
+const edited = (picks: Record<string, Pick_>, s: PlanScope) => Object.values(picks).some((p) => p.scope === s.id && p.note !== undefined);
 
 const writes = (c: PlanChange) => c.action !== 'drop' && c.action !== 'skip';
 
@@ -140,7 +141,7 @@ function toPutBack(picks: Record<string, Pick_>, s: PlanScope): number {
   let rest = picks;
   for (let n = 0; ; n++) {
     if (afterOf(rest, s) <= s.limit) return n;
-    const without = s.changes.filter((c) => pickOf(rest, s, c)).map((c) => Object.fromEntries(Object.entries(rest).filter(([id]) => id !== c.id)));
+    const without = s.changes.filter((c) => pickOf(rest, s, c)).map((c) => Object.fromEntries(Object.entries(rest).filter(([key]) => key !== keyOf(s, c))));
     if (without.length === 0) return 0;
     rest = without.reduce((best, next) => (afterOf(next, s) < afterOf(best, s) ? next : best));
   }
@@ -262,10 +263,11 @@ function Change({ change: c, at, scope, after, pick, proposals, ship, refusal, l
       ))}
       {!same && proposals.map((n) => <Proposed key={n.id} note={n} ship={ship} />)}
       {writes(c) && (left || note === undefined) && <Text label={label} src={(left && note?.trim()) || c.note} />}
+      {/* Never disabled: that would drop the focus while the scope is worked out. */}
       {writes(c) && note !== undefined && !left && (
         <div class="inbox-why">
           <b>{label} </b>
-          <input ref={box} class="inbox-input" type="text" aria-label="Note" value={note} disabled={off} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
+          <input ref={box} class="inbox-input" type="text" aria-label="Note" value={note} onInput={(e) => set({ note: (e.target as HTMLInputElement).value })} />
         </div>
       )}
       {c.covered_by && <SavedFact label="Covered by:" line={bare(c.covered_by)} />}
@@ -315,8 +317,13 @@ function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; u
 }
 
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
-  const { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, done } = state;
-  const scopes = item.scopes ?? [];
+  const { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, last, done } = state;
+  const scopes = (item.scopes ?? []).map((s) => {
+    if (ready(s)) last.set(s.id, s);
+    const was = last.get(s.id);
+    return s.state === 'working' && was && edited(picks, s) ? { ...s, plan: was.plan, changes: was.changes, before: was.before, after: was.after } : s;
+  });
+  const held = scopes.filter((s) => s.state === 'working' && edited(picks, s));
   const accepted = scopes.filter(ready);
   const working = scopes.filter((s) => s.state === 'working');
   const failed = scopes.filter((s) => s.state === 'failed');
@@ -334,7 +341,10 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
   useExpire(!current && (sent.about !== '' || (!!sent.tidying && working.length === 0)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && working.length > 0 })));
+  const placed = (key: string) => scopes.some((s) => s.changes.some((c) => keyOf(s, c) === key && writes(c)));
+  const adrift = Object.entries(picks).filter(([key, p]) => p.note !== undefined && !placed(key));
   const waiting = [
+    held.length > 0 && `Accept waits for your edit in ${held.map(scopeName).join(', ')}.`,
     working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
   ]
@@ -344,9 +354,10 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const set = (s: PlanScope, c: PlanChange, next: { leaveOut?: boolean; note?: string }) => {
     setSent((was) => ({ ...was, refused: undefined, error: undefined }));
     setPicks((was) => {
-      // A new choice clears the ones an earlier plan of the scope dropped.
-      const kept = Object.fromEntries(Object.entries(was).filter(([id, p]) => id !== c.id && (p.scope !== s.id || p.plan === s.plan)));
-      return next.leaveOut || next.note !== undefined ? { ...kept, [c.id]: { scope: s.id, plan: s.plan, ...next } } : kept;
+      const at = keyOf(s, c);
+      // A new choice clears the ones a later plan of the scope dropped, but never typed text.
+      const kept = Object.fromEntries(Object.entries(was).filter(([key, p]) => key !== at && (p.scope !== s.id || p.note !== undefined || s.changes.some((o) => keyOf(s, o) === key))));
+      return next.leaveOut || next.note !== undefined ? { ...kept, [at]: { scope: s.id, name: scopeName(s), ...next } } : kept;
     });
   };
   const toggle = (id: string) =>
@@ -444,7 +455,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         <>
           {summary && <p class="inbox-summary-text">{summary}</p>}
           <div class="inbox-send-row">
-            <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0} onClick={() => void send('accept', accept)} />
+            <Button label={accepted.length === scopes.length ? 'Accept all changes' : "Accept what's ready"} variant="primary" class="crew-accept" busy={sending === 'accept'} disabled={accepted.length === 0 || held.length > 0} onClick={() => void send('accept', accept)} />
             {waiting && <span class="inbox-hint">{waiting}</span>}
           </div>
           {accepted.map((s) => {
@@ -464,11 +475,18 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             </div>
           )}
           {!!item.more_waiting && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
+          {adrift.map(([key, p]) => (
+            <div key={key} class="inbox-why">
+              <b>{`${p.name}: the notes under your edit changed. Your text:`} </b>
+              <textarea class="inbox-input" aria-label="Your edit" readOnly rows={3} value={p.note} />
+            </div>
+          ))}
           {listed.map((s) => {
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);
-            const dropped = Object.values(picks).some((p) => p.scope === s.id && p.plan !== s.plan) && <p class="line">These notes changed, so your choices on them were dropped.</p>;
+            const gone = s.state !== 'working' && Object.entries(picks).some(([key, p]) => p.scope === s.id && p.leaveOut && p.note === undefined && !s.changes.some((c) => keyOf(s, c) === key));
+            const dropped = gone && <p class="line">These notes changed, so your choices on them were dropped.</p>;
             const lost = lostOf(picks, s);
             return (
               <div key={s.id} class="crew-group-body">
@@ -488,7 +506,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                     {dropped}
                     {s.changes.map((c, i) => (
                       <Change
-                        key={c.id}
+                        key={keyOf(s, c)}
                         change={c}
                         at={i + 1}
                         scope={s}
