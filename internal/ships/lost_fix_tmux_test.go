@@ -14,6 +14,7 @@ import (
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -252,7 +253,7 @@ func TestLostFixARunningShipWithNoRecordGetsOneOnALaterPass(t *testing.T) {
 	sh := r.mustLaunch(t, nil) // its record write fails
 	ended := r.mustLaunch(t, nil)
 	r.tmux(t, "set-option", "-w", "-t", "="+ended.Session+":", "remain-on-exit", "on")
-	r.tmux(t, "respawn-pane", "-k", "-t", "="+ended.Session+":", "false")
+	tmuxtest.Respawn(t, r.s.Launcher.Tmux, r.s.Launcher.Socket, "="+ended.Session+":", "false")
 	waitUntil(t, ended.Session+" to be anchored", func() bool {
 		pass()
 		got, ok := r.listed(ended.Session)
