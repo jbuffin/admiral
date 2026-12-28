@@ -9,7 +9,9 @@ import { SavedFact, scopeName, shown } from './PeekCrew';
 import { Failure } from './PeekItem';
 import { call, SLOW_TIMEOUT_MS } from './api';
 import { crewApi } from './crew';
-import { itemApi } from './shipAddress';
+import { itemApi, otherStation, peekPath } from './shipAddress';
+import { fleetSearch } from './fleets';
+import { inboxItems } from './shipsLink';
 import { pinnedPeek, useReleasePin } from './riskPin';
 
 // A saved line comes as its file has it, list marker and all.
@@ -50,6 +52,8 @@ interface Sent {
   tidying?: boolean;
   /** The revision of each scope an accept applied. */
   plans?: Record<string, string>;
+  /** The accept took proposals, which Undo brings back. */
+  proposed?: boolean;
   /** The scopes an accept was refused for, at the revision it named. */
   stale?: { id: string; plan: string }[];
 }
@@ -296,6 +300,20 @@ function useNews(key: string, scopes: PlanScope[]) {
   return seen.current.news;
 }
 
+/** What an answered item's page still leads to: the fleet's open crew notes item. */
+function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; undone: boolean }) {
+  const next = inboxItems.value.find((i) => i.kind === 'crew_notes' && i.id !== entry.id && otherStation(i) === otherStation(entry) && readCrewNotes(i.crew_notes).fleet === fleet);
+  if (!next) return null;
+  const rest = readCrewNotes(next.crew_notes);
+  const waiting = rest.notes.length + (rest.more_waiting ?? 0);
+  return (
+    <p class="line">
+      {waiting === 0 ? "The tidy isn't finished." : undone ? '' : `${plural(waiting, 'note is', 'notes are')} still waiting.`}{' '}
+      <a href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting === 1 ? 'Open it' : 'Open them'}</a>
+    </p>
+  );
+}
+
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
   const { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, done } = state;
   const scopes = item.scopes ?? [];
@@ -348,7 +366,6 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
         else if (p?.note !== undefined && p.note !== c.note) changes[c.id] = { note: p.note };
       }
     }
-    const rest = scopes.length - accepted.length;
     const about = now;
     setSent({});
     // Pinned before the request: the push that closes the item can arrive ahead of the answer.
@@ -358,8 +375,8 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
       const applied = [counts.proposed, counts.saved && `saved notes: ${counts.saved}`].filter(Boolean).join('; ');
-      const later = rest > 0 ? ' The rest come back as a new item.' : '';
-      return setSent({ done: 'applied', plans, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}${later}` });
+      const proposed = accepted.some((s) => s.changes.some((c) => c.proposals.length > 0));
+      return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}` });
     }
     pinnedPeek.value = '';
     if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id] })) });
@@ -382,7 +399,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     setSent((was) => ({ ...was, error: undefined }));
     const r = await call('POST', itemApi(entry, entry.id!, '/crew-notes/undo'), {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (!r.ok) return setSent((was) => ({ ...was, error: r.error }));
-    setSent({ done: 'undone', said: 'Undone. The notes are as they were, and the proposals are back in the Inbox.' });
+    setSent((was) => ({ done: 'undone', proposed: was.proposed, said: `Undone. The notes are as they were${was.proposed ? ', and the proposals are back' : ''}.` }));
   };
 
   const retry = async () => {
@@ -421,6 +438,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             </div>
           )}
           <Failure message={sent.error ?? ''} />
+          <StillWaiting entry={entry} fleet={item.fleet} undone={done === 'undone'} />
         </>
       ) : (
         <>

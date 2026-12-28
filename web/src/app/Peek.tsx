@@ -289,8 +289,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           Back
         </a>
         <div class="peek-who">
-          {crewPlan.done === 'applied' || tidiedAway ? (
-            <h2 ref={heading} tabIndex={-1}>{tidiedAway ? 'Crew notes' : 'Crew notes changed'}</h2>
+          {crewPlan.done || tidiedAway ? (
+            <h2 ref={heading} tabIndex={-1}>{tidiedAway ? 'Crew notes' : crewPlan.done === 'applied' ? 'Crew notes changed' : 'Crew notes restored'}</h2>
           ) : (
             <h2 ref={heading} tabIndex={-1}>
               {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>

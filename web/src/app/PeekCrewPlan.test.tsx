@@ -1,12 +1,12 @@
 /** The Peek page of a crew notes item that carries a merge plan: summary, one-tap accept, details, undo and tidy. */
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
 import type { Entry } from './inbox';
 import { Peek } from './Peek';
 import { go, loc } from './router';
-import { ships } from './shipsLink';
+import { inboxItems, ships } from './shipsLink';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
 type Change = { id: string; action: Action; note: string; proposals: string[]; saved: string[]; ships: string[]; reason: string; covered_by: string };
@@ -39,6 +39,7 @@ beforeEach(() => {
   id = `crew-plan-peek-${++seq}`;
   posts = [];
   ships.value = [];
+  inboxItems.value = [];
   fleets.value = [{ key: 'zulu', name: 'Westwind', color: '#336699', ink: '#fff', docks: [{ harness: 'claude' }] } as unknown as Fleet];
   go('/app/inbox', '?fleet=zulu');
   replies = {
@@ -496,7 +497,7 @@ test('once applied the title says the notes changed, and Undo or a new plan goes
   await screen.findByRole('button', { name: 'Undo' });
   expect(title()).toBe('Crew notes changed');
   fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  await waitFor(() => expect(title()).toMatch(/proposes 3 changes to crew notes/));
+  await waitFor(() => expect(title()).toBe('Crew notes restored'));
   cleanup();
   const again = show(twoScopes());
   fireEvent.click(accept());
@@ -506,6 +507,50 @@ test('once applied the title says the notes changed, and Undo or a new plan goes
   again.push(next);
   expect(title()).toMatch(/proposes 3 changes to crew notes/);
   expect(accept()).toBeTruthy();
+});
+
+// The fleet's next open item, as the server pushes it after an answer.
+const pushNext = (plan: Plan, fleet = 'zulu') =>
+  act(async () => {
+    inboxItems.value = [{ id: `${id}-next`, session: '_admiral', kind: 'crew_notes', crew_notes: { fleet, ship: '', run_date: '', ...plan } } as never];
+  });
+const left = () => screen.queryByRole('link', { name: /^Open (it|them)$/ });
+
+test('after accept the page counts the notes still waiting and links to them', async () => {
+  show(twoScopes());
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  expect(left()).toBeNull();
+  await pushNext({ notes: [note('w1'), note('w2')], scopes: [], more_waiting: 3 }, 'other');
+  expect(left()).toBeNull();
+  await pushNext({ notes: [note('w1'), note('w2')], scopes: [], more_waiting: 3 });
+  expect(screen.getByText(/5 notes are still waiting\./)).toBeTruthy();
+  expect(left()!.getAttribute('href')).toBe(`/app/inbox/_admiral/item/${id}-next?fleet=zulu`);
+});
+
+test('after accept a tidy still to be finished is linked without a count', async () => {
+  show(twoScopes());
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  await pushNext({ notes: [], scopes: [scope('cook', 30, 30, [], { state: 'working', tidy: true })] });
+  expect(screen.getByText(/The tidy isn't finished\./)).toBeTruthy();
+  expect(left()).toBeTruthy();
+});
+
+test('after Undo the page says the proposals are back and links to them', async () => {
+  show(twoScopes());
+  fireEvent.click(accept());
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText('Undone. The notes are as they were, and the proposals are back.')).toBeTruthy();
+  await pushNext({ notes: [note('n1')], scopes: [] });
+  expect(left()!.textContent).toBe('Open it');
+});
+
+test('an Undo with no proposals behind it does not say any are back', async () => {
+  show({ notes: [], scopes: [scope('ada', 12, 11, [change('c1', 'drop', { saved: [line(1)] })], { tidy: true })] });
+  fireEvent.click(accept());
+  fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+  expect(await screen.findByText('Undone. The notes are as they were.')).toBeTruthy();
 });
 
 const failedScope = (error: string) => scope('ada', 30, 30, [], { state: 'failed', error, plan: undefined, basis: undefined });
