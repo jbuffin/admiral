@@ -165,6 +165,8 @@ func TestALaunchRecordFollowsTheShipsStatusTitleAndCrew(t *testing.T) {
 	r.tmux(t, "new-window", "-d", "-t", target, "-n", "mate", "sleep 600")
 	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-crew-name", "mate")
 	r.tmux(t, "set-option", "-w", "-t", target+"mate", "@admiral-role", "reviewer")
+	// A boat with no activity reads as not started once NoHookWait passes, which a slow machine can reach.
+	r.tmux(t, "set-option", "-p", "-t", target+"mate", sessionhost.ActivityOption, time.Now().UTC().Format(time.RFC3339))
 	r.tmux(t, "set-option", "-t", target, "@admiral-title", "Read the logs")
 	r.turnEnds(t, sh.Session)
 	pass()
