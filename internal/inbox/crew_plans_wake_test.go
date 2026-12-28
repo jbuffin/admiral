@@ -593,3 +593,34 @@ func TestASkipThatNamesNoSavedNoteStaysASkip(t *testing.T) {
 		t.Fatalf("scope = %+v, want one skip", s)
 	}
 }
+
+func TestAFinishedTidyIsNoLongerOneNorIsItWhenANewNoteReopensTheScope(t *testing.T) {
+	r := newPlanRig(t)
+	id := r.tidyItem()
+	r.check()
+	if s := r.wantState("bosun", "", "ready"); s.Tidy {
+		t.Errorf("a planned tidy still serves tidy")
+	}
+
+	r.propose(proposed("bosun", "", "tests need tmux"))
+
+	if s := r.wantState("bosun", "", "working"); s.Tidy {
+		t.Errorf("item %s: a new note brought the tidy back", id)
+	}
+}
+
+func TestAcceptingAnotherScopeKeepsAPlannedTidy(t *testing.T) {
+	r := newPlanRig(t)
+	r.propose(proposed("cooper", "", "tests need tmux"))
+	r.quiet()
+	id := r.tidyItem()
+	r.check()
+	it := r.view()
+
+	r.mustAccept(id, plansOf(it.scope(t, "cooper", "")), nil)
+
+	next := r.open()
+	if next.ID == id || scopeOf(t, next, "bosun", "").State != "ready" {
+		t.Fatalf("next item = %+v, want the planned tidy on a new one", next)
+	}
+}

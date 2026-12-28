@@ -56,7 +56,7 @@ func (s *Service) moveScopes(c crewChange) error {
 			if sc.Tidy && !held {
 				merge.tidies = append(merge.tidies, sc.noteScope())
 			}
-		case len(notes) > 0 || sc.Tidy:
+		case len(notes) > 0 || sc.Tidy || sc.Tidied:
 			if sc.Changes == nil {
 				sc.Changes = []crewplan.Change{}
 			}

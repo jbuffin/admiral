@@ -686,8 +686,8 @@ func TestTidyOpensAnItemWithNoShipAndPlansEveryScopeWithTwoSavedNotes(t *testing
 		t.Fatalf("item = %+v, want %s for work with two scopes and no ship", it, id)
 	}
 	for _, repo := range []string{"", "acme/widgets"} {
-		if s := r.wantState("bosun", repo, "ready"); !s.Tidy {
-			t.Errorf("%q: tidy = false", repo)
+		if s := r.wantState("bosun", repo, "ready"); s.Tidy {
+			t.Errorf("%q: a planned tidy still serves tidy", repo)
 		}
 	}
 
@@ -751,10 +751,10 @@ func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 	if got, want := r.judge.made(), []string{"bosun/fleet", "lookout/fleet"}; !slices.Equal(got, want) {
 		t.Errorf("model calls = %v, want %v", got, want)
 	}
-	if s := r.wantState("bosun", "", "ready"); !s.Tidy || !slices.Equal(addedNotes(s), []string{"tests need tmux"}) {
+	if s := r.wantState("bosun", "", "ready"); s.Tidy || !slices.Equal(addedNotes(s), []string{"tests need tmux"}) {
 		t.Errorf("bosun = tidy %v adds %q", s.Tidy, addedNotes(s))
 	}
-	if s := r.wantState("lookout", "", "ready"); !s.Tidy {
+	if s := r.wantState("lookout", "", "ready"); s.Tidy {
 		t.Errorf("lookout: tidy = false")
 	}
 }
@@ -778,9 +778,7 @@ func TestATidyWithNoRoomOnTheItemRunsOnceThereIsRoom(t *testing.T) {
 		t.Fatalf("remove = %d %v", code, body)
 	}
 	r.check()
-	if s := r.wantState("bosun", "", "ready"); !s.Tidy {
-		t.Errorf("bosun: tidy = false")
-	}
+	r.wantState("bosun", "", "ready")
 }
 
 func TestTidyWithNoScopeOfTwoSavedNotesReturnsNoItem(t *testing.T) {

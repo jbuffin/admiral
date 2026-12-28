@@ -292,12 +292,12 @@ func (c *crewChange) carry(o CrewObject) {
 		})
 		at := slices.IndexFunc(c.Scopes, func(w changedScope) bool { return w.Member == sc.Member && w.Repo == sc.Repo })
 		if at >= 0 {
-			tidy := sc.Tidy && !c.Scopes[at].Tidy
+			tidy := (sc.Tidy || sc.Tidied) && !c.Scopes[at].Tidy
 			if !left && !tidy {
 				continue
 			}
 			o.replan(&sc)
-			sc.Tidy = tidy
+			sc.Tidy, sc.Tidied = tidy, false
 		}
 		c.Carry = append(c.Carry, sc)
 	}
@@ -395,7 +395,7 @@ func editedInstead(sc CrewScope, cover string, choices map[string]PlanChoice) bo
 // applyPlan builds the scope's new text from text, touching only the note lines its changes name, and says in
 // answers what became of each proposal.
 func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]PlanChoice, answers map[string]crewNoteAnswer) (changedScope, stays, error) {
-	out := changedScope{NoteSwap: crewapi.NoteSwap{Member: sc.Member, Repo: sc.Repo, From: text, To: text}, Tidy: sc.Tidy, Lines: []writtenLine{}}
+	out := changedScope{NoteSwap: crewapi.NoteSwap{Member: sc.Member, Repo: sc.Repo, From: text, To: text}, Tidy: sc.Tidy || sc.Tidied, Lines: []writtenLine{}}
 	var kept stays
 	lines := noteLines(text)
 	crlf := len(lines) > 1 && strings.HasSuffix(lines[0], "\r")

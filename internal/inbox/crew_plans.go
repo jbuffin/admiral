@@ -43,11 +43,13 @@ type CrewScope struct {
 	Basis  string `json:"basis,omitempty"`
 	Plan   string `json:"plan,omitempty"`
 	// Base is the fingerprint of what the plan was made from.
-	Base    string            `json:"base,omitempty"`
-	Before  int               `json:"before"`
-	After   int               `json:"after"`
-	Limit   int               `json:"limit"`
-	Tidy    bool              `json:"tidy,omitempty"`
+	Base   string `json:"base,omitempty"`
+	Before int    `json:"before"`
+	After  int    `json:"after"`
+	Limit  int    `json:"limit"`
+	Tidy   bool   `json:"tidy,omitempty"`
+	// Tidied marks a plan that came from a tidy, so planning it over, accepting it or moving it still knows.
+	Tidied  bool              `json:"tidied,omitempty"`
 	Changes []crewplan.Change `json:"changes"`
 }
 
@@ -75,7 +77,7 @@ func (o *CrewObject) unplanned(n CrewNote) bool {
 // working marks the note's scope as out of date and gives its id.
 func (o *CrewObject) working(n CrewNote) string {
 	sc := o.scope(scopeOf(n), n.Role)
-	sc.State = scopeWorking
+	sc.State, sc.Tidied = scopeWorking, false // a new note is planned as one, not tidied again
 	return sc.ID
 }
 
@@ -87,7 +89,7 @@ func planInput(records *changeRecords, o CrewObject, sc CrewScope) crewplan.Inpu
 
 // planInputFrom takes the saved notes from a caller that read the file itself.
 func planInputFrom(records *changeRecords, o CrewObject, sc CrewScope, saved []string) crewplan.Input {
-	in := crewplan.Input{Member: sc.Member, Where: "fleet", Tidy: sc.Tidy}
+	in := crewplan.Input{Member: sc.Member, Where: "fleet", Tidy: sc.Tidy || sc.Tidied}
 	if sc.Scope == "repo" {
 		in.Where = "repo " + sc.Repo
 	}
@@ -456,6 +458,9 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
+	if sc.State == scopeReady {
+		sc.Tidy, sc.Tidied = false, sc.Tidy || sc.Tidied
+	}
 	b, err := withCrewObject(it, o)
 	if err != nil {
 		return false, false, err
@@ -467,6 +472,7 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		}
 		sc.State, sc.Error, sc.Changes = scopeFailed, planTooBig, []crewplan.Change{}
 		sc.Plan, sc.Basis = "", ""
+		sc.Tidy, sc.Tidied = sc.Tidy || sc.Tidied, false
 		if b, err = withCrewObject(it, o); err != nil {
 			return false, false, err
 		}
@@ -519,7 +525,7 @@ func (s *Service) evictScope(it Item, o CrewObject, at int) error {
 		}
 	}
 	state.Overflow = dedupeNotes(slices.Concat(state.Overflow, sourced(it.ID, o, out)))
-	if sc.Tidy {
+	if sc.Tidy || sc.Tidied {
 		state.Tidies = dedupeScopes(append(state.Tidies, sc.noteScope()))
 	}
 	if err := writeCrewState(s.Home, o.Fleet, state); err != nil {
