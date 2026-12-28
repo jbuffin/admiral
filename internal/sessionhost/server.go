@@ -223,6 +223,36 @@ func (s Server) killByPane(pane, name string) {
 	_, _ = s.run(call{args: []string{"if-shell", "-F", "-t", pane, "#{==:#{session_name}," + formatText.Replace(name) + "}", "kill-session -t " + pane}})
 }
 
+// nameless is true of a pane whose session has an empty name; a conditional, as == alone reads true past tmux's format time limit.
+const nameless = "#{?#{pane_id},#{?#{==:#{session_name},},1,0},0}"
+
+func endNameless(pane string) []string {
+	return []string{"if-shell", "-F", "-t", pane, nameless, "kill-session -t " + pane}
+}
+
+// newSession runs a new-session that prints its pane id, again if tmux made the session with no name, and leaves nothing of a failed one.
+func (s Server) newSession(name string, create []string, explain func(pane string, err error) error) (string, error) {
+	created, err := s.runSpawn(call{args: create})
+	own := paneIDLine.FindString(created)
+	if err != nil && own != "" && !errors.Is(err, ErrNoAnswer) {
+		if out, _ := s.run(call{args: []string{"display-message", "-p", "-t", own, nameless}}); strings.TrimSpace(out) == "1" {
+			log.Printf("admiral: tmux made the session %s without its name, making it again: %s", name, err)
+			// In one call: a server left with no session exits, and a create sent after the kill can meet it on its way out.
+			created, err = s.runSpawn(call{args: append(append(endNameless(own), ";"), create...)})
+			own = paneIDLine.FindString(created)
+		}
+	}
+	if err == nil || own == "" {
+		return created, err
+	}
+	if !errors.Is(err, ErrNoAnswer) {
+		err = explain(own, err)
+	}
+	s.killByPane(own, name)
+	_, _ = s.run(call{args: endNameless(own)})
+	return created, err
+}
+
 // respawnWith sends the name after the respawn in one call: a failed respawn drops it, so no retry finds a named dead pane.
 func (s Server) respawnWith(path string, cmds, tail [][]string) error {
 	run := func(list [][]string) error {
@@ -338,14 +368,10 @@ func (s Server) StartSession(spec SessionSpec) error {
 	// that dies at once leaves a dead pane and not a closed session.
 	create := append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", spec.Name, "-c", cdir, "--"}, placeholder...)
 	create = append(create, ";", "set-option", "-p", "-t", pane, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")
-	created, err := s.runSpawn(call{args: create})
+	created, err := s.newSession(spec.Name, create, func(own string, err error) error {
+		return fmt.Errorf("%w (%s)", err, s.diagnose(spec.Name, own))
+	})
 	if err != nil {
-		if own := paneIDLine.FindString(created); own != "" {
-			if !errors.Is(err, ErrNoAnswer) {
-				err = fmt.Errorf("%w (%s)", err, s.diagnose(spec.Name, own))
-			}
-			s.killByPane(own, spec.Name)
-		}
 		return fmt.Errorf("tmux could not create the ship's session: %w", err)
 	}
 	s.primeFocus(spec.Name) // before the harness can ask for focus reporting
@@ -606,11 +632,9 @@ func noSocketAnswers(err error) bool {
 func (s Server) StartDetached(name string, cols, rows int, env, argv []string) error {
 	target := "=" + name + ":"
 	size := []string{"-x", strconv.Itoa(cols), "-y", strconv.Itoa(rows)}
-	created, err := s.runSpawn(call{args: append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-p", "-t", target, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")...)})
+	create := append(append([]string{"new-session", "-d", "-P", "-F", "#{pane_id}", "-s", name}, size...), append(append([]string{"--"}, placeholder...), ";", "set-option", "-p", "-t", target, "remain-on-exit", "on", ";", "set-option", "-g", "focus-events", "on")...)
+	created, err := s.newSession(name, create, func(_ string, err error) error { return err })
 	if err != nil {
-		if own := paneIDLine.FindString(created); own != "" {
-			s.killByPane(own, name)
-		}
 		return fmt.Errorf("tmux could not start the setup terminal: %w", err)
 	}
 	kill := func() { _, _ = s.run(call{args: []string{"kill-session", "-t", target}}) }
