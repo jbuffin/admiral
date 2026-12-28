@@ -176,6 +176,20 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	l.waitReady(t, "bosun")
 }
 
+// Nothing reads the item here: the page is already open and waits to be told.
+func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
+	r := newPlanRig(t)
+	l, w := r.startNote()
+	r.fire(w)
+	<-l.called
+	l.waitReady(t, "bosun")
+
+	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
+
+	r.fire(<-r.clock.waits)
+	<-l.called
+}
+
 // tidyItem is an open item whose only scope is a planned tidy of bosun's two saved notes.
 func (r *planRig) tidyItem() string {
 	r.t.Helper()

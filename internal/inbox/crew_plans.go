@@ -135,6 +135,28 @@ func openCrewItems(home string) []Item {
 	return out
 }
 
+// noteDirs is every directory that holds, or is to hold, the notes of an open item's scopes. Directories, since an
+// editor saves by renaming a new file over the old one.
+func noteDirs(home string) []string {
+	var out []string
+	for _, it := range openCrewItems(home) {
+		o, _ := it.CrewObject()
+		for _, sc := range o.Scopes {
+			dir := filepath.Join(home, "fleets", o.Fleet, "crew", "memory")
+			parts := []string{sc.Member}
+			if owner, _, ok := crew.SplitRepo(sc.Repo); ok {
+				parts = append(parts, "repos", owner)
+			}
+			out = append(out, dir)
+			for _, part := range parts {
+				dir = filepath.Join(dir, part)
+				out = append(out, dir)
+			}
+		}
+	}
+	return out
+}
+
 // servedScopes shows a scope whose notes changed since its plan as working, and queues it: a notes file is edited by
 // hand or on the Crew page, which tells nobody. It takes no lock an answer holds, so a list can be read under one.
 func (s *Service) servedScopes(it Item, records *changeRecords) Item {

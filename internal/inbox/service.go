@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sort"
 	"sync"
 	"sync/atomic"
@@ -612,6 +613,9 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if s.relevant(ev) {
 				timer.Reset(settle)
+				if strings.HasPrefix(ev.Name, filepath.Join(s.Home, "fleets")+string(filepath.Separator)) {
+					s.KickCrewCheck() // a notes file was edited, and no page need read the item for it to be planned
+				}
 			}
 		case <-errs: // events may have been lost: read again
 			timer.Reset(settle)
@@ -671,6 +675,9 @@ func (s *Service) syncWatchesOnce() (added bool) {
 				add(filepath.Join(inbox, e.Name()), false)
 			}
 		}
+	}
+	for _, path := range noteDirs(s.Home) {
+		add(path, false)
 	}
 	for path, fi := range s.watched {
 		if now, ok := want[path]; !ok || !os.SameFile(fi, now) {
