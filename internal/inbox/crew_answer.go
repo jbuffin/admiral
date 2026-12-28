@@ -218,6 +218,7 @@ func notesRefusal(err error, saved int, ids []string) error {
 // failure is only logged.
 func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
 	defer s.KickCrewCheck()
+	defer s.drainOverflow()
 	o, _ := from.CrewObject()
 	for i := range notes {
 		// A row of a per-run item names no run, and a new item takes its ship and date from its first row.
@@ -225,7 +226,7 @@ func (s *Service) carryOver(fleet FleetInfo, from Item, notes []CrewNote) {
 			notes[i].Sources = []NoteSource{{Run: strings.TrimPrefix(from.ID, "crew-notes-"), Ship: o.Ship, RunDate: o.RunDate}}
 		}
 	}
-	if err := mergeCrewNotes(s.Home, fleet, "", time.Now, notes); err != nil {
+	if err := mergeCrewNotes(s.Home, fleet, "", s.now, notes); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: fleet %s: %d processing crew notes were not carried over: %v\n", fleet.Key, len(notes), err)
 	}
 }
@@ -469,7 +470,10 @@ func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) 
 	n.Check, n.CheckRef, n.CheckItem, n.Status = "", "", "", ""
 	o.Notes = slices.Delete(slices.Clone(o.Notes), at, at+1)
 	o.Dismissed = append(o.Dismissed, n)
-	if len(o.Notes) == 0 {
+	o.Scopes = slices.DeleteFunc(slices.Clone(o.Scopes), func(sc CrewScope) bool {
+		return !sc.Tidy && !slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return scopeOf(n) == sc.noteScope() })
+	})
+	if len(o.Notes) == 0 && len(o.Scopes) == 0 {
 		err = s.writeAnsweredLocked(AdmiralSession, id, KindCrewNotes, func(Item) (any, []outcomes.Record, error) {
 			file := struct {
 				Version  int                       `json:"version"`
@@ -486,7 +490,7 @@ func (s *Service) DismissCrewNote(id, noteID string) (answered bool, err error) 
 		return err == nil, err
 	}
 	// The labels left stand: dropping a note frees no saved line, so only the room it needed goes.
-	o.OverCap = checkNotes(s.Home, o.Fleet, it, slices.Clone(o.Notes))
+	o.OverCap = overCapScopes(s.Home, o.Fleet, o.Notes)
 	b, err := withCrewObject(it, o)
 	if err != nil {
 		return false, err

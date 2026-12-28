@@ -103,8 +103,10 @@ type Service struct {
 	AnswerChat func(session, id string, req QuestionRequest) error
 	// RemoveChat dismisses a chat question where the chat keeps it, sending AdmiralBot no turn.
 	RemoveChat func(session, id string) error
-	// Now is the clock a routine proposal's expiry reads; nil is the wall clock.
+	// Now is the clock routine proposals expire and crew note plans wait by; nil is the wall clock.
 	Now func() time.Time
+	// After is the timer of a crew note plan's wait; time.After when nil.
+	After func(time.Duration) <-chan time.Time
 	// OnChange runs after every change to the list is sent. It must not block.
 	OnChange func()
 	// OnSettled runs synchronously after an item's answer file is written, before a kept inbox's files are released; via is the Guard's, empty for the Inbox's own.
@@ -190,6 +192,7 @@ func (s *Service) List() []Item {
 					items[i].FleetName, items[i].FleetColor = f.Name, f.Color
 				}
 			}
+			items[i] = s.servedScopes(items[i])
 			if o, ok := items[i].CrewObject(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
@@ -365,6 +368,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/{session}/{id}/remove", s.serveRemove)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes", s.serveCrewNotes)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/{note}/dismiss", s.serveDismissCrewNote)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/retry", s.serveRetry)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)

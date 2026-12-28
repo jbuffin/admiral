@@ -101,13 +101,11 @@ func covered(line string) map[string]any {
 	return map[string]any{"check": "covered", "check_ref": line}
 }
 
-func duplicate(item, text string) map[string]any {
-	return map[string]any{"check": "duplicate", "check_ref": text, "check_item": item}
-}
-
 var (
 	processing = map[string]any{"check": "processing"}
 	unlabeled  = map[string]any{"check": "not_checked"}
+	// Alone in a scope with nothing saved, so no model is needed to call it new.
+	fresh = map[string]any{"check": "new"}
 )
 
 func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
@@ -138,15 +136,15 @@ func TestAProposalASavedCrewNoteAlreadySaysIsLabeledCovered(t *testing.T) {
 		"bosun||tests need  tmux":                    covered("2026-09-02 (run-old): Tests   need tmux."),
 		"bosun||The logs are in /var/log...":         covered("2026-09-03 (run-old): the logs are in /var/log"),
 		"lookout|acme/widgets|the map lives in docs": covered("2026-09-04 (run-old): The map lives in docs!"),
-		"lookout||the map lives in docs":             unlabeled,
-		"lookout|acme/gadgets|the map lives in docs": unlabeled,
-		"purser||the build needs make":               unlabeled,
-		"cooper||a line with no stamp is not a note": unlabeled,
-		"gunner||nothing like it is saved":           unlabeled,
+		"lookout||the map lives in docs":             fresh,
+		"lookout|acme/gadgets|the map lives in docs": fresh,
+		"purser||the build needs make":               fresh,
+		"cooper||a line with no stamp is not a note": fresh,
+		"gunner||nothing like it is saved":           fresh,
 	})
 }
 
-func TestAProposalAPerRunItemIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
+func TestAProposalAPerRunItemIsStillWaitingOnIsNotComparedWithIt(t *testing.T) {
 	r := newCrewRig(t)
 	const legacy = "crew-notes-aaaaaaaaaaaaaaaa"
 	r.seed(crewNotesItem(legacy, "work", "Saltpaw", []map[string]any{
@@ -168,62 +166,15 @@ func TestAProposalAPerRunItemIsStillWaitingOnIsLabeledDuplicate(t *testing.T) {
 	)
 
 	wantChecks(t, it, map[string]map[string]any{
-		"bosun||the build  needs MAKE":               duplicate(legacy, "The build needs make."),
-		"lookout|acme/widgets|The map lives in docs": duplicate(legacy, "the map lives in docs"),
-		"lookout||the map lives in docs":             unlabeled,
-		"lookout|acme/gadgets|the map lives in docs": unlabeled,
-		"purser||the build needs make":               unlabeled,
+		"bosun||the build  needs MAKE":               fresh,
+		"lookout|acme/widgets|The map lives in docs": fresh,
+		"lookout||the map lives in docs":             fresh,
+		"lookout|acme/gadgets|the map lives in docs": fresh,
+		"purser||the build needs make":               fresh,
 	})
 	if after, err := os.ReadFile(path); err != nil || string(after) != string(before) {
 		t.Errorf("the per-run item changed: %s %v", after, err)
 	}
-}
-
-func TestOnlyAWaitingCrewNotesItemMakesAProposalADuplicate(t *testing.T) {
-	r := newCrewRig(t)
-	const answered, removed, waiting = "crew-notes-aaaaaaaaaaaaaaaa", "crew-notes-bbbbbbbbbbbbbbbb", "crew-notes-cccccccccccccccc"
-	r.seed(crewNotesItem(answered, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the answered fact", nil)}))
-	r.seed(crewNotesItem(removed, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the removed fact", nil)}))
-	r.seed(crewNotesItem(waiting, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the waiting fact", nil)}))
-	r.seed(crewMemberItem("crew-member-dddddddddddddddd", "scout", adHocDefinition,
-		[]map[string]any{crewNote("n1", "lookout", "fleet", "", "the ad hoc fact", nil)}))
-	if code, body := r.answerNotes(answered, map[string]any{"notes": map[string]any{"n1": map[string]any{"decision": "drop"}}}); code != 200 {
-		t.Fatalf("answer = %d %v", code, body)
-	}
-	if code, body := r.postJSON("/api/inbox/_admiral/"+removed+"/remove", map[string]any{}); code != 200 {
-		t.Fatalf("remove = %d %v", code, body)
-	}
-
-	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
-		proposed("bosun", "", "the answered fact"),
-		proposed("bosun", "", "the removed fact"),
-		proposed("bosun", "", "the waiting fact"),
-		proposed("lookout", "", "the ad hoc fact"),
-	)
-
-	wantChecks(t, it, map[string]map[string]any{
-		"bosun||the answered fact": unlabeled,
-		"bosun||the removed fact":  unlabeled,
-		"bosun||the waiting fact":  duplicate(waiting, "the waiting fact"),
-		"lookout||the ad hoc fact": unlabeled,
-	})
-}
-
-func TestAnotherFleetsWaitingProposalsAreNeverCompared(t *testing.T) {
-	r := newCrewRig(t)
-	const theirs, ours = "crew-notes-eeeeeeeeeeeeeeee", "crew-notes-ffffffffffffffff"
-	r.seed(crewNotesItem(theirs, "play", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the other fleet's fact", nil)}))
-	r.seed(crewNotesItem(ours, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "our fleet's fact", nil)}))
-
-	it, _ := writeRun(t, r, "Saltpaw", "saltpaw",
-		proposed("bosun", "", "the other fleet's fact"),
-		proposed("bosun", "", "our fleet's fact"),
-	)
-
-	wantChecks(t, it, map[string]map[string]any{
-		"bosun||the other fleet's fact": unlabeled,
-		"bosun||our fleet's fact":       duplicate(ours, "our fleet's fact"),
-	})
 }
 
 func TestAProposalBothSavedAndWaitingIsLabeledCovered(t *testing.T) {
@@ -340,13 +291,17 @@ func TestEveryMergeChecksTheWholeItemAgain(t *testing.T) {
 	if err := os.Remove(saved); err != nil {
 		t.Fatal(err)
 	}
-	second, _ := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "the thirty-first"))
+	second, id := writeRun(t, r, "Brine", "brine", proposed("bosun", "", "the thirty-first"))
+	// An edit of a notes file waits like a new note.
+	r.s.Now = func() time.Time { return time.Now().Add(time.Minute) }
+	r.s.CheckCrewQueue(context.Background())
+	second = readItem(t, r.home, id)
 
 	wantChecks(t, second, map[string]map[string]any{
 		"bosun||the thirtieth":             unlabeled,
 		"bosun||the thirty-first":          unlabeled,
 		"lookout||the map lives in docs":   covered("2026-09-02 (run-old): The map lives in docs."),
-		"cooper||The logs are in /var/log": unlabeled,
+		"cooper||The logs are in /var/log": fresh,
 	})
 	if got, want := overCap(second), []string{"bosun|fleet|"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("over_cap = %v, want %v", got, want)

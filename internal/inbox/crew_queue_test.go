@@ -106,7 +106,7 @@ func TestAQueuedRunShowsAsProcessingUntilTheJobLabelsItAndCanThenBeAnswered(t *t
 
 	wantChecks(t, served(), map[string]map[string]any{
 		"bosun||The build needs make.": covered("2026-09-01 (run-old): the build needs make"),
-		"bosun||Tests need tmux.":      duplicate("crew-notes-aaaaaaaaaaaaaaaa", "tests need tmux"),
+		"bosun||Tests need tmux.":      unlabeled,
 		"bosun||nothing like it":       unlabeled,
 	})
 	if got := queued(t, r.home); len(got) != 0 {
@@ -116,48 +116,6 @@ func TestAQueuedRunShowsAsProcessingUntilTheJobLabelsItAndCanThenBeAnswered(t *t
 	if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{"n1": drop, "n2": drop, "n3": drop}}); code != 200 {
 		t.Errorf("answering a checked item = %d %v", code, body)
 	}
-}
-
-func TestOfTwoQueuedRunsOnlyTheLaterIsADuplicateWhicheverWasQueuedFirst(t *testing.T) {
-	for _, c := range []struct {
-		name     string
-		days     [2]int
-		earliest int
-	}{
-		{"queued in run order", [2]int{20, 21}, 0},
-		{"queued against run order", [2]int{21, 20}, 1},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			r := newCrewRig(t)
-			var ids [2]string
-			_, ids[0] = queueRun(t, r, "Saltpaw", "saltpaw", runTime(c.days[0]), proposed("bosun", "", "the build needs make"))
-			asPerRunItem(t, r.home, ids[0])
-			_, ids[1] = queueRun(t, r, "Brine", "brine", runTime(c.days[1]), proposed("bosun", "", "the build needs make"))
-
-			r.s.CheckCrewQueue(context.Background())
-
-			first, later := ids[c.earliest], ids[1-c.earliest]
-			wantChecks(t, readItem(t, r.home, first), map[string]map[string]any{"bosun||the build needs make": unlabeled})
-			wantChecks(t, readItem(t, r.home, later), map[string]map[string]any{"bosun||the build needs make": duplicate(first, "the build needs make")})
-		})
-	}
-}
-
-func TestAWaitingItemNewerThanTheRunNeverMakesItsProposalADuplicate(t *testing.T) {
-	r := newCrewRig(t)
-	older := crewNotesItem("crew-notes-aaaaaaaaaaaaaaaa", "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the older fact", nil)})
-	newer := crewNotesItem("crew-notes-bbbbbbbbbbbbbbbb", "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "the newer fact", nil)})
-	newer["created"] = "2026-11-25T09:00:00Z"
-	r.seed(older)
-	r.seed(newer)
-	_, id := queueRun(t, r, "Saltpaw", "saltpaw", runTime(20), proposed("bosun", "", "the older fact"), proposed("bosun", "", "the newer fact"))
-
-	r.s.CheckCrewQueue(context.Background())
-
-	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{
-		"bosun||the older fact": duplicate("crew-notes-aaaaaaaaaaaaaaaa", "the older fact"),
-		"bosun||the newer fact": unlabeled,
-	})
 }
 
 // withoutLabels is the item less what the job may change.
@@ -300,7 +258,7 @@ func TestAnUnreadableQueueEntryDoesNotHoldUpTheOtherRuns(t *testing.T) {
 
 	r.s.CheckCrewQueue(context.Background())
 
-	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{"bosun||the build needs make": unlabeled})
+	wantChecks(t, readItem(t, r.home, id), map[string]map[string]any{"bosun||the build needs make": fresh})
 }
 
 func TestARunThatCannotBeQueuedLeavesNoProposalProcessing(t *testing.T) {
@@ -363,8 +321,8 @@ func TestRunsStillQueuedAtStartAreCheckedAndEachItemRewrittenOnce(t *testing.T) 
 
 	s, changes := runInbox(t, r.home)
 
-	wantChecks(t, untilChecked(t, r.home, first, changes), map[string]map[string]any{"bosun||the build needs make": unlabeled})
-	wantChecks(t, untilChecked(t, r.home, second, changes), map[string]map[string]any{"bosun||the build needs make": duplicate(first, "the build needs make")})
+	wantChecks(t, untilChecked(t, r.home, first, changes), map[string]map[string]any{"bosun||the build needs make": fresh})
+	wantChecks(t, untilChecked(t, r.home, second, changes), map[string]map[string]any{"bosun||the build needs make": fresh})
 	s.CheckCrewQueue(context.Background())
 	if got := queued(t, r.home); len(got) != 0 {
 		t.Errorf("queue = %v, want it empty", got)
