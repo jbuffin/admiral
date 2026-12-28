@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 const permReason = "notification:permission_prompt"
@@ -554,18 +555,14 @@ func TestAnExitedShipGetsNoServerCall(t *testing.T) {
 	if code, got := r.permission("allow", "r1:ev-1", "", ""); code != http.StatusOK || got["sent"] != "server" {
 		t.Fatalf("the live ship's answer = %d %v, want 200 sent server", code, got)
 	}
-	for _, args := range [][]string{
-		{"set-option", "-t", "alpha", "remain-on-exit", "on"},
-		{"respawn-pane", "-k", "-t", r.pane, "exit 1"},
-	} {
-		if out, err := exec.Command(r.tmux, append([]string{"-S", r.sock}, args...)...).CombinedOutput(); err != nil {
-			t.Fatalf("tmux %v: %v: %s", args, err, out)
-		}
+	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-t", "alpha", "remain-on-exit", "on").CombinedOutput(); err != nil {
+		t.Fatalf("set-option: %v: %s", err, out)
 	}
+	tmuxtest.Respawn(t, r.tmux, r.sock, r.pane, "exit 1")
 	waitUntil(t, "the pane to show as exited", func() bool {
 		_ = r.s.Host.Sync(context.Background())
 		sess, ok := r.s.find("alpha")
-		return ok && sess.PaneDead
+		return ok && sess.PaneDead && sess.ExitStatus == 1
 	})
 	code, got := r.permission("allow", "r1:ev-2", "", "")
 	if code != http.StatusConflict {
