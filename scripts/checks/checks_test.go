@@ -214,6 +214,66 @@ func TestExecutableWriteNamesEveryShape(t *testing.T) {
 	}
 }
 
+// respawnKillShapes is one line per shape respawn-kill must flag. The command names are split so the rule passes this file.
+var respawnKillShapes = []struct{ path, line string }{
+	{"internal/a/a.go", "var args = []string{\"respawn-" + "pane\", \"-k\", \"-t\", target}"},
+	{"internal/ships/s01_test.go", "var _ = run(\"respawn-" + "pane\", \"-k\", \"-t\", \"alpha\", \"cat\")"},
+	{"internal/ships/s02_test.go", "var _ = [][]string{{\"respawn-" + "pane\", \"-k\", \"-t\", r.pane, \"exit 1\"}}"},
+	{"e2e/s03_test.go", "var _ = exec.Command(tmux, \"-S\", sock, \"respawn-" + "pane\", \"-k\", \"-t\", \"=s:0\")"},
+	{"internal/a/b.go", "var _ = run(\"respawn-" + "pane\", \"-t\", target, \"-k\")"},
+	{"internal/a/c.go", "var _ = run(\"respawn-" + "window\", \"-k\", \"-t\", target)"},
+	{"internal/a/s04_test.go", "var _ = sh(\"tmux respawn-" + "pane -k -t x cat\")"},
+	{"internal/a/s05_test.go", "var _ = sh(\"tmux respawn-" + "window -t x -k cat\")"},
+}
+
+func respawnKillBad() map[string]string {
+	files := map[string]string{}
+	for _, sh := range respawnKillShapes {
+		files[sh.path] = "package a\n\n" + sh.line + "\n"
+	}
+	return files
+}
+
+// respawnKillClean holds what respawn-kill must leave alone: the allowed files, and respawns that kill nothing.
+var respawnKillClean = func() map[string]string {
+	kill := "package a\n\nvar _ = run(\"respawn-" + "pane\", \"-k\", \"-t\", target)\n"
+	return map[string]string{
+		"internal/sessionhost/paneenv.go":          kill,
+		"internal/sessionhost/tmuxtest/respawn.go": kill,
+		"internal/cli/guard_tmux.go":               kill,
+		"internal/cli/guard_runners_test.go":       kill,
+		"internal/a/a_test.go": strings.Join([]string{
+			"package a",
+			"var _ = run(\"respawn-pane\", \"-t\", target, \"cat\")",
+			"var _ = `*\" respawn-pane \"*)`",
+			"var _ = []string{\"new-window\", \"respawn-pane\", \"kill-session\"}",
+			"var _ = `new-session new-window respawn-pane respawn-window`",
+			"",
+		}, "\n"),
+		"web/notes.txt": "tmux respawn-" + "pane -k\n",
+	}
+}()
+
+func TestRespawnKillNamesEveryShape(t *testing.T) {
+	bad := respawnKillBad()
+	res := run(t, fixtureRepo(t, bad), "scripts/checks/respawn-kill.sh")
+	if res.code != 1 {
+		t.Fatalf("exit %d, want 1\nstderr: %s", res.code, res.stderr)
+	}
+	for path := range bad {
+		if !strings.Contains(res.stderr, path+":3:") {
+			t.Errorf("stderr lacks %s:3:\n%s", path, res.stderr)
+		}
+	}
+}
+
+func TestRespawnKillPassesOnTheTree(t *testing.T) {
+	res := run(t, repoRoot(t), "scripts/checks/respawn-kill.sh")
+	if res.code != 0 || res.stdout+res.stderr != "" {
+		t.Errorf("exit %d, want 0 and no output\n%s%s", res.code, res.stdout, res.stderr)
+	}
+}
+
 var checkCases = []check{
 	{
 		name: "unit-test-sleep",
@@ -381,6 +441,13 @@ var checkCases = []check{
 			"web/e2e/a.ts":    "const PATH = `${dir}:${process.env.PATH ?? ''}`;\nconst ci = process.env.CI;\nconst env = { ...cleanEnv(), ...LIVE_ENV };\n",
 			"web/e2e/half.ts": "const limit = Number(process.env.ADMIRAL_E2E_HALF_TIMEOUT_MS) || 1;\n",
 		},
+	},
+	{
+		name:  "respawn-kill",
+		hint:  "end the pane's program before respawning it (respawnIsolated, or tmuxtest.Respawn in a test): a respawn that kills it can hang the tmux server",
+		bad:   respawnKillBad(),
+		want:  "internal/a/a.go:3:",
+		clean: respawnKillClean,
 	},
 }
 
