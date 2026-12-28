@@ -464,6 +464,7 @@ var checkCases = []check{
 const (
 	makeFIFO    = "mkfi" + "fo("
 	syscallFIFO = "syscall.Mkfi" + "fo("
+	execFIFO    = "exec.Command(\"mkfi" + "fo\", "
 	readFile    = "os.Read" + "File("
 	openFile    = "os.Op" + "en("
 )
@@ -536,6 +537,18 @@ var fifoReadShapes = []struct {
 		"\t_, _ = " + readFile + "third)",
 		"}",
 	}, []int{7, 8}},
+	{"internal/shipconv/exec_test.go", []string{
+		"package a",
+		"",
+		"func rig() {",
+		"\tif out, err := " + execFIFO + "pipe).CombinedOutput(); err != nil {",
+		"\t}",
+		"}",
+		"",
+		"func f() {",
+		"\tb, err := " + readFile + "pipe)",
+		"}",
+	}, []int{9}},
 }
 
 func fifoReadBad() map[string]string {
@@ -564,6 +577,15 @@ var fifoReadClean = map[string]string{
 		"\t_ = " + syscallFIFO + "fifo, 0o600)",
 		"\thold, _ := os.OpenFile(fifo, os.O_RDWR, 0)",
 		"\tr, _ := os.OpenFile(fifo, os.O_RDONLY, 0)",
+		"}",
+		"",
+	}, "\n"),
+	"internal/a/exec_held_test.go": strings.Join([]string{
+		"package a",
+		"",
+		"func f() {",
+		"\t_ = " + execFIFO + "pipe).Run()",
+		"\tr, _ := os.OpenFile(pipe, os.O_RDWR, 0)",
 		"}",
 		"",
 	}, "\n"),
