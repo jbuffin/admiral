@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
+import { useKeepFocus } from './hooks/refocus';
 import { activeFleet, canOpenSettings, configRead, fleetGone, fleetPaint, fleetSearch } from './fleets';
 import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
@@ -456,11 +457,7 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
   }, [entries, working]);
-  // A fold that moves down takes its node with it, which blurs a focused link in it.
-  const focused = scroller.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
-  useLayoutEffect(() => {
-    if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
-  });
+  useKeepFocus(scroller);
   const timed = timedBubbles(items, bubbleOf);
   return (
     <div
