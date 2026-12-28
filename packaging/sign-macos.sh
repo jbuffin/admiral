@@ -39,7 +39,7 @@ tar -xzf "$tarball" -C "$work"
 binary=$work/$name/admiral
 [ -f "$binary" ] || fail "$tarball has no $name/admiral"
 
-# Notarization asks for the hardened runtime and a timestamp; without the one entitlement, a ship's Apple Events are refused unprompted.
+# Notarization asks for the hardened runtime and a timestamp; without the one entitlement, a ship's Apple Events could be refused unprompted.
 codesign --force --options runtime --timestamp --identifier dev.jasonbuffin.admiral \
 	--entitlements "$packaging/admiral.entitlements" --sign "$SIGN_IDENTITY" "$binary" ||
 	fail "could not sign $binary"

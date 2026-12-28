@@ -629,7 +629,8 @@ func hardenedAdHoc(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "admiral")
 	copyProgram(t, tinyAdmiral(t), bin)
-	if _, errOut, code := run(t, runOpts{}, "/usr/bin/codesign", "--force", "-s", "-", "--options", "runtime", "--identifier", serviceLabel, bin); code != 0 {
+	if _, errOut, code := run(t, runOpts{}, "/usr/bin/codesign", "--force", "-s", "-", "--options", "runtime", "--identifier", serviceLabel,
+		"--entitlements", filepath.Join(repoRoot, "packaging", "admiral.entitlements"), bin); code != 0 {
 		t.Fatalf("ad hoc signing: exit %d: %s", code, errOut)
 	}
 	return bin
