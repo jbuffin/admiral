@@ -193,6 +193,7 @@ func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
 // tidyItem is an open item whose only scope is a planned tidy of bosun's two saved notes.
 func (r *planRig) tidyItem() string {
 	r.t.Helper()
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): tar the hull"})
 	code, id := r.tidy()
 	if code != 200 || id == "" {

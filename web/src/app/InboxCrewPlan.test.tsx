@@ -51,3 +51,20 @@ test('the accepted item leaves the list and its page still offers Undo', async (
   await waitFor(() => expect(screen.getByRole('region', { name: 'Peek' })).toBeTruthy());
   expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
 });
+
+test('a page open on a tidy that finds nothing says so and offers no Accept and no Undo', async () => {
+  const tidying = { ...item, id: 'crew-notes-tidy', crew_notes: { fleet: 'zulu', ship: '', run_date: '', notes: [], scopes: [{ id: 's-ada', member: 'ada', role: '', scope: 'fleet', state: 'working', tidy: true, before: 0, after: 0, limit: 30, changes: [] }] } } as unknown as InboxItem;
+  loc.value = { path: '/app/inbox/_admiral/item/crew-notes-tidy', search: '' };
+  ships.value = [];
+  inboxItems.value = [tidying];
+  shipsLoaded.value = true;
+  inboxLoaded.value = true;
+  render(<InboxPanel surface={surface} title phone={false} />);
+  await screen.findByRole('button', { name: /^Accept/ });
+  await act(async () => {
+    inboxItems.value = [];
+  });
+  expect((await screen.findByRole('alert')).textContent).toBe('Nothing to tidy.');
+  expect(screen.getByRole('region', { name: 'Peek' })).toBeTruthy();
+  for (const name of [/^Accept/, /^Undo/, /^Remove/, /Tidy up/]) expect(screen.queryByRole('button', { name })).toBeNull();
+});

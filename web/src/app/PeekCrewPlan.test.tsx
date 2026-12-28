@@ -342,6 +342,12 @@ test('a tidied scope that found nothing to change says so', () => {
   says(open('ada'), /nothing to tidy/i);
 });
 
+test('a scope with nothing to change is not listed beside one with changes', () => {
+  show({ notes: [note('n1')], scopes: [scope('ada', 2, 3, [add('c1', 'n1')]), scope('bosun', 12, 12, [], { tidy: true })] });
+  expect(header('ada')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^bosun · Fleet/ })).toBeNull();
+});
+
 test('note text and reasons render as restricted markdown, never as HTML', () => {
   const hostile = '**bold** <img src=x onerror="window.pwned=1"> [go](javascript:alert(1))';
   const view = show({

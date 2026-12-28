@@ -409,6 +409,12 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		return false, false, nil // a run cut short is made again at the next start
 	}
 
+	var emptied string
+	defer func() { // runs after the locks are free, as the drain takes them
+		if emptied != "" {
+			s.drainOverflow(emptied, true)
+		}
+	}()
 	s.answerMu.Lock()
 	defer s.answerMu.Unlock()
 	proposalMu.Lock()
@@ -425,6 +431,24 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	if crewplan.Fingerprint(planInput(&changeRecords{home: s.Home}, o, *sc)) != plan.Base {
 		s.replanLater(o.Fleet, d)
 		return false, true, nil
+	}
+	if nothingToDo(o, sc.noteScope(), plan) {
+		o.Scopes = slices.Delete(o.Scopes, at, at+1)
+		if len(o.Scopes) == 0 && len(o.Notes) == 0 {
+			if err := s.closeCrewItem(o, d.item, nil); err != nil {
+				return false, false, err
+			}
+			emptied = o.Fleet
+		} else {
+			b, err := withCrewObject(it, o)
+			if err != nil {
+				return false, false, err
+			}
+			if err := writeCrewItem(s.Home, d.item, b); err != nil {
+				return false, false, err
+			}
+		}
+		return true, false, dequeue(s.Home, o, d)
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
@@ -450,6 +474,13 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		return false, false, err
 	}
 	return true, false, dequeue(s.Home, o, d)
+}
+
+// nothingToDo says a checked scope has no proposal and no change, so there is nothing to show for it.
+func nothingToDo(o CrewObject, scope NoteScope, plan crewplan.Plan) bool {
+	return plan.State == scopeReady && plan.Error == "" &&
+		!slices.ContainsFunc(plan.Changes, func(c crewplan.Change) bool { return c.Action != "skip" }) &&
+		!slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return scopeOf(n) == scope })
 }
 
 const planTooBig = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."

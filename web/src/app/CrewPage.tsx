@@ -13,7 +13,6 @@ import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
 import { MarkdownView } from './MarkdownView';
 import { crewPath, go, loc } from './router';
-import { peekPath } from './shipAddress';
 import { Sheet } from './Sheet';
 import { SkillPicker } from './SkillPicker';
 import {
@@ -886,13 +885,12 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
   );
 
   // Tagged with its fleet, so it doesn't follow a switch to another.
-  const [consolidated, setConsolidated] = useState<{ fleet: string; error?: string } | null>(null);
+  const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string } | null>(null);
   const consolidate = async () => {
     setConsolidated(null);
     const r = await call<{ id: string }>('POST', crewApi(at, '', '/notes/consolidate'), {});
-    if (!r.ok) setConsolidated({ fleet: fleetRef(at), error: r.error });
-    else if (r.data.id) go(peekPath({ station: at.station, session: '_admiral', item: r.data.id }), search);
-    else setConsolidated({ fleet: fleetRef(at) });
+    if (!r.ok) return setConsolidated({ fleet: fleetRef(at), error: r.error });
+    setConsolidated({ fleet: fleetRef(at), said: r.data.id ? 'Checking the notes. A proposal shows in the Inbox if there is something to combine.' : 'There is nothing to tidy.' });
   };
 
   const adding = name === null && !data?.commodore_reason && new URLSearchParams(loc.value.search).get('add') === '1';
@@ -999,7 +997,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
               </p>
             ) : (
               <p class="line" role="status">
-                There is nothing to tidy.
+                {consolidated.said}
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}

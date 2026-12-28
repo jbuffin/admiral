@@ -132,7 +132,7 @@ func TestAnAcceptThatOnlyDroppedProposalsIsTheLatestChangeAndUndoes(t *testing.T
 func TestAnAcceptThatChangedAndDroppedNothingIsNotTheLatestChange(t *testing.T) {
 	r := newPlanRig(t)
 	writeFile(t, r.notesFile("bosun", ""), handKept)
-	r.merging("make builds and lints it", false, "make builds it", "make lints too")
+	r.judge.reply = combineSaved
 	if code, id := r.tidy(); code != 200 || id == "" {
 		t.Fatalf("tidy = %d %q", code, id)
 	}

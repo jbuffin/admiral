@@ -132,6 +132,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // A chat question's refusal is told plainly: the server's text names its ids and its internal session.
   const [chatEnd, setChatEnd] = useState<'gone' | 'answered' | null>(null);
   const answeredHere = entry.fleet?.key ? chats.value[refIn({ station: entry.station, fleet: entry.fleet.key })]?.questions?.some((q) => q.id === entry.id && q.answer) : false;
+  const tidiedAway = gone && entry.item?.kind === 'crew_notes';
   const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'gone' || gone ? GONE : '';
   const send = async (body: AnswerBody) => {
     if (lostQuestion) return;
@@ -158,7 +159,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const kind = entry.item?.kind;
   const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
   // A chat question is dismissed by its own button, not the remove row a ship's item has.
-  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done;
+  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done && !tidiedAway;
   const mine = (a: KeyAct) => {
     if (a.kind === 'remove' && chat && question) {
       if (!notice && !questionLocked && !draft.sending && !relayReason(entry.station)) void dismiss();
@@ -247,6 +248,10 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'consolidation' ? (
         <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
+      ) : tidiedAway ? (
+        <p class="line" role="alert">
+          Nothing to tidy.
+        </p>
       ) : kind === 'crew_notes' && crewPlan.item.scopes ? (
         <CrewPlanBody entry={entry} state={crewPlan} />
       ) : kind === 'crew_notes' ? (
@@ -284,8 +289,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           Back
         </a>
         <div class="peek-who">
-          {crewPlan.done === 'applied' ? (
-            <h2 ref={heading} tabIndex={-1}>Crew notes changed</h2>
+          {crewPlan.done === 'applied' || tidiedAway ? (
+            <h2 ref={heading} tabIndex={-1}>{tidiedAway ? 'Crew notes' : 'Crew notes changed'}</h2>
           ) : (
             <h2 ref={heading} tabIndex={-1}>
               {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>

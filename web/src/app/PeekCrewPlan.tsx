@@ -303,6 +303,8 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const working = scopes.filter((s) => s.state === 'working');
   const failed = scopes.filter((s) => s.state === 'failed');
   const byText = accepted.filter((s) => s.error);
+  const unchanged = (s: PlanScope) => ready(s) && !s.error && s.changes.length === 0;
+  const listed = scopes.every(unchanged) ? scopes : scopes.filter((s) => !unchanged(s));
   const notes = new Map(item.notes.map((n) => [n.id, n]));
   const stale = sent.stale?.some((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan)));
   const now = revisions(scopes);
@@ -444,7 +446,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             </div>
           )}
           {!!item.more_waiting && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
-          {scopes.map((s) => {
+          {listed.map((s) => {
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);

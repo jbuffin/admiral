@@ -156,6 +156,21 @@ func addAll(c planCall) (judge.Reply, error) {
 	return judge.Reply{Fields: map[string]any{"keep": keep, "leave_out": []any{}}}, nil
 }
 
+// combineSaved is addAll, and combines the saved notes into one.
+func combineSaved(c planCall) (judge.Reply, error) {
+	reply, err := addAll(c)
+	var from []any
+	for _, m := range planLine.FindAllStringSubmatch(c.prompt, -1) {
+		if strings.HasPrefix(m[1], "s") {
+			from = append(from, m[1])
+		}
+	}
+	if len(from) > 1 {
+		reply.Fields["keep"] = append(reply.Fields["keep"].([]any), map[string]any{"from": from, "note": "both facts", "replaces": false, "reason": "same"})
+	}
+	return reply, err
+}
+
 func (j *planJudge) judge(_ context.Context, _ judge.Choice, c judge.Call) (judge.Reply, error) {
 	pc := planCall{call: c, prompt: c.Prompt}
 	if m := planHeader.FindStringSubmatch(c.Prompt); m != nil {
@@ -652,6 +667,7 @@ func (r *planRig) tidy() (int, string) {
 
 func TestTidyOpensAnItemWithNoShipAndPlansEveryScopeWithTwoSavedNotes(t *testing.T) {
 	r := newPlanRig(t)
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", fullScope(2))
 	r.fillScope("bosun", "acme/widgets", fullScope(3))
 	r.fillScope("lookout", "", fullScope(1))
@@ -681,8 +697,44 @@ func TestTidyOpensAnItemWithNoShipAndPlansEveryScopeWithTwoSavedNotes(t *testing
 	}
 }
 
+func TestATidyThatFindsNothingLeavesNoItem(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", fullScope(2))
+	r.fillScope("lookout", "", fullScope(2))
+	_, id := r.tidy()
+
+	r.check()
+
+	for _, it := range getInbox(t, r.srv.URL) {
+		if _, err := os.Stat(answerFile(r.home, it.ID)); err != nil {
+			t.Errorf("item %s is still open: %+v", it.ID, it.CrewNotes.Scopes)
+		}
+	}
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	if got := r.open(); got.ID == id || len(got.CrewNotes.Scopes) != 1 {
+		t.Errorf("the next report's item = %s with %d scopes, want a new one with its own scope", got.ID, len(got.CrewNotes.Scopes))
+	}
+}
+
+func TestATidyThatFindsNothingKeepsOnlyTheScopesWithProposals(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", fullScope(2))
+	r.fillScope("lookout", "", fullScope(2))
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	r.quiet()
+	r.tidy()
+
+	r.check()
+
+	got := r.open().CrewNotes.Scopes
+	if len(got) != 1 || got[0].Member != "bosun" || got[0].State != "ready" {
+		t.Errorf("scopes = %+v, want bosun's alone", got)
+	}
+}
+
 func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 	r := newPlanRig(t)
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", fullScope(2))
 	r.fillScope("lookout", "", fullScope(2))
 	r.propose(proposed("bosun", "", "tests need tmux"))
@@ -709,6 +761,7 @@ func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 
 func TestATidyWithNoRoomOnTheItemRunsOnceThereIsRoom(t *testing.T) {
 	r := newPlanRig(t)
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", fullScope(2))
 	id := r.seedFleetItem(fleetNote("n1", strings.Repeat("a", 1<<20-500), "checked", source("run-a", "Opener", "2026-11-10")))
 	before := r.itemBytes(id)
@@ -1019,6 +1072,7 @@ func TestAnOpenItemFromBeforeGetsScopesKeepsItsNotesAndASecondStartChangesNothin
 
 func TestAnOpenConsolidationItemIsClosedAndItsScopesAreTidied(t *testing.T) {
 	r := newPlanRig(t)
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", fullScope(2))
 	const id = "consolidation-0123456789abcdef"
 	writeItem(t, shipDir(t, r.home, inbox.AdmiralSession), id+".json", map[string]any{

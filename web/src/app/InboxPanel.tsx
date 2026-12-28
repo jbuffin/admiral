@@ -23,6 +23,7 @@ import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
+import { tidyOnly } from './crewItems';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
 import { answerOrder, inboxOrder, reviewOrder, toggleAnswerOrder, toggleReviewOrder } from './inboxOrder';
@@ -190,10 +191,12 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   // Peek closes as soon as its entry folds or leaves the queue, and the list shows the fold. A path whose entry never arrived stays open.
   // A sheet open in it pins it, so results the item's closing would hide stay up until the sheet closes.
   // A chat question that leaves (expired, dismissed or answered elsewhere) stays open on a notice: only the person's own answer or Dismiss closes it.
+  // A tidy that finds nothing takes its item away with no answer, so its page stays to say so.
   const chat = peek !== null && isChatSession(peek.session);
-  const gone = chat && ready && !open && known !== undefined;
+  const stays = chat || (known?.item?.kind === 'crew_notes' && tidyOnly(known.item.crew_notes));
+  const gone = stays && ready && !open && known !== undefined;
   const pinned = pinnedPeek.value === key && known !== undefined;
-  const closing = peek !== null && ready && !pinned && (open ? open.folded !== null : known !== undefined && !chat);
+  const closing = peek !== null && ready && !pinned && (open ? open.folded !== null : known !== undefined && !stays);
   useEffect(() => {
     if (closing) leave();
   }, [closing]);

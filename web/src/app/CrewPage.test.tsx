@@ -512,15 +512,14 @@ async function consolidate(reply: () => Response | Promise<Response>) {
   return { calls, press };
 }
 
-test('Tidy up all notes posts once, is busy while it runs and then opens the item in the Peek', async () => {
+test('Tidy up all notes posts once, is busy while it runs and then says where a proposal shows', async () => {
   let release!: (r: Response) => void;
   const { calls, press } = await consolidate(() => new Promise<Response>((done) => (release = done)));
   await waitFor(() => expect(press.getAttribute('aria-busy')).toBe('true'));
   fireEvent.click(press);
+  release(consolidation('crew-notes-abc', 2));
+  expect(await screen.findByText('Checking the notes. A proposal shows in the Inbox if there is something to combine.')).toBeTruthy();
   expect(loc.value.path).toBe('/app/crew');
-  release(consolidation('consolidation-abc', 2));
-  await waitFor(() => expect(loc.value.path).toBe('/app/inbox/_admiral/item/consolidation-abc'));
-  expect(loc.value.search).toBe('?fleet=zulu');
   expect(calls).toEqual([{ method: 'POST', path: '/api/v1/fleets/zulu/crew/notes/consolidate', body: {} }]);
 });
 
