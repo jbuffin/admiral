@@ -624,3 +624,26 @@ func TestAcceptingAnotherScopeKeepsAPlannedTidy(t *testing.T) {
 		t.Fatalf("next item = %+v, want the planned tidy on a new one", next)
 	}
 }
+
+func TestANewNoteDoesNotBringTheWaitingPartBackOntoTheItem(t *testing.T) {
+	r := newPlanRig(t)
+	r.saveOne()
+	var texts []string
+	for i := range 20 {
+		texts = append(texts, fmt.Sprintf("cask %02d %s", i, strings.Repeat("x", 140)))
+	}
+	r.nearlyFullScope(3<<10, texts)
+	r.check()
+	r.quiet()
+	part := r.open().texts()
+
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	r.quiet()
+
+	if got := r.open().texts(); len(got) > len(part)+1 || slices.ContainsFunc(texts, func(s string) bool {
+		return slices.Contains(got, s) && !slices.Contains(part, s)
+	}) {
+		t.Errorf("part = %d notes, was %d", len(got), len(part))
+	}
+	r.wantState("bosun", "", "ready")
+}

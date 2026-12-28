@@ -494,14 +494,22 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 			err := s.evictScope(it, o, at)
 			return err == nil, false, err
 		}
-		sc.State, sc.Error, sc.Changes = scopeFailed, planTooBig, []crewplan.Change{}
+		if len(o.Notes) > 1 {
+			err := s.planInParts(it, o, at)
+			return err == nil, true, err
+		}
+		why := planTooBig
+		if len(savedNotes(s.Home, o.Fleet, sc.noteScope())) == 0 {
+			why = proposalTooBig
+		}
+		sc.State, sc.Error, sc.Changes = scopeFailed, why, []crewplan.Change{}
 		sc.Plan, sc.Basis = "", ""
 		sc.Tidy, sc.Tidied = sc.Tidy || sc.Tidied, false
 		if b, err = withCrewObject(it, o); err != nil {
 			return false, false, err
 		}
 		if len(b) > maxItem {
-			return true, false, s.markStuck(o.Fleet, d, plan.Base)
+			return true, false, s.markStuck(o.Fleet, d, why, plan.Base)
 		}
 	}
 	if err := writeCrewItem(s.Home, d.item, b); err != nil {
@@ -518,15 +526,42 @@ func nothingToDo(o CrewObject, scope NoteScope, plan crewplan.Plan) bool {
 }
 
 // markStuck records in the queue a failure the item has no room for, so the model is not asked the same again.
-func (s *Service) markStuck(fleetKey string, d dueScope, base string) error {
+func (s *Service) markStuck(fleetKey string, d dueScope, why, base string) error {
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
 	entry := readQueueEntry(s.Home, fleetKey, d.item)
-	entry.set(d.scope, queuedScope{First: s.now(), Failed: planTooBig, Base: base})
+	entry.set(d.scope, queuedScope{First: s.now(), Failed: why, Base: base})
 	return writeQueueEntry(s.Home, fleetKey, d.item, entry)
 }
 
-const planTooBig = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."
+const (
+	planTooBig     = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."
+	proposalTooBig = "This note is too large to plan. Remove this item from the inbox to clear it."
+)
+
+// planInParts leaves the later half of the only scope's proposals waiting, to come up once the first part is accepted.
+// The caller holds proposalMu.
+func (s *Service) planInParts(it Item, o CrewObject, at int) error {
+	state, err := loadCrewState(s.Home, o.Fleet)
+	if err != nil {
+		return err
+	}
+	half := (len(o.Notes) + 1) / 2
+	// The later half goes ahead of what already waits, which is newer.
+	state.Overflow = dedupeNotes(slices.Concat(sourced(it.ID, o, o.Notes[half:]), state.Overflow))
+	if err := writeCrewState(s.Home, o.Fleet, state); err != nil {
+		return err
+	}
+	sc := &o.Scopes[at]
+	tidy := sc.Tidy || sc.Tidied
+	o.replan(sc)
+	o.Notes, sc.Tidy, sc.Tidied = o.Notes[:half], tidy, false
+	b, err := withCrewObject(it, o)
+	if err != nil {
+		return err
+	}
+	return writeQueuedCrewNotes(s.Home, o.Fleet, it.ID, b, []string{sc.ID}, s.now(), true)
+}
 
 // dequeue takes the scope off the item's queue entry, and drops an entry with nothing left to wait for.
 func dequeue(home string, o CrewObject, d dueScope) error {
