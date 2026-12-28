@@ -479,7 +479,7 @@ test('the applied line says what the server kept, whatever the page expected', a
   });
   fireEvent.click(accept());
   await screen.findByRole('button', { name: 'Undo' });
-  expect(screen.getByRole('status').textContent?.trim()).toBe('Applied: 1 new. 1 saved note stayed and 1 proposed note will come up again.');
+  expect(screen.getAllByRole('status')[0].textContent?.trim()).toBe('Applied: 1 new. 1 saved note stayed and 1 proposed note will come up again.');
 });
 
 test('once applied the title says the notes changed, and Undo or a new plan goes back to the proposal', async () => {
@@ -504,7 +504,8 @@ test('once applied the title says the notes changed, and Undo or a new plan goes
 
 const failedScope = (error: string) => scope('ada', 30, 30, [], { state: 'failed', error, plan: undefined, basis: undefined });
 const workingScope = () => scope('ada', 30, 30, [], { state: 'working', plan: undefined, basis: undefined });
-const status = () => screen.getByRole('status');
+// The first status holds what a tap said, the second what the plans did.
+const status = () => screen.getAllByRole('status')[1];
 const tidyUp = () => fireEvent.click(screen.getByRole('button', { name: 'Tidy up all notes' }));
 const overLimit = () =>
   json({ error: 'scope s-bosun: these choices would leave 33 notes and 30 is the most', over_limit: { scope: 's-bosun', after: 33, limit: 30, excess: 3 } }, 400);
@@ -682,4 +683,20 @@ test('a failed tidy opens to a line about the saved notes', () => {
   show({ notes: [], scopes: [scope('ada', 12, 12, [], { state: 'failed', error: 'The model did not answer.', tidy: true, plan: undefined, basis: undefined })] });
   expect(screen.queryByText(/Nothing to change/)).toBeNull();
   says(open('ada'), /saved notes are as they were/);
+});
+
+test.each([
+  ['ready', "The plan for ada · Fleet is ready.", () => scope('ada', 1, 2, [add('c1', 'n1')])],
+  ['failed', "The check didn't run for ada · Fleet.", () => failedScope('The model did not answer.')],
+])('a scope turning %s is announced while another is still being tidied', async (_, said, turned) => {
+  const other = scope('bosun', 5, 6, [add('c3', 'n3')]);
+  const working = { ...other, state: 'working' as const, plan: undefined, basis: undefined };
+  const notes = [note('n1'), note('n3', 'bosun')];
+  const page = show({ notes, scopes: [scope('ada', 1, 2, [add('c1', 'n1')]), other] });
+  tidyUp();
+  await screen.findByText('Tidying up. The plan updates here.');
+  page.push({ notes, scopes: [workingScope(), working] });
+  page.push({ notes, scopes: [turned(), working] });
+  expect(screen.getByText('Tidying up. The plan updates here.')).toBeTruthy();
+  expect(status().textContent).toBe(said);
 });

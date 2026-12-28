@@ -884,6 +884,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .inbox-finding { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .inbox-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-line2); overflow-wrap: anywhere; }
 .inbox-why, .inbox-summary-text, .inbox-reply { margin: 0; overflow-wrap: anywhere; }
+.inbox-why .inbox-input { margin-top: 6px; }
 .inbox-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono, monospace); }
 .inbox-hint { font-size: var(--font-size-meta); color: var(--color-muted); }
 .inbox-pr a { overflow-wrap: anywhere; }

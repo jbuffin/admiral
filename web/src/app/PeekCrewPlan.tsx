@@ -402,9 +402,12 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
 
   return (
     <>
-      {/* Always rendered, so a screen reader hears what appears in it. */}
+      {/* Both always rendered, so a screen reader hears what appears in them, and apart, so neither hides the other. */}
       <p class={said ? 'line crew-plan-status' : 'visually-hidden'} role="status">
-        {said || (done ? '' : news)}
+        {said}
+      </p>
+      <p class="visually-hidden" role="status">
+        {done ? '' : news}
       </p>
       {done ? (
         <>
