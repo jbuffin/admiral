@@ -43,6 +43,8 @@ type Set struct {
 	// pollEvery and retryEvery are handed to each member's Host; tests shorten them.
 	pollEvery, retryEvery time.Duration
 	probeTimeout          time.Duration
+	// bound is handed to each member's Host, as pollEvery is.
+	bound commandBound
 	// probe asks whether a server answers on a socket; tests replace it.
 	probe func(ctx context.Context, sock string) (probeResult, error)
 
@@ -187,7 +189,7 @@ func (s *Set) probeServer(ctx context.Context, sock string) (probeResult, error)
 func (s *Set) newMember(sock string) *member {
 	h := New(s.tmux, sock)
 	h.home, h.pollEvery, h.retryEvery, h.alwaysReset, h.forward = s.home, s.pollEvery, s.retryEvery, true, s.publish
-	h.focus = s.station.focus
+	h.focus, h.bound = s.station.focus, s.bound
 	m := &member{host: h}
 	h.onRead = func() {
 		s.mu.Lock()

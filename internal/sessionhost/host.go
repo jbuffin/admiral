@@ -394,6 +394,8 @@ type Host struct {
 	cmdMu sync.Mutex // one command at a time on the control connection
 	stdin io.Writer
 	rep   chan reply
+	// bound replaces the wait for a command's reply, so a test ends it on a signal; nil is answerWithin.
+	bound commandBound
 	queue []*inflight // command lists tmux has not finished answering, oldest first
 
 	lost bool // set by a failed connection, until the next successful read
@@ -690,6 +692,15 @@ var (
 // answerWithin is how long a tmux command may take before the server counts as stuck.
 const answerWithin = 10 * time.Second
 
+type commandBound func(parent context.Context, sock string) (context.Context, context.CancelFunc)
+
+func (h *Host) boundCommand(ctx context.Context) (context.Context, context.CancelFunc) {
+	if h.bound != nil {
+		return h.bound(ctx, h.sock)
+	}
+	return context.WithTimeout(ctx, answerWithin)
+}
+
 func (h *Host) command(ctx context.Context, line string) ([]string, error) {
 	return h.commandList(ctx, line)
 }
@@ -712,8 +723,10 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 	mine := &inflight{left: len(cmds)}
 	h.queue = append(h.queue, mine)
 	for mine.left > 0 {
+		wait, cancel := h.boundCommand(ctx)
 		select {
 		case r, ok := <-h.rep:
+			cancel()
 			if !ok {
 				return nil, errConnClosed
 			}
@@ -721,9 +734,11 @@ func (h *Host) commandList(ctx context.Context, cmds ...string) ([]string, error
 			if head.take(r); head.left == 0 {
 				h.queue = h.queue[1:]
 			}
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(answerWithin):
+		case <-wait.Done():
+			cancel()
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return nil, fmt.Errorf("tmux did not answer %q", line)
 		}
 	}
