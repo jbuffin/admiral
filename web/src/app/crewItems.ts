@@ -38,6 +38,33 @@ export interface CrewNotesItem {
   opened?: string;
   notes: CrewNote[];
   over_cap?: NoteScope[];
+  /** The merge plan of each scope; empty from a station too old to make one. */
+  scopes: PlanScope[];
+  more_waiting: number;
+}
+
+export interface PlanChange {
+  id: string;
+  action: 'add' | 'combine' | 'replace' | 'drop' | 'skip';
+  note: string;
+  proposals: string[];
+  saved: string[];
+  ships: string[];
+  reason: string;
+  covered_by: string;
+}
+
+export interface PlanScope extends NoteScope {
+  id: string;
+  state: 'working' | 'ready' | 'failed';
+  error: string;
+  basis: string;
+  plan: string;
+  before: number;
+  after: number;
+  limit: number;
+  tidy: boolean;
+  changes: PlanChange[];
 }
 
 export interface CrewMemberItem extends CrewNotesItem {
@@ -88,11 +115,44 @@ const readScopes = (raw: unknown): NoteScope[] =>
     return { member: str(o.member), scope, ...(scope === 'repo' && { repo: str(o.repo) }) };
   });
 
+const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+const strings = (v: unknown): string[] => list(v).filter((x): x is string => typeof x === 'string');
+const count = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+const ACTIONS: readonly string[] = ['add', 'combine', 'replace', 'drop', 'skip'];
+
+const readChanges = (raw: unknown): PlanChange[] =>
+  list(raw)
+    .map(obj)
+    .flatMap((o) =>
+      str(o.id) && ACTIONS.includes(str(o.action))
+        ? [{ id: str(o.id), action: o.action as PlanChange['action'], note: str(o.note), proposals: strings(o.proposals), saved: strings(o.saved), ships: strings(o.ships), reason: str(o.reason), covered_by: str(o.covered_by) }]
+        : [],
+    );
+
+const readPlans = (raw: unknown): PlanScope[] =>
+  list(raw)
+    .map(obj)
+    .filter((o) => str(o.id))
+    .map((o) => ({
+      id: str(o.id),
+      member: str(o.member),
+      ...(o.scope === 'repo' ? { scope: 'repo' as const, repo: str(o.repo) } : { scope: 'fleet' as const }),
+      state: o.state === 'ready' || o.state === 'failed' ? o.state : 'working',
+      error: str(o.error),
+      basis: str(o.basis),
+      plan: str(o.plan),
+      before: count(o.before),
+      after: count(o.after),
+      limit: count(o.limit) || SAVED_MAX,
+      tidy: o.tidy === true,
+      changes: readChanges(o.changes),
+    }));
+
 export function readCrewNotes(raw: unknown): CrewNotesItem {
   const o = obj(raw);
   const over_cap = readScopes(o.over_cap);
   const opened = str(o.opened);
-  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), ...(opened && { opened }), notes: readNotes(o.notes), ...(over_cap.length > 0 && { over_cap }) };
+  return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), ...(opened && { opened }), notes: readNotes(o.notes), ...(over_cap.length > 0 && { over_cap }), scopes: readPlans(o.scopes), more_waiting: count(o.more_waiting) };
 }
 
 export function readCrewMember(raw: unknown): CrewMemberItem {

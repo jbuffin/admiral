@@ -401,7 +401,7 @@ export interface OverScope {
   over: number;
 }
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; note?: string; saved?: number; over_cap?: OverScope[]; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; stale?: string[]; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -463,7 +463,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; saved?: unknown; over_cap?: unknown; stale?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown } | null;
       return {
         ok: false,
         status: res.status,
@@ -480,6 +480,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(body && 'suggested' in body && { suggested: typeof body.suggested === 'string' ? body.suggested : '' }),
         ...(body?.field && { field: body.field }),
         ...(typeof body?.note === 'string' && { note: body.note }),
+        ...(Array.isArray(body?.stale) && { stale: body.stale.filter((s): s is string => typeof s === 'string') }),
         ...(typeof body?.saved === 'number' && { saved: body.saved }),
         ...(Array.isArray(body?.over_cap) && { over_cap: body.over_cap.flatMap(overScope) }),
         ...(typeof body?.kind === 'string' && { kind: body.kind }),

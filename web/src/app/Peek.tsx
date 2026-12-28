@@ -16,6 +16,7 @@ import { ContextView } from './ContextView';
 import { AllowRulesBody } from './PeekAllowRules';
 import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
+import { CrewPlanBody, useCrewPlan } from './PeekCrewPlan';
 import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, RoutineProposalBody, useFindings, Failure, RemoveRow, ReviewBody, type ReviewUi, useActing } from './PeekItem';
 import { MergeBody } from './PeekMerge';
 import { RiskUnacceptedBody } from './PeekRisk';
@@ -122,6 +123,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
   const crewNotes = useCrewNotes(entry);
+  const crewPlan = useCrewPlan(entry);
   const [member, setMember] = useState<MemberStep>('idle');
   const crew = readCrew(entry);
   const admiral = entry.session === '_admiral';
@@ -155,7 +157,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const kind = entry.item?.kind;
   const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
   // A chat question is dismissed by its own button, not the remove row a ship's item has.
-  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat;
+  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done;
   const mine = (a: KeyAct) => {
     if (a.kind === 'remove' && chat && question) {
       if (!notice && !questionLocked && !draft.sending && !relayReason(entry.station)) void dismiss();
@@ -241,6 +243,8 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'consolidation' ? (
         <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
+      ) : kind === 'crew_notes' && crewPlan.item.scopes.length > 0 ? (
+        <CrewPlanBody entry={entry} state={crewPlan} />
       ) : kind === 'crew_notes' ? (
         <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />
       ) : kind === 'crew_member' ? (
