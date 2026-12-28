@@ -68,9 +68,7 @@ func TestCrewItemsFromAReportAreWrittenToTheFleetOnlyWhenAnswered(t *testing.T) 
 				mapperID = it.ID
 			}
 		}
-		// A proposal still processing takes no decision.
-		notes := w.crewNotesOf(t)
-		return notesID != "" && scoutID != "" && mapperID != "" && allChecked(notes), fmt.Sprintf("notes %q %+v scout %q mapper %q", notesID, notes, scoutID, mapperID)
+		return notesID != "" && scoutID != "" && mapperID != "", fmt.Sprintf("notes %q scout %q mapper %q", notesID, scoutID, mapperID)
 	})
 	holdThat(t, "the fleet's crew memory was written before any answer", func() bool {
 		_, err := os.Stat(filepath.Join(crewDir, "memory"))
@@ -100,15 +98,13 @@ func TestCrewItemsFromAReportAreWrittenToTheFleetOnlyWhenAnswered(t *testing.T) 
 		t.Errorf("bosun's note was written although its item is unanswered")
 	}
 
-	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+notesID+"/crew-notes", map[string]any{"notes": map[string]any{"n1": map[string]any{"decision": "keep"}}}); code != 200 {
-		t.Fatalf("keep notes = %d: %s", code, body)
-	}
+	w.acceptCrewPlan(t)
 	if b, _ := os.ReadFile(filepath.Join(crewDir, "memory", "bosun", "fleet.md")); !strings.Contains(string(b), "the build needs make") {
-		t.Errorf("bosun's note was not written after Keep: %q", b)
+		t.Errorf("bosun's note was not written after Accept: %q", b)
 	}
 }
 
-// Two ships' proposals join one open item for the fleet, one answer saves them, and a later run opens a new item.
+// Two ships' proposals join one open item for the fleet, one accept saves them, and a later run opens a new item.
 func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -154,10 +150,8 @@ func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T
 		var got crewNotes
 		eventually(t, fmt.Sprintf("one open crew notes item with %d proposals", n), func() (bool, string) {
 			items := openItems()
-			// A proposal still processing takes no decision.
-			notes := w.crewNotesOf(t)
-			if len(items) != 1 || len(items[0].CrewNotes.Notes) != n || !allChecked(notes) {
-				return false, fmt.Sprintf("%+v %+v", items, notes)
+			if len(items) != 1 || len(items[0].CrewNotes.Notes) != n {
+				return false, fmt.Sprintf("%+v", items)
 			}
 			got = items[0]
 			return true, ""
@@ -193,7 +187,6 @@ func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T
 	}
 
 	date := ""
-	answer := map[string]any{}
 	want := map[string][]string{
 		"the build needs make":     {first.Session, second.Session},
 		"the first ship saw this":  {first.Session},
@@ -210,12 +203,9 @@ func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T
 		if date == "" && len(p.Sources) > 0 {
 			date = p.Sources[0].RunDate
 		}
-		answer[p.ID] = map[string]any{"decision": "keep"}
 	}
 
-	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+item.ID+"/crew-notes", map[string]any{"notes": answer}); code != 200 {
-		t.Fatalf("answer = %d: %s", code, body)
-	}
+	w.acceptCrewPlan(t)
 	saved, err := os.ReadFile(filepath.Join(crewDir, "memory", "bosun", "fleet.md"))
 	if err != nil {
 		t.Fatal(err)
