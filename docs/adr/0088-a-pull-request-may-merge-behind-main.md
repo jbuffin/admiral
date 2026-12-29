@@ -4,9 +4,9 @@ Status: accepted. Amends [ADR 0085](0085-a-pull-request-merges-up-to-date-with-m
 
 ## Context
 
-ADR 0085 had the ruleset on `main` require branches to be up to date before merging. The engineer turned that on on 2026-12-28 and off again the same day. Every merge put every other open pull request behind, and each update restarted every check, macOS included, so merging a handful of pull requests took hours.
+ADR 0085 had the ruleset on `main` require branches to be up to date before merging. The engineer turned that on once the change had merged, and soon off again. Every merge put every other open pull request behind, and each update restarted every check, macOS included, so merging a handful of pull requests took hours.
 
-The rule prevents one kind of failure: two changes that each pass and fail together. Of the last 60 completed runs of each workflow on `main` (2026-12-22 to 2026-12-28), nine commits failed a check, and two of those were this kind: `2dae4329c` and `f84794572`, the two breaks ADR 0085 describes. The others were flaky tests or bugs that an updated branch would not have ruled out.
+The rule prevents one kind of failure: two changes that each pass and fail together. Of the last 60 completed runs of each workflow on `main` (2026-12-22 to 2026-12-28), nine commits failed a check, and two of those were this kind: `2dae4329c` and `f84794572`, the two breaks ADR 0085 describes. The other seven were not caused by a stale branch.
 
 ## Decision
 
