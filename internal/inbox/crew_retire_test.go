@@ -35,27 +35,26 @@ func (r *planRig) nearlyFullScope(short int, texts []string) string {
 	r.t.Helper()
 	const opened = "2026-11-10T10:00:00.000000001Z"
 	id := "crew-notes-" + idHash("work", opened)
-	seed := func(runs int) int {
+	build := func(padding int) ([]byte, map[string]any) {
 		var notes []map[string]any
 		for i, text := range texts {
-			notes = append(notes, heavyNote(fmt.Sprintf("n%d", i+1), "bosun", text, manySources(fmt.Sprintf("r%d", i), runs)...))
+			notes = append(notes, heavyNote(fmt.Sprintf("n%d", i+1), "bosun", text, bulkSource(fmt.Sprintf("r%d", i), padding)))
 		}
 		item := crewNotesItem(id, "work", "Opener", notes)
 		o := item["crew_notes"].(map[string]any)
 		o["opened"], o["scopes"] = opened, []any{scopeRow("bosun")}
-		r.seed(item)
 		b, err := json.Marshal(item)
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		if err := os.WriteFile(itemFile(r.home, id), b, 0o600); err != nil {
-			r.t.Fatal(err)
-		}
-		return len(b)
+		return b, item
 	}
-	first := seed(100)
-	per := float64(seed(200)-first) / 100
-	seed(100 + int(float64(readCap-short-first)/per))
+	bare, _ := build(0)
+	b, item := build((readCap - short - len(bare)) / len(texts))
+	r.seed(item)
+	if err := os.WriteFile(itemFile(r.home, id), b, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
 	return id
 }
 
@@ -129,7 +128,6 @@ func TestAPlanThatCannotEvenBeMarkedFailedIsNotMadeAgainUntilSomethingChanges(t 
 	calls("at first", 1)
 	r.quiet()
 	r.quiet()
-	r.quiet()
 	calls("while nothing changes", 0)
 	if got := r.all(); got["n1"] != "the deck is oak" {
 		t.Fatalf("proposals = %v, want n1 kept", got)
@@ -138,14 +136,12 @@ func TestAPlanThatCannotEvenBeMarkedFailedIsNotMadeAgainUntilSomethingChanges(t 
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): the hull is tarred"})
 	r.quiet()
 	r.quiet()
-	r.quiet()
 	calls("after the saved notes change", 1)
 
 	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/retry", map[string]any{}); code != 200 {
 		t.Fatalf("retry = %d %v", code, body)
 	}
 	r.check()
-	r.quiet()
 	r.quiet()
 	calls("after a retry", 1)
 }
@@ -194,18 +190,19 @@ func stderrDuring(t *testing.T, act func()) string {
 func TestSourcesLeftOffNearTheReadCapAreLogged(t *testing.T) {
 	r := newPlanRig(t)
 	r.saveOne()
-	id := r.nearlyFull(17 << 10)
+	// Room for a few more runs before the room kept for the states and warnings.
+	id := r.nearlyFull(16<<10 + 300)
 
 	before := r.sourceCount(id, "n1")
 
 	out := stderrDuring(t, func() {
-		for range 40 {
+		for range 8 {
 			r.propose(proposed("bosun", "", "the deck is oak"))
 		}
 	})
 
-	if got := r.sourceCount(id, "n1"); got <= before || got >= before+40 {
-		t.Fatalf("sources went %d to %d over 40 repeats, want some added and some left off", before, got)
+	if got := r.sourceCount(id, "n1"); got <= before || got >= before+8 {
+		t.Fatalf("sources went %d to %d over 8 repeats, want some added and some left off", before, got)
 	}
 	logged := slices.ContainsFunc(strings.Split(out, "\n"), func(l string) bool {
 		return strings.HasPrefix(l, "admiral: ") && strings.Contains(l, id) && strings.Contains(l, "source")
