@@ -6,7 +6,7 @@
 
 # Admiral
 
-Admiral runs coding agents (Claude Code, Codex CLI, GitHub Copilot CLI) in the background on your Mac or Linux machine and gives you one dashboard to supervise them. Each running agent is a ship. You launch one, leave it working, and come back when it needs you: to answer a question, review a pull request or read what it did. It works from that machine, an iPad or a phone.
+Admiral is a coding agent orchestrator. It runs coding agents (Claude Code, Codex CLI, GitHub Copilot CLI) in the background on your Mac, Linux or Windows machine and gives you one dashboard to supervise them. Each running agent is a ship. You launch one, leave it working, and come back when it needs you: to answer a question, review a pull request or read what it did. It works from that machine, an iPad or a phone.
 
 Most agent tools stop at one agent in one window. Admiral is built for many at once: agent teams that pair a lead with a crew, orders you launch by hand, on a routine or through AdmiralBot, and a place where every question lands. Admiral itself runs on your machine, next to your repos and your harness sign-ins.
 
@@ -54,7 +54,7 @@ A ship can call on crew members, each with a role such as implementer, test writ
 
 ### Drive a software factory
 
-A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never merges on its own and never edits your issue tree; you merge, from the Inbox or on GitHub.
+A campaign follows a tracked issue and its sub-issues: it sorts them into ready, claimed, blocked and done, lets you start ships on the ready ones, and shows progress as they land. Routines launch work on a schedule, and autopilot lets a ship carry on without asking at every step. Admiral never edits an existing issue tree (creating a campaign files a new parent issue and links the issues you pick under it), and by default it never merges: you merge, from the Inbox or on GitHub. Turn auto-merge on for a ship or a campaign and Admiral merges the pull requests its ships opened once GitHub allows it and no check is failing or running.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/campaign-dark.png">
@@ -64,7 +64,7 @@ A campaign follows a tracked issue and its sub-issues: it sorts them into ready,
 
 ## Requirements
 
-- An Apple silicon Mac, or a Linux machine (amd64 or arm64, tested on Ubuntu 24.04), with `tmux`. On a Mac: `brew install tmux`. On Linux, [Homebrew](https://brew.sh) installs it, or use your distro's package. On Linux, Claude's sandbox also needs `bubblewrap` and `socat` (`sudo apt install bubblewrap socat`); without them Claude's ships run unsandboxed, and `admiral doctor` says so.
+- An Apple silicon Mac, or a Linux machine (amd64 or arm64, tested on Ubuntu 24.04), with `tmux`, or a [Windows](#windows) PC, which needs no `tmux`. On a Mac: `brew install tmux`. On Linux, [Homebrew](https://brew.sh) installs it, or use your distro's package. On Linux, Claude's sandbox also needs `bubblewrap` and `socat` (`sudo apt install bubblewrap socat`); without them Claude's ships run unsandboxed, and `admiral doctor` says so.
 - At least one harness, installed and signed in: Claude Code, Codex CLI or GitHub Copilot CLI.
 - Optional: the [Commodore](https://github.com/jbuffin/skills) skill, the default skill for a launch. Admiral offers to install it in `admiral setup` and in the launch dialog. To do it yourself, run `npx skills add jbuffin/skills`, or in Claude Code install the `jasonbuffin@jbuffinskills` plugin. Without it, you launch with another skill or none.
 
@@ -78,7 +78,7 @@ Homebrew works on Linux too. No Homebrew? Use the [install script](docs/install.
 
 ### Windows
 
-Windows support is new, and only some releases carry a Windows zip: Windows builds are published by hand and can trail the Mac release. Once one does, run this in a PowerShell that is not elevated:
+Windows support is new: Windows builds are published by hand and can trail the Mac release. Run this in a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
@@ -99,12 +99,13 @@ Open <http://127.0.0.1:7420> on the machine that runs Admiral. To add an iPad or
 
 `admiral service status` says whether the service is running. Logs go to `~/.admiral/logs/admiral.log`.
 
+The [user guide](docs/guide.md) walks through launching ships, answering them and merging their work.
+
 ## Upgrade
 
 ```sh
 brew upgrade admiral
-launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS: restart the service on the new version
-admiral service restart                                   # Linux
+admiral service restart   # macOS or Linux: restart the service on the new version
 ```
 
 On Windows, run the install line again, with the same `PREFIX` if you set one. It restarts the service if it is running; restart an `admiral` you started in a terminal yourself. Ships survive an upgrade, but not a Windows sign-out.
@@ -124,12 +125,12 @@ bin/admiral --listen 127.0.0.1:7420
 
 For UI work, keep that server running and start Vite with `npm --prefix web run dev`.
 
-A pull request's checks build and test it on Ubuntu and macOS, including the server and browser tests, and lint it on Ubuntu, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
-
-The macOS checks don't start on a push to a pull request: add the `run-macos` label when the pull request is ready to merge ([how](AGENTS.md#the-merge-gate)).
+A pull request's checks build and test it on Ubuntu and macOS, including the server and browser tests, lint it on Ubuntu, and build it and run its Go unit tests on Windows, and all of them must pass before it merges. Locally, run `make lint` and the tests you changed. [`AGENTS.md`](AGENTS.md) covers the rest: the glossary, the code map, which tests to write and how to run them.
 
 ## More
 
+- [User guide](docs/guide.md): how to use Admiral, task by task.
+- [`config.json` reference](docs/config.md): every setting in the config file.
 - [Command line reference](docs/cli.md): every `admiral` command.
 - [Plugin guide](docs/plugins.md): write an order source plugin.
 - [Personal builds](docs/personal-builds.md): build with the official harness logos.

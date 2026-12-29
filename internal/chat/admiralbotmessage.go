@@ -10,7 +10,7 @@ import (
 )
 
 // PostAdmiralBotMessage logs what AdmiralBot sent a ship. The log holds no status: recent merges the one of the moment.
-func (s *Service) PostAdmiralBotMessage(fleet, session, id, text string, at time.Time) error {
+func (s *Service) PostAdmiralBotMessage(fleet, session, id, text, nudge string, at time.Time) error {
 	if _, _, ok := s.Config().ChatFleet(fleet); !ok {
 		return fmt.Errorf("no fleet %s", fleet)
 	}
@@ -19,7 +19,11 @@ func (s *Service) PostAdmiralBotMessage(fleet, session, id, text string, at time
 	if ship, ok := fc.listedShip(session); ok {
 		name, first = cmp.Or(ship.Name, ship.Session), ship.FirstLaunched
 	}
-	card, err := json.Marshal(map[string]string{"ship": session, "name": name, "first_launched": first})
+	fields := map[string]string{"ship": session, "name": name, "first_launched": first}
+	if nudge != "" {
+		fields["nudge"] = nudge
+	}
+	card, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}

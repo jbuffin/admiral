@@ -97,13 +97,19 @@ sleep 30 &
 echo $! >&3
 wait`, map[string]string{"PID_FIFO": fifo})
 
+	// Held until the first line, so the reader opens at once: macOS can leave one asleep in open.
+	hold, err := os.OpenFile(fifo, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer hold.Close()
+	r, err := os.OpenFile(fifo, os.O_RDONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+
 	pids, gone := make(chan string, 1), make(chan error, 1)
 	go func() {
-		r, err := os.Open(fifo)
-		if err != nil {
-			gone <- err
-			return
-		}
 		defer r.Close()
 		br := bufio.NewReader(r)
 		line, err := br.ReadString('\n')
@@ -111,6 +117,8 @@ wait`, map[string]string{"PID_FIFO": fifo})
 			gone <- err
 			return
 		}
+		// Without this the reader never reaches EOF.
+		_ = hold.Close()
 		pids <- line
 		_, err = io.Copy(io.Discard, br)
 		gone <- err

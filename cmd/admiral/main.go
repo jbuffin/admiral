@@ -136,78 +136,21 @@ func run(args []string) error {
 		return serve(args)
 	}
 	std := cli.Std()
+	if args[0] == "help" {
+		printHelp(std.Out)
+		return nil
+	}
 	cli.Version = version
 	if cli.WantsHelp(args) {
 		fmt.Println(cli.Usage(args[0]))
 		return nil
 	}
-	switch args[0] {
-	case "setup":
-		return cli.Setup(args[1:], std)
-	case "fleet":
-		return cli.Fleet(args[1:], std)
-	case "config":
-		return cli.Config(args[1:], std)
-	case "ships":
-		return cli.Ships(args[1:], std)
-	case "attach":
-		return cli.Attach(args[1:], std)
-	case "crew":
-		return cli.Crew(args[1:], std)
-	case "completion":
-		return cli.Completion(args[1:], std)
-	case "service":
-		return cli.Service(args[1:], std)
-	case "hook":
-		return cli.Hook(args[1:], std)
-	case "ship-note":
-		return cli.ShipNote(args[1:], std)
-	case "github":
-		return cli.GitHub(args[1:], std)
-	case "campaigns":
-		return cli.Campaigns(args[1:], std)
-	case "statusline":
-		return cli.Statusline(args[1:], std)
-	case "guard":
-		return cli.Guard(args[1:], std)
-	case "message":
-		return cli.Message(args[1:], std)
-	case "advise":
-		return cli.Advise(args[1:], std)
-	case "outcomes":
-		return cli.Outcomes(args[1:], std)
-	case "lock":
-		return cli.Lock(args[1:], std)
-	case "inbox":
-		return cli.Inbox(args[1:], std)
-	case "hold":
-		return cli.Hold(args[1:], std)
-	case "doctor":
-		return cli.Doctor(args[1:], std)
-	case "risks":
-		return cli.Risks(args[1:], std)
-	case "orders":
-		return cli.Orders(args[1:], std)
-	case "pair":
-		return cli.Pair(args[1:], std)
-	case "devices":
-		return cli.Devices(args[1:], std)
-	case "stations":
-		return cli.Stations(args[1:], std)
-	case "chat":
-		return cli.Chat(args[1:], std)
-	case "mcp":
-		return cli.MCP(args[1:], std)
-	case "mcp-probe":
-		return cli.MCPProbe(args[1:], std)
-	case "host":
-		return cli.Host(args[1:], version, std)
-	case "codex-pane":
-		return cli.CodexPane(args[1:], std)
-	case "copilot-pane":
-		return cli.CopilotPane(args[1:], std)
+	for _, c := range commands {
+		if c.name == args[0] {
+			return c.run(args[1:], std)
+		}
 	}
-	return &cli.UsageError{Msg: fmt.Sprintf("unknown command %q", args[0])}
+	return &cli.UsageError{Msg: fmt.Sprintf("unknown command %q; `admiral help` lists the commands", args[0])}
 }
 
 // remoteRoutes puts /api/remote on the server's mux.
@@ -357,11 +300,17 @@ func listenHelp(goos string) string {
 }
 
 func serve(args []string) error {
-	fs := flag.NewFlagSet("admiral", flag.ContinueOnError)
-	listen := fs.String("listen", "", listenHelp(runtime.GOOS))
+	fs, listen := serverFlags()
+	// The flag package prints its usage for --help as it does for a mistake, so hold it until we know which.
+	var complaint strings.Builder
+	fs.SetOutput(&complaint)
 	// admiralw's mark for finding this process again, which is not an option to list.
 	args = slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == winservice.SupervisedFlag })
-	if err := fs.Parse(args); err != nil {
+	if err := fs.Parse(args); errors.Is(err, flag.ErrHelp) {
+		printHelp(os.Stdout)
+		return nil
+	} else if err != nil {
+		fmt.Fprint(os.Stderr, complaint.String())
 		return err
 	}
 
@@ -879,10 +828,7 @@ func serve(args []string) error {
 			log.Printf("admiral: campaign draft card for fleet %s: %v", fleet, err)
 		}
 	}
-	var hostReport *ships.HostReport
-	if shipsOn.pipe {
-		hostReport = &ships.HostReport{Ships: shipService, Hub: hub}
-	}
+	hostReport := &ships.HostReport{Ships: shipService, Hub: hub}
 	inboxService.DismissRoutine = func(p inbox.RoutineProposal) { routineScheduler.Dismiss(p.Fleet, p.Routine, p.Trigger) }
 	shipService.OnChange = func() {
 		campaignService.ShipsChanged()
@@ -897,9 +843,7 @@ func serve(args []string) error {
 		routineScheduler.Changed()
 		commitmentRunner.Changed()
 		shipCards.Changed()
-		if hostReport != nil {
-			hostReport.Broadcast()
-		}
+		hostReport.Broadcast()
 	}
 	probeRunner := probes.NewDefault(dir)
 	probeRunner.SetModelLister(modelLists)
@@ -980,11 +924,9 @@ func serve(args []string) error {
 			&harnesscaps.Service{Home: dir, Config: cfg.Current, Runner: probeRunner}, riskService, &fleetmap.Service{Home: dir, Config: cfg.Current}, &allowrulesapi.Service{Config: cfg.Current, Store: shipService.Launcher.AllowRules()}, &editors.Service{Local: auth.IsLocal, VSCode: vscodeInstalled}, guardRoutes{guard}, loadRoutes{loadReader}, updateRoutes{updateChecker, upgrader}, remoteRoutes{&tailscale.Route{Config: cfg.Current, Set: cfg.SetRemote, Port: port, Local: auth.IsLocal, Listening: lis.Listening, Explicit: lis.explicit}}},
 		Capabilities: capabilityList,
 		Station:      guard.Self}
-	if hostReport != nil {
-		hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
-		hostReport.StationOf = s.StationOf
-		s.Modules = append(s.Modules, hostReport)
-	}
+	hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
+	hostReport.StationOf = s.StationOf
+	s.Modules = append(s.Modules, hostReport)
 	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
@@ -1102,9 +1044,7 @@ func serve(args []string) error {
 	if shipsOn.run != nil {
 		runs = append(runs, func(ctx context.Context) { liveTmux.Run(ctx, claudeFeed.Poll, copilotFeed.Poll) })
 	}
-	if hostReport != nil {
-		runs = append(runs, hostReport.Run)
-	}
+	runs = append(runs, hostReport.Run)
 	for _, run := range runs {
 		background.Add(1)
 		go func() { defer background.Done(); run(bg) }()

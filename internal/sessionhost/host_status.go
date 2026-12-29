@@ -10,6 +10,8 @@ const (
 	HostOK       = "ok"
 	HostOutdated = "outdated"
 	HostDown     = "down"
+	// HostNotAnswering is a host with a tmux server that has stopped answering.
+	HostNotAnswering = "not_answering"
 )
 
 // HostStatus is what is known of the session host: its state, and its version where it gave one.
@@ -49,4 +51,15 @@ func StatusOf(h any) (HostStatus, <-chan struct{}, bool) {
 		return status, changed, true
 	}
 	return HostStatus{}, nil, false
+}
+
+// Unanswered is one tmux server that has stopped answering; Fleet is "" for the station's.
+type Unanswered struct{ Fleet, Socket string }
+
+// NotAnsweringOf is h's tmux servers that have stopped answering, none for a host that cannot say.
+func NotAnsweringOf(h any) []Unanswered {
+	if s, ok := h.(interface{ NotAnswering() []Unanswered }); ok {
+		return s.NotAnswering()
+	}
+	return nil
 }

@@ -4,7 +4,7 @@ import type { InboxItem } from './inbox';
 import type { ReviewerFields } from './reviewerNote';
 import type { AnswerBody } from '../questions';
 import { chatSettingsPath } from './router';
-import { shipPath, isLocal } from './shipAddress';
+import { shipPath, isLocal, shipAt } from './shipAddress';
 
 export interface ChatAnswer {
   answers?: AnswerBody['answers'];
@@ -79,6 +79,8 @@ export interface ShipMessageCard {
 /** What AdmiralBot sent a ship names; the words are the entry's text and `status` is merged in as the server serves it. */
 export interface AdmiralBotMessageCard extends ShipMessageCard {
   status?: 'waiting' | 'delivered' | 'undelivered' | 'unconfirmed';
+  /** The stall sign, on Admiral's own nudge only. */
+  nudge?: string;
 }
 
 export interface ChatEntry {
@@ -120,8 +122,14 @@ export type ThreadItem =
   | { kind: 'admiralbot_message'; id: string; text: string; at: string; card: AdmiralBotMessageCard }
   | { kind: 'campaign_draft'; id: string; text: string; at: string; card: CampaignDraftCard }
   | { kind: 'following'; id: string; text: string; at: string; card: FollowingCard }
-  | { kind: 'need'; id: string; text: string; at: string; card: NeedCard }
+  | { kind: 'need'; id: string; text: string; at: string; card: Exclude<NeedCard, { item_kind: 'stop' }> }
+  /** One ship's nudges and ended turns, oldest first; `id` is the first member's. */
+  | { kind: 'ship_turns'; id: string; at: string; members: TurnMember[] }
   | { kind: 'question'; id: string; at: string; card: InboxItem; state: 'open' | 'answered' | 'withdrawn'; answer?: ChatAnswer; kept?: string };
+
+type Nudge = { kind: 'admiralbot_message'; id: string; text: string; at: string; card: AdmiralBotMessageCard };
+type EndedTurn = { kind: 'need'; id: string; text: string; at: string; card: ShipNeedBase & { item_kind: 'stop' } };
+export type TurnMember = Nudge | EndedTurn;
 
 interface NeedCardBase {
   item: string;
@@ -141,7 +149,8 @@ export type NeedCard =
   | (NeedCardBase & { item_kind: 'allow_rules'; cards: AllowRuleCard[] })
   | (NeedCardBase & { item_kind: 'campaign_draft'; repo: string; title: string; body: string })
   // A stop card's item is the id of the one stop it is bound to; answerable false says to answer in the terminal.
-  | (ShipNeedBase & { item_kind: 'permission' | 'stop' | 'not_started'; tool?: string; answerable: boolean });
+  | (ShipNeedBase & { item_kind: 'permission' | 'not_started'; tool?: string; answerable: boolean })
+  | (ShipNeedBase & { item_kind: 'stop'; tool?: string; answerable: boolean });
 
 export interface FollowingCard {
   ship: string;
@@ -164,7 +173,7 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
   const answers = new Map(s.questions.map((q) => [q.id, q.answer]));
   // A question the server removed after its answer keeps that answer in the log.
   const kept = new Map(s.messages.filter((m) => m.kind === 'answer').map((m) => [m.id, m.text]));
-  const rows = s.messages.flatMap((m, i): { t: number; i: number; item: ThreadItem }[] => {
+  const rows = s.messages.flatMap((m, i): { t: number; i: number; item: Unfolded }[] => {
     const t = Date.parse(m.at);
     if (m.kind === 'stall') return [{ t, i, item: { kind: 'stall', id: m.id, text: m.text, at: m.at } }];
     if (m.kind === 'reset') return [{ t, i, item: { kind: 'reset', id: m.id, text: m.text, at: m.at } }];
@@ -178,7 +187,7 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
     if (m.kind === 'ship_card' && m.card) return [{ t, i, item: { kind: 'ship', id: m.id, text: m.text, at: m.at, card: m.card as ShipCard } }];
     if (m.kind === 'campaign_draft_card' && m.card) return [{ t, i, item: { kind: 'campaign_draft', id: m.id, text: m.text, at: m.at, card: m.card as CampaignDraftCard } }];
     if (m.kind === 'following_card' && m.card) return [{ t, i, item: { kind: 'following', id: m.id, text: m.text, at: m.at, card: m.card as FollowingCard } }];
-    if (m.kind === 'need_card' && m.card) return [{ t, i, item: { kind: 'need', id: m.id, text: m.text, at: m.at, card: m.card as NeedCard } }];
+    if (m.kind === 'need_card' && m.card) return [{ t, i, item: { kind: 'need', id: m.id, text: m.text, at: m.at, card: m.card as NeedCard } as Unfolded }];
     if (m.kind === 'question' && m.card) {
       const card = m.card as InboxItem;
       const answer = answers.get(card.id);
@@ -191,16 +200,45 @@ export function threadOf(s: ChatSnapshot): ThreadItem[] {
   });
   rows.sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t) ? 0 : a.t - b.t) || a.i - b.i);
   // A report turn and the replies marked with a ship card that is in the window go under that ship card; the rest stay where they fell.
-  const out: ThreadItem[] = [];
+  const out: Unfolded[] = [];
   const cards = new Map<string, Extract<ThreadItem, { kind: 'ship' }>>();
   for (const r of rows) if (r.item.kind === 'ship') cards.set(r.item.id, r.item);
   for (const r of rows) {
-    const { threadId, ...rest } = r.item as ThreadItem & { threadId?: string };
+    const { threadId, ...rest } = r.item as Unfolded & { threadId?: string };
     const card = threadId ? cards.get(threadId) : undefined;
     if (card && rest.kind === 'message') (card.thread ??= []).push(rest);
-    else out.push(r.item.kind === 'ship' ? r.item : (rest as ThreadItem));
+    else out.push(r.item.kind === 'ship' ? r.item : (rest as Unfolded));
   }
-  return out;
+  return foldTurns(out);
+}
+
+/** A thread entry before the fold, while a ship's ended turn still stands alone. */
+type Unfolded = ThreadItem | EndedTurn;
+
+const isTurnMember = (i: Unfolded): i is TurnMember => (i.kind === 'admiralbot_message' && !!i.card.nudge) || (i.kind === 'need' && i.card.item_kind === 'stop');
+
+/** Folds each ship's nudges and ended turns into one entry, placed where the newest falls, until something else is said. */
+function foldTurns(items: Unfolded[]): ThreadItem[] {
+  const out: (ThreadItem | null)[] = [];
+  const open = new Map<string, { index: number; voyage: string; members: TurnMember[] }>();
+  for (const item of items) {
+    if (!isTurnMember(item)) {
+      if (item.kind === 'message' || item.kind === 'reset' || item.kind === 'interrupted' || item.kind === 'stall') open.clear();
+      else if ('card' in item && 'ship' in item.card && item.card.ship) open.delete(item.card.ship);
+      // Every ended turn is a member, so what is left is a thread entry.
+      out.push(item as ThreadItem);
+      continue;
+    }
+    const member = item;
+    const voyage = member.kind === 'admiralbot_message' ? (member.card.first_launched ?? '') : '';
+    let fold = open.get(member.card.ship);
+    if (fold && voyage && fold.voyage && voyage !== fold.voyage) fold = undefined;
+    if (fold) out[fold.index] = null;
+    const members = [...(fold?.members ?? []), member];
+    open.set(member.card.ship, { index: out.length, voyage: voyage || fold?.voyage || '', members });
+    out.push({ kind: 'ship_turns', id: members[0].id, at: member.at, members });
+  }
+  return out.filter((i) => i !== null);
 }
 
 /** What the engineer chose, as a line: every choice and typed answer, in question order. */
@@ -308,6 +346,44 @@ const MESSAGE_STATUS = { waiting: "Waiting for the ship's turn to end", delivere
 
 /** Where AdmiralBot's message to a ship stands, in words; empty for a status this version does not know. */
 export const messageStatus = (card: AdmiralBotMessageCard): string => (card.status && Object.hasOwn(MESSAGE_STATUS, card.status) ? MESSAGE_STATUS[card.status] : '');
+
+export const SETTLED_WORDS = { removed: 'Removed', moved_on: 'Moved on', settled_terminal: 'Settled in the terminal' } as const;
+export const ANSWERED_WORDS = { inbox: 'Answered in the Inbox', admiralbot: 'Answered via AdmiralBot', chat: 'Answered in the chat' } as const;
+
+/** What a folded entry says: the ship, its page while there is one, and the parts of its one line. */
+export function shipTurnsView(item: Extract<ThreadItem, { kind: 'ship_turns' }>, ships: Ship[], station?: string): { name: string; shipHref: string; needsYou: boolean; words: string; tail: string; quiet: boolean } {
+  const { members } = item;
+  const session = members[0].card.ship;
+  const nudges = members.filter((m): m is Nudge => m.kind === 'admiralbot_message');
+  const found = shipAt(ships, { station, session });
+  const stop = members.filter((m): m is EndedTurn => m.kind === 'need').at(-1)?.card;
+  const needsYou = stop?.state === 'open' && found?.status === 'needs_you' && found.reason === 'stop';
+  // A nudge of another voyage means the listed ship isn't the one this entry is about, unless that ship needs the engineer.
+  const listed = !needsYou && nudges.some((n) => n.card.first_launched && n.card.first_launched !== found?.first_launched) ? undefined : found;
+  const newest = members.filter((m) => m.kind === 'need' || m.card.status !== 'undelivered').at(-1);
+  const count = nudges.filter((n) => n.card.status === 'delivered' || n.card.status === 'unconfirmed').length;
+  const nudged = count === 0 ? '' : count === 1 ? 'nudged once' : `nudged ${count} times`;
+  const view = {
+    name: listed?.name || nudges.find((n) => n.card.name)?.card.name || session,
+    shipHref: listed ? shipPath({ session, station }) : '',
+    needsYou: false,
+    words: '',
+    tail: '',
+    quiet: false,
+  };
+  const line = (...parts: string[]) => parts.filter(Boolean).join(' · ');
+  const tail = listed?.tail?.trim() ?? '';
+  if (needsYou) return { ...view, needsYou, words: nudged, tail };
+  if (newest?.kind === 'admiralbot_message') {
+    // The status's first sentence, ahead of ours, so truncation never cuts it.
+    const status = newest.card.status === 'waiting' || newest.card.status === 'unconfirmed' ? messageStatus(newest.card).split('. ')[0] : '';
+    return { ...view, words: line(status, 'looked stalled, so Admiral nudged it') };
+  }
+  if (!newest || !stop) return { ...view, words: "looked stalled; the nudge wasn't delivered", quiet: true };
+  if (stop.state === 'open') return { ...view, words: line('finished its turn', nudged), tail };
+  const settled = stop.state === 'answered' ? ANSWERED_WORDS[stop.answered_in ?? 'chat'] : SETTLED_WORDS[stop.state];
+  return { ...view, words: line('finished its turn', nudged, settled), quiet: true };
+}
 
 /** What a ship card shows: the ship and its kind, the result in words, each PR and, while its voyage is still in the ships list, the ship's page. */
 export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships: Ship[], station?: string): { eyebrow: string; name: string; title: string; kind: string; result: string; prs: { label: string; url: string; href: string }[]; shipHref: string; findings: boolean; branch: string } {

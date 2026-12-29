@@ -1225,10 +1225,12 @@ export interface Source {
   default_tab?: string;
 }
 export interface SessionHost {
-  state: 'ok' | 'outdated' | 'down';
+  state: 'ok' | 'outdated' | 'down' | 'not_answering';
   version?: string;
   /** How many ships a restart of the host would end. */
   ships: number;
+  /** The tmux servers that have stopped answering; a server with no fleet is the station's. */
+  not_answering?: { fleet?: string; ships: number }[];
 }
 export interface Resource {
   name: string;

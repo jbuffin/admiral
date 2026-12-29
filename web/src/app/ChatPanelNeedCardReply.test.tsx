@@ -15,7 +15,6 @@ const otter = { session: 'calm-otter', name: 'Calm Otter', first_launched: '2026
 
 const open = (id: string, c: Record<string, unknown>) => ({ id, kind: 'need_card', text: `Card ${id}`, at: '2026-01-02T03:04:05Z', card: { ship: 'calm-otter', item: `item-${id}`, state: 'open', ...c } });
 const question = (id = 'need-q') => open(id, { item_kind: 'question', questions: [{ id: 'port', text: 'Which port?', options: [{ label: 'Harbor' }, { label: 'Bay' }] }] });
-const stopCard = (id = 'need-s') => open(id, { item_kind: 'stop', answerable: true });
 const permission = (id = 'need-p', answerable = true) => open(id, { item_kind: 'permission', tool: 'Bash', answerable });
 const notStarted = (id = 'need-n') => open(id, { item_kind: 'not_started', answerable: false });
 const routine = (id = 'need-r') => open(id, { item_kind: 'routine_proposal', ship: undefined, action: 'Run the sweep', reason: 'Fresh commits', routine_name: 'sweep' });
@@ -68,7 +67,6 @@ test.each([
 });
 
 test.each([
-  ['a stop card', stopCard()],
   ['a not-started card', notStarted()],
   ['a permission card answered in the terminal', permission('need-t', false)],
   ['an answered card', { ...question('need-a'), card: { ...question('need-a').card, state: 'answered', answered_in: 'chat' } }],
@@ -82,12 +80,9 @@ test.each([
   expect(within(el).queryByRole('button', { name: 'Send reply' })).toBeNull();
 });
 
-test('a stop card has no reply box and a question keeps its placeholder', async () => {
-  const s = stopCard();
+test("a question card's reply box names AdmiralBot", async () => {
   const q = question();
-  await shown(s, q);
-  expect(replyBox(cardOf(s.text))).toBeNull();
-  expect(within(cardOf(s.text)).queryByPlaceholderText('Or ask AdmiralBot about it')).toBeNull();
+  await shown(q);
   expect(replyBox(cardOf(q.text))?.getAttribute('placeholder')).toBe('Reply to AdmiralBot');
 });
 
