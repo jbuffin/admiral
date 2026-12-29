@@ -150,23 +150,45 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	l, w := r.startNote()
 	dir := filepath.Join(r.home, "inbox", inbox.AdmiralSession)
 	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
+	// The loop is inside the pass that makes the call, so every wait queued now is older than the failed save.
 	r.judge.during = func(planCall) {
+		for len(r.clock.waits) > 0 {
+			<-r.clock.waits
+		}
 		if err := testexe.ChmodDir(dir, 0o500); err != nil {
 			t.Error(err)
 		}
 	}
+	waitAfterTheFailure := func() armed {
+		t.Helper()
+		select {
+		case w := <-r.clock.waits:
+			if w.d != time.Minute {
+				t.Fatalf("wait after a failed save = %v, want 1m", w.d)
+			}
+			return w
+		case <-l.called:
+			t.Fatal("the plan was made again before the wait")
+			return armed{}
+		}
+	}
 
-	r.fire(w)
-	r.fireUntilCalled(l)
-	retry := <-r.clock.waits
-	if retry.d != time.Minute {
-		t.Fatalf("wait after a failed save = %v, want 1m", retry.d)
+	// An older wait is queued when the call starts, as a disk event can leave one.
+	l.s.KickCrewCheck()
+	r.clock.waits <- <-r.clock.waits
+	r.clock.advance(w.d)
+	l.s.KickCrewCheck()
+	<-l.called
+
+	// A kick before the minute is up must not plan again.
+	l.s.KickCrewCheck()
+	waitAfterTheFailure()
+	retry := waitAfterTheFailure()
+	if len(l.called) != 0 {
+		t.Fatal("the plan was made again before the wait")
 	}
 	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
-	}
-	if len(l.called) != 0 {
-		t.Fatal("the plan was made again before the wait")
 	}
 	r.fire(retry)
 
@@ -484,15 +506,16 @@ func TestOneFleetsFailedDrainDoesNotDrainAnother(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(r.home, "crew-overflow", "other.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r.loop()
+	l := r.loop()
 
 	retry := <-r.clock.waits
 	for retry.d != time.Minute {
 		r.fire(retry)
 		retry = <-r.clock.waits
 	}
-	r.fire(retry)
-	<-r.clock.waits
+	// A pass of our own: a wait read here could be one armed before the minute was up.
+	r.clock.advance(retry.d)
+	l.s.CheckCrewQueue(context.Background())
 
 	if got := r.moreWaiting(); got != 1 {
 		t.Fatalf("more_waiting = %d, want the waiting note left out", got)
