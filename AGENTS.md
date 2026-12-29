@@ -69,7 +69,9 @@ A pull request's checks are the gate: every one is green on its head commit befo
 
 Report a PR as ready only when its `mergeStateStatus` is `CLEAN` and its head commit's `statusCheckRollup.state` is `SUCCESS`, and explain anything else first. Admiral needs both ([ADR 0071](docs/adr/0071-no-merge-over-a-failing-or-running-check.md)): `CLEAN` alone ignores a canceled duplicate run, which still leaves the PR red.
 
-A PR into `main` also merges only when its branch holds the newest `main` ([ADR 0085](docs/adr/0085-a-pull-request-merges-up-to-date-with-main-and-macos-runs-on-every-push.md)): `gh api 'repos/{owner}/{repo}/compare/main...<branch>' --jq .behind_by` prints 0, whatever `mergeStateStatus` says. If not, fetch, merge `origin/main` into the branch and push. In a GitHub stack every layer must print 0; if one doesn't, rebase the whole stack with `gh stack sync`.
+A PR doesn't need the newest `main` to merge ([ADR 0088](docs/adr/0088-a-pull-request-may-merge-behind-main.md)). Every update restarts every check, so update a branch only when it conflicts with `main`, or when `main` was broken as its checks ran and has since been fixed. To update, fetch, merge `origin/main` into the branch and push; in a GitHub stack, run `gh stack sync`.
+
+When a check fails on `main`, its fix goes in right away, ahead of other work: open a small PR with only the fix, or a revert of the merge that broke it if the fix isn't quick. Don't merge anything else until `main` is fixed.
 
 A red check is a bug. Fix it at its cause, in this PR or in one that merges first. A rerun is never the fix, and "pre-existing" or "unrelated" doesn't make it mergeable.
 
