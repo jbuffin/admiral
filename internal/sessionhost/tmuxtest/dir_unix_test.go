@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -89,6 +90,46 @@ func TestReapKillsAndReportsAServerWhoseSocketIsGone(t *testing.T) {
 	}
 	if !waitExit(pid, exitBound) {
 		t.Errorf("the server on the removed socket (pid %d) is still running after Reap", pid)
+	}
+}
+
+// A client killed while it starts a server leaves the server detached with its socket still to be bound.
+func TestReapKillsAServerThatHadNotBoundItsSocket(t *testing.T) {
+	tmux := needTmux(t)
+	dir, err := os.MkdirTemp("/tmp", "tt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	gate := filepath.Join(dir, "gate")
+	if err := syscall.Mkfifo(gate, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	open, err := os.OpenFile(gate, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = open.Close() }()
+	// The inner shell stands in for the fork tmux daemonizes from: it has no parent, names the socket, and exits once it
+	// has left the server behind, still to bind.
+	out, err := exec.Command("/bin/sh", "-c", `/bin/sh -c 'read -r _ < "$1" && shift && { "$@" </dev/null >/dev/null 2>&1 & }' starting "$@" >/dev/null 2>&1 & echo $!`,
+		"sh", gate, tmux, "-f", "/dev/null", "-D", "-S", filepath.Join(dir, "tmux.sock")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(out)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Kill(pid, syscall.SIGKILL) }()
+	reapScanned = sync.OnceFunc(func() { _, _ = open.WriteString("\n") })
+	defer func() { reapScanned = func() {} }()
+
+	if leaked := Reap(dir); len(leaked) != 0 {
+		t.Errorf("Reap = %q, want the server ended by kill-server", leaked)
+	}
+	if left := Survivors(dir); len(left) != 0 {
+		t.Errorf("still running after Reap: %v", left)
 	}
 }
 
