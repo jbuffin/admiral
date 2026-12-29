@@ -85,7 +85,8 @@ function takeCarried(entry: Entry, item: ReturnType<typeof readCrewNotes>): Carr
   return was;
 }
 
-const staleLine = (grown: boolean, seen: boolean) => `${grown ? 'New notes arrived' : seen ? 'The saved notes changed' : 'The notes changed'}. The proposal is being updated.`;
+const staleLine = (grown: boolean, seen: boolean) =>
+  grown || seen ? `${grown ? 'New notes arrived' : 'The saved notes changed'}. The proposal is being updated.` : 'The plan changed, so nothing was accepted. Check it and accept again.';
 
 export function useCrewPlan(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;

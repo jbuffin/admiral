@@ -316,33 +316,112 @@ func TestAcceptingThePlanARetryReplacedIsRefusedAndKeepsTheNewPlan(t *testing.T)
 	}
 }
 
+// unsavedTry makes bosun's automatic try with the inbox directory read-only, and leaves it so.
+func (r *planRig) unsavedTry(reply func(planCall) (judge.Reply, error)) (dir string) {
+	r.t.Helper()
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		r.t.Skip("a read-only directory does not stop this writer")
+	}
+	r.wantTries(r.failing([]string{savedFact}), 1, retryWaits[0])
+	dir = filepath.Join(r.home, "inbox", inbox.AdmiralSession)
+	r.t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
+	r.judge.reply = reply
+	r.judge.during = func(planCall) {
+		if err := testexe.ChmodDir(dir, 0o500); err != nil {
+			r.t.Error(err)
+		}
+	}
+	if got := r.calls(retryWaits[0]); len(got) != 1 {
+		r.t.Fatalf("model calls = %v, want one", got)
+	}
+	return dir
+}
+
+var tryReplies = []struct {
+	name  string
+	reply func(planCall) (judge.Reply, error)
+}{{"the model fails again", broken}, {"the model answers", addAll}}
+
 func TestAFailedTryThatCannotBeSavedIsStillCounted(t *testing.T) {
+	for _, c := range tryReplies {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPlanRig(t)
+			dir := r.unsavedTry(c.reply)
+			if err := testexe.ChmodDir(dir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r.judge.reply = broken
+
+			if got := r.calls(time.Minute); len(got) != 0 {
+				t.Fatalf("model calls a minute after the unsaved try = %v, want none", got)
+			}
+			if got := r.calls(retryWaits[1] - time.Minute); len(got) != 1 {
+				t.Fatalf("model calls at the next retry time = %v, want one", got)
+			}
+			r.wantTries(r.scope("bosun", ""), 3, retryWaits[2])
+		})
+	}
+}
+
+func TestATryWhoseSaveKeepsFailingStopsAfterTheFourth(t *testing.T) {
+	for _, c := range tryReplies {
+		t.Run(c.name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.unsavedTry(c.reply)
+
+			out := stderrDuring(t, func() {
+				for i, wait := range retryWaits[1:] {
+					if got := r.calls(time.Minute); len(got) != 0 {
+						t.Fatalf("model calls a minute after try %d = %v, want none", i+2, got)
+					}
+					if got := r.calls(wait - time.Minute); len(got) != 1 {
+						t.Fatalf("model calls %v after try %d = %v, want one", wait, i+2, got)
+					}
+				}
+				if got := r.calls(24 * time.Hour); len(got) != 0 {
+					t.Errorf("model calls a day after the fourth try = %v", got)
+				}
+			})
+
+			if !strings.Contains(out, "permission denied") || strings.Contains(out, r.home) {
+				t.Errorf("stderr = %q, want the cause and no path", out)
+			}
+		})
+	}
+}
+
+func TestASavedPlanIsNotTriedAgainWhenOnlyItsQueueEntryCannotBeWritten(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("a read-only directory does not stop this writer")
 	}
 	r := newPlanRig(t)
-	r.wantTries(r.failing([]string{savedFact}), 1, retryWaits[0])
-	dir := filepath.Join(r.home, "inbox", inbox.AdmiralSession)
-	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
+	r.failing([]string{savedFact})
+	other := heldMembers[1]
+	r.fillScope(other, "", []string{savedFact})
+	r.clock.advance(retryWaits[0])
+	r.propose(proposed(other, "", "tests need tmux"))
+	queues, err := filepath.Glob(filepath.Join(r.home, "crew-check", "*"))
+	if err != nil || len(queues) != 1 {
+		t.Fatalf("queue directories = %v %v, want one", queues, err)
+	}
+	t.Cleanup(func() { _ = testexe.ChmodDir(queues[0], 0o700) })
+	r.judge.reply = addAll
 	r.judge.during = func(planCall) {
-		if err := testexe.ChmodDir(dir, 0o500); err != nil {
+		if err := testexe.ChmodDir(queues[0], 0o500); err != nil {
 			t.Error(err)
 		}
 	}
-	if got := r.calls(retryWaits[0]); len(got) != 1 {
-		t.Fatalf("model calls = %v, want one", got)
+	if got := r.calls(0); !slices.Equal(got, []string{"bosun/fleet"}) {
+		t.Fatalf("model calls = %v, want bosun's try alone", got)
 	}
-	if err := testexe.ChmodDir(dir, 0o700); err != nil {
+	r.wantState("bosun", "", "ready")
+	if err := testexe.ChmodDir(queues[0], 0o700); err != nil {
 		t.Fatal(err)
 	}
 
-	if got := r.calls(time.Minute); len(got) != 0 {
-		t.Fatalf("model calls a minute after the unsaved try = %v, want none", got)
+	if got := r.calls(retryWaits[1]); !slices.Equal(got, []string{other + "/fleet"}) {
+		t.Errorf("model calls = %v, want the new note's scope alone", got)
 	}
-	if got := r.calls(retryWaits[1] - time.Minute); len(got) != 1 {
-		t.Fatalf("model calls at the next retry time = %v, want one", got)
-	}
-	r.wantTries(r.scope("bosun", ""), 3, retryWaits[2])
 }
 
 func TestAutomaticTriesComeAfterEveryOtherDueScope(t *testing.T) {
@@ -388,16 +467,16 @@ func TestEachFailedCallAndEachFailedScopeIsLoggedWithoutAnyNoteText(t *testing.T
 		}
 	}
 	for _, c := range []struct {
-		name, kind string
-		reply      func(planCall) (judge.Reply, error)
-		noChoice   bool
-		lines      int
+		name, kind, cause string
+		reply             func(planCall) (judge.Reply, error)
+		noChoice          bool
+		lines             int
 	}{
-		{"the call timed out", "timeout", failure(judge.KindTimeout), false, 2},
-		{"the budget ran out", "budget", failure(judge.KindBudgetSpent), false, 2},
-		{"the model couldn't run", "", broken, false, 2},
-		{"there is no model to choose", "", broken, true, 2},
-		{"three replies could not be parsed", "", failure(judge.KindBadReply), false, 4},
+		{"the call timed out", "timeout", "timeout", failure(judge.KindTimeout), false, 2},
+		{"the budget ran out", "budget spent", "budget", failure(judge.KindBudgetSpent), false, 2},
+		{"the model couldn't run", "not run", "not_run", broken, false, 2},
+		{"there is no model to choose", "not run", "not_run", broken, true, 2},
+		{"three replies could not be parsed", "bad reply", "unusable", failure(judge.KindBadReply), false, 4},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			r := newPlanRig(t)
@@ -415,9 +494,13 @@ func TestEachFailedCallAndEachFailedScopeIsLoggedWithoutAnyNoteText(t *testing.T
 			if out == "" || len(lines) != c.lines {
 				t.Fatalf("stderr = %q, want %d lines", out, c.lines)
 			}
-			for _, line := range lines {
-				if !strings.HasPrefix(line, "admiral: ") || !strings.Contains(line, id) || !strings.Contains(line, scope) || !strings.Contains(line, c.kind) {
-					t.Errorf("line %q, want the item %s, the scope %s and %q", line, id, scope, c.kind)
+			for i, line := range lines {
+				want := "model call failed: " + c.kind
+				if i == len(lines)-1 {
+					want = "no plan: " + c.cause
+				}
+				if !strings.HasPrefix(line, "admiral: ") || !strings.Contains(line, id) || !strings.Contains(line, scope) || !strings.Contains(line, want) {
+					t.Errorf("line %q, want the item %s, the scope %s and %q", line, id, scope, want)
 				}
 				for _, private := range []string{"secret", "tests need tmux", "make builds it"} {
 					if strings.Contains(line, private) {

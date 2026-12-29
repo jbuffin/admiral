@@ -134,7 +134,7 @@ type Service struct {
 	crewMu    sync.Mutex               // one pass over the crew check queue at a time
 	// crewNotBefore holds back a scope whose plan could not be saved; under crewMu.
 	crewNotBefore map[dueScope]time.Time
-	// unsavedTries is each failed automatic try whose result could not be saved; under crewMu.
+	// unsavedTries is each automatic try whose result could not be saved; under crewMu.
 	unsavedTries map[dueScope]triedPlan
 	drainMu      sync.Mutex
 	drainFailed  map[string]drainRetry // overflow that could not be drained, by fleet; under drainMu

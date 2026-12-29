@@ -289,7 +289,7 @@ type planned struct {
 	try         triedPlan
 }
 
-// triedPlan is a failed automatic try whose result could not be saved, kept so it still counts.
+// triedPlan is an automatic try whose result could not be saved, kept so it still counts.
 type triedPlan struct {
 	base    string
 	tries   int
@@ -381,19 +381,22 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		running--
 		delete(s.crewNotBefore, p.d)
 		if p.err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", p.d.item, p.err)
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s scope %s: could not finish saving the plan: %v\n",
+				p.d.item, p.d.scope, withoutPath(p.err))
 			if s.crewNotBefore == nil {
 				s.crewNotBefore = map[dueScope]time.Time{}
 			}
 			s.crewNotBefore[p.d] = s.now().Add(planAgain)
-			if p.try.base != "" {
-				if s.unsavedTries == nil {
-					s.unsavedTries = map[dueScope]triedPlan{}
-				}
-				s.unsavedTries[p.d] = p.try
-			}
-		} else {
+		}
+		// A plan that reached the item is counted there, whatever failed after it.
+		switch {
+		case p.err == nil || p.wrote:
 			delete(s.unsavedTries, p.d)
+		case p.try.base != "":
+			if s.unsavedTries == nil {
+				s.unsavedTries = map[dueScope]triedPlan{}
+			}
+			s.unsavedTries[p.d] = p.try
 		}
 		discarded[p.d] = p.lost
 		if p.wrote {
@@ -521,9 +524,22 @@ func (s *Service) ask(fleetKey string, d dueScope) crewplan.Ask {
 	}
 }
 
+// withoutPath is err with no file path, which the log must not hold.
+func withoutPath(err error) error {
+	var path *fs.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return path.Err
+	case errors.As(err, &link):
+		return link.Err
+	}
+	return err
+}
+
 // planScope plans one scope and saves the plan, unless its notes changed meanwhile, which lost says. No lock an answer
-// or a report needs is held while the model runs. try is filled when an automatic try fails, for the caller to keep if
-// the save does.
+// or a report needs is held while the model runs. try is filled for an automatic try, for the caller to keep if the
+// save fails.
 func (s *Service) planScope(ctx context.Context, d dueScope, try *triedPlan) (wrote, lost bool, err error) {
 	it, ok := openCrewNotes(s.Home, d.item)
 	if !ok {
@@ -562,6 +578,21 @@ func (s *Service) planScope(ctx context.Context, d dueScope, try *triedPlan) (wr
 		s.replanLater(o.Fleet, d)
 		return false, true, nil
 	}
+	automatic, tries := sc.State != scopeWorking, 0
+	if sc.Base == plan.Base {
+		tries = sc.Tries
+		if automatic && try.base == plan.Base {
+			tries = try.tries
+		}
+	}
+	next := triedPlan{base: plan.Base, tries: tries + 1}
+	if next.tries <= len(retryAfter) {
+		at := s.now().Add(retryAfter[next.tries-1])
+		next.retryAt = &at
+	}
+	if automatic {
+		*try = next
+	}
 	if nothingToDo(o, sc.noteScope(), plan) {
 		o.Scopes = slices.Delete(o.Scopes, at, at+1)
 		if len(o.Scopes) == 0 && len(o.Notes) == 0 {
@@ -580,23 +611,9 @@ func (s *Service) planScope(ctx context.Context, d dueScope, try *triedPlan) (wr
 		}
 		return true, false, dequeue(s.Home, o, d)
 	}
-	automatic, tries := sc.State != scopeWorking, 0
-	if sc.Base == plan.Base {
-		tries = sc.Tries
-		if automatic && try.base == plan.Base {
-			tries = try.tries
-		}
-	}
 	sc.forgetTries()
 	if plan.Cause != "" {
-		sc.Cause, sc.Tries = plan.Cause, tries+1
-		if sc.Tries <= len(retryAfter) {
-			at := s.now().Add(retryAfter[sc.Tries-1])
-			sc.RetryAt = &at
-		}
-		if automatic {
-			*try = triedPlan{plan.Base, sc.Tries, sc.RetryAt}
-		}
+		sc.Cause, sc.Tries, sc.RetryAt = plan.Cause, next.tries, next.retryAt
 	}
 	logNoPlan := func() {
 		if sc.Cause != "" {
@@ -635,7 +652,8 @@ func (s *Service) planScope(ctx context.Context, d dueScope, try *triedPlan) (wr
 		}
 		if len(b) > maxItem {
 			logNoPlan()
-			return true, false, s.markStuck(o.Fleet, d, why, plan.Base)
+			err := s.markStuck(o.Fleet, d, why, plan.Base)
+			return err == nil, false, err
 		}
 	}
 	logNoPlan()

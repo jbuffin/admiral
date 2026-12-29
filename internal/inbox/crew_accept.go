@@ -26,11 +26,11 @@ type AcceptRequest struct {
 	Changes map[string]PlanChoice `json:"changes,omitempty"`
 }
 
-// crewStaleError is scopes whose notes are not the ones their plan was made from; nothing was written.
+// crewStaleError is scopes whose plan is not the one that was read, or whose notes changed since; nothing was written.
 type crewStaleError struct{ Scopes []string }
 
 func (e *crewStaleError) Error() string {
-	return "the notes changed since this plan was made, so it is being made again; nothing was changed"
+	return "the plan changed since you read it, so nothing was changed; check it and accept again"
 }
 
 // crewChoiceError refuses a choice with fields beside its message, so a page builds its own words from them.

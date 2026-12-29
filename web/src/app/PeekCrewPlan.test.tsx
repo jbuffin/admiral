@@ -472,9 +472,9 @@ test('a new item updates the plan in place: unchanged scopes keep their choices 
 
 test('a stale accept says new notes arrived when the scope has a proposal the plan did not', async () => {
   const page = show(twoScopes());
-  replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
+  replies[route('accept')] = () => json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The notes changed. The proposal is being updated.');
+  await screen.findByText('The plan changed, so nothing was accepted. Check it and accept again.');
   const next = twoScopes();
   next.notes.push(note('n4', 'bosun'));
   next.scopes[1] = { ...next.scopes[1], state: 'working' };
@@ -521,10 +521,10 @@ test('typed text on a change that is left out does not hold Accept', () => {
 test('a stale accept says the proposal is being updated and keeps what was typed for the next one', async () => {
   const page = show(twoScopes());
   edit(nth(open('ada'), 2), 'my own words');
-  replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
+  replies[route('accept')] = () => json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The notes changed. The proposal is being updated.');
-  expect(screen.getAllByRole('status').filter((s) => /being updated/.test(s.textContent ?? ''))).toHaveLength(1);
+  await screen.findByText('The plan changed, so nothing was accepted. Check it and accept again.');
+  expect(screen.getAllByRole('status').filter((s) => /nothing was accepted/.test(s.textContent ?? ''))).toHaveLength(1);
 
   const next = twoScopes();
   next.scopes[1] = { ...next.scopes[1], plan: 'p-bosun-2' };
@@ -1150,9 +1150,9 @@ test('a stale refusal that lands after a plan changed during the request leaves 
   const next = twoScopes();
   next.scopes[1] = { ...next.scopes[1]!, plan: 'p-bosun-2' };
   page.push(next);
-  answer(json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409));
+  answer(json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409));
   await waitFor(() => expect(accept().disabled).toBe(false));
-  expect(screen.queryByText('the notes changed since this plan was made')).toBeNull();
+  expect(screen.queryByText('the plan changed since you read it')).toBeNull();
   expect(screen.queryByText(/New notes arrived/)).toBeNull();
 });
 
