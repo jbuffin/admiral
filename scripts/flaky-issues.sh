@@ -4,7 +4,8 @@
 # issue is how the flake gets tracked to its fix (docs/agents/testing.md).
 #
 # Usage: scripts/flaky-issues.sh <flaky.json> <runner name>
-# Reads GITHUB_* from Actions and GH_TOKEN for gh. With no file, it does nothing.
+# Reads GITHUB_* from Actions, GH_TOKEN for gh and TRACES_URL, the artifact
+# holding the failed attempt's trace, when one was uploaded. With no file, it does nothing.
 set -eu
 report=$1
 runner=$2
@@ -31,12 +32,17 @@ jq -c '.[]' "$report" | while read -r flaky; do
 	line=$(printf "%s\n" "$flaky" | jq -r .line)
 	attempts=$(printf "%s\n" "$flaky" | jq -r .attempts)
 	error=$(printf "%s\n" "$flaky" | jq -r .error)
+	step=$(printf "%s\n" "$flaky" | jq -r '.step // empty' | cut -c1-300)
 	link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/$file#L$line"
 	seen="Failed, then passed on attempt $attempts, on $runner at \`$(echo "$GITHUB_SHA" | cut -c1-8)\` on $where: [run]($run_url).
 
 ~~~~text
-$error
-~~~~"
+${step:+$step
+
+}$error
+~~~~${TRACES_URL:+
+
+[Trace of the failed attempt]($TRACES_URL), while GitHub keeps the artifact.}"
 	number=$(printf "%s\n" "$open" | jq -r --arg t "$title" '[.[] | select(.title == $t)][0].number // empty')
 	if [ -n "$number" ]; then
 		gh issue comment "$number" --body "$seen" >/dev/null
