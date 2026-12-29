@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,6 +131,7 @@ func Reap(dir string) []string {
 	if err != nil {
 		tmux = "tmux"
 	}
+	awaitSockets(dir)
 	// Every socket, not only those whose server lists a session: a server with exit-empty off can have none.
 	for _, sock := range sockets(dir) {
 		// A server that stopped answering would hold kill-server forever; outlast signals it instead.
@@ -142,6 +144,38 @@ func Reap(dir string) []string {
 	// A server kill-server reached exits at once; one still there when the bound is up was out of its reach.
 	return outlast(Survivors(dir))
 }
+
+// awaitSockets waits until every detached process under dir takes connections on the socket it names, or has exited: a
+// server detaches before it binds, and kill-server cannot reach it until it has. It scans again each time, since the
+// fork tmux daemonizes from exits before the server has bound.
+func awaitSockets(dir string) {
+	deadline := time.Now().Add(exitBound)
+	for time.Now().Before(deadline) {
+		procs := Survivors(dir)
+		reapScanned()
+		i := slices.IndexFunc(procs, func(p Proc) bool {
+			_, rest, _ := strings.Cut(p.Command, "-S ")
+			sock, _, _ := strings.Cut(rest, " ")
+			return !accepts(sock)
+		})
+		if i < 0 {
+			return
+		}
+		waitExit(procs[i].Pid, 5*time.Millisecond)
+	}
+}
+
+func accepts(sock string) bool {
+	conn, err := net.Dial("unix", sock)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// reapScanned runs each time Reap has seen what is under dir: a test lets a held server start from here.
+var reapScanned = func() {}
 
 // Settle waits on what Reap's kills left detached under dir, and returns a line for each process that did not exit
 // within the bound, which it killed. Call it after Reap.

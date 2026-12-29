@@ -106,13 +106,38 @@ func (s Server) run(c call) (string, error) {
 	if s.refuse != nil {
 		return "", s.refuse
 	}
-	if !s.noStart && commandName(c.args) == "new-session" {
-		served, err := guardStart(s.socket)
-		if err != nil {
-			return "", err
-		}
-		s.noStart = served
+	if s.noStart || commandName(c.args) != "new-session" {
+		return s.client(c)
 	}
+	served, err := guardStart(s.socket)
+	if err != nil {
+		return "", err
+	}
+	if !served {
+		return s.client(c)
+	}
+	joining := s
+	joining.noStart = true
+	out, err := joining.client(c)
+	if err == nil || !serverLeft(err) {
+		return out, err
+	}
+	// A server left with no session takes a dial while it exits, and nothing the call made outlives it: ask again.
+	if s.noStart, err = guardStart(s.socket); err != nil {
+		return "", err
+	}
+	return s.client(c)
+}
+
+// serverLeft is true of a call whose server went away before it could answer; older tmux says "lost server".
+func serverLeft(err error) bool {
+	text := tmuxOutput(err)
+	return refusedText(text) || noSocketAnswers(err) ||
+		strings.Contains(text, "server exited unexpectedly") || strings.Contains(text, "lost server")
+}
+
+// client is one tmux client call, which starts a server only as s.noStart allows.
+func (s Server) client(c call) (string, error) {
 	if c.ctx == nil {
 		c.ctx = context.Background()
 	}
