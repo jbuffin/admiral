@@ -14,6 +14,9 @@ import (
 
 var CrewName = regexp.MustCompile(`^[a-z0-9-]+$`)
 
+// crewLaunching is the crew-name of a window whose boat has not started; CrewName refuses it.
+const crewLaunching = "_launching"
+
 // ActivityOption is stamped (RFC 3339) on every hook event: a crew boat's last_activity.
 const ActivityOption = Prefix + "activity"
 

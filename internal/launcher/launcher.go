@@ -1005,7 +1005,7 @@ func (l *Launcher) OpsOn(sock string) sessionhost.Ops {
 	if l.Pipe {
 		return l.Ops
 	}
-	return sessionhost.OpenAt(l.Tmux, sock)
+	return sessionhost.OpsAt(l.Ops, l.Tmux, sock)
 }
 
 // startOn is the socket a launch into the fleet starts on, with that server up when it is the fleet's own.
@@ -1060,6 +1060,9 @@ func (l *Launcher) viewReady(fleet string) *Error {
 	if err := l.Fleets.AwaitRead(ctx, fleet); err != nil {
 		if lerr := OutdatedRefusal(err); lerr != nil {
 			return lerr
+		}
+		if !l.Pipe && errors.Is(err, sessionhost.ErrNoAnswer) {
+			return refuse(http.StatusServiceUnavailable, "%s", err)
 		}
 		what := "its tmux servers"
 		if l.Pipe {
@@ -1743,6 +1746,9 @@ func (l *Launcher) sessionRows() ([][2]string, error) {
 		if sessions, err = l.Sessions(); err != nil && !errors.Is(err, sessionhost.ErrHostUnavailable) {
 			return nil, err
 		}
+	}
+	if err := sessionhost.StalledAt(l.Ops, l.Socket); err != nil {
+		return nil, err
 	}
 	rows, err := sessionhost.SessionRowsAt(l.Tmux, l.Socket)
 	if err != nil {

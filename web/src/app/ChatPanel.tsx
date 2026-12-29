@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/ho
 import { Actions, Button } from './Button';
 import { FindingsSheet } from './FindingsSheet';
 import { Icon } from './Icon';
+import { useKeepFocus } from './hooks/refocus';
 import { activeFleet, canOpenSettings, configRead, fleetGone, fleetPaint, fleetSearch } from './fleets';
 import { fleetAddress, fleetRef, type FleetAddress, isLocalFleet, refOf } from './fleetAddress';
 import { probeChatSession, type Fleet, type Result } from './api';
@@ -12,10 +13,12 @@ import { chatTerminalReason } from './stations';
 import { ships, shipsLink } from './shipsLink';
 import { OfflineLine } from './StationPill';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
+import { StatusGlyph } from './StatusGlyph';
+import { GROUP_TITLES } from './shipList';
 import { fetchLaunchState, launchCardView, promoteLaunch, stopShip, undoLaunch } from './launchCard';
 import { useBridgeTerminal } from '../useBridgeTerminal';
 import { KEYS, touchKeyboard } from '../keys';
-import { commitmentCardView, launchLineView, needsTerminal, shipCardView, shipMessageView, messageStatus, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
+import { commitmentCardView, launchLineView, needsTerminal, shipCardView, shipMessageView, shipTurnsView, messageStatus, questionEyebrow, resetLabel, threadOf, timedBubbles, youAnswered, type ThreadItem, type ThreadMessage } from './chat';
 import { MessageTime } from './MessageTime';
 import { useInboxQueue, usePeekEntry, useStacked } from './InboxPanel';
 import { chatOrder, inboxOrder, toggleChatOrder } from './inboxOrder';
@@ -232,6 +235,33 @@ function LaunchLineView({ item, station }: { item: Extract<ThreadItem, { kind: '
   );
 }
 
+function ShipTurnsView({ item, station, flash }: { item: Extract<ThreadItem, { kind: 'ship_turns' }>; station?: string; flash: boolean }) {
+  const v = shipTurnsView(item, ships.value, station);
+  return (
+    <div class={`convo-card chat-card launch-line ship-turns${v.quiet ? ' quiet' : ''}${flash ? ' flash' : ''}`} data-message-id={item.id}>
+      <div class="launch-row">
+        <ShipName name={v.name} shipHref={v.shipHref} />
+        {v.needsYou ? (
+          <span class="launch-sentence group-needs_you">
+            <StatusGlyph status="needs_you" />
+            {GROUP_TITLES.needs_you}
+          </span>
+        ) : null}
+        {v.words || v.tail ? (
+          <span class="launch-title">
+            {v.words}
+            {v.tail ? (
+              <>
+                {v.words ? ' · ' : ''}“<MarkdownView variant="approval" tag="span" class="need-tail" copy={false} src={v.tail} />”
+              </>
+            ) : null}
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function EventCardView({ item, fleet }: { item: Extract<ThreadItem, { kind: 'event' }>; fleet: FleetAddress }) {
   const c = item.card;
   return (
@@ -384,6 +414,9 @@ function MessageView({ item, linkShips, fleet, flash, timed }: { item: ThreadMes
   );
 }
 
+/** The id the entry holding a message is drawn under. */
+const rowId = (items: ThreadItem[], id: string) => items.find((i) => i.kind === 'ship_turns' && i.members.some((m) => m.id === id))?.id ?? id;
+
 /** Scrolls to the message a push or toast named once the thread has it, and lights it for a moment. It keeps looking as items render until the engineer scrolls off the bottom or the route changes; a message that has left the window leaves the chat at the bottom. */
 function useFocusMessage(scroller: { current: HTMLDivElement | null }, pinned: { current: boolean }, focusId: string | null, items: ThreadItem[]) {
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -397,7 +430,8 @@ function useFocusMessage(scroller: { current: HTMLDivElement | null }, pinned: {
       return;
     }
     started.current = focusId;
-    const el = Array.from(scroller.current?.querySelectorAll('[data-message-id]') ?? []).find((e) => e.getAttribute('data-message-id') === focusId);
+    const id = rowId(items, focusId);
+    const el = Array.from(scroller.current?.querySelectorAll('[data-message-id]') ?? []).find((e) => e.getAttribute('data-message-id') === id);
     if (!el) return;
     done.current = focusId;
     pinned.current = false;
@@ -418,10 +452,13 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
   const flashId = useFocusMessage(scroller, pinned, target?.fleet === ref ? target.message : null, items);
   const linkSet = useMemo(() => computed(() => shipLinkSet(ships.value, ref)), [ref]).value;
   const linkShips = useMemo(() => shipsOfLinkSet(linkSet), [linkSet]);
+  // A fold that grows is a new entry too, though the thread gets no longer.
+  const entries = items.reduce((n, i) => n + (i.kind === 'ship_turns' ? i.members.length : 1), 0);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (el && pinned.current) el.scrollTop = el.scrollHeight;
-  }, [items.length, working]);
+  }, [entries, working]);
+  useKeepFocus(scroller);
   const timed = timedBubbles(items, bubbleOf);
   return (
     <div
@@ -460,6 +497,8 @@ function Thread({ items, working, chat, fleet }: { items: ThreadItem[]; working:
               <MessageView key={m.id} item={m} linkShips={linkShips} fleet={ref} flash={flashId === m.id} timed={timed} />
             ))}
           </div>
+        ) : i.kind === 'ship_turns' ? (
+          <ShipTurnsView key={i.id} item={i} station={fleet.station} flash={flashId !== null && rowId(items, flashId) === i.id} />
         ) : i.kind === 'admiralbot_message' ? (
           <AdmiralBotMessageView key={i.id} item={i} station={fleet.station} />
         ) : i.kind === 'ship_message' ? (

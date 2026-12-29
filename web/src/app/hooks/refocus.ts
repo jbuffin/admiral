@@ -12,3 +12,11 @@ export function useRefocus(want: boolean, target: RefObject<HTMLElement | null>,
     latest.current();
   }, [want, target]);
 }
+
+// Gives focus back to whatever inside `within` had it, when a keyed reorder moved its node and blurred it.
+export function useKeepFocus(within: RefObject<HTMLElement | null>): void {
+  const focused = within.current?.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  useLayoutEffect(() => {
+    if (focused?.isConnected && document.activeElement === document.body) focused.focus({ preventScroll: true });
+  });
+}

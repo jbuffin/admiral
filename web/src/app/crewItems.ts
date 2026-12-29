@@ -355,7 +355,8 @@ const escape = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').rep
 export function approvalMarkdown(src: string, opts?: RenderOptions): string {
   const html = renderMarkdown(src, undefined, opts)
     .replace(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/g, (m, href: string, rest: string, inner: string) => (unescape(plain(inner)) === unescape(href) ? m : `${m} <span class="crew-note-stamp">(${href})</span>`));
-  return markHidden(plain(html).trim() === '' && src.trim() !== '' ? `<p>${escape(src)}</p>` : html).text;
+  // No trailing newline, which would show as a space before whatever follows an inline tail.
+  return markHidden(plain(html).trim() === '' && src.trim() !== '' ? `<p>${escape(src)}</p>` : html.replace(/\n+$/, '')).text;
 }
 
 export interface MissionItem {

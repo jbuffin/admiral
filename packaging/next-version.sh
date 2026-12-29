@@ -18,6 +18,10 @@ patch | minor | major) ;;
 esac
 
 if [ -n "$explicit" ]; then
+	# grep passes when any one line matches, so refuse a newline, or anything else, on the whole string first.
+	case $explicit in
+	*[!0-9.]*) fail "version '$explicit' is not x.y.z" ;;
+	esac
 	echo "$explicit" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' || fail "version '$explicit' is not x.y.z"
 	if git rev-parse -q --verify "refs/tags/v$explicit" >/dev/null; then fail "tag v$explicit already exists"; fi
 	echo "$explicit"
