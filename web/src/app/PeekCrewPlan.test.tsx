@@ -6,7 +6,6 @@ import { fleets } from './fleets';
 import type { Entry } from './inbox';
 import { Peek } from './Peek';
 import { go, loc } from './router';
-import { loadStations } from './stations';
 import { inboxItems, ships } from './shipsLink';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
@@ -986,26 +985,6 @@ test.each([
   page.push(next);
   answer(json({ error: 'the notes file could not be written' }, 500));
   expect(await screen.findByText('the notes file could not be written')).toBeTruthy();
-});
-
-// An older Admiral on another machine serves its item without scopes.
-const unplanned = (station?: string) => {
-  const e = entry({ notes: [note('n1', 'ada', 'the gate needs tmux')] } as unknown as Plan);
-  return render(<Peek entry={{ ...e, station } as Entry} fold={vi.fn()} />);
-};
-
-test.each([
-  ['f0e1d2c3b4a5f0e1d2c3b4a5f0e1d2c3', /update Admiral on Barnacle\b.*accept/i],
-  [undefined, /update Admiral on that machine.*accept/i],
-])('an item with no plan from station %s is read only and says to update Admiral there', async (station, advice) => {
-  const serve = globalThis.fetch;
-  vi.stubGlobal('fetch', async (path: string, init?: RequestInit) => (path.endsWith('/stations') ? json({ stations: [{ id: 'f0e1d2c3b4a5f0e1d2c3b4a5f0e1d2c3', name: 'Barnacle' }] }) : serve(path, init)));
-  await loadStations();
-  unplanned(station);
-  expect(screen.getByText(advice)).toBeTruthy();
-  expect(screen.getByText('the gate needs tmux')).toBeTruthy();
-  expect(screen.queryAllByRole('button', { name: /^(Keep|Edit|Drop|Send|Accept|Dismiss|Tidy)/ })).toHaveLength(0);
-  expect(screen.queryByRole('textbox')).toBeNull();
 });
 
 test('a stale refusal that lands after a plan changed during the request leaves no error', async () => {

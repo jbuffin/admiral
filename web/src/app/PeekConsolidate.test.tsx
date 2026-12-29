@@ -61,6 +61,12 @@ describe.each([
     expect(screen.getByText('Update Admiral on that machine to accept these notes.')).toBeTruthy();
   });
 
+  test('does not tell the engineer to update this machine', () => {
+    show(kind);
+    expect(screen.queryByText(/Update Admiral/)).toBeNull();
+    expect(screen.getByText("Admiral couldn't convert these old notes. It tries again each time it starts.")).toBeTruthy();
+  });
+
   test('draws no element from HTML, marks hidden characters and leaves a malformed row out', () => {
     const { container } = show(kind, studio);
     expect(container.querySelector('img')).toBeNull();

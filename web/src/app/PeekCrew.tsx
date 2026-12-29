@@ -5,6 +5,7 @@ import { MarkdownView } from './MarkdownView';
 import { splitNote } from './crew';
 import { type Acting, itemKey } from './PeekItem';
 import { listedStationName } from './stations';
+import { otherStation } from './shipAddress';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -46,9 +47,11 @@ function NoteText({ n }: { n: CrewNote }) {
   );
 }
 
-/** An item from a station too old to plan its notes can be answered only there. */
+/** An old item from another station can be answered only there; one of this machine's waits to be converted at start. */
 export function UpdateToAccept({ station }: { station?: string }) {
-  const name = station ? listedStationName(station) : undefined;
+  const other = otherStation({ station });
+  if (!other) return <p class="line">Admiral couldn't convert these old notes. It tries again each time it starts.</p>;
+  const name = listedStationName(other);
   return <p class="line">{`Update Admiral on ${name ? shown(name) : 'that machine'} to accept these notes.`}</p>;
 }
 
