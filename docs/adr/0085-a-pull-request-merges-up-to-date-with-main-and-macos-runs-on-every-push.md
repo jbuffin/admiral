@@ -1,6 +1,6 @@
-# 83. A pull request merges up to date with main, and macOS runs on every push
+# 85. A pull request merges up to date with main, and macOS runs on every push
 
-Status: accepted, supersedes [ADR 0081](0081-the-macos-checks-start-from-a-label.md)
+Status: accepted, amended by [ADR 0088](0088-a-pull-request-may-merge-behind-main.md) (a branch needn't be up to date to merge; macOS still runs on every push). Supersedes [ADR 0081](0081-the-macos-checks-start-from-a-label.md)
 
 ## Context
 
