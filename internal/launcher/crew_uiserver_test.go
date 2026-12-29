@@ -24,7 +24,7 @@ func uiServerRig(t *testing.T, gateExit int) *crewDirRig {
 	exe := filepath.Join(t.TempDir(), "copilot")
 	testexe.Write(t, exe, "#!/bin/sh\n"+
 		"if [ \"$1\" = --ui-server ] && [ \"$4\" = --version ]; then exit "+strconv.Itoa(gateExit)+"; fi\n"+
-		"[ -n \"$REC_FILE\" ] || exit 1\nprintf '%s\\0' \"$@\" > \"$REC_FILE.argv\"\nenv > \"$REC_FILE.tmp\" && mv \"$REC_FILE.tmp\" \"$REC_FILE\"\nexec sleep 300\n")
+		recordAndStayUp)
 	r.l.Config().Fleets[0].Harnesses[2].Executable = exe
 	return r
 }
