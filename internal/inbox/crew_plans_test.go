@@ -1232,8 +1232,11 @@ func TestEachFleetsScopesArePlannedFromItsOwnNotes(t *testing.T) {
 	if err := os.WriteFile(play, []byte("- 2026-09-01 (run-old): play keeps its own\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
 	var chosen []string
 	r.s.Choose = func(key string) (judge.Choice, error) {
+		mu.Lock() // the two fleets are planned side by side
+		defer mu.Unlock()
 		chosen = append(chosen, key)
 		return judge.Choice{Name: "claude"}, nil
 	}
