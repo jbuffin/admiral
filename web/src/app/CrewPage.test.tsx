@@ -8,6 +8,7 @@ import { go, loc } from './router';
 const start = { value: loc.value, url: location.href };
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   fleets.value = [];
   loc.value = start.value;
@@ -27,13 +28,14 @@ interface Call {
 }
 
 // A fake crew API: GET serves `state`, every other request is recorded and answered by `reply`.
-function server(state: { members: unknown[]; unclaimed?: unknown[]; commodore_reason?: string }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
+function server(state: { members: unknown[]; unclaimed?: unknown[]; commodore_reason?: string; tidy?: () => unknown }, reply: (c: Call) => Response | Promise<Response> | undefined = () => undefined) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET';
       const c: Call = { method, path, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined };
+      if (method === 'GET' && state.tidy && path.endsWith('/notes/change')) return new Response(JSON.stringify({ change: null, tidy: state.tidy() }));
       if (method === 'GET' && path.startsWith('/api/v1/fleets/zulu/crew')) return new Response(JSON.stringify({ harness: 'claude', members: state.members, unclaimed: state.unclaimed ?? [], commodore_reason: state.commodore_reason }));
       if (method === 'GET') return new Response(JSON.stringify({ skills: [] }));
       calls.push(c);
@@ -501,10 +503,10 @@ const TIDY = 'Tidy up all notes';
 const consolidation = (id: string, changes: number) => new Response(JSON.stringify({ id, changes }));
 
 // Opens the Crew page with a fleet in the address and presses the button.
-async function consolidate(reply: () => Response | Promise<Response>) {
+async function consolidate(reply: () => Response | Promise<Response>, tidy?: () => unknown) {
   fleets.value = [fleet];
   go('/app/crew', '?fleet=zulu');
-  const calls = server({ members: [member('ada', 'Pick for parser work.')] }, reply);
+  const calls = server({ members: [member('ada', 'Pick for parser work.')], tidy }, reply);
   page();
   const press = await screen.findByRole('button', { name: TIDY });
   await whenIdle(press);
@@ -527,6 +529,28 @@ test('Tidy up all notes stays on the page and says so when there is nothing to t
   await consolidate(() => consolidation('', 0));
   expect(await screen.findByText(/nothing to tidy/i)).toBeTruthy();
   expect(loc.value.path).toBe('/app/crew');
+});
+
+test.each([
+  [null, 'Checked the notes. Nothing from this tidy is waiting.', false],
+  [{ state: 'ready', item: 'crew-notes-abc' }, 'Checked the notes. A tidy proposal is in the Inbox.', true],
+  [{ state: 'failed', item: 'crew-notes-abc' }, "The tidy didn't finish.", true],
+  [{ state: 'waiting', item: '' }, 'The tidy is waiting for room among the open proposals.', false],
+])('a tidy that has stopped being checked ends with its outcome: %o', async (tidy, said, linked) => {
+  await consolidate(() => consolidation('crew-notes-abc', 2), () => tidy);
+  expect((await screen.findByText(said, { exact: false })).textContent).not.toContain('Checking the notes');
+  const link = screen.queryByRole('link', { name: 'Open it' });
+  expect(link?.getAttribute('href')?.includes('crew-notes-abc') ?? false).toBe(linked);
+});
+
+test('a tidy still being checked is read again until it ends', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let tidy: unknown = { state: 'checking', item: 'crew-notes-abc' };
+  await consolidate(() => consolidation('crew-notes-abc', 2), () => tidy);
+  expect(await screen.findByText(/^Checking the notes\./)).toBeTruthy();
+  tidy = null;
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(await screen.findByText(/Nothing from this tidy is waiting/)).toBeTruthy();
 });
 
 test("Tidy up all notes shows the server's refusal and stays on the page", async () => {

@@ -14,6 +14,7 @@ import { ModelSelect } from './LaunchPickers';
 import { MarkdownView } from './MarkdownView';
 import { crewPath, go, loc } from './router';
 import { Sheet } from './Sheet';
+import { peekPath } from './shipAddress';
 import { SkillPicker } from './SkillPicker';
 import {
   ADD_CREW_START,
@@ -824,6 +825,15 @@ interface CrewProps {
   phone: boolean;
 }
 
+const tidyOutcome = (state?: string) =>
+  state === 'ready'
+    ? 'Checked the notes. A tidy proposal is in the Inbox.'
+    : state === 'failed'
+      ? "The tidy didn't finish."
+      : state === 'waiting'
+        ? 'The tidy is waiting for room among the open proposals.'
+        : 'Checked the notes. Nothing from this tidy is waiting.';
+
 export function CrewPage(props: CrewProps) {
   const { key, station } = fleetAddress(props.fleet);
   // One object per fleet, so effects that read it run on a switch and not on every render.
@@ -885,13 +895,31 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
   );
 
   // Tagged with its fleet, so it doesn't follow a switch to another.
-  const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string } | null>(null);
+  const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string; checking?: boolean; item?: string } | null>(null);
   const consolidate = async () => {
     setConsolidated(null);
     const r = await call<{ id: string }>('POST', crewApi(at, '', '/notes/consolidate'), {});
     if (!r.ok) return setConsolidated({ fleet: fleetRef(at), error: r.error });
-    setConsolidated({ fleet: fleetRef(at), said: r.data.id ? 'Checking the notes. A proposal shows in the Inbox if there is something to combine.' : 'There is nothing to tidy.' });
+    setConsolidated(
+      r.data.id
+        ? { fleet: fleetRef(at), checking: true, said: 'Checking the notes. A proposal shows in the Inbox if there is something to combine.' }
+        : { fleet: fleetRef(at), said: 'There is nothing to tidy.' },
+    );
   };
+  usePollUntil(
+    async (isLive) => {
+      const r = await call<{ tidy?: { state: string; item: string } | null }>('GET', crewApi(at, '', '/notes/change'), undefined, undefined, relayBudget(at));
+      if (!isLive()) return true;
+      if (!r.ok) return r.status === 404;
+      const { tidy } = r.data;
+      if (tidy === undefined) return true; // an older station can't say
+      if (tidy?.state === 'checking') return false;
+      setConsolidated({ fleet: fleetRef(at), said: tidyOutcome(tidy?.state), item: tidy?.item });
+      return true;
+    },
+    [at],
+    { everyMs: 1000, active: !!consolidated?.checking && consolidated.fleet === fleetRef(at) },
+  );
 
   const adding = name === null && !data?.commodore_reason && new URLSearchParams(loc.value.search).get('add') === '1';
   const toList = (replace = false) => go('/app/crew', search, replace);
@@ -998,6 +1026,12 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
             ) : (
               <p class="line" role="status">
                 {consolidated.said}
+                {consolidated.item ? (
+                  <>
+                    {' '}
+                    <a class="btn link" href={peekPath({ station: at.station, session: '_admiral', item: consolidated.item }) + fleetSearch.value}>Open it</a>
+                  </>
+                ) : null}
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}
