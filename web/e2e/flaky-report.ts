@@ -1,4 +1,4 @@
-import type { FullConfig, Reporter, Suite, TestCase } from '@playwright/test/reporter';
+import type { FullConfig, Location, Reporter, Suite, TestCase, TestResult, TestStep } from '@playwright/test/reporter';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 
@@ -9,8 +9,10 @@ export interface Flaky {
   file: string;
   line: number;
   project: string;
-  /** The first failed attempt's error, cut short. */
+  /** The first failed attempt's errors, cut short. */
   error: string;
+  /** Where the first failed attempt stood. */
+  step?: string;
   attempts: number;
 }
 
@@ -18,6 +20,13 @@ const ERROR_CHARS = 1500;
 
 // Escape codes from Playwright's colored diffs would show as noise in an issue.
 const plain = (s: string) => s.replace(/\u001b\[[0-9;]*m/g, '');
+const firstLine = (error?: { message?: string }) => plain(error?.message ?? '').split('\n')[0];
+
+const TIMED_OUT = /Test timeout of \d+ms exceeded/;
+const TEARDOWN = ['After Hooks', 'Worker Cleanup'];
+
+// Steps in the order they started, so the last match is the latest and innermost.
+const walk = (steps: TestStep[]): TestStep[] => steps.flatMap((s) => [s, ...walk(s.steps)]);
 
 /**
  * Writes flaky.json, the tests whose final outcome is flaky: failed, then passed on a retry. The run stays green for them,
@@ -49,8 +58,30 @@ export default class FlakyReport implements Reporter {
     const file = relative(this.rootDir, t.location.file);
     const project = t.parent.project()?.name ?? '';
     const failed = t.results.find((r) => r.status !== 'passed' && r.status !== 'skipped');
-    const error = plain(failed?.error?.message ?? failed?.status ?? '').slice(0, ERROR_CHARS);
-    return { key: `${file} › ${t.titlePath().slice(3).join(' › ')} [${project}]`, file, line: t.location.line, project, error, attempts: t.results.length };
+    // A timeout's own message says nothing; the call log of what was waiting is in the errors after it.
+    const error = plain(failed?.errors.map((e) => e.message).join('\n\n') || (failed?.status ?? '')).slice(0, ERROR_CHARS);
+    const step = failed && this.stuck(failed);
+    return { key: `${file} › ${t.titlePath().slice(3).join(' › ')} [${project}]`, file, line: t.location.line, project, error, ...(step && { step }), attempts: t.results.length };
+  }
+
+  private stuck(result: TestResult): string | undefined {
+    // expect.poll and toPass give up before the test deadline, so a stuck wait can fail without naming a timeout.
+    const timedOut = result.errors.some((e) => TIMED_OUT.test(firstLine(e)));
+    const at = (what: string, l: Location) => `${timedOut ? 'not finished' : 'failed'}: ${what} at ${relative(this.rootDir, l.file)}:${l.line}`;
+    // Playwright gives a cut-off step one of the test's own errors, or leaves it at duration -1.
+    const failing = new Set(result.errors.map(firstLine));
+    const cut = (s: TestStep) => s.location && (s.duration < 0 || (s.error && failing.has(firstLine(s.error))));
+    const body = walk(result.steps.filter((s) => !TEARDOWN.includes(s.title)));
+    const step = body.filter(cut).at(-1) ?? walk(result.steps).filter(cut).at(-1);
+    if (step) return at(`"${step.title}"`, step.location!);
+    // Some calls, such as textContent, report no step, only an error with a location.
+    const error = result.errors.find((e) => e.location && !firstLine(e).startsWith('Test timeout'));
+    if (error) {
+      const line = firstLine(error);
+      return at(timedOut ? line.replace(/^\w*Error: /, '').split(':')[0] : line, error.location!);
+    }
+    const last = timedOut && body.filter((s) => s.location && !s.error).at(-1);
+    if (last) return `nothing left running; last step: "${last.title}" at ${relative(this.rootDir, last.location!.file)}:${last.location!.line}`;
   }
 
   printsToStdio() {
