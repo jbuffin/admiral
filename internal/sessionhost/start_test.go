@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -302,5 +303,143 @@ exec ` + tmux + ` "$@"
 	// The first program may have been ended by now, and tmux may or may not have noticed.
 	if !regexp.MustCompile(`pane_dead=[01] pane_dead_status=`).MatchString(err.Error()) {
 		t.Errorf("error %q does not say what tmux saw of the pane", err)
+	}
+}
+
+// namelessTmux drops the name from new-session, as tmux does when its format time limit is up while it expands -s.
+// The first times creates are nameless, and refused answers them as tmux 3.4 does. guard "0" stands in for a kill in a
+// create's call whose check ran out of time.
+func namelessTmux(t *testing.T, times int, refused bool, guard string, others []string) Server {
+	t.Helper()
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" if-shell "*" new-session "*)
+	if [ -n "` + guard + `" ]; then
+		for a do
+			shift
+			case $a in "#{?#{pane_id},"*) a="` + guard + `";; esac
+			set -- "$@" "$a"
+		done
+	fi;;
+esac
+case " $* " in
+*" new-session "*)
+	made="$(dirname "$0")/nameless"
+	if [ "$(cat "$made" 2>/dev/null | wc -l)" -lt ` + strconv.Itoa(times) + ` ]; then
+		echo >> "$made"
+		if ` + strconv.FormatBool(refused) + `; then echo "invalid session: " >&2; exit 1; fi
+		prev=
+		for a do
+			shift
+			if [ "$prev" = -s ]; then set -- "$@" ""; else set -- "$@" "$a"; fi
+			prev=$a
+		done
+	fi;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	for _, name := range others {
+		if _, err := NewServer(needTmux(t), sock).run(call{args: []string{"new-session", "-d", "-s", name, "--", "/bin/cat"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+var namelessStarts = []struct {
+	name, session string
+	start         func(s Server, dir string) error
+}{
+	{"StartSession", "ship", func(s Server, dir string) error {
+		return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat"}, Anchor: true})
+	}},
+	{"StartDetached", SetupName, func(s Server, _ string) error {
+		return s.StartDetached(SetupName, 80, 24, nil, []string{"/bin/cat"})
+	}},
+}
+
+func namesOnServer(t *testing.T, s Server) []string {
+	t.Helper()
+	rows, err := s.SessionRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r[0])
+	}
+	slices.Sort(got)
+	return got
+}
+
+func TestANamelessSessionIsMadeAgainOnce(t *testing.T) {
+	servers := []struct {
+		on     string
+		others []string
+	}{
+		{"beside another session", []string{"other"}},
+		{"on a server of its own", nil},
+	}
+	answers := []struct {
+		as      string
+		refused bool
+	}{
+		{"", false},
+		{" and refused as tmux 3.4 does", true},
+	}
+	for _, c := range namelessStarts {
+		for _, sv := range servers {
+			for _, an := range answers {
+				t.Run(c.name+" succeeds when only the first create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 1, an.refused, "", sv.others)
+					if err := c.start(s, t.TempDir()); err != nil {
+						t.Fatal(err)
+					}
+					want := append([]string{c.session}, sv.others...)
+					slices.Sort(want)
+					if got := namesOnServer(t, s); !slices.Equal(got, want) {
+						t.Errorf("sessions = %q, want %q", got, want)
+					}
+				})
+				t.Run(c.name+" fails and leaves nothing when every create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 100, an.refused, "", sv.others)
+					err := c.start(s, t.TempDir())
+					// tmux 3.8 takes the empty name and fails after it; 3.4 refuses it.
+					if err == nil || !strings.Contains(err.Error(), "no such pane") && !strings.Contains(err.Error(), "invalid session") {
+						t.Errorf("start = %v, want the create's failure", err)
+					}
+					if got := namesOnServer(t, s); !slices.Equal(got, sv.others) {
+						t.Errorf("sessions = %q, want %q", got, sv.others)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestANamelessSessionTheRetryDidNotEndIsStillEnded(t *testing.T) {
+	for _, c := range namelessStarts {
+		t.Run(c.name+" succeeds when the second create is named", func(t *testing.T) {
+			s := namelessTmux(t, 1, false, "0", []string{"other"})
+			if err := c.start(s, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"other", c.session}
+			slices.Sort(want)
+			if got := namesOnServer(t, s); !slices.Equal(got, want) {
+				t.Errorf("sessions = %q, want %q", got, want)
+			}
+		})
+		t.Run(c.name+" fails and leaves nothing when the second create is nameless", func(t *testing.T) {
+			s := namelessTmux(t, 100, false, "0", []string{"other"})
+			if err := c.start(s, t.TempDir()); err == nil {
+				t.Error("start succeeded, want the second create's failure")
+			}
+			if got := namesOnServer(t, s); !slices.Equal(got, []string{"other"}) {
+				t.Errorf("sessions = %q, want only the other one", got)
+			}
+		})
 	}
 }
