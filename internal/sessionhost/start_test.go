@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -416,6 +417,71 @@ func TestANamelessSessionIsMadeAgainOnce(t *testing.T) {
 				})
 			}
 		}
+	}
+}
+
+// The listener plays a server that exits for want of a session, as the one a refused create started does under tmux 3.4:
+// it still takes the dial that asks whether a server is there, and is gone by the time the create reaches it.
+func TestAStartThatMeetsAServerOnItsWayOutStillMakesTheSession(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		takesClient bool
+	}{
+		{"gone before the create connects", false},
+		{"gone after it took the create's connection", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			takes := 2 // the dials made before the refused create and before the one made again
+			hold := `mkdir "$d/refused" 2>/dev/null && { echo "invalid session: " >&2; exit 1; }
+	mkdir "$d/held" 2>/dev/null && read -r _ < "$d/gone"`
+			if c.takesClient {
+				takes++
+				hold = `mkdir "$d/refused" 2>/dev/null && { echo "invalid session: " >&2; exit 1; }`
+			}
+			s, sock := wrapperRig(t, func(tmux string) string {
+				return `#!/bin/sh
+d=$(dirname "$0")
+case " $* " in
+*" new-session "*)
+	` + hold + `;;
+esac
+exec ` + tmux + ` "$@"
+`
+			})
+			gone := filepath.Join(filepath.Dir(sock), "gone")
+			if err := mkfifo(gone, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			release := holdFIFO(t, gone)
+			l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.SetUnlinkOnClose(false)
+			t.Cleanup(func() { _ = l.Close() })
+			go func() {
+				for n := 1; n <= takes; n++ {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					if c.takesClient && n == takes {
+						_, _ = conn.Read(make([]byte, 1))
+						_ = l.Close()
+					}
+					_ = conn.Close()
+				}
+				_ = l.Close()
+				_, _ = release.WriteString("\n")
+			}()
+
+			if err := s.StartSession(SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := namesOnServer(t, s); !slices.Equal(got, []string{"ship"}) {
+				t.Errorf("sessions = %q, want the ship's", got)
+			}
+		})
 	}
 }
 
