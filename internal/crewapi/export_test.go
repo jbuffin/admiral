@@ -44,3 +44,6 @@ func StoreTakesALaterCheckOverAnEarlierSet() map[string]string {
 	began := u.begin()
 	return u.put("work", time.Time{}, map[string]string{"a": updateAvailable, "b": updateAvailable}, began)
 }
+
+// AfterNoteSwapWrite runs after each scope a swap writes, so a test can kill the process there.
+var AfterNoteSwapWrite = &afterNoteSwapWrite

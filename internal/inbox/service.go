@@ -135,6 +135,7 @@ type Service struct {
 	crewNotBefore map[dueScope]time.Time
 	drainMu       sync.Mutex
 	drainFailed   map[string]drainRetry // overflow that could not be drained, by fleet; under drainMu
+	settleAt      time.Time             // when to settle a change left halfway, zero when none is; under drainMu
 	// crewQueued is the kick for the crew check job; buffered; under mu.
 	crewQueued chan struct{}
 	scanMu     sync.Mutex // one refresh at a time
@@ -168,6 +169,7 @@ func (s *Service) List() []Item {
 		p, ok := it.RoutineProposal()
 		return ok && p.expired(now)
 	})
+	records := &changeRecords{home: s.Home}
 	for i := range items {
 		if items[i].Session == AdmiralSession {
 			items[i].Name = "Admiral"
@@ -196,7 +198,7 @@ func (s *Service) List() []Item {
 					items[i].FleetName, items[i].FleetColor = f.Name, f.Color
 				}
 			}
-			items[i] = s.servedWaiting(s.servedScopes(items[i]))
+			items[i] = s.servedWaiting(s.servedScopes(items[i], records))
 			if o, ok := items[i].CrewObject(); ok && s.Fleet != nil {
 				if f, ok := s.Fleet(o.Fleet); ok {
 					items[i].Fleet, items[i].FleetName, items[i].FleetColor = f.Key, f.Name, f.Color
@@ -373,6 +375,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes", s.serveCrewNotes)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/{note}/dismiss", s.serveDismissCrewNote)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/retry", s.serveRetry)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/accept", s.serveAcceptPlans)
+	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/undo", s.serveUndoPlans)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
@@ -483,6 +487,7 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	var bad *InvalidError
 	var gh *GhError
 	var crewRefused *crewRefusedError
+	var stale *crewStaleError
 	var refused *RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -510,6 +515,8 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
+	case errors.As(err, &stale):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": stale.Error(), "stale": stale.Scopes})
 	case errors.As(err, &crewRefused):
 		body := map[string]any{"error": crewRefused.Msg}
 		if crewRefused.Note != "" {

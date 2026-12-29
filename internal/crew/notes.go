@@ -134,6 +134,12 @@ func parseNotes(lines []string, rel string, warns *[]Diagnostic) []string {
 	return notes
 }
 
+// AllNotes is every valid note of a notes file's lines, past the cap that loading applies.
+func AllNotes(lines []string) []string {
+	var ignored []Diagnostic
+	return allNotes(lines, "", &ignored)
+}
+
 func allNotes(lines []string, rel string, warns *[]Diagnostic) []string {
 	notes := []string{}
 	for i, raw := range lines {

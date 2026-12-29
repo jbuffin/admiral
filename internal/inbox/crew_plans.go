@@ -77,13 +77,22 @@ func (o *CrewObject) working(n CrewNote) string {
 
 // planInput is what a plan of the scope is made from. The plan, the check before it is saved and the check on reading
 // it must all use this, or a scope never stops being out of date.
-func planInput(home string, o CrewObject, sc CrewScope) crewplan.Input {
+func planInput(records *changeRecords, o CrewObject, sc CrewScope) crewplan.Input {
+	return planInputFrom(records, o, sc, savedNotes(records.home, o.Fleet, sc.noteScope()))
+}
+
+// planInputFrom takes the saved notes from a caller that read the file itself.
+func planInputFrom(records *changeRecords, o CrewObject, sc CrewScope, saved []string) crewplan.Input {
 	in := crewplan.Input{Member: sc.Member, Where: "fleet", Tidy: sc.Tidy}
 	if sc.Scope == "repo" {
 		in.Where = "repo " + sc.Repo
 	}
-	for _, line := range savedNotes(home, o.Fleet, sc.noteScope()) {
-		in.Saved = append(in.Saved, crewplan.Saved{Line: "- " + line})
+	var ships map[string][]string
+	if len(saved) > 0 {
+		ships = records.acceptedShips(o.Fleet, sc.noteScope())
+	}
+	for _, line := range saved {
+		in.Saved = append(in.Saved, crewplan.Saved{Line: "- " + line, Ships: ships["- "+line]})
 	}
 	for _, n := range o.Notes {
 		if scopeOf(n) != sc.noteScope() {
@@ -105,8 +114,8 @@ func planInput(home string, o CrewObject, sc CrewScope) crewplan.Input {
 }
 
 // outdated says that the scope's notes are not the ones its plan was made from.
-func outdated(home string, o CrewObject, sc CrewScope) bool {
-	return sc.State == scopeWorking || sc.Base != crewplan.Fingerprint(planInput(home, o, sc))
+func outdated(records *changeRecords, o CrewObject, sc CrewScope) bool {
+	return sc.State == scopeWorking || sc.Base != crewplan.Fingerprint(planInput(records, o, sc))
 }
 
 // openCrewItems is every unanswered crew notes item, oldest first.
@@ -128,7 +137,7 @@ func openCrewItems(home string) []Item {
 
 // servedScopes shows a scope whose notes changed since its plan as working, and queues it: a notes file is edited by
 // hand or on the Crew page, which tells nobody. It takes no lock an answer holds, so a list can be read under one.
-func (s *Service) servedScopes(it Item) Item {
+func (s *Service) servedScopes(it Item, records *changeRecords) Item {
 	o, ok := it.CrewObject()
 	if !ok || it.Kind != KindCrewNotes || len(o.Scopes) == 0 {
 		return it
@@ -139,7 +148,7 @@ func (s *Service) servedScopes(it Item) Item {
 	var stale []string
 	o.Scopes = slices.Clone(o.Scopes)
 	for i := range o.Scopes {
-		if sc := &o.Scopes[i]; sc.State != scopeWorking && outdated(s.Home, o, *sc) {
+		if sc := &o.Scopes[i]; sc.State != scopeWorking && outdated(records, o, *sc) {
 			sc.State = scopeWorking
 			stale = append(stale, sc.ID)
 		}
@@ -228,14 +237,16 @@ func (s *Service) dueAt(e queueEntry, d dueScope) time.Time {
 func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again bool) {
 	s.crewMu.Lock()
 	defer s.crewMu.Unlock()
+	s.retrySettle()
 	s.retryDrains()
 	dropLeftoverEntries(s.Home)
 	now := s.now()
 	var due []dueScope
 	listed := map[dueScope]bool{}
+	records := &changeRecords{home: s.Home}
 	for _, it := range openCrewItems(s.Home) {
 		o, _ := it.CrewObject()
-		entry := s.queueOutdated(it.ID, o, now)
+		entry := s.queueOutdated(it.ID, o, records, now)
 		for _, sc := range o.Scopes {
 			if d := (dueScope{it.ID, sc.ID}); waits(entry, sc) && !s.dueAt(entry, d).After(now) {
 				due, listed[d] = append(due, d), true
@@ -298,7 +309,7 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 }
 
 // queueOutdated makes the item's queue entry name its out of date scopes, and gives the entry.
-func (s *Service) queueOutdated(itemID string, o CrewObject, now time.Time) queueEntry {
+func (s *Service) queueOutdated(itemID string, o CrewObject, records *changeRecords, now time.Time) queueEntry {
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
 	entry := readQueueEntry(s.Home, o.Fleet, itemID)
@@ -310,7 +321,7 @@ func (s *Service) queueOutdated(itemID string, o CrewObject, now time.Time) queu
 		}
 	}
 	for _, sc := range o.Scopes {
-		if !outdated(s.Home, o, sc) {
+		if !outdated(records, o, sc) {
 			if _, ok := entry.Scopes[sc.ID]; ok {
 				delete(entry.Scopes, sc.ID)
 				changed = true
@@ -371,7 +382,7 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	if at < 0 {
 		return false, false, nil
 	}
-	plan := crewplan.Make(ctx, planInput(s.Home, o, o.Scopes[at]), s.ask(o.Fleet))
+	plan := crewplan.Make(ctx, planInput(&changeRecords{home: s.Home}, o, o.Scopes[at]), s.ask(o.Fleet))
 	if ctx.Err() != nil {
 		return false, false, nil // a run cut short is made again at the next start
 	}
@@ -389,7 +400,7 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		return false, false, nil
 	}
 	sc := &o.Scopes[at]
-	if crewplan.Fingerprint(planInput(s.Home, o, *sc)) != plan.Base {
+	if crewplan.Fingerprint(planInput(&changeRecords{home: s.Home}, o, *sc)) != plan.Base {
 		s.replanLater(o.Fleet, d)
 		return false, true, nil
 	}
@@ -679,7 +690,7 @@ func (s *Service) migrateItem(it Item) error {
 	if len(missing) == 0 {
 		return writeCrewState(s.Home, o.Fleet, state)
 	}
-	canonicalRepos(s.Home, o.Fleet, o, crewState{Overflow: have}, missing)
+	canonicalRepos(s.Home, o.Fleet, o, crewState{Overflow: have}, missing, nil)
 	item := func(o CrewObject) ([]byte, error) { return withCrewObject(it, o) }
 	o.Notes = slices.Clone(have)
 	b, err := item(o)

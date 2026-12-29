@@ -137,6 +137,8 @@ var actionRoutes = []route{
 	{http.MethodPost, "inbox/_admiral/n-1/remove"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/retry"},
+	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/accept"},
+	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/undo"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/note-1/dismiss"},
 	{http.MethodPost, "inbox/_admiral/n-1/consolidation"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-member"},

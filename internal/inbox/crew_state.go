@@ -155,6 +155,7 @@ func (s *Service) retryDrains() {
 func (s *Service) nextDrain() (at time.Time, ok bool) {
 	s.drainMu.Lock()
 	defer s.drainMu.Unlock()
+	at, ok = s.settleAt, !s.settleAt.IsZero()
 	for _, r := range s.drainFailed {
 		if !ok || r.at.Before(at) {
 			at, ok = r.at, true
@@ -211,26 +212,35 @@ func dedupeScopes(scopes []NoteScope) []NoteScope {
 	return out
 }
 
-// canonicalRepos gives each repo note one spelling of its repo, the saved file's before one already waiting, so two
+// canonicalRepos gives each repo note and tidy one spelling of its repo, the saved file's before one already waiting, so two
 // spellings are never two scopes over one file on a disk that ignores case.
-func canonicalRepos(home, fleetKey string, o CrewObject, state crewState, notes []CrewNote) {
+func canonicalRepos(home, fleetKey string, o CrewObject, state crewState, notes []CrewNote, tidies []NoteScope) {
 	seen := slices.Concat(o.Notes, o.Dismissed, state.Overflow)
 	for _, sc := range o.Scopes {
 		seen = append(seen, CrewNote{Member: sc.Member, Scope: sc.Scope, Repo: sc.Repo})
 	}
-	for i := range notes {
-		n := &notes[i]
-		if n.Scope != "repo" {
-			continue
+	spell := func(member, repo string) string {
+		if slug, ok := savedSpelling(home, fleetKey, member, repo); ok {
+			return slug
 		}
-		if slug, ok := savedSpelling(home, fleetKey, n.Member, n.Repo); ok {
-			n.Repo = slug
-		} else if at := slices.IndexFunc(seen, func(have CrewNote) bool {
-			return have.Member == n.Member && have.Scope == "repo" && strings.EqualFold(have.Repo, n.Repo)
+		if at := slices.IndexFunc(seen, func(have CrewNote) bool {
+			return have.Member == member && have.Scope == "repo" && strings.EqualFold(have.Repo, repo)
 		}); at >= 0 {
-			n.Repo = seen[at].Repo
+			return seen[at].Repo
 		}
-		seen = append(seen, *n)
+		return repo
+	}
+	for i := range notes {
+		if n := &notes[i]; n.Scope == "repo" {
+			n.Repo = spell(n.Member, n.Repo)
+			seen = append(seen, *n)
+		}
+	}
+	for i := range tidies {
+		if t := &tidies[i]; t.Scope == "repo" {
+			t.Repo = spell(t.Member, t.Repo)
+			seen = append(seen, CrewNote{Member: t.Member, Scope: t.Scope, Repo: t.Repo})
+		}
 	}
 }
 
