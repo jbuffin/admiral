@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/outcomes"
+	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 // KindConsolidation is an item proposing changes to a fleet's saved crew notes.
@@ -300,7 +301,7 @@ func (s *Service) judgeConsolidation(ctx context.Context, c *consolidation) bool
 		}
 		fmt.Fprintf(&b, "\nMember %q, scope %q:\n", scope.Member, where)
 		for i, text := range scope.lines {
-			promptLine(&b, fmt.Sprintf("s%d", i+1), text)
+			textsafe.PromptLine(&b, fmt.Sprintf("s%d", i+1), text)
 		}
 		reply, err := run(ctx, choice, judge.Call{Kind: judge.Lookout, Prompt: b.String(), Schema: consolidateJudgeSchema,
 			BudgetUSD: crewJudgeBudgetUSD, Timeout: CrewJudgeTimeout})

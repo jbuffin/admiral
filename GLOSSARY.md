@@ -376,6 +376,10 @@ _Avoid_: agent, persona, crew type
 A fact a crew member keeps for a fleet or one repo, at most 30 per scope. A ship proposes crew notes when its run ends, and they are saved once the engineer answers the crew notes item. A proposal is checked against the saved crew notes and the ones still waiting, and labeled **covered** (a saved one says it), **duplicate** (a waiting one says it), **extends** (it should replace a saved one) or **new**.
 _Avoid_: note (that is AdmiralBot's ledger entry), memory, lesson
 
+**Merge plan**:
+For one scope (one crew member's crew notes for a fleet or for one repo), the saved crew notes that would result from accepting, and how each gets there: each change adds, combines, replaces, drops or skips. A scope's result is at most 30 notes, and nothing is saved until the engineer accepts.
+_Avoid_: proposal (that is one note a ship proposed), consolidation
+
 **Crew notes item**:
 A fleet's one open Inbox item of proposed crew notes, which each ship's run merges its proposals into, naming the runs each came from. Proposals show as processing until they are checked. Answering it closes it, and the next run's proposals open a new one.
 _Avoid_: crew item, notes inbox
