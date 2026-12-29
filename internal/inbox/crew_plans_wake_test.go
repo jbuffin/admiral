@@ -96,7 +96,7 @@ func TestAScopeThatFallsDueDuringAnothersModelCallIsPlanned(t *testing.T) {
 	r.saveOne()
 	r.fillScope("cooper", "", []string{savedFact})
 	r.propose(proposed("bosun", "", "tests need tmux"))
-	r.clock.advance(10 * time.Second)
+	r.clock.advance(50 * time.Second) // bosun's longest wait now ends before cooper's quiet one
 	r.propose(proposed("cooper", "", "the hull needs tar"))
 	r.judge.during = func(planCall) { r.clock.advance(30 * time.Second) }
 	l := r.loop()

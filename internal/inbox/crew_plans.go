@@ -255,10 +255,20 @@ func (s *Service) crewLoop(ctx context.Context) {
 	}
 }
 
-// CheckCrewQueue plans every scope that is due, one at a time.
+// CheckCrewQueue plans every scope that is due, planSlots of them at a time.
 func (s *Service) CheckCrewQueue(ctx context.Context) { s.checkCrewQueue(ctx) }
 
 type dueScope struct{ item, scope string }
+
+// planSlots is how many scopes are planned side by side.
+const planSlots = 3
+
+// planned is what planScope gave for one scope.
+type planned struct {
+	d           dueScope
+	wrote, lost bool
+	err         error
+}
 
 // planAgain is the wait after a write that failed, so a full disk is not a tight loop.
 const planAgain = time.Minute
@@ -299,23 +309,35 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		}
 	}
 	discarded := map[dueScope]bool{}
-	for _, d := range due {
-		if ctx.Err() != nil {
-			return 0, false
+	// The workers only plan; this goroutine alone takes their outcomes, so crewNotBefore stays under crewMu.
+	outcomes := make(chan planned)
+	for next, running := 0, 0; ; {
+		for ; running < planSlots && next < len(due) && ctx.Err() == nil; next, running = next+1, running+1 {
+			go func(d dueScope) {
+				wrote, lost, err := s.planScope(ctx, d)
+				outcomes <- planned{d, wrote, lost, err}
+			}(due[next])
 		}
-		wrote, lost, err := s.planScope(ctx, d)
-		delete(s.crewNotBefore, d)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", d.item, err)
+		if running == 0 {
+			break
+		}
+		p := <-outcomes
+		running--
+		delete(s.crewNotBefore, p.d)
+		if p.err != nil {
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", p.d.item, p.err)
 			if s.crewNotBefore == nil {
 				s.crewNotBefore = map[dueScope]time.Time{}
 			}
-			s.crewNotBefore[d] = s.now().Add(planAgain)
+			s.crewNotBefore[p.d] = s.now().Add(planAgain)
 		}
-		discarded[d] = lost
-		if wrote {
+		discarded[p.d] = p.lost
+		if p.wrote {
 			s.Refresh() // each plan shows as it is made, not when the slowest is done
 		}
+	}
+	if ctx.Err() != nil {
+		return 0, false
 	}
 	now = s.now()
 	sooner := func(d time.Duration) {
