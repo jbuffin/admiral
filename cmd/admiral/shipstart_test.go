@@ -59,4 +59,6 @@ func TestAdmiralServesOnceTheShipHostTakesALaunch(t *testing.T) {
 	if err := late.EnsureFleet(ctx, "work"); err != nil {
 		t.Fatalf("a launch right after start: %v", err)
 	}
+	// Teardown's kill-server misses a station server that is still starting.
+	<-late.Ready()
 }

@@ -51,8 +51,8 @@ func waitDead(t *testing.T, h *Host, name string) Session {
 func TestEndHarnessTermsTheShipsProcessGroupKeepsThePaneAndNotesWhy(t *testing.T) {
 	t.Parallel()
 	h, ctx := testHost(t)
-	// the child sleeps in the pane's process group, so ending only the shell's pid would leave it running
-	startShip(t, h, "polite", "sleep 600 & wait")
+	// a shell in wait could see its child die first and exit with a status before its own TERM lands
+	startShip(t, h, "polite", "sleep 600 & exec sleep 600")
 	if err := h.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +61,7 @@ func TestEndHarnessTermsTheShipsProcessGroupKeepsThePaneAndNotesWhy(t *testing.T
 	}
 	s := waitDead(t, h, "polite")
 	if !strings.EqualFold(s.Signal, "term") {
-		t.Errorf("the pane died of %q, want TERM for a process that obeys it", s.Signal)
+		t.Errorf("the pane died of %q with exit status %d, want TERM for a process that obeys it", s.Signal, s.ExitStatus)
 	}
 	if err := h.Sync(ctx); err != nil {
 		t.Fatal(err)
