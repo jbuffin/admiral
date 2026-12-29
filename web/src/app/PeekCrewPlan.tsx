@@ -10,10 +10,10 @@ import { SavedFact, scopeName, shown } from './PeekCrew';
 import { Failure } from './PeekItem';
 import { call, SLOW_TIMEOUT_MS } from './api';
 import { crewApi } from './crew';
-import { itemApi, otherStation, peekPath } from './shipAddress';
-import { fleetSearch } from './fleets';
+import { itemApi, otherStation } from './shipAddress';
 import { inboxItems } from './shipsLink';
 import { pinnedPeek, useReleasePin } from './riskPin';
+import { PeekLink } from './NavLink';
 
 // A saved line comes as its file has it, list marker and all.
 const bare = (line: string) => line.replace(/^- /, '');
@@ -370,7 +370,7 @@ function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; u
   return (
     <p class="line crew-waiting">
       {waiting === 0 ? "The tidy isn't finished." : undone ? '' : `${plural(waiting, 'note is', 'notes are')} still waiting.`}{' '}
-      <a class="btn link" href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting > 1 ? 'Open them' : 'Open it'}</a>
+      <PeekLink target={{ station: entry.station, session: '_admiral', item: next.id }}>{waiting > 1 ? 'Open them' : 'Open it'}</PeekLink>
     </p>
   );
 }

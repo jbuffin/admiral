@@ -12,9 +12,9 @@ import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
 import { MarkdownView } from './MarkdownView';
+import { PeekLink } from './NavLink';
 import { crewPath, go, loc } from './router';
 import { Sheet } from './Sheet';
-import { peekPath } from './shipAddress';
 import { SkillPicker } from './SkillPicker';
 import {
   ADD_CREW_START,
@@ -1029,7 +1029,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 {consolidated.item ? (
                   <>
                     {' '}
-                    <a class="btn link" href={peekPath({ station: at.station, session: '_admiral', item: consolidated.item }) + fleetSearch.value}>Open it</a>
+                    <PeekLink target={{ station: at.station, session: '_admiral', item: consolidated.item }}>Open it</PeekLink>
                   </>
                 ) : null}
               </p>

@@ -543,6 +543,9 @@ test.each([
   expect((await screen.findByText(said, { exact: false })).textContent).not.toContain('Checking the notes');
   const link = screen.queryByRole('link', { name: 'Open it' });
   expect(link?.getAttribute('href')?.includes('crew-notes-abc') ?? false).toBe(linked);
+  if (!link) return;
+  expect(fireEvent.click(link)).toBe(false);
+  expect(loc.value.path).toBe('/app/inbox/_admiral/item/crew-notes-abc');
 });
 
 test('a tidy still being checked is read again until it ends', async () => {
@@ -626,7 +629,10 @@ test('an Undo that brings proposals back says so and links the item holding them
   inboxItems.value = [{ id: 'crew-notes-2', session: '_admiral', kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: '', run_date: '', notes: [] } } as never];
   fireEvent.click(button);
   expect(await screen.findByText(/The notes are as they were, and the proposals are back\./)).toBeTruthy();
-  expect(screen.getByRole('link', { name: 'Open them' }).getAttribute('href')).toBe('/app/inbox/_admiral/item/crew-notes-2?fleet=zulu');
+  const link = screen.getByRole('link', { name: 'Open them' });
+  expect(link.getAttribute('href')).toBe('/app/inbox/_admiral/item/crew-notes-2?fleet=zulu');
+  expect(fireEvent.click(link)).toBe(false);
+  expect(loc.value.path + loc.value.search).toBe('/app/inbox/_admiral/item/crew-notes-2?fleet=zulu');
 });
 
 test('an Undo of the latest change that is refused says why and keeps the button', async () => {

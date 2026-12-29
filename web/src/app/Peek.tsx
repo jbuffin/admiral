@@ -5,6 +5,7 @@ import { cardFor } from './answerCard';
 import { DraftingEndedBody } from './PeekDraftingEnded';
 import { useFocusWhenLost } from './hooks/focus';
 import { InboxTitle } from './InboxTitle';
+import { useFollowedHere } from './NavLink';
 import { Composer, useComposer } from './Composer';
 import { ConversationView } from './ConversationView';
 import { fleetSearch } from './fleets';
@@ -190,6 +191,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusWhenLost(crewPlan.done, heading);
+  useFocusWhenLost(useFollowedHere(), heading);
   // A refusal that names a note shows beside it.
   const noteShown = !removing && crew.notes.some((n) => n.id === acting.note);
   const form = !item ? null : (

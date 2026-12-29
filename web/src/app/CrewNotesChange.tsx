@@ -4,12 +4,12 @@ import { Button } from './Button';
 import { crewApi } from './crew';
 import { readCrewNotes } from './crewItems';
 import { fleetRef, type FleetAddress } from './fleetAddress';
-import { fleetSearch } from './fleets';
 import { useFocusWhenLost } from './hooks/focus';
 import { usePollUntil } from './hooks/poll';
-import { itemApi, otherStation, peekPath } from './shipAddress';
+import { itemApi, otherStation } from './shipAddress';
 import { inboxItems } from './shipsLink';
 import { when } from './when';
+import { PeekLink } from './NavLink';
 
 interface Change {
   id: string;
@@ -62,7 +62,7 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
       <div class="crew-changed">
         <span ref={undone} class="line" tabIndex={-1}>Undone. The notes are as they were{back ? ', and the proposals are back' : ''}.</span>
         {item ? (
-          <a class="btn link" href={peekPath({ station, session: '_admiral', item: item.id }) + fleetSearch.value}>{mine.undone.proposals > 1 ? 'Open them' : 'Open it'}</a>
+          <PeekLink target={{ station, session: '_admiral', item: item.id }}>{mine.undone.proposals > 1 ? 'Open them' : 'Open it'}</PeekLink>
         ) : null}
       </div>
     );

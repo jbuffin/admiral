@@ -3,10 +3,12 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { fleets } from './fleets';
-import type { Entry } from './inbox';
+import type { Entry, InboxItem } from './inbox';
+import { InboxPanel } from './InboxPanel';
 import { Peek } from './Peek';
 import { go, loc } from './router';
-import { inboxItems, ships } from './shipsLink';
+import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
+import type { Surface } from './surfaces';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
 type Change = { id: string; action: Action; note: string; proposals: string[]; saved: string[]; ships: string[]; reason: string; covered_by: string };
@@ -42,6 +44,7 @@ beforeEach(() => {
   inboxItems.value = [];
   fleets.value = [{ key: 'zulu', name: 'Westwind', color: '#336699', ink: '#fff', docks: [{ harness: 'claude' }] } as unknown as Fleet];
   go('/app/inbox', '?fleet=zulu');
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   replies = {
     [route('accept')]: () => json({ answered: id }),
     [route('undo')]: () => json({ undone: id }),
@@ -625,6 +628,9 @@ test('after accept the page counts the notes still waiting and links to them', a
   await pushNext({ notes: [note('w1'), note('w2')], scopes: [], more_waiting: 3 });
   expect(screen.getByText(/5 notes are still waiting\./)).toBeTruthy();
   expect(left()!.getAttribute('href')).toBe(`/app/inbox/_admiral/item/${id}-next?fleet=zulu`);
+  // A modified click is the browser's: another tab or window.
+  expect(fireEvent.click(left()!, { metaKey: true })).toBe(true);
+  expect(loc.value.path).toBe('/app/inbox');
 });
 
 test('after accept a tidy still to be finished is linked without a count', async () => {
@@ -1018,68 +1024,102 @@ test('a stale refusal that lands after a plan changed during the request leaves 
   expect(screen.queryByText(/New notes arrived/)).toBeNull();
 });
 
+const itemOf = (of: string, plan: Plan) =>
+  ({ version: 1, id: of, session: '_admiral', name: 'Admiral', kind: 'crew_notes', title: 'Crew notes for Westwind', created: '2026-11-12T10:00:00Z', crew_notes: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', ...plan } }) as unknown as InboxItem;
+const serve = (of: string, plan: Plan) =>
+  act(async () => {
+    inboxItems.value = [itemOf(of, plan)];
+  });
+// The link moves between items only inside the whole Inbox, which is what a reload would throw away.
+const inbox = (plan: Plan) => {
+  go(`/app/inbox/_admiral/item/${id}`, '?fleet=zulu');
+  shipsLoaded.value = true;
+  inboxLoaded.value = true;
+  inboxItems.value = [itemOf(id, plan)];
+  render(<InboxPanel surface={{ id: 'inbox', title: 'Inbox', scoped: false, line: '' } as unknown as Surface} title phone={false} />);
+};
+
+type How = 'Accept' | 'Undo';
+/** Accepts, undoes it if asked, then follows the page's link to the item the fleet has open next. */
+const acceptAndFollow = async (how: How, next: Plan) => {
+  fireEvent.click(accept());
+  const undo = await screen.findByRole('button', { name: 'Undo' });
+  if (how === 'Undo') {
+    fireEvent.click(undo);
+    await screen.findByText(/^Undone\./);
+  }
+  id = `${id}-next`;
+  replies[route('accept')] = () => json({ answered: id });
+  await serve(id, next);
+  const link = left()!;
+  link.focus();
+  expect(fireEvent.click(link)).toBe(false);
+  expect(loc.value.path).toBe(`/app/inbox/_admiral/item/${id}`);
+  expect(loc.value.search).toBe('?fleet=zulu');
+};
+
 // Bosun is planned again while its choices are on screen, so the accept leaves it to the fleet's next item.
-const acceptAroundChoices = async () => {
+const acceptAroundChoices = async (next: (kept: { notes: Note[]; bosun: Scope }) => Plan) => {
   const bosun = scope('bosun', 5, 7, [add('c3', 'n3'), add('c4', 'n4')]);
   const notes = [note('n1'), note('n3', 'bosun'), note('n4', 'bosun')];
   const ada = scope('ada', 20, 21, [add('c1', 'n1')]);
-  const view = show({ notes, scopes: [ada, bosun] });
+  inbox({ notes, scopes: [ada, bosun] });
   const region = open('bosun');
   edit(nth(region, 1), 'my own words');
   press(nth(region, 2), 'Leave out');
   // A new plan combines the two, so the edit matches nothing and no longer holds Accept when bosun is planned once more.
   const merged = { ...bosun, plan: 'p-bosun-merged', changes: [change('m1', 'combine', { proposals: ['n3', 'n4'] })] };
-  view.push({ notes, scopes: [ada, merged] });
-  view.push({ notes, scopes: [ada, { ...merged, state: 'working' }] });
-  fireEvent.click(accept());
-  await screen.findByRole('button', { name: 'Undo' });
-  view.unmount();
-  id = `${id}-next`;
-  replies[route('accept')] = () => json({ answered: id });
-  return { notes: notes.slice(1), bosun };
+  await serve(id, { notes, scopes: [ada, merged] });
+  await serve(id, { notes, scopes: [ada, { ...merged, state: 'working' }] });
+  const kept = { notes: notes.slice(1), bosun };
+  await acceptAndFollow('Accept', next(kept));
+  return kept;
 };
 
 test('choices on a member still being planned are still made on the item it moves to', async () => {
-  const { notes, bosun } = await acceptAroundChoices();
-  const next = show({ notes, scopes: [{ ...bosun, state: 'working', plan: '', changes: [] }] });
+  const { notes, bosun } = await acceptAroundChoices(({ notes, bosun }) => ({ notes, scopes: [{ ...bosun, state: 'working', plan: '', changes: [] }] }));
   open('bosun');
 
-  next.push({ notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [add('d3', 'n3'), add('d4', 'n4')] }] });
+  await serve(id, { notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [add('d3', 'n3'), add('d4', 'n4')] }] });
   fireEvent.click(accept());
   await waitFor(() => expect(sent('accept')).toHaveLength(1));
   expect(sent('accept')[0].changes).toEqual({ d3: { note: 'my own words' }, d4: { leave_out: true } });
 });
 
 test('choices that match nothing on the next item are said to be dropped and the typed text is kept', async () => {
-  const { notes, bosun } = await acceptAroundChoices();
-  show({ notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [change('d5', 'combine', { proposals: ['n3', 'n4'] })] }] });
+  await acceptAroundChoices(({ notes, bosun }) => ({ notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [change('d5', 'combine', { proposals: ['n3', 'n4'] })] }] }));
   expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your edit' }).value).toBe('my own words');
   screen.getByText('These notes changed, so your choices on them were dropped.');
 });
 
-test('an edit on a left out change stays with its change while the member is worked out on the next item', async () => {
+test.each(['Accept', 'Undo'] as const)('an edit on a left out change is still there behind Put back on the item the link after %s opens', async (how) => {
   const bosun = scope('bosun', 5, 6, [add('c3', 'n3')]);
   const notes = [note('n1'), note('n3', 'bosun')];
   const ada = scope('ada', 20, 21, [add('c1', 'n1')]);
-  const view = show({ notes, scopes: [ada, bosun] });
+  inbox({ notes, scopes: [ada, bosun] });
   const region = open('bosun');
   edit(nth(region, 1), 'my own words');
   press(nth(region, 1), 'Leave out');
-  view.push({ notes, scopes: [ada, { ...bosun, state: 'working' }] });
-  fireEvent.click(accept());
-  await screen.findByRole('button', { name: 'Undo' });
-  view.unmount();
-  id = `${id}-next`;
+  await serve(id, { notes, scopes: [ada, { ...bosun, state: 'working' }] });
+  const working: Scope = { ...bosun, state: 'working', plan: '', changes: [] };
+  // Undo brings ada's proposal back beside bosun's.
+  await acceptAndFollow(how, how === 'Undo' ? { notes, scopes: [ada, working] } : { notes: notes.slice(1), scopes: [working] });
 
-  show({ notes: notes.slice(1), scopes: [{ ...bosun, state: 'working', plan: '', changes: [] }] });
+  // The link went with the old page, so the new one takes the focus.
+  expect(document.activeElement?.tagName).toBe('H2');
   const next = open('bosun');
   expect(screen.queryByRole('textbox', { name: 'Your edit' })).toBeNull();
   within(nth(next, 1)).getByRole('button', { name: 'Put back' });
+  within(nth(next, 1)).getByText('my own words');
+  await serve(id, { notes: notes.slice(1), scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [add('d3', 'n3')] }] });
+  press(nth(next, 1), 'Put back');
+  fireEvent.click(accept());
+  await waitFor(() => expect(sent('accept')).toHaveLength(1));
+  expect(sent('accept')[0].changes).toEqual({ d3: { note: 'my own words' } });
 });
 
 test('a member with nothing left to change is still listed to say its choices were dropped', async () => {
-  const { notes, bosun } = await acceptAroundChoices();
   const cook = scope('cook', 3, 4, [add('c9', 'n9')]);
-  show({ notes: [...notes, note('n9', 'cook')], scopes: [cook, { ...bosun, plan: 'p-bosun-2', after: 5, changes: [] }] });
+  await acceptAroundChoices(({ notes, bosun }) => ({ notes: [...notes, note('n9', 'cook')], scopes: [cook, { ...bosun, plan: 'p-bosun-2', after: 5, changes: [] }] }));
   screen.getByText('These notes changed, so your choices on them were dropped.');
 });
