@@ -352,6 +352,30 @@ test('a scope that goes back to working and returns at the same revision keeps i
   expect(sent('accept')[0].changes).toEqual({ c1: { leave_out: true } });
 });
 
+test('typed text whose change a later plan replaced does not hold Accept', () => {
+  const page = show(twoScopes());
+  edit(nth(open('ada'), 1), 'my own words');
+  const combined = twoScopes();
+  combined.scopes[0] = { ...combined.scopes[0], plan: 'p-ada-2', changes: [change('c4', 'combine', { proposals: ['n1', 'n2'] })] };
+  page.push(combined);
+  const working = { ...combined, scopes: [{ ...combined.scopes[0], state: 'working' as const }, combined.scopes[1]] };
+  page.push(working);
+  expect(accept().disabled).toBe(false);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your edit' }).value).toBe('my own words');
+  expect(screen.queryByText(/Accept waits for your edit/)).toBeNull();
+});
+
+test('typed text on a change that is left out does not hold Accept', () => {
+  const page = show(twoScopes());
+  const first = nth(open('ada'), 1);
+  edit(first, 'my own words');
+  press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out');
+  const working = twoScopes();
+  working.scopes[0] = { ...working.scopes[0], state: 'working' };
+  page.push(working);
+  expect(accept().disabled).toBe(false);
+});
+
 test('a stale accept says the proposal is being updated and keeps what was typed for the next one', async () => {
   const page = show(twoScopes());
   edit(nth(open('ada'), 2), 'my own words');

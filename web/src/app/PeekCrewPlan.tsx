@@ -356,7 +356,11 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     const was = last.get(s.id);
     return s.state === 'working' && was && edited(picks, s) ? { ...s, plan: was.plan, changes: was.changes, before: was.before, after: was.after } : s;
   });
-  const held = scopes.filter((s) => s.state === 'working' && edited(picks, s));
+  // Only text that would be written holds Accept: one with no field on screen could never be finished.
+  const held = scopes.filter((s) => s.state === 'working' && s.changes.some((c) => {
+    const p = pickOf(picks, s, c);
+    return writes(c) && !!p && typed(p) && !p.leaveOut;
+  }));
   const accepted = scopes.filter(ready);
   const working = scopes.filter((s) => s.state === 'working');
   const failed = scopes.filter((s) => s.state === 'failed');
