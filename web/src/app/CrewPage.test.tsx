@@ -4,6 +4,7 @@ import type { Fleet } from './api';
 import { CrewPage } from './CrewPage';
 import { fleets } from './fleets';
 import { go, loc } from './router';
+import { inboxItems } from './shipsLink';
 
 const start = { value: loc.value, url: location.href };
 
@@ -11,6 +12,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   fleets.value = [];
+  inboxItems.value = [];
   loc.value = start.value;
   history.replaceState({}, '', start.url);
 });
@@ -617,6 +619,14 @@ test('the latest crew note change is shown with an Undo that goes away once it i
   fireEvent.click(button);
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
   expect(posts).toEqual(['/api/v1/inbox/_admiral/crew-notes-1/crew-notes/undo']);
+});
+
+test('an Undo that brings proposals back says so and links the item holding them', async () => {
+  const { button } = await changedNotes(() => new Response('{"undone":"crew-notes-1"}'), { changes: 1, proposals: 2 });
+  inboxItems.value = [{ id: 'crew-notes-2', session: '_admiral', kind: 'crew_notes', crew_notes: { fleet: 'zulu', ship: '', run_date: '', notes: [] } } as never];
+  fireEvent.click(button);
+  expect(await screen.findByText(/The notes are as they were, and the proposals are back\./)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Open them' }).getAttribute('href')).toBe('/app/inbox/_admiral/item/crew-notes-2?fleet=zulu');
 });
 
 test('an Undo of the latest change that is refused says why and keeps the button', async () => {

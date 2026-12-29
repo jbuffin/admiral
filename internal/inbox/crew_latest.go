@@ -96,7 +96,7 @@ func (s *Service) serveLatestChange(w http.ResponseWriter, r *http.Request) {
 	}
 	var out any
 	if found {
-		change := map[string]any{"id": c.Item, "at": c.At, "changes": c.Changes}
+		change := map[string]any{"id": c.Item, "at": c.At, "changes": c.Changes, "proposals": len(c.Notes)}
 		if c.Changes == 0 {
 			change["left_out"] = len(c.Notes)
 		}

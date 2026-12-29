@@ -20,6 +20,8 @@ type latestChange struct {
 	At      string `json:"at"`
 	Changes int    `json:"changes"`
 	LeftOut int    `json:"left_out"`
+	// Proposals is how many Undo puts back.
+	Proposals int `json:"proposals"`
 }
 
 func latestOf(t *testing.T, url string) *latestChange {
@@ -69,6 +71,9 @@ func TestTheLatestAcceptedChangeIsServedAcrossARestartUntilItIsUndone(t *testing
 	restarted := httptest.NewServer(mux)
 	defer restarted.Close()
 	wantLatest(t, latestOf(t, restarted.URL), it.ID, changesIn(it.CrewNotes.Scopes))
+	if got, want := latestOf(t, restarted.URL).Proposals, len(it.CrewNotes.Notes); want == 0 || got != want {
+		t.Errorf("proposals Undo puts back = %d, want %d", got, want)
+	}
 
 	r.mustUndo(it.ID)
 

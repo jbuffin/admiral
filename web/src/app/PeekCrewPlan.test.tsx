@@ -577,7 +577,7 @@ test('the applied line says what the server kept, whatever the page expected', a
   });
   fireEvent.click(accept());
   await screen.findByRole('button', { name: 'Undo' });
-  expect(screen.getAllByRole('status')[0].textContent?.trim()).toBe('Applied: 1 new. 1 saved note stayed and 1 proposed note will come up again.');
+  expect(screen.getAllByRole('status')[0].textContent?.trim()).toBe('Applied: 1 proposal (1 new). 1 saved note stayed and 1 proposed note will come up again.');
 });
 
 test('once applied the title says the notes changed, and Undo or a new plan goes back to the proposal', async () => {
@@ -625,7 +625,7 @@ test('after accept a tidy still to be finished is linked without a count', async
   await screen.findByRole('button', { name: 'Undo' });
   await pushNext({ notes: [], scopes: [scope('cook', 30, 30, [], { state: 'working', tidy: true })] });
   expect(screen.getByText(/The tidy isn't finished\./)).toBeTruthy();
-  expect(left()).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'Open it' })).toBeTruthy();
 });
 
 test('after Undo the page says the proposals are back and links to them', async () => {
@@ -824,7 +824,7 @@ test('an accept of both kinds of change says so with one colon', async () => {
   show({ notes: [note('n1')], scopes: [scope('ada', 3, 3, [add('c1', 'n1'), change('d1', 'drop', { saved: ['- 2026-12-01 (s): old'] })])] });
   replies[route('accept')] = () => json({ answered: id });
   fireEvent.click(accept());
-  await screen.findByText('Applied: 1 new; 1 saved note removed.');
+  await screen.findByText('Applied: 1 proposal (1 new); 1 saved note removed.');
 });
 
 test('an edit is kept on the page when the new plan fails or its scope leaves the item', () => {

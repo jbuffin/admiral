@@ -197,7 +197,7 @@ function tally(picks: Record<string, Pick_>, scopes: PlanScope[], kept?: Record<
     n['already covered'] -= kept?.[s.id]?.waiting ?? 0;
   }
   const alone = Object.entries(saved).flatMap(([what, k]) => (k > 0 ? [`${plural(k, 'saved note', 'saved notes')} ${what}`] : []));
-  return { proposed: listed(n), saved: listed(saved), savedAlone: alone.join(', ') };
+  return { total: Object.values(n).reduce((sum, k) => sum + Math.max(k, 0), 0), proposed: listed(n), saved: listed(saved), savedAlone: alone.join(', ') };
 }
 
 /** What the server says stayed because of the choices. */
@@ -344,7 +344,7 @@ function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; u
   return (
     <p class="line crew-waiting">
       {waiting === 0 ? "The tidy isn't finished." : undone ? '' : `${plural(waiting, 'note is', 'notes are')} still waiting.`}{' '}
-      <a class="btn link" href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting === 1 ? 'Open it' : 'Open them'}</a>
+      <a class="btn link" href={peekPath({ station: entry.station, session: '_admiral', item: next.id }) + fleetSearch.value}>{waiting > 1 ? 'Open them' : 'Open it'}</a>
     </p>
   );
 }
@@ -435,7 +435,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     if (r.ok) {
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
-      const applied = [counts.proposed, counts.savedAlone].filter(Boolean).join('; ');
+      const applied = [counts.proposed && `${plural(counts.total, 'proposal', 'proposals')} (${counts.proposed})`, counts.savedAlone].filter(Boolean).join('; ');
       const proposed = accepted.some((s) => s.changes.some((c) => c.proposals.length > 0));
       return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}` });
     }
