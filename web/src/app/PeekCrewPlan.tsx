@@ -62,18 +62,44 @@ interface Sent {
   stale?: { id: string; plan: string; had: ReadonlySet<string> }[];
 }
 
+interface Carried {
+  /** The item the accept answered. */
+  from: string;
+  notes: Set<string>;
+  picks: Record<string, Pick_>;
+  last: [string, PlanScope][];
+}
+
+// The choices on members an accept left waiting, by station and fleet, until the item those members move to is opened.
+const carried = new Map<string, Carried>();
+const carriedKey = (entry: Entry, fleet: string) => JSON.stringify([otherStation(entry) ?? '', fleet]);
+
+function takeCarried(entry: Entry, item: ReturnType<typeof readCrewNotes>): Carried | undefined {
+  const key = carriedKey(entry, item.fleet);
+  const was = carried.get(key);
+  // A tidy has no proposals to know its member by, so its scope does.
+  const here = was && was.from !== entry.id && (item.notes.some((n) => was.notes.has(n.id)) || (was.notes.size === 0 && item.scopes?.some((s) => Object.values(was.picks).some((p) => p.scope === s.id))));
+  if (!here) return undefined;
+  carried.delete(key);
+  return was;
+}
+
 const staleLine = (grown: boolean, seen: boolean) => `${grown ? 'New notes arrived' : seen ? 'The saved notes changed' : 'The notes changed'}. The proposal is being updated.`;
 
 export function useCrewPlan(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;
   const item = useMemo(() => readCrewNotes(raw), [raw]);
-  const [picks, setPicks] = useState<Record<string, Pick_>>({});
+  const [start] = useState(() => (raw ? takeCarried(entry, item) : undefined));
+  const [picks, setPicks] = useState<Record<string, Pick_>>(start?.picks ?? {});
+  // Read after an accept answers, so a choice made while it was under way is carried too.
+  const latestPicks = useRef(picks);
+  latestPicks.current = picks;
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   const [sent, setSent] = useState<Sent>({});
   // Busy follows the request, not the shared spinner minimum: a stale answer can be followed by another tap at once.
   const [sending, setSending] = useState('');
   // A scope's last ready plan, so an open edit keeps its field while the next one is worked out.
-  const last = useRef(new Map<string, PlanScope>());
+  const last = useRef(new Map<string, PlanScope>(start?.last));
   useReleasePin(entry.key);
   const send = async (what: string, request: () => Promise<void>) => {
     setSending(what);
@@ -82,7 +108,7 @@ export function useCrewPlan(entry: Entry) {
   };
   // A scope planned again after its accept is a new proposal.
   const replanned = sent.done === 'applied' && item.scopes?.some((s) => ready(s) && sent.plans?.[s.id] && sent.plans[s.id] !== s.plan);
-  return { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, last: last.current, done: replanned ? undefined : sent.done };
+  return { item, latestPicks, picks, setPicks, open, setOpen, sent, setSent, sending, send, last: last.current, done: replanned ? undefined : sent.done };
 }
 export type CrewPlanState = ReturnType<typeof useCrewPlan>;
 
@@ -350,7 +376,7 @@ function StillWaiting({ entry, fleet, undone }: { entry: Entry; fleet: string; u
 }
 
 export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanState }) {
-  const { item, picks, setPicks, open, setOpen, sent, setSent, sending, send, last, done } = state;
+  const { item, latestPicks, picks, setPicks, open, setOpen, sent, setSent, sending, send, last, done } = state;
   const scopes = (item.scopes ?? []).map((s) => {
     if (ready(s)) last.set(s.id, s);
     const was = last.get(s.id);
@@ -365,7 +391,9 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const working = scopes.filter((s) => s.state === 'working');
   const failed = scopes.filter((s) => s.state === 'failed');
   const byText = accepted.filter((s) => s.error);
-  const unchanged = (s: PlanScope) => ready(s) && !s.error && s.changes.length === 0;
+  // A left out change the plan no longer has, which the page says it dropped.
+  const dropped = (s: PlanScope) => s.state !== 'working' && Object.entries(picks).some(([key, p]) => p.scope === s.id && p.leaveOut && !typed(p) && !s.changes.some((c) => keyOf(s, c) === key));
+  const unchanged = (s: PlanScope) => ready(s) && !s.error && s.changes.length === 0 && !dropped(s);
   const listed = scopes.every(unchanged) ? scopes : scopes.filter((s) => !unchanged(s));
   const notes = new Map(item.notes.map((n) => [n.id, n]));
   const stale = sent.stale?.filter((was) => scopes.some((s) => s.id === was.id && (s.state === 'working' || s.plan === was.plan))) ?? [];
@@ -433,6 +461,12 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     pinnedPeek.value = entry.key;
     const r = await call<{ kept?: Record<string, Kept> }>('POST', itemApi(entry, entry.id!, '/crew-notes/accept'), { plans, changes }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     if (r.ok) {
+      const waits = item.scopes?.filter((s) => !plans[s.id]) ?? [];
+      const theirs = Object.entries(latestPicks.current).filter(([, p]) => waits.some((s) => s.id === p.scope));
+      if (theirs.length > 0) {
+        const notes = item.notes.filter((n) => waits.some((s) => scopeKey(s) === scopeKey(n))).map((n) => n.id);
+        carried.set(carriedKey(entry, item.fleet), { from: entry.id!, notes: new Set(notes), picks: Object.fromEntries(theirs), last: [...last].filter(([id]) => !plans[id]) });
+      }
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
       const applied = [counts.proposed && `${plural(counts.total, 'proposal', 'proposals')}: ${counts.proposed}`, counts.savedAlone].filter(Boolean).join('; ');
@@ -537,8 +571,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);
-            const gone = s.state !== 'working' && Object.entries(picks).some(([key, p]) => p.scope === s.id && p.leaveOut && !typed(p) && !s.changes.some((c) => keyOf(s, c) === key));
-            const dropped = gone && <p class="line">These notes changed, so your choices on them were dropped.</p>;
+            const notice = dropped(s) && <p class="line">These notes changed, so your choices on them were dropped.</p>;
             const lost = lostOf(picks, s);
             return (
               <div key={s.id} class="crew-group-body">
@@ -552,10 +585,10 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
                     <span class="inbox-hint">{s.state === 'working' ? 'being worked out' : "the check didn't run"}</span>
                   )}
                 </Button>
-                {!isOpen && dropped}
+                {!isOpen && notice}
                 {isOpen && (
                   <div class="crew-nest" role="region" aria-label={name}>
-                    {dropped}
+                    {notice}
                     {s.changes.map((c, i) => (
                       <Change
                         key={keyOf(s, c)}

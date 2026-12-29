@@ -1009,3 +1009,69 @@ test('a stale refusal that lands after a plan changed during the request leaves 
   expect(screen.queryByText('the notes changed since this plan was made')).toBeNull();
   expect(screen.queryByText(/New notes arrived/)).toBeNull();
 });
+
+// Bosun is planned again while its choices are on screen, so the accept leaves it to the fleet's next item.
+const acceptAroundChoices = async () => {
+  const bosun = scope('bosun', 5, 7, [add('c3', 'n3'), add('c4', 'n4')]);
+  const notes = [note('n1'), note('n3', 'bosun'), note('n4', 'bosun')];
+  const ada = scope('ada', 20, 21, [add('c1', 'n1')]);
+  const view = show({ notes, scopes: [ada, bosun] });
+  const region = open('bosun');
+  edit(nth(region, 1), 'my own words');
+  press(nth(region, 2), 'Leave out');
+  // A new plan combines the two, so the edit matches nothing and no longer holds Accept when bosun is planned once more.
+  const merged = { ...bosun, plan: 'p-bosun-merged', changes: [change('m1', 'combine', { proposals: ['n3', 'n4'] })] };
+  view.push({ notes, scopes: [ada, merged] });
+  view.push({ notes, scopes: [ada, { ...merged, state: 'working' }] });
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  view.unmount();
+  id = `${id}-next`;
+  replies[route('accept')] = () => json({ answered: id });
+  return { notes: notes.slice(1), bosun };
+};
+
+test('choices on a member still being planned are still made on the item it moves to', async () => {
+  const { notes, bosun } = await acceptAroundChoices();
+  const next = show({ notes, scopes: [{ ...bosun, state: 'working', plan: '', changes: [] }] });
+  open('bosun');
+
+  next.push({ notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [add('d3', 'n3'), add('d4', 'n4')] }] });
+  fireEvent.click(accept());
+  await waitFor(() => expect(sent('accept')).toHaveLength(1));
+  expect(sent('accept')[0].changes).toEqual({ d3: { note: 'my own words' }, d4: { leave_out: true } });
+});
+
+test('choices that match nothing on the next item are said to be dropped and the typed text is kept', async () => {
+  const { notes, bosun } = await acceptAroundChoices();
+  show({ notes, scopes: [{ ...bosun, plan: 'p-bosun-2', changes: [change('d5', 'combine', { proposals: ['n3', 'n4'] })] }] });
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your edit' }).value).toBe('my own words');
+  screen.getByText('These notes changed, so your choices on them were dropped.');
+});
+
+test('an edit on a left out change stays with its change while the member is worked out on the next item', async () => {
+  const bosun = scope('bosun', 5, 6, [add('c3', 'n3')]);
+  const notes = [note('n1'), note('n3', 'bosun')];
+  const ada = scope('ada', 20, 21, [add('c1', 'n1')]);
+  const view = show({ notes, scopes: [ada, bosun] });
+  const region = open('bosun');
+  edit(nth(region, 1), 'my own words');
+  press(nth(region, 1), 'Leave out');
+  view.push({ notes, scopes: [ada, { ...bosun, state: 'working' }] });
+  fireEvent.click(accept());
+  await screen.findByRole('button', { name: 'Undo' });
+  view.unmount();
+  id = `${id}-next`;
+
+  show({ notes: notes.slice(1), scopes: [{ ...bosun, state: 'working', plan: '', changes: [] }] });
+  const next = open('bosun');
+  expect(screen.queryByRole('textbox', { name: 'Your edit' })).toBeNull();
+  within(nth(next, 1)).getByRole('button', { name: 'Put back' });
+});
+
+test('a member with nothing left to change is still listed to say its choices were dropped', async () => {
+  const { notes, bosun } = await acceptAroundChoices();
+  const cook = scope('cook', 3, 4, [add('c9', 'n9')]);
+  show({ notes: [...notes, note('n9', 'cook')], scopes: [cook, { ...bosun, plan: 'p-bosun-2', after: 5, changes: [] }] });
+  screen.getByText('These notes changed, so your choices on them were dropped.');
+});
