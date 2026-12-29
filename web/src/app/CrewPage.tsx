@@ -1024,7 +1024,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 {consolidated.error}
               </p>
             ) : (
-              <p class="line" role="status">
+              <p class="line crew-waiting" role="status">
                 {consolidated.said}
                 {consolidated.item ? (
                   <>

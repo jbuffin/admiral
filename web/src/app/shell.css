@@ -875,7 +875,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .inbox-input, .inbox-note { display: block; min-height: var(--shape-min-touch-target, 44px); width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); background: var(--color-panel); color: var(--color-text); font: inherit; font-size: 16px; }
 .inbox-note { resize: vertical; }
 textarea.crew-edit { resize: none; overflow-y: auto; }
-.crew-waiting .btn.link { min-height: var(--shape-min-touch-target); }
+.crew-waiting .btn.link, .crew-changed .btn.link { min-height: var(--shape-min-touch-target); }
 .inbox-error { margin: 0; color: var(--color-err); overflow-wrap: anywhere; }
 .inbox-send-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .inbox-progress { font-size: var(--font-size-meta); color: var(--color-muted); }
