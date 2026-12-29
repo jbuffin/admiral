@@ -331,6 +331,16 @@ test.each([
   expect(document.body.textContent).toMatch(/\bnotes\b[^.]*\bchanged\b/i);
 });
 
+test('when a changed saved note replaces the text plan under a choice, the page says the notes changed', () => {
+  const page = show(fellBack());
+  open('ada');
+  press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out');
+  const next = replanned([]);
+  next.scopes[0] = { ...next.scopes[0], base: 'saved-note-reworded' };
+  page.push(next);
+  expect(document.body.textContent).toMatch(/\bnotes\b[^.]*\bchanged\b/i);
+});
+
 test('notes waiting for room are announced as coming after this accept', () => {
   show({ ...twoScopes(), more_waiting: 3 });
   expect(screen.getByText('3 more notes will come up after you accept these.')).toBeTruthy();

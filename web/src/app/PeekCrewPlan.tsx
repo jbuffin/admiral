@@ -291,7 +291,7 @@ function useSwapped(entry: string, scopes: PlanScope[], notes: CrewNote[]) {
     const key = `${entry}/${s.id}`;
     let was = seen.current.get(key);
     if (ready(s) && was?.plan !== s.plan) {
-      const from = JSON.stringify([s.before, notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => n.id)]);
+      const from = JSON.stringify([s.base, notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => n.id)]);
       was = { plan: s.plan, byText: s.basis === 'text' && !!s.error, from, swapped: !!was?.byText && was.from === from };
       seen.current.set(key, was);
     }
