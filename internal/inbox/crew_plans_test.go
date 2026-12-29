@@ -816,7 +816,7 @@ func TestTidyingAScopeWithMoreThanThirtySavedNotesPlansItDownToThirty(t *testing
 	}
 }
 
-// wideNotes is enough proposals that the item can't hold them all: "<" is six bytes once encoded.
+// wideNotes is three proposals of each member, about 3.5KB each on an item: "<" is six bytes once encoded.
 func wideNotes(prefix string, members int) []any {
 	wide := strings.Repeat("<", 280)
 	var out []any
@@ -830,8 +830,10 @@ func wideNotes(prefix string, members int) []any {
 
 func TestProposalsTheItemHasNoRoomForAreKeptAndJoinWhenThereIsRoom(t *testing.T) {
 	r := newPlanRig(t)
-	notes := wideNotes("fact", 100)
-	sent := []string{}
+	// Room for about three of the proposals before the item reaches the size where they stop.
+	r.nearlyFull(inbox.MaxItem/2 + 12<<10)
+	notes := wideNotes("fact", 2)
+	sent := []string{"bosun|the deck is oak"}
 	for _, n := range notes {
 		m := n.(map[string]any)
 		sent = append(sent, m["member"].(string)+"|"+m["note"].(string))
@@ -840,6 +842,9 @@ func TestProposalsTheItemHasNoRoomForAreKeptAndJoinWhenThereIsRoom(t *testing.T)
 
 	if err := inbox.WriteCrewItems(r.run(), reportOf(map[string]any{"notes": notes})); err != nil {
 		t.Fatalf("a report past the item's room was refused: %.300v", err)
+	}
+	if held := len(r.open().CrewNotes.Notes); held < 2 || r.moreWaiting() == 0 {
+		t.Fatalf("item holds %d and %d wait, want some of each", held, r.moreWaiting())
 	}
 	seen := map[string]bool{}
 	ids := map[string]bool{}
@@ -870,9 +875,6 @@ func TestProposalsTheItemHasNoRoomForAreKeptAndJoinWhenThereIsRoom(t *testing.T)
 		}
 		if code, body := r.postJSON("/api/inbox/_admiral/"+it.ID+"/remove", map[string]any{}); code != 200 {
 			t.Fatalf("remove = %d %v", code, body)
-		}
-		if round == 0 && len(seen) == len(sent) {
-			t.Fatalf("all %d proposals fit one item, so nothing overflowed", len(sent))
 		}
 	}
 	got := []string{}
