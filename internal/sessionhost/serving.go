@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -27,38 +28,67 @@ func refusedError(socket string, process int) error {
 	return &stalledError{server: "tmux server on " + socket, refusing: true, process: process}
 }
 
-// stillServed refuses when a live process serves socket, or when that cannot be told.
-func stillServed(socket string) error {
+// stillServed refuses when a live process serves socket, or when that cannot be told. served says its server was
+// still starting and has since taken a connection.
+func stillServed(caller context.Context, socket string) (served bool, err error) {
 	if _, err := os.Lstat(socket); err != nil {
-		return nil
+		return false, nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(caller, 5*time.Second)
 	defer cancel()
-	out, err := listProcesses(ctx)
-	if err != nil {
-		return refusedError(socket, 0)
+	pid := 0
+	if out, err := listProcesses(ctx); err == nil {
+		if pid = serverIn(string(out), os.Getuid(), socket); pid == 0 {
+			return false, nil
+		}
 	}
-	if pid := serverIn(string(out), os.Getuid(), socket); pid != 0 {
-		return refusedError(socket, pid)
+	// tmux holds this lock from before it starts a server until the server listens, so a refusal is judged only after.
+	select {
+	case <-lockFree(socket + ".lock"):
+	case <-ctx.Done():
 	}
-	return nil
+	conn, err := net.Dial("unix", socket)
+	switch {
+	case err == nil:
+		_ = conn.Close()
+		return true, nil
+	case errors.Is(err, os.ErrNotExist):
+		return false, nil
+	}
+	// A caller that gave up cut the wait short, so nothing is known about the server.
+	if caller.Err() != nil {
+		return false, fmt.Errorf("waiting for the tmux server on %s: %w", socket, context.Cause(caller))
+	}
+	return false, refusedError(socket, pid)
+}
+
+// afterRefusal judges a refused client: again says its server was only starting, so the call is made once more.
+func afterRefusal(ctx context.Context, socket string, retried bool) (again bool, err error) {
+	served, err := stillServed(ctx, socket)
+	if served && retried {
+		return false, refusedError(socket, 0)
+	}
+	return served, err
 }
 
 // guardStart is asked before a call that may start a server. served says one took a connection, so the call must not
 // start another: the asking may have used the last place in its backlog, and tmux replaces a socket that refuses.
-func guardStart(socket string) (served bool, err error) {
+func guardStart(ctx context.Context, socket string) (served bool, err error) {
 	conn, err := net.Dial("unix", socket)
 	switch {
 	case err == nil:
 		_ = conn.Close()
 		return true, nil
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return false, stillServed(socket)
+		return stillServed(ctx, socket)
 	case errors.Is(err, syscall.EAGAIN): // Linux's full backlog
 		return false, refusedError(socket, 0)
 	}
 	return false, nil
 }
+
+// lockFree is where a test holds a call that waits for a starting server.
+var lockFree = flockFree
 
 // psLocale keeps ps from escaping the bytes of a path that is not ASCII.
 func psLocale() string {
