@@ -423,23 +423,39 @@ func TestAPlanWithNoRoomSendsItsScopeToTheOverflowWithoutBouncing(t *testing.T) 
 }
 
 func TestTheOnlyScopeWithNoRoomForItsPlanFailsAndSaysWhy(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.nearlyFull(400)
-	r.judge.reply = func(planCall) (judge.Reply, error) {
-		return judge.Reply{Fields: map[string]any{"leave_out": []any{}, "keep": []any{map[string]any{
-			"from": []any{"p1"}, "note": strings.Repeat("oak ", 70), "replaces": false, "reason": "new"}}}}, nil
-	}
+	for name, c := range map[string]struct {
+		short     int
+		onTheItem bool
+	}{"kept on the item": {400, true}, "with no room for the failure either": {20, false}} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.saveOne()
+			id := r.nearlyFull(c.short)
+			r.judge.reply = func(planCall) (judge.Reply, error) {
+				return judge.Reply{Fields: map[string]any{"leave_out": []any{}, "keep": []any{map[string]any{
+					"from": []any{"p1"}, "note": strings.Repeat("oak ", 70), "replaces": false, "reason": "new"}}}}, nil
+			}
 
-	r.check()
-	r.check()
+			r.check()
+			r.check()
 
-	s := r.wantState("bosun", "", "failed")
-	if s.Error != "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry." {
-		t.Errorf("error = %q", s.Error)
-	}
-	if got := r.judge.made(); len(got) != 1 {
-		t.Errorf("model calls = %v, want 1", got)
+			if got := strings.Contains(r.itemBytes(id), "too many to plan"); got != c.onTheItem {
+				t.Fatalf("the failure is on the item = %v, want %v", got, c.onTheItem)
+			}
+			s := r.wantState("bosun", "", "failed")
+			if s.Error != "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry." {
+				t.Errorf("error = %q", s.Error)
+			}
+			if got := r.judge.made(); len(got) != 1 {
+				t.Errorf("model calls = %v, want 1", got)
+			}
+			if s.Cause != "too_big" || s.Tries != 0 || s.RetryAt != nil {
+				t.Errorf("cause %q tries %d retry_at %v, want too_big and no automatic try", s.Cause, s.Tries, s.RetryAt)
+			}
+			if got := r.calls(24 * time.Hour); len(got) != 0 {
+				t.Errorf("model calls a day later = %v, want none", got)
+			}
+		})
 	}
 }
 

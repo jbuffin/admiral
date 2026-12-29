@@ -20,8 +20,9 @@ import (
 	"github.com/jbuffin/admiral/internal/judge"
 )
 
-// CrewJudgeTimeout is well under the judge's default, because one slow call holds every fleet's later plans.
-const CrewJudgeTimeout = 60 * time.Second
+// CrewJudgeTimeout leaves room for the model's thinking, which makes a normal call take minutes; one slow call still
+// holds every fleet's later plans.
+const CrewJudgeTimeout = 5 * time.Minute
 
 const crewJudgeBudgetUSD = 0.25
 
@@ -30,6 +31,11 @@ const (
 	scopeReady   = "ready"
 	scopeFailed  = "failed"
 )
+
+const causeTooBig = "too_big"
+
+// retryAfter is the wait after each failure in a row; after one more, Admiral stops trying by itself.
+var retryAfter = []time.Duration{5 * time.Minute, 30 * time.Minute, 2 * time.Hour}
 
 // CrewScope is one scope of a crew notes item with what accepting it would do. A working scope's plan is out of date.
 type CrewScope struct {
@@ -40,8 +46,13 @@ type CrewScope struct {
 	Repo   string `json:"repo,omitempty"`
 	State  string `json:"state"`
 	Error  string `json:"error,omitempty"`
-	Basis  string `json:"basis,omitempty"`
-	Plan   string `json:"plan,omitempty"`
+	// Cause is why Error: the plan's cause, or too_big.
+	Cause string `json:"cause,omitempty"`
+	// Tries counts the failed plans in a row from the same notes, and RetryAt is when Admiral makes the next by itself.
+	Tries   int        `json:"tries,omitempty"`
+	RetryAt *time.Time `json:"retry_at,omitempty"`
+	Basis   string     `json:"basis,omitempty"`
+	Plan    string     `json:"plan,omitempty"`
 	// Base is the fingerprint of what the plan was made from.
 	Base   string `json:"base,omitempty"`
 	Before int    `json:"before"`
@@ -54,6 +65,8 @@ type CrewScope struct {
 }
 
 func (sc CrewScope) noteScope() NoteScope { return NoteScope{sc.Member, sc.Scope, sc.Repo} }
+
+func (sc *CrewScope) forgetTries() { sc.Cause, sc.Tries, sc.RetryAt = "", 0, nil }
 
 func scopeID(s NoteScope) string { return itemHash(s.Member, s.Scope, s.Repo) }
 
@@ -78,6 +91,7 @@ func (o *CrewObject) unplanned(n CrewNote) bool {
 func (o *CrewObject) working(n CrewNote) string {
 	sc := o.scope(scopeOf(n), n.Role)
 	sc.State, sc.Tidied = scopeWorking, false // a new note is planned as one, not tidied again
+	sc.forgetTries()
 	return sc.ID
 }
 
@@ -192,8 +206,11 @@ func (s *Service) servedScopes(it Item, records *changeRecords) Item {
 		if why := stuck(entry, records, o, *sc); why != "" {
 			sc.State, sc.Error, sc.Changes = scopeFailed, why, []crewplan.Change{}
 			sc.Plan, sc.Basis, failed = "", "", true
+			sc.forgetTries()
+			sc.Cause = causeTooBig
 		} else if sc.State != scopeWorking && outdated(records, o, *sc) {
 			sc.State = scopeWorking
+			sc.forgetTries()
 			stale = append(stale, sc.ID)
 		}
 	}
@@ -269,6 +286,14 @@ type planned struct {
 	d           dueScope
 	wrote, lost bool
 	err         error
+	try         triedPlan
+}
+
+// triedPlan is an automatic try whose result could not be saved, kept so it still counts.
+type triedPlan struct {
+	base    string
+	tries   int
+	retryAt *time.Time
 }
 
 // planAgain is the wait after a write that failed, so a full disk is not a tight loop.
@@ -279,13 +304,34 @@ func waits(e queueEntry, sc CrewScope) bool {
 	return queued || sc.State == scopeWorking
 }
 
-// dueAt is when the scope may be planned: what its queue entry says, and never sooner than planAgain after a failure.
-func (s *Service) dueAt(e queueEntry, d dueScope) time.Time {
-	at := e.due(d.scope)
-	if not := s.crewNotBefore[d]; not.After(at) {
-		return not
+// dueAt is when the scope may be planned, never sooner than planAgain after a write that failed; ok is false when it
+// waits for nothing, and auto says the time is that of a try Admiral makes by itself.
+func (s *Service) dueAt(e queueEntry, records *changeRecords, o CrewObject, sc CrewScope, d dueScope) (at time.Time, auto, ok bool) {
+	switch {
+	case stuck(e, records, o, sc) != "":
+		return at, false, false
+	case waits(e, sc):
+		at = e.due(d.scope)
+	case outdated(records, o, sc):
+		return at, false, false // it waits like a new note, from when it is queued
+	default:
+		retryAt, tries := sc.RetryAt, sc.Tries
+		if t, unsaved := s.unsavedTries[d]; unsaved && t.base == sc.Base {
+			retryAt, tries = t.retryAt, t.tries
+		}
+		switch {
+		case retryAt != nil:
+			at = *retryAt
+		// A failure from before tries were counted is due at once.
+		case sc.Error == "" || sc.Cause != "" || tries != 0 || sc.Error == planTooBig || sc.Error == proposalTooBig:
+			return at, false, false
+		}
+		auto = true
 	}
-	return at
+	if not := s.crewNotBefore[d]; not.After(at) {
+		at = not
+	}
+	return at, auto, true
 }
 
 // checkCrewQueue also gives how long until the next scope is due, zero when none waits, and again when one fell due
@@ -297,27 +343,36 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 	s.retryDrains()
 	dropLeftoverEntries(s.Home)
 	now := s.now()
-	var due []dueScope
+	var due, tries []dueScope // automatic tries go after every other due scope
 	listed := map[dueScope]bool{}
 	records := &changeRecords{home: s.Home}
 	for _, it := range openCrewItems(s.Home) {
 		o, _ := it.CrewObject()
 		entry := s.queueOutdated(it.ID, o, records, now)
 		for _, sc := range o.Scopes {
-			if d := (dueScope{it.ID, sc.ID}); waits(entry, sc) && stuck(entry, records, o, sc) == "" && !s.dueAt(entry, d).After(now) {
-				due, listed[d] = append(due, d), true
+			d := dueScope{it.ID, sc.ID}
+			at, auto, ok := s.dueAt(entry, records, o, sc, d)
+			if !ok || at.After(now) {
+				continue
+			}
+			listed[d] = true
+			if auto {
+				tries = append(tries, d)
+			} else {
+				due = append(due, d)
 			}
 		}
 	}
+	due = append(due, tries...)
 	discarded := map[dueScope]bool{}
 	// The workers only plan; this goroutine alone takes their outcomes, so crewNotBefore stays under crewMu.
 	outcomes := make(chan planned)
 	for next, running := 0, 0; ; {
 		for ; running < planSlots && next < len(due) && ctx.Err() == nil; next, running = next+1, running+1 {
-			go func(d dueScope) {
-				wrote, lost, err := s.planScope(ctx, d)
-				outcomes <- planned{d, wrote, lost, err}
-			}(due[next])
+			go func(d dueScope, try triedPlan) {
+				wrote, lost, err := s.planScope(ctx, d, &try)
+				outcomes <- planned{d, wrote, lost, err, try}
+			}(due[next], s.unsavedTries[due[next]])
 		}
 		if running == 0 {
 			break
@@ -326,11 +381,22 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		running--
 		delete(s.crewNotBefore, p.d)
 		if p.err != nil {
-			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s stays queued: %v\n", p.d.item, p.err)
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s scope %s: could not finish saving the plan: %v\n",
+				p.d.item, p.d.scope, withoutPath(p.err))
 			if s.crewNotBefore == nil {
 				s.crewNotBefore = map[dueScope]time.Time{}
 			}
 			s.crewNotBefore[p.d] = s.now().Add(planAgain)
+		}
+		// A plan that reached the item is counted there, whatever failed after it.
+		switch {
+		case p.err == nil || p.wrote:
+			delete(s.unsavedTries, p.d)
+		case p.try.base != "":
+			if s.unsavedTries == nil {
+				s.unsavedTries = map[dueScope]triedPlan{}
+			}
+			s.unsavedTries[p.d] = p.try
 		}
 		discarded[p.d] = p.lost
 		if p.wrote {
@@ -359,11 +425,12 @@ func (s *Service) checkCrewQueue(ctx context.Context) (wait time.Duration, again
 		o, _ := it.CrewObject()
 		entry := readQueueEntry(s.Home, o.Fleet, it.ID)
 		for _, sc := range o.Scopes {
-			if !waits(entry, sc) || stuck(entry, records, o, sc) != "" {
+			d := dueScope{it.ID, sc.ID}
+			at, _, ok := s.dueAt(entry, records, o, sc, d)
+			if !ok {
 				continue
 			}
-			d := dueScope{it.ID, sc.ID}
-			switch left := s.dueAt(entry, d).Sub(now); {
+			switch left := at.Sub(now); {
 			case left > 0:
 				sooner(left)
 			case !listed[d] || discarded[d]:
@@ -425,9 +492,10 @@ func (s *Service) queueOutdated(itemID string, o CrewObject, records *changeReco
 	return entry
 }
 
-// ask puts a plan's prompt to the fleet's model.
-func (s *Service) ask(fleetKey string) crewplan.Ask {
-	return func(ctx context.Context, prompt string, schema []byte) (map[string]any, error) {
+// ask puts a plan's prompt to the fleet's model, and logs a failed call by its kind alone: its detail and the prompt
+// hold note text.
+func (s *Service) ask(fleetKey string, d dueScope) crewplan.Ask {
+	call := func(ctx context.Context, prompt string, schema []byte) (map[string]any, error) {
 		if s.Choose == nil {
 			return nil, errors.New("no model to choose from")
 		}
@@ -443,11 +511,36 @@ func (s *Service) ask(fleetKey string) crewplan.Ask {
 			BudgetUSD: crewJudgeBudgetUSD, Timeout: CrewJudgeTimeout})
 		return reply.Fields, err
 	}
+	return func(ctx context.Context, prompt string, schema []byte) (map[string]any, error) {
+		fields, err := call(ctx, prompt, schema)
+		if err != nil && ctx.Err() == nil {
+			kind, f := "not run", (*judge.Failure)(nil)
+			if errors.As(err, &f) {
+				kind = string(f.Kind)
+			}
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s scope %s: model call failed: %s\n", d.item, d.scope, kind)
+		}
+		return fields, err
+	}
+}
+
+// withoutPath is err with no file path, which the log must not hold.
+func withoutPath(err error) error {
+	var path *fs.PathError
+	var link *os.LinkError
+	switch {
+	case errors.As(err, &path):
+		return path.Err
+	case errors.As(err, &link):
+		return link.Err
+	}
+	return err
 }
 
 // planScope plans one scope and saves the plan, unless its notes changed meanwhile, which lost says. No lock an answer
-// or a report needs is held while the model runs.
-func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, err error) {
+// or a report needs is held while the model runs. try is filled for an automatic try, for the caller to keep if the
+// save fails.
+func (s *Service) planScope(ctx context.Context, d dueScope, try *triedPlan) (wrote, lost bool, err error) {
 	it, ok := openCrewNotes(s.Home, d.item)
 	if !ok {
 		return false, false, nil
@@ -457,7 +550,7 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	if at < 0 {
 		return false, false, nil
 	}
-	plan := crewplan.Make(ctx, planInput(&changeRecords{home: s.Home}, o, o.Scopes[at]), s.ask(o.Fleet))
+	plan := crewplan.Make(ctx, planInput(&changeRecords{home: s.Home}, o, o.Scopes[at]), s.ask(o.Fleet, d))
 	if ctx.Err() != nil {
 		return false, false, nil // a run cut short is made again at the next start
 	}
@@ -485,6 +578,21 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		s.replanLater(o.Fleet, d)
 		return false, true, nil
 	}
+	automatic, tries := sc.State != scopeWorking, 0
+	if sc.Base == plan.Base {
+		tries = sc.Tries
+		if automatic && try.base == plan.Base {
+			tries = try.tries
+		}
+	}
+	next := triedPlan{base: plan.Base, tries: tries + 1}
+	if next.tries <= len(retryAfter) {
+		at := s.now().Add(retryAfter[next.tries-1])
+		next.retryAt = &at
+	}
+	if automatic {
+		*try = next
+	}
 	if nothingToDo(o, sc.noteScope(), plan) {
 		o.Scopes = slices.Delete(o.Scopes, at, at+1)
 		if len(o.Scopes) == 0 && len(o.Notes) == 0 {
@@ -502,6 +610,15 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 			}
 		}
 		return true, false, dequeue(s.Home, o, d)
+	}
+	sc.forgetTries()
+	if plan.Cause != "" {
+		sc.Cause, sc.Tries, sc.RetryAt = plan.Cause, next.tries, next.retryAt
+	}
+	logNoPlan := func() {
+		if sc.Cause != "" {
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s scope %s: no plan: %s, try %d\n", d.item, d.scope, sc.Cause, sc.Tries)
+		}
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
@@ -528,13 +645,18 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		sc.State, sc.Error, sc.Changes = scopeFailed, why, []crewplan.Change{}
 		sc.Plan, sc.Basis = "", ""
 		sc.Tidy, sc.Tidied = sc.Tidy || sc.Tidied, false
+		sc.forgetTries()
+		sc.Cause = causeTooBig
 		if b, err = withCrewObject(it, o); err != nil {
 			return false, false, err
 		}
 		if len(b) > maxItem {
-			return true, false, s.markStuck(o.Fleet, d, why, plan.Base)
+			logNoPlan()
+			err := s.markStuck(o.Fleet, d, why, plan.Base)
+			return err == nil, false, err
 		}
 	}
+	logNoPlan()
 	if err := writeCrewItem(s.Home, d.item, b); err != nil {
 		return false, false, err
 	}
@@ -682,6 +804,7 @@ func (s *Service) retryPlans(id string) ([]string, error) {
 		if sc := &o.Scopes[i]; sc.State == scopeFailed || sc.State == scopeReady && sc.Error != "" ||
 			stuck(entry, records, o, *sc) != "" {
 			sc.State, sc.Error = scopeWorking, ""
+			sc.forgetTries()
 			again = append(again, sc.ID)
 		}
 	}

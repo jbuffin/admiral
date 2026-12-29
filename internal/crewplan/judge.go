@@ -18,8 +18,11 @@ import (
 // Ask makes one model call.
 type Ask func(ctx context.Context, prompt string, schema []byte) (map[string]any, error)
 
-// batchSize is the most proposals one call carries.
-const batchSize = 60
+const (
+	batchSize  = 20 // the most proposals one call carries
+	smallBatch = 5  // the most that is not split after a failed call
+	askLimit   = 3  // the asks one batch gets, and the spare a plan has for splitting
+)
 
 const (
 	canceled   = "Planning was stopped before it finished."
@@ -28,6 +31,8 @@ const (
 	unusable   = "The fleet's model gave an answer that could not be used."
 	notRun     = "The fleet's model couldn't run. Check that its harness is installed and signed in."
 )
+
+var causes = map[string]string{timedOut: "timeout", overBudget: "budget", unusable: "unusable", notRun: "not_run"}
 
 var schema = []byte(`{"type":"object","additionalProperties":false,"required":["keep","leave_out"],"properties":{
 "keep":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["from","note","replaces","reason"],"properties":{
@@ -45,7 +50,7 @@ A reason is read by someone who sees the notes' text and no ids: refer to a note
 Put every p id in exactly one entry. Use an id at most once. A saved note you do not mention stays as it is.
 Combine only notes about the same thing, unless the limit leaves no other way. A shared theme is not the same thing.
 Keep every concrete fact (paths, commands, numbers) when combining.
-A note is one line of at most %d bytes. The result has at most %d notes.
+A note is one line of at most %d bytes: when you combine notes, aim for 300 and never list everything. The result has at most %d notes.
 `
 
 type reply struct {
@@ -74,32 +79,47 @@ type call struct {
 // judged places every pending note by the model's replies, batch by batch; why is set when any batch fails.
 func judged(ctx context.Context, in Input, st state, ask Ask) (state, string) {
 	pending := st.pending
-	for first := true; first || len(pending) > 0; first = false {
-		n := min(batchSize, len(pending))
+	sizes := []int{min(batchSize, len(pending))}
+	for at := batchSize; at < len(pending); at += batchSize {
+		sizes = append(sizes, min(batchSize, len(pending)-at))
+	}
+	asks, failed := askLimit*len(sizes)+askLimit, ""
+	for len(sizes) > 0 {
+		if asks == 0 {
+			return state{}, failed
+		}
+		n := sizes[0]
 		c := &call{in: in, base: st, batch: pending[:n], ids: map[string]*note{},
 			mayTrim: in.Tidy || len(st.live)+len(pending) > crew.NoteCap}
-		pending = pending[n:]
-		next, why := c.run(ctx, ask, c.prompt(len(st.live)+n+len(pending)))
-		if why != "" {
+		next, why := c.run(ctx, ask, c.prompt(len(st.live)+len(pending)), &asks)
+		switch {
+		case why == "":
+			st, pending, sizes = next, pending[n:], sizes[1:]
+		case n > smallBatch && (why == timedOut || why == overBudget || why == unusable):
+			failed, sizes = why, slices.Concat([]int{(n + 1) / 2, n / 2}, sizes[1:])
+		default:
 			return state{}, why
 		}
-		st = next
 	}
 	st.pending = nil
 	return st, ""
 }
 
-// run asks once, and once more when the answer can't be used.
-func (c *call) run(ctx context.Context, ask Ask, prompt string) (state, string) {
-	wrong := ""
-	for range 2 {
+// run asks, and again while the reply can't be used, taking each ask from those the plan has left.
+func (c *call) run(ctx context.Context, ask Ask, prompt string, asks *int) (state, string) {
+	wrong, last := "", ""
+	for range min(askLimit, *asks) {
 		if ctx.Err() != nil {
 			return state{}, canceled
 		}
 		asked := prompt
 		if wrong != "" {
-			asked += "\nYour last reply was refused: " + wrong + ". Answer again with a full, corrected reply.\n"
+			if last != "" {
+				asked += "\nYour last reply was:\n" + last + "\n"
+			}
+			asked += "\nYour last reply was refused: " + wrong + ". Answer again with the full reply, changing only what is wrong.\n"
 		}
+		*asks--
 		fields, err := ask(ctx, asked, schema)
 		if ctx.Err() != nil {
 			return state{}, canceled
@@ -116,9 +136,11 @@ func (c *call) run(ctx context.Context, ask Ask, prompt string) (state, string) 
 			case f.Kind != judge.KindBadReply:
 				return state{}, notRun
 			}
-			wrong = "it did not match the reply's shape"
+			wrong, last = "it did not match the reply's shape", ""
 			continue
 		}
+		b, _ := json.Marshal(fields) // a map decoded from JSON always marshals
+		last = string(b)
 		var next state
 		if next, wrong = c.apply(fields); wrong == "" {
 			return next, ""
@@ -295,7 +317,7 @@ func (c *call) result(from []*note, ids []string, text string) (*note, string) {
 	// Text copied from a source was checked when it was saved or proposed.
 	if !slices.ContainsFunc(from, func(n *note) bool { return n.text == text }) &&
 		(!crew.ValidNote("- 2000-01-01 (plan): "+text) || len(text) > crewapi.MaxNoteText) {
-		return nil, fmt.Sprintf("the note of %.80q is not one line of plain text of at most %d bytes", ids, crewapi.MaxNoteText)
+		return nil, fmt.Sprintf("the note of %.80q is %d bytes, and a note is one line of plain text of at most %d bytes: cut it to 300", ids, len(text), crewapi.MaxNoteText)
 	}
 	if len(from) == 1 && len(from[0].saved) == 1 && len(from[0].props) == 0 && text != from[0].text && !c.mayTrim {
 		return nil, fmt.Sprintf("%.80q rewords a saved note on its own while there is room", ids)

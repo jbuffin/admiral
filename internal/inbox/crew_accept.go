@@ -26,11 +26,11 @@ type AcceptRequest struct {
 	Changes map[string]PlanChoice `json:"changes,omitempty"`
 }
 
-// crewStaleError is scopes whose notes are not the ones their plan was made from; nothing was written.
+// crewStaleError is scopes whose plan is not the one that was read, or whose notes changed since; nothing was written.
 type crewStaleError struct{ Scopes []string }
 
 func (e *crewStaleError) Error() string {
-	return "the notes changed since this plan was made, so it is being made again; nothing was changed"
+	return "the plan changed since you read it, so nothing was changed; check it and accept again"
 }
 
 // crewChoiceError refuses a choice with fields beside its message, so a page builds its own words from them.
@@ -182,18 +182,24 @@ func (s *Service) unansweredCrewItem(id string) (Item, CrewObject, error) {
 	return it, o, nil
 }
 
-// replanStale has the stale scopes planned again at once.
+// replanStale has the stale scopes whose notes changed planned again at once; one with a newer plan of the same notes
+// keeps it.
 func (s *Service) replanStale(it Item, o CrewObject, stale []string) error {
+	records, again := &changeRecords{home: s.Home}, []string{}
 	for i := range o.Scopes {
-		if sc := &o.Scopes[i]; slices.Contains(stale, sc.ID) {
+		if sc := &o.Scopes[i]; slices.Contains(stale, sc.ID) && outdated(records, o, *sc) {
 			o.replan(sc)
+			again = append(again, sc.ID)
 		}
+	}
+	if len(again) == 0 {
+		return nil
 	}
 	b, more, err := fitCrewItem(&o, func(o CrewObject) ([]byte, error) { return withCrewObject(it, o) })
 	if err != nil {
 		return err
 	}
-	return writeQueuedCrewNotes(s.Home, o.Fleet, it.ID, b, append(more, stale...), s.now(), true)
+	return writeQueuedCrewNotes(s.Home, o.Fleet, it.ID, b, append(more, again...), s.now(), true)
 }
 
 func scopeOfSwap(w crewapi.NoteSwap) NoteScope {

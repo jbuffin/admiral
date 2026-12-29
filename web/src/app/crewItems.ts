@@ -51,8 +51,14 @@ export interface PlanScope extends NoteScope {
   id: string;
   state: 'working' | 'ready' | 'failed';
   error: string;
+  cause: string;
+  /** Failed plans in a row from the same notes. */
+  tries: number;
+  retry_at: string;
   basis: string;
   plan: string;
+  /** Fingerprint of the saved and waiting notes the plan was made from. */
+  base: string;
   before: number;
   after: number;
   limit: number;
@@ -123,8 +129,12 @@ const readPlans = (raw: unknown): PlanScope[] =>
       ...(o.scope === 'repo' ? { scope: 'repo' as const, repo: str(o.repo) } : { scope: 'fleet' as const }),
       state: o.state === 'ready' || o.state === 'failed' ? o.state : 'working',
       error: str(o.error),
+      cause: str(o.cause),
+      tries: count(o.tries),
+      retry_at: Number.isNaN(Date.parse(str(o.retry_at))) ? '' : str(o.retry_at),
       basis: str(o.basis),
       plan: str(o.plan),
+      base: str(o.base),
       before: count(o.before),
       after: count(o.after),
       limit: count(o.limit) || SAVED_MAX,

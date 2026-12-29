@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { useExpire } from './hooks/expire';
 import { useFocusOnOpen } from './hooks/focus';
 import { useAutoGrow } from './hooks/grow';
+import { clockTime } from './chat';
 import type { Entry } from './inbox';
 import { type CrewNote, noteFact, type PlanChange, planEditProblem, type PlanScope, readCrewNotes, scopeKey } from './crewItems';
 import { Button } from './Button';
@@ -84,7 +85,8 @@ function takeCarried(entry: Entry, item: ReturnType<typeof readCrewNotes>): Carr
   return was;
 }
 
-const staleLine = (grown: boolean, seen: boolean) => `${grown ? 'New notes arrived' : seen ? 'The saved notes changed' : 'The notes changed'}. The proposal is being updated.`;
+const staleLine = (grown: boolean, seen: boolean) =>
+  grown || seen ? `${grown ? 'New notes arrived' : 'The saved notes changed'}. The proposal is being updated.` : 'The plan changed, so nothing was accepted. Check it and accept again.';
 
 export function useCrewPlan(entry: Entry) {
   const raw = entry.item?.kind === 'crew_notes' ? entry.item.crew_notes : undefined;
@@ -257,6 +259,48 @@ function summaryOf(picks: Record<string, Pick_>, scopes: PlanScope[], notes: Cre
 
 const sentence = (text: string) => shown(text).replace(/[.\s]+$/, '');
 
+const CAUSES: Record<string, { why: string; hint: string }> = {
+  timeout: { why: 'The model took too long to answer.', hint: 'Retry may help: how long the model takes varies.' },
+  budget: { why: 'The model used up its budget before it answered.', hint: 'Retry may help: how much the model uses varies.' },
+  unusable: { why: "The model answered, but its plan broke Admiral's rules, so Admiral didn't use it.", hint: 'Retry often helps: the model answers differently each time.' },
+  not_run: { why: "The fleet's model couldn't run.", hint: 'Retry helps only once its harness is installed, signed in and within its usage limit.' },
+};
+
+/** Why a check didn't run and whether Retry helps; a cause the page doesn't know shows the sentence it was sent. */
+function explain({ cause, error }: PlanScope) {
+  const known = Object.hasOwn(CAUSES, cause) ? CAUSES[cause] : undefined;
+  const why = known?.why ?? (error && `${sentence(error)}.`);
+  // A single note too large to plan says to remove the item, so Retry is not the way out.
+  const hint = known?.hint ?? (cause === 'too_big' && !error.includes('Remove this item') ? 'Retry helps only after that.' : '');
+  return { why, hint };
+}
+
+function nextTry({ tries, retry_at }: PlanScope) {
+  if (!retry_at) return tries > 1 ? `Admiral tried ${tries} times and has stopped trying by itself.` : '';
+  return Date.parse(retry_at) > Date.now() ? `Admiral tries again by itself at ${clockTime(retry_at)}.` : 'Admiral is trying again by itself soon.';
+}
+
+const NO_ROOM = "There isn't room to add the new notes without combining some, so Admiral changed nothing. Your saved notes and the new ones are all kept.";
+const UNCHANGED = 'Admiral changed nothing, and every note is kept.';
+const BY_TEXT = 'Admiral matched the notes by their text instead: exact repeats are joined and the rest are added as written. You can accept that plan now.';
+
+/** The scopes whose plan took the place of a text plan made from the same notes. */
+function useSwapped(entry: string, scopes: PlanScope[], notes: CrewNote[]) {
+  const seen = useRef(new Map<string, { plan: string; byText: boolean; from: string; swapped: boolean }>());
+  const out = new Set<string>();
+  for (const s of scopes) {
+    const key = `${entry}/${s.id}`;
+    let was = seen.current.get(key);
+    if (ready(s) && was?.plan !== s.plan) {
+      const from = JSON.stringify([s.base, notes.filter((n) => scopeKey(n) === scopeKey(s)).map((n) => n.id)]);
+      was = { plan: s.plan, byText: s.basis === 'text' && !!s.error, from, swapped: !!was?.byText && was.from === from };
+      seen.current.set(key, was);
+    }
+    if (was?.swapped) out.add(s.id);
+  }
+  return out;
+}
+
 const ACTION: Record<PlanChange['action'], string> = { add: 'New', combine: 'Combined', replace: 'Replaced', drop: 'Removed', skip: 'Already covered' };
 
 function Text({ label, src }: { label: string; src: string }) {
@@ -405,6 +449,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const error = current ? (sent.error ?? '') : '';
   const refused = sent.refused && accepted.some((s) => s.id === sent.refused!.scope && s.plan === sent.refused!.plan) ? sent.refused : undefined;
   const news = useNews(entry.key, scopes);
+  const swapped = useSwapped(entry.key, scopes, item.notes);
   const summary = summaryOf(picks, scopes, item.notes, accepted.length === scopes.length);
   // Once its plans change, a message is gone for good, though they may come to look as before.
   useExpire(!current && (sent.about !== '' || (!!sent.tidying && !tidying)), () => setSent((was) => ({ ...was, about: '', tidying: was.tidying && tidying })));
@@ -515,8 +560,14 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   };
 
   const names = (of: PlanScope[]) => of.map(scopeName).join(', ');
-  const failures = [...new Set(failed.map((s) => s.error))];
-  const fallbacks = [...new Set(byText.map((s) => s.error))];
+  // Scopes that failed the same way and are tried again together are explained once.
+  const troubles = new Map<string, { why: string; hint: string; next: string; scopes: PlanScope[] }>();
+  for (const s of [...failed, ...byText]) {
+    const told = { ...explain(s), next: nextTry(s) };
+    const key = JSON.stringify(told);
+    troubles.set(key, { ...told, scopes: [...(troubles.get(key)?.scopes ?? []), s] });
+  }
+  const instead = (s: PlanScope) => (s.state !== 'failed' ? BY_TEXT : s.cause !== 'too_big' && item.notes.some((n) => scopeKey(n) === scopeKey(s)) ? NO_ROOM : UNCHANGED);
 
   return (
     <>
@@ -552,12 +603,18 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             <p key={p.key} class="inbox-error">{p.line}</p>
           ))}
           <Failure message={refusedLine || error} />
-          {failures.map((why) => (
-            <p key={why} class="line">{`The check didn't run for ${names(failed.filter((s) => s.error === why))}${why && `: ${sentence(why)}`}. Your notes are safe.`}</p>
-          ))}
-          {fallbacks.map((why) => (
-            <p key={why} class="line">{`${names(byText.filter((s) => s.error === why))}: ${sentence(why)}. Notes were matched by their text instead: exact repeats are joined and the rest are added as written.`}</p>
-          ))}
+          {[...troubles].map(([key, t]) => {
+            const did = [...new Set(t.scopes.map(instead))];
+            return (
+              <div key={key}>
+                <p class="line">{`${names(t.scopes)}: ${t.why}`}</p>
+                {did.map((what) => (
+                  <p key={what} class="line">{did.length > 1 ? `${names(t.scopes.filter((s) => instead(s) === what))}: ${what}` : what}</p>
+                ))}
+                {(t.hint || t.next) && <p class="line">{[t.hint, t.next].filter(Boolean).join(' ')}</p>}
+              </div>
+            );
+          })}
           {failed.length + byText.length > 0 && (
             <div class="inbox-send-row">
               <Button label="Retry" busy={sending === 'retry'} onClick={() => void send('retry', retry)} />
@@ -566,7 +623,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
           {!!item.more_waiting && <p class="line">{`${plural(item.more_waiting, 'more note', 'more notes')} will come up after you accept these.`}</p>}
           {adrift.map(([key, p]) => (
             <div key={key} class="inbox-why">
-              <b>{`The notes under your edit in ${p.name} changed. Your text:`} </b>
+              <b>{swapped.has(p.scope) ? `The plan in ${p.name} changed under your edit. Your text:` : `The notes under your edit in ${p.name} changed. Your text:`} </b>
               <textarea class="inbox-input" aria-label="Your edit" readOnly rows={3} value={p.note} />
             </div>
           ))}
@@ -574,7 +631,7 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
             const name = scopeName(s);
             const after = afterOf(picks, s);
             const isOpen = open.has(s.id);
-            const notice = dropped(s) && <p class="line">These notes changed, so your choices on them were dropped.</p>;
+            const notice = dropped(s) && <p class="line">{swapped.has(s.id) ? 'The plan changed, so your choices on it were dropped.' : 'These notes changed, so your choices on them were dropped.'}</p>;
             const lost = lostOf(picks, s);
             return (
               <div key={s.id} class="crew-group-body">

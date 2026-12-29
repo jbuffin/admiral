@@ -32,6 +32,13 @@ func newHeldPlans(t *testing.T) *heldPlans {
 		notes = append(notes, proposed(m, "", "tests need tmux"))
 	}
 	h.propose(notes...)
+	h.hold()
+	h.clock.advance(61 * time.Second)
+	return h
+}
+
+// hold makes each model call wait for its member's gate.
+func (h *heldPlans) hold() {
 	h.s.Judge = func(ctx context.Context, _ judge.Choice, c judge.Call) (judge.Reply, error) {
 		member := planHeader.FindStringSubmatch(c.Prompt)[1]
 		h.count(1)
@@ -44,8 +51,6 @@ func newHeldPlans(t *testing.T) *heldPlans {
 			return judge.Reply{}, ctx.Err()
 		}
 	}
-	h.clock.advance(61 * time.Second)
-	return h
 }
 
 func (h *heldPlans) count(by int) {

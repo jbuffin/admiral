@@ -5,6 +5,7 @@ import type { Fleet } from './api';
 import { fleets } from './fleets';
 import type { Entry, InboxItem } from './inbox';
 import { InboxPanel } from './InboxPanel';
+import { clockTime } from './chat';
 import { Peek } from './Peek';
 import { go, loc } from './router';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
@@ -12,7 +13,7 @@ import type { Surface } from './surfaces';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
 type Change = { id: string; action: Action; note: string; proposals: string[]; saved: string[]; ships: string[]; reason: string; covered_by: string };
-type Scope = { id: string; member: string; role: string; scope: 'fleet'; state: 'working' | 'ready' | 'failed'; error?: string; basis?: 'judge' | 'text'; plan?: string; before: number; after: number; limit: number; tidy?: boolean; changes: Change[] };
+type Scope = { id: string; member: string; role: string; scope: 'fleet'; state: 'working' | 'ready' | 'failed'; error?: string; cause?: unknown; tries?: unknown; retry_at?: unknown; basis?: 'judge' | 'text'; plan?: string; base?: string; before: number; after: number; limit: number; tidy?: boolean; changes: Change[] };
 type Note = { id: string; member: string; role: string; scope: 'fleet'; note: string; replaces: null };
 type Plan = { scopes: Scope[]; notes: Note[]; more_waiting?: number };
 
@@ -67,6 +68,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -188,25 +190,155 @@ test('a tidy that was accepted says how many saved notes changed, with one colon
   await screen.findByText('Applied: 2 saved notes combined.');
 });
 
-test('a failed check says why and that the notes are safe, and Retry asks for it again', async () => {
-  const plan = twoScopes();
-  plan.scopes[1] = scope('bosun', 5, 5, [], { state: 'failed', error: "The fleet's model did not answer in time.", plan: undefined, basis: undefined });
-  show(plan);
-  expect(screen.getByText(/The check didn't run for bosun · Fleet: The fleet's model did not answer in time\. Your notes are safe\./)).toBeTruthy();
-  expect(accept().textContent).toBe("Accept what's ready");
+const NOW = '2026-11-12T10:00:00.000Z';
+const LATER = '2026-11-12T10:30:00.000Z';
+const freeze = () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(NOW));
+};
+const times = (text: string) => (document.body.textContent ?? '').split(text).length - 1;
+
+const TOO_MANY = 'These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry.';
+const TOO_LARGE = 'This note is too large to plan. Remove this item from the inbox to clear it.';
+const NO_ROOM = "There isn't room to add the new notes without combining some, so Admiral changed nothing. Your saved notes and the new ones are all kept.";
+const BY_TEXT = 'Admiral matched the notes by their text instead: exact repeats are joined and the rest are added as written. You can accept that plan now.';
+const CAUSES = [
+  { cause: 'timeout', stored: "The fleet's model did not answer in time.", why: 'The model took too long to answer.', hint: 'Retry may help: how long the model takes varies.' },
+  { cause: 'budget', stored: "The fleet's model ran out of budget before it answered.", why: 'The model used up its budget before it answered.', hint: 'Retry may help: how much the model uses varies.' },
+  { cause: 'unusable', stored: "The fleet's model gave an answer that could not be used.", why: "The model answered, but its plan broke Admiral's rules, so Admiral didn't use it.", hint: 'Retry often helps: the model answers differently each time.' },
+  { cause: 'not_run', stored: "The fleet's model couldn't run. Check that its harness is installed and signed in.", why: "The fleet's model couldn't run.", hint: 'Retry helps only once its harness is installed, signed in and within its usage limit.' },
+  { cause: 'too_big', stored: TOO_MANY, why: TOO_MANY, hint: 'Retry helps only after that.' },
+];
+
+// Ada's check failed outright and bosun has a text plan in its place.
+const troubled = (failed: Partial<Scope>, byText: Partial<Scope> = failed): Plan => ({
+  notes: [note('n1'), note('n3', 'bosun')],
+  scopes: [
+    scope('ada', 30, 30, [], { state: 'failed', plan: undefined, basis: undefined, ...failed }),
+    scope('bosun', 5, 6, [add('c3', 'n3')], { basis: 'text', ...byText }),
+  ],
+});
+
+test.each(CAUSES)('a check that ended in $cause says why, what Admiral did instead and whether Retry helps', async ({ cause, stored, why, hint }) => {
+  show(troubled({ cause, error: stored }));
+  expect(times(why)).toBeGreaterThan(0);
+  expect(times(hint)).toBeGreaterThan(0);
+  expect(times(cause === 'too_big' ? 'Admiral changed nothing, and every note is kept.' : NO_ROOM)).toBe(1);
+  expect(times(BY_TEXT)).toBe(1);
+  expect(accept().disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
   await waitFor(() => expect(sent('retry')).toHaveLength(1));
 });
 
-test('a plan made by text because the model failed says so, can be accepted and can be retried', async () => {
+test('a single note too large to plan says so and nothing about Retry', () => {
+  show({ notes: [note('n1')], scopes: [scope('ada', 30, 30, [], { state: 'failed', cause: 'too_big', error: TOO_LARGE, plan: undefined, basis: undefined })] });
+  expect(times(TOO_LARGE)).toBe(1);
+  expect(times('Admiral changed nothing, and every note is kept.')).toBe(1);
+  expect(times('Retry helps')).toBe(0);
+});
+
+test.each([
+  ['with no cause', {}],
+  ['with a cause the page does not know', { cause: 'gremlins' }],
+  ['with fields that make no sense', { cause: 5, tries: 'x', retry_at: 'soon' }],
+])('a scope %s shows the sentence it was sent and what Admiral did, and nothing about trying', (_, extra) => {
+  show(troubled({ error: 'The model did not answer.', ...extra }));
+  expect(times('The model did not answer.')).toBeGreaterThan(0);
+  expect(times(NO_ROOM)).toBe(1);
+  expect(times(BY_TEXT)).toBe(1);
+  expect(document.body.textContent).not.toMatch(/Retry (may|often|helps)|tries again|trying|tried|Invalid Date/);
+});
+
+test('scopes that failed the same way are explained once, and apart when they are tried again at different times', () => {
+  freeze();
+  const failed = { cause: 'timeout', error: CAUSES[0].stored, tries: 1, retry_at: LATER, state: 'failed' as const, plan: undefined, basis: undefined };
+  const both = (retry_at: string): Plan => ({
+    notes: [note('n1'), note('n3', 'bosun')],
+    scopes: [scope('ada', 30, 30, [], failed), scope('bosun', 30, 30, [], { ...failed, retry_at })],
+  });
+  const page = show(both(LATER));
+  expect(times(CAUSES[0].why)).toBe(1);
+  expect(times(CAUSES[0].hint)).toBe(1);
+  expect(times(`Admiral tries again by itself at ${clockTime(LATER)}.`)).toBe(1);
+  page.push(both('2026-11-12T11:45:00.000Z'));
+  expect(times(CAUSES[0].why)).toBe(2);
+  expect(times('Admiral tries again by itself at ')).toBe(2);
+});
+
+test.each([
+  ['a retry time still ahead', { tries: 1, retry_at: LATER }, `Admiral tries again by itself at ${clockTime(LATER)}.`],
+  ['a retry time that has passed', { tries: 2, retry_at: '2026-11-12T09:59:00.000Z' }, 'Admiral is trying again by itself soon.'],
+  ['no retry time after several tries', { tries: 4 }, 'Admiral tried 4 times and has stopped trying by itself.'],
+])('a failed check with %s says what Admiral does next', (_, extra, line) => {
+  freeze();
+  show(troubled({ cause: 'timeout', error: CAUSES[0].stored, ...extra }));
+  expect(times(line)).toBe(1);
+  expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+});
+
+test('a failure tried once with no retry time says nothing about trying by itself', () => {
+  show(troubled({ cause: 'timeout', error: CAUSES[0].stored, tries: 1 }));
+  expect(times(CAUSES[0].why)).toBeGreaterThan(0);
+  expect(document.body.textContent).not.toMatch(/tries again|trying|tried/);
+});
+
+test('an automatic try that fails the same way is not announced again', () => {
+  freeze();
+  const failed = (tries: number, retry_at: string) => ({ notes: [note('n1')], scopes: [scope('ada', 30, 30, [], { state: 'failed', cause: 'timeout', error: CAUSES[0].stored, tries, retry_at, plan: undefined, basis: undefined })] });
+  const page = show({ notes: [note('n1')], scopes: [workingScope()] });
+  page.push(failed(1, '2026-11-12T10:05:00.000Z'));
+  const said = status().textContent;
+  expect(said).toBe("The check didn't run for ada · Fleet.");
+  const changes: MutationRecord[] = [];
+  const watch = new MutationObserver((records) => changes.push(...records));
+  watch.observe(status(), { childList: true, characterData: true, subtree: true });
+  page.push(failed(2, LATER));
+  changes.push(...watch.takeRecords());
+  watch.disconnect();
+  expect(changes).toEqual([]);
+  expect(times(`Admiral tries again by itself at ${clockTime(LATER)}.`)).toBe(1);
+});
+
+// A text plan stands in until an automatic try replaces it with the model's.
+const fellBack = (): Plan => {
   const plan = twoScopes();
-  plan.scopes[0] = { ...plan.scopes[0], basis: 'text', error: "The fleet's model ran out of budget before it answered." };
-  show(plan);
-  const notice = screen.getByText(/ran out of budget before it answered/);
-  says(notice, /instead/i);
-  expect(accept().disabled).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-  await waitFor(() => expect(sent('retry')).toHaveLength(1));
+  plan.scopes[0] = { ...plan.scopes[0], basis: 'text', cause: 'timeout', error: CAUSES[0].stored };
+  return plan;
+};
+
+test.each([
+  ['a choice', () => press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out')],
+  ['an edit', () => edit(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'my own words')],
+])('when a better plan replaces the text plan under %s, the page says the plan changed, not the notes', (_, choose) => {
+  const page = show(fellBack());
+  open('ada');
+  choose();
+  page.push(replanned([]));
+  expect(document.body.textContent).toMatch(/\bplan\b[^.]*\bchanged\b/i);
+  expect(document.body.textContent).not.toMatch(/\bnotes\b[^.]*\bchanged\b/i);
+});
+
+test.each([
+  ['a choice', () => press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out')],
+  ['an edit', () => edit(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'my own words')],
+])('when new notes replace the text plan under %s, the page says the notes changed', (_, choose) => {
+  const page = show(fellBack());
+  open('ada');
+  choose();
+  const next = replanned([]);
+  next.notes.push(note('n4'));
+  page.push(next);
+  expect(document.body.textContent).toMatch(/\bnotes\b[^.]*\bchanged\b/i);
+});
+
+test('when a changed saved note replaces the text plan under a choice, the page says the notes changed', () => {
+  const page = show(fellBack());
+  open('ada');
+  press(nth(screen.getByRole('region', { name: 'ada · Fleet' }), 1), 'Leave out');
+  const next = replanned([]);
+  next.scopes[0] = { ...next.scopes[0], base: 'saved-note-reworded' };
+  page.push(next);
+  expect(document.body.textContent).toMatch(/\bnotes\b[^.]*\bchanged\b/i);
 });
 
 test('notes waiting for room are announced as coming after this accept', () => {
@@ -340,9 +472,9 @@ test('a new item updates the plan in place: unchanged scopes keep their choices 
 
 test('a stale accept says new notes arrived when the scope has a proposal the plan did not', async () => {
   const page = show(twoScopes());
-  replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
+  replies[route('accept')] = () => json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The notes changed. The proposal is being updated.');
+  await screen.findByText('The plan changed, so nothing was accepted. Check it and accept again.');
   const next = twoScopes();
   next.notes.push(note('n4', 'bosun'));
   next.scopes[1] = { ...next.scopes[1], state: 'working' };
@@ -386,13 +518,13 @@ test('typed text on a change that is left out does not hold Accept', () => {
   expect(accept().disabled).toBe(false);
 });
 
-test('a stale accept says the proposal is being updated and keeps what was typed for the next one', async () => {
+test('a stale accept says nothing was accepted and keeps what was typed for the next one', async () => {
   const page = show(twoScopes());
   edit(nth(open('ada'), 2), 'my own words');
-  replies[route('accept')] = () => json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409);
+  replies[route('accept')] = () => json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409);
   fireEvent.click(accept());
-  await screen.findByText('The notes changed. The proposal is being updated.');
-  expect(screen.getAllByRole('status').filter((s) => /being updated/.test(s.textContent ?? ''))).toHaveLength(1);
+  await screen.findByText('The plan changed, so nothing was accepted. Check it and accept again.');
+  expect(screen.getAllByRole('status').filter((s) => /nothing was accepted/.test(s.textContent ?? ''))).toHaveLength(1);
 
   const next = twoScopes();
   next.scopes[1] = { ...next.scopes[1], plan: 'p-bosun-2' };
@@ -1018,9 +1150,9 @@ test('a stale refusal that lands after a plan changed during the request leaves 
   const next = twoScopes();
   next.scopes[1] = { ...next.scopes[1]!, plan: 'p-bosun-2' };
   page.push(next);
-  answer(json({ error: 'the notes changed since this plan was made', stale: ['s-bosun'] }, 409));
+  answer(json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409));
   await waitFor(() => expect(accept().disabled).toBe(false));
-  expect(screen.queryByText('the notes changed since this plan was made')).toBeNull();
+  expect(screen.queryByText('the plan changed since you read it')).toBeNull();
   expect(screen.queryByText(/New notes arrived/)).toBeNull();
 });
 

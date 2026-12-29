@@ -52,6 +52,9 @@ type planScope struct {
 	Limit   int          `json:"limit"`
 	Tidy    bool         `json:"tidy"`
 	Changes []planChange `json:"changes"`
+	Cause   string       `json:"cause"`
+	Tries   int          `json:"tries"`
+	RetryAt *time.Time   `json:"retry_at"`
 }
 
 type planNote struct {
@@ -406,6 +409,9 @@ func TestPlanningIsTheFleetsSmallModelCallWithTheJudgeTimeout(t *testing.T) {
 	if c := r.judge.calls[0].call; c.Kind != judge.Lookout || c.Timeout != inbox.CrewJudgeTimeout {
 		t.Errorf("kind, timeout = %v %v, want the small model and %v", c.Kind, c.Timeout, inbox.CrewJudgeTimeout)
 	}
+	if inbox.CrewJudgeTimeout != 5*time.Minute {
+		t.Errorf("the judge timeout = %v, want 5m", inbox.CrewJudgeTimeout)
+	}
 	if got := r.wantState("bosun", "", "ready"); got.Basis != "judge" {
 		t.Errorf("basis = %q, want the plan made from that call", got.Basis)
 	}
@@ -599,6 +605,9 @@ func TestAFailedRunKeepsTheNotesAndSaysWhyAndRetryPlansAtOnce(t *testing.T) {
 			s := scopeOf(t, it, "bosun", "")
 			if s.State != c.state || s.Error != notRunSentence || c.basis != "" && s.Basis != c.basis {
 				t.Fatalf("state %q basis %q error %q, want %q %q and the sentence", s.State, s.Basis, s.Error, c.state, c.basis)
+			}
+			if s.Cause != "not_run" {
+				t.Errorf("cause = %q, want not_run", s.Cause)
 			}
 			if got := addedNotes(s); len(got) != c.added {
 				t.Errorf("adds %q, want %d", got, c.added)
@@ -1155,8 +1164,11 @@ func TestAPlanRunCutShortByAdmiralStoppingLeavesTheScopeWorkingForTheNextStart(t
 		return judge.Reply{}, &judge.Failure{Kind: judge.KindError, Detail: "the call was canceled"}
 	}
 
-	r.s.CheckCrewQueue(ctx)
+	out := stderrDuring(t, func() { r.s.CheckCrewQueue(ctx) })
 
+	if out != "" {
+		t.Errorf("a call cut short by the stop was logged: %q", out)
+	}
 	r.wantState("bosun", "", "working")
 	r.judge.made()
 	r.judge.reply = addAll
