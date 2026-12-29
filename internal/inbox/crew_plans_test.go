@@ -55,9 +55,10 @@ type planScope struct {
 }
 
 type planNote struct {
-	ID     string `json:"id"`
-	Member string `json:"member"`
-	Note   string `json:"note"`
+	ID      string             `json:"id"`
+	Member  string             `json:"member"`
+	Note    string             `json:"note"`
+	Sources []inbox.NoteSource `json:"sources"`
 }
 
 type planItem struct {

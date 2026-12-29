@@ -184,3 +184,37 @@ func dismissAsBefore(t *testing.T, home, item, note string) {
 	obj["notes"], obj["dismissed"] = kept, dismissed
 	writeItem(t, shipDir(t, home, inbox.AdmiralSession), item+".json", it)
 }
+
+func TestRemovingAnItemListsItsDismissedNotesAsDrops(t *testing.T) {
+	r := newCrewRig(t)
+	id := "crew-notes-0123456789abcdef"
+	r.seed(crewNotesItem(id, "work", "Saltpaw", threeNotes()))
+	dismissAsBefore(t, r.home, id, "n1")
+	r.s.Refresh()
+
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+
+	ns, _ := answerOf(t, r.home, id)["notes"].(map[string]any)
+	if d, _ := ns["n1"].(map[string]any); len(ns) != 3 || d["decision"] != "drop" {
+		t.Errorf("answer file notes = %v, want all three, the dismissed one a drop", ns)
+	}
+}
+
+func TestANoteCarriedOffAnItemWithNoSourcesKeepsThatItemsRun(t *testing.T) {
+	r := newPlanRig(t)
+	id := "crew-notes-aaaaaaaaaaaaaaaa"
+	r.seed(crewNotesItem(id, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "tests need tmux", nil)}))
+	r.migrate()
+
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+
+	next := r.open().CrewNotes
+	want := []inbox.NoteSource{{Run: "aaaaaaaaaaaaaaaa", Ship: "Brine", RunDate: "2026-11-10"}}
+	if next.Ship != "Brine" || next.RunDate != "2026-11-10" || len(next.Notes) != 1 || !slices.Equal(next.Notes[0].Sources, want) {
+		t.Errorf("new item = %+v, want the note with the removed item's run", next)
+	}
+}
