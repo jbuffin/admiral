@@ -142,18 +142,19 @@ func openCrewItems(home string) []Item {
 }
 
 // noteDirs is every directory that holds, or is to hold, the notes of an open item's scopes. Directories, since an
-// editor saves by renaming a new file over the old one.
+// editor saves by renaming a new file over the old one. Their parents too, so one made later is noticed.
 func noteDirs(home string) []string {
 	var out []string
 	for _, it := range openCrewItems(home) {
 		o, _ := it.CrewObject()
 		for _, sc := range o.Scopes {
-			dir := filepath.Join(home, "fleets", o.Fleet, "crew", "memory")
+			fleet := filepath.Join(home, "fleets", o.Fleet)
+			dir := filepath.Join(fleet, "crew", "memory")
 			parts := []string{sc.Member}
 			if owner, _, ok := crew.SplitRepo(sc.Repo); ok {
 				parts = append(parts, "repos", owner)
 			}
-			out = append(out, dir)
+			out = append(out, filepath.Dir(fleet), fleet, filepath.Join(fleet, "crew"), dir)
 			for _, part := range parts {
 				dir = filepath.Join(dir, part)
 				out = append(out, dir)

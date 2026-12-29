@@ -672,3 +672,21 @@ func TestAPlanLostToAFileEditWaitsTheQuietTimeAgain(t *testing.T) {
 	planned(1)
 	r.wantState("bosun", "", "ready")
 }
+
+func TestAHandEditIsPlannedInANotesDirectoryMadeAfterStart(t *testing.T) {
+	for name, repo := range map[string]string{"the fleet's notes": "", "a repo's notes": "acme/widgets"} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.propose(proposed("bosun", repo, "tests need tmux"), proposed("bosun", repo, "the map lives in docs"))
+			l := r.loop()
+			r.fire(<-r.clock.waits)
+			<-l.called
+			l.waitReady(t, "bosun")
+
+			r.fillScope("bosun", repo, []string{savedFact})
+
+			r.fire(<-r.clock.waits)
+			<-l.called
+		})
+	}
+}

@@ -599,7 +599,7 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if s.relevant(ev) {
 				timer.Reset(settle)
-				if strings.HasPrefix(ev.Name, filepath.Join(s.Home, "fleets")+string(filepath.Separator)) {
+				if strings.HasPrefix(ev.Name, filepath.Join(s.Home, "fleets")) {
 					s.KickCrewCheck() // a notes file was edited, and no page need read the item for it to be planned
 				}
 			}
@@ -622,7 +622,7 @@ func (s *Service) relevant(ev fsnotify.Event) bool {
 	if ev.Op == fsnotify.Chmod || (base[0] == '.' && filepath.Dir(ev.Name) != s.Home) {
 		return false
 	}
-	return filepath.Dir(ev.Name) != s.Home || base == "inbox"
+	return filepath.Dir(ev.Name) != s.Home || base == "inbox" || base == "fleets"
 }
 
 // syncWatches renews the watch of a directory that was replaced. It lists the directories again after adding a
@@ -662,7 +662,8 @@ func (s *Service) syncWatchesOnce() (added bool) {
 			}
 		}
 	}
-	for _, path := range noteDirs(s.Home) {
+	notes := noteDirs(s.Home)
+	for _, path := range notes {
 		add(path, false)
 	}
 	for path, fi := range s.watched {
@@ -675,6 +676,9 @@ func (s *Service) syncWatchesOnce() (added bool) {
 		if _, ok := s.watched[path]; !ok && s.watcher.Add(path) == nil {
 			s.watched[path] = fi
 			added = true
+			if slices.Contains(notes, path) {
+				s.KickCrewCheck() // a notes file written before the watch raised no event
+			}
 		}
 	}
 	return added
