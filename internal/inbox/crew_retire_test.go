@@ -38,7 +38,12 @@ func (r *planRig) nearlyFullScope(short int, texts []string) string {
 	build := func(padding int) ([]byte, map[string]any) {
 		var notes []map[string]any
 		for i, text := range texts {
-			notes = append(notes, heavyNote(fmt.Sprintf("n%d", i+1), "bosun", text, bulkSource(fmt.Sprintf("r%d", i), padding)))
+			// The weight is all in the later half, so the part that stays has room to take some of it back.
+			weight := 0
+			if i >= len(texts)/2 {
+				weight = padding
+			}
+			notes = append(notes, heavyNote(fmt.Sprintf("n%d", i+1), "bosun", text, bulkSource(fmt.Sprintf("r%d", i), weight)))
 		}
 		item := crewNotesItem(id, "work", "Opener", notes)
 		o := item["crew_notes"].(map[string]any)
@@ -50,7 +55,7 @@ func (r *planRig) nearlyFullScope(short int, texts []string) string {
 		return b, item
 	}
 	bare, _ := build(0)
-	b, item := build((readCap - short - len(bare)) / len(texts))
+	b, item := build((readCap - short - len(bare)) / (len(texts) - len(texts)/2))
 	r.seed(item)
 	if err := os.WriteFile(itemFile(r.home, id), b, 0o600); err != nil {
 		r.t.Fatal(err)
