@@ -15,7 +15,7 @@ var lockWaits sync.Map
 // flockFree closes its channel once no process holds path's lock; no file means no lock.
 func flockFree(path string) <-chan struct{} {
 	free := make(chan struct{})
-	f, err := os.Open(path)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0) // a FIFO there would block a plain open for good
 	if err != nil {
 		close(free)
 		return free
