@@ -24,7 +24,7 @@ type Record struct {
 }
 
 type item struct {
-	rec    Record
+	recs   []Record
 	onDone func(err error)
 }
 
@@ -60,18 +60,29 @@ func New(dir string, logf func(format string, args ...any)) *Writer {
 // Enqueue never blocks. onDone runs on the writer goroutine, or for a dropped
 // record on the caller's, with ErrDropped.
 func (w *Writer) Enqueue(r Record, onDone func(err error)) {
+	w.enqueue([]Record{r}, onDone)
+}
+
+// EnqueueAll takes one place in the queue however many records there are, so a large answer can't overflow it.
+func (w *Writer) EnqueueAll(recs []Record) {
+	if len(recs) > 0 {
+		w.enqueue(recs, nil)
+	}
+}
+
+func (w *Writer) enqueue(recs []Record, onDone func(err error)) {
 	w.mu.Lock()
 	if w.closed {
 		if !w.lateLogged {
 			w.lateLogged = true
-			w.logf("outcome log: a %s record for %s came after the log was closed and is dropped", r.Event, r.Ship)
+			w.logf("outcome log: a %s record for %s came after the log was closed and is dropped", recs[0].Event, recs[0].Ship)
 		}
 		w.mu.Unlock()
 		drop(onDone)
 		return
 	}
 	select {
-	case w.queue <- item{r, onDone}:
+	case w.queue <- item{recs, onDone}:
 		w.queued++
 		w.mu.Unlock()
 	default:
@@ -113,8 +124,12 @@ func (w *Writer) Close() {
 func (w *Writer) run() {
 	defer close(w.done)
 	for it := range w.queue {
-		if err := w.write(it.rec); it.onDone != nil {
-			it.onDone(err)
+		var err error
+		for _, r := range it.recs {
+			err = w.write(r)
+		}
+		if it.onDone != nil {
+			it.onDone(err) // only a single record has one
 		}
 		w.mu.Lock()
 		if len(w.queue) == 0 {
