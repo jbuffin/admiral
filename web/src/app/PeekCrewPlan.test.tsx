@@ -518,7 +518,7 @@ test('typed text on a change that is left out does not hold Accept', () => {
   expect(accept().disabled).toBe(false);
 });
 
-test('a stale accept says the proposal is being updated and keeps what was typed for the next one', async () => {
+test('a stale accept says nothing was accepted and keeps what was typed for the next one', async () => {
   const page = show(twoScopes());
   edit(nth(open('ada'), 2), 'my own words');
   replies[route('accept')] = () => json({ error: 'the plan changed since you read it', stale: ['s-bosun'] }, 409);
