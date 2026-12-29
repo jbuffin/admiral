@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -23,14 +24,16 @@ type crewDirRig struct {
 	rec  string
 }
 
-// writeRecorder makes a harness that writes its arguments to $REC_FILE.argv (NUL after each) and its
-// environment to $REC_FILE, then stays up. Run without the dock's env (Copilot's --ui-server check) it exits 1,
-// so it never writes an environment dump into the package directory.
+// recordAndStayUp writes a harness's arguments to $REC_FILE.argv (NUL after each), then its environment and pid to
+// $REC_FILE, and stays up. Run without the dock's env (Copilot's --ui-server check) it exits 1, so it never writes an
+// environment dump into the package directory.
+const recordAndStayUp = "[ -n \"$REC_FILE\" ] || exit 1\nprintf '%s\\0' \"$@\" > \"$REC_FILE.argv\"\n" +
+	"{ env; echo \"REC_PID=$$\"; } > \"$REC_FILE.tmp\" && mv \"$REC_FILE.tmp\" \"$REC_FILE\"\nexec sleep 300\n"
+
 func writeRecorder(t *testing.T) string {
 	t.Helper()
 	exe := filepath.Join(t.TempDir(), "recorder")
-	script := "#!/bin/sh\n[ -n \"$REC_FILE\" ] || exit 1\nprintf '%s\\0' \"$@\" > \"$REC_FILE.argv\"\nenv > \"$REC_FILE.tmp\" && mv \"$REC_FILE.tmp\" \"$REC_FILE\"\nexec sleep 300\n"
-	testexe.Write(t, exe, script)
+	testexe.Write(t, exe, "#!/bin/sh\n"+recordAndStayUp)
 	return exe
 }
 
@@ -82,7 +85,7 @@ func (r *crewDirRig) launch(t *testing.T) *Launched {
 	return out
 }
 
-// recorded waits for the harness to write its environment and returns it.
+// recorded waits for a harness whose pane is still up to write its environment, and returns it.
 func (r *crewDirRig) recorded(t *testing.T, harness string) map[string]string {
 	t.Helper()
 	path := filepath.Join(r.rec, harness)
@@ -96,16 +99,24 @@ func (r *crewDirRig) recorded(t *testing.T, harness string) map[string]string {
 					env[k] = v
 				}
 			}
-			if err := os.Remove(path); err != nil {
-				t.Fatal(err)
+			// A killed session leaves its record behind; its relaunch overwrites it, so only a live pane's is taken.
+			if r.paneUp(env["REC_PID"]) {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				return env
 			}
-			return env
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the %s harness never recorded its environment", harness)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+}
+
+func (r *crewDirRig) paneUp(pid string) bool {
+	out, _ := exec.Command(r.l.Tmux, "-S", r.l.Socket, "list-panes", "-a", "-F", "#{pane_pid}").Output()
+	return slices.Contains(strings.Fields(string(out)), pid)
 }
 
 func (r *crewDirRig) crewDir() string { return filepath.Join(r.home, "fleets", "work", "crew") }
