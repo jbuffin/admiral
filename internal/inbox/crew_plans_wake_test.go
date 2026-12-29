@@ -265,6 +265,15 @@ func (r *planRig) moreWaiting() int {
 	return 0
 }
 
+// manySources is n runs that each proposed a note, to make a row heavy without making its plan heavy.
+func manySources(prefix string, n int) []map[string]any {
+	out := make([]map[string]any, n)
+	for i := range out {
+		out[i] = source(fmt.Sprintf("%s-%06d", prefix, i), "Saltpaw", "2026-11-10")
+	}
+	return out
+}
+
 // bulkSource makes a row heavy without making its plan heavy. One long run id parses far faster than thousands of runs.
 func bulkSource(run string, size int) map[string]any {
 	return source(run+strings.Repeat("r", size), "Saltpaw", "2026-11-10")
@@ -292,7 +301,7 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 	for i := 1; i <= 40; i++ {
 		id, text := fmt.Sprintf("n%d", i), fmt.Sprintf("fact %d about the hull", i)
 		want[id] = text
-		notes = append(notes, heavyNote(id, "bosun", text, bulkSource(id, 22<<10)))
+		notes = append(notes, heavyNote(id, "bosun", text, manySources("r"+id, 360)...))
 	}
 	id := r.seedFleetItem(notes...)
 	if size := len(r.itemBytes(id)); size < readCap*3/4 || size > readCap {
