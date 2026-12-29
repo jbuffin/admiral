@@ -48,8 +48,6 @@ type tidyStanding struct {
 func (s *Service) standingTidy(fleetKey string) *tidyStanding {
 	proposalMu.Lock() // an accept moves scopes from one item to the next
 	defer proposalMu.Unlock()
-	crewQueueMu.Lock()
-	defer crewQueueMu.Unlock()
 	records := &changeRecords{home: s.Home}
 	found := map[string]string{}
 	open := ""
