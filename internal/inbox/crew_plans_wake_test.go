@@ -66,13 +66,20 @@ func (r *planRig) fire(w armed) {
 
 // fireUntilCalled fires every wait until a model call is made: each pass of the loop drops the wait before it, and the
 // number of passes a change on disk causes depends on how its events arrive.
-func (r *planRig) fireUntilCalled(l planLoop) {
+func (r *planRig) fireUntilCalled(l planLoop) string {
 	for {
 		select {
-		case <-l.called:
-			return
+		case member := <-l.called:
+			return member
 		case w := <-r.clock.waits:
-			r.fire(w)
+			// The call is sent before the wait that follows it, so a wait with a call pending is left armed.
+			select {
+			case member := <-l.called:
+				r.clock.waits <- w
+				return member
+			default:
+				r.fire(w)
+			}
 		}
 	}
 }
@@ -114,9 +121,7 @@ func TestAScopeThatFallsDueDuringAnothersModelCallIsPlanned(t *testing.T) {
 	r.judge.during = func(planCall) { r.clock.advance(30 * time.Second) }
 	l := r.loop()
 
-	r.fire(<-r.clock.waits)
-
-	got := []string{<-l.called, <-l.called}
+	got := []string{r.fireUntilCalled(l), <-l.called}
 	if !slices.Equal(got, []string{"bosun", "cooper"}) {
 		t.Fatalf("model calls = %v", got)
 	}
@@ -131,7 +136,7 @@ func TestAPlanThrownAwayIsMadeAgainWithoutAnotherKick(t *testing.T) {
 	}
 
 	r.fire(w)
-	<-l.called
+	r.fireUntilCalled(l)
 	r.fireUntilCalled(l)
 
 	l.waitReady(t, "bosun")
@@ -152,7 +157,7 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	}
 
 	r.fire(w)
-	<-l.called
+	r.fireUntilCalled(l)
 	retry := <-r.clock.waits
 	if retry.d != time.Minute {
 		t.Fatalf("wait after a failed save = %v, want 1m", retry.d)
@@ -165,7 +170,7 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	}
 	r.fire(retry)
 
-	<-l.called
+	r.fireUntilCalled(l)
 	l.waitReady(t, "bosun")
 }
 
@@ -174,7 +179,7 @@ func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
 	r := newPlanRig(t)
 	l, w := r.startNote()
 	r.fire(w)
-	<-l.called
+	r.fireUntilCalled(l)
 	l.waitReady(t, "bosun")
 
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
