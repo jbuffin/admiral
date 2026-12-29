@@ -176,9 +176,24 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	l.waitReady(t, "bosun")
 }
 
+// Nothing reads the item here: the page is already open and waits to be told.
+func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
+	r := newPlanRig(t)
+	l, w := r.startNote()
+	r.fire(w)
+	<-l.called
+	l.waitReady(t, "bosun")
+
+	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
+
+	r.fire(<-r.clock.waits)
+	<-l.called
+}
+
 // tidyItem is an open item whose only scope is a planned tidy of bosun's two saved notes.
 func (r *planRig) tidyItem() string {
 	r.t.Helper()
+	r.judge.reply = combineSaved
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): tar the hull"})
 	code, id := r.tidy()
 	if code != 200 || id == "" {
@@ -420,7 +435,7 @@ func TestTheOnlyScopeWithNoRoomForItsPlanFailsAndSaysWhy(t *testing.T) {
 	r.check()
 
 	s := r.wantState("bosun", "", "failed")
-	if s.Error != "These notes are too many to plan together. Leave some out and try again." {
+	if s.Error != "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry." {
 		t.Errorf("error = %q", s.Error)
 	}
 	if got := r.judge.made(); len(got) != 1 {

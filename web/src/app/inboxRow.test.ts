@@ -64,6 +64,13 @@ describe('rowVerb', () => {
     expect(rowVerb(itemEntry({ kind: 'crew_member', session: '_admiral', name: 'Admiral', crew_member: { ship: 'Dory' } }))).toBe('asks to keep a crew member from Dory');
   });
 
+  it('counts the changes a crew note merge plan proposes', () => {
+    const adds = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, action: 'add', proposals: [`n${i}`] }));
+    const row = (n: number) => rowVerb(itemEntry({ kind: 'crew_notes', session: '_admiral', name: 'Admiral', crew_notes: { scopes: [{ id: 's-ada', state: 'ready', changes: adds(n) }], notes: adds(n).map((c) => ({ id: c.proposals[0] })) } }));
+    expect(row(3)).toBe('proposes 3 changes to crew notes');
+    expect(row(1)).toBe('proposes 1 change to crew notes');
+  });
+
   it('counts the rules an allow rule proposal carries and names its fleet', () => {
     const allow = (n: number, fleetEntry: Partial<Entry>) =>
       itemEntry({ kind: 'allow_rules', session: '_admiral', name: 'Admiral', allow_rules: { fleet: 'a', cards: Array.from({ length: n }, () => ({})) } }, fleetEntry);

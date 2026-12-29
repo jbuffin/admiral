@@ -498,16 +498,7 @@ func (s *Service) dismissCrewNote(id, noteID string) (answered bool, fleet strin
 		return !sc.Tidy && !slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return scopeOf(n) == sc.noteScope() })
 	})
 	if len(o.Notes) == 0 && len(o.Scopes) == 0 {
-		err = s.writeAnsweredLocked(AdmiralSession, id, KindCrewNotes, func(Item) (any, []outcomes.Record, error) {
-			file := struct {
-				Version  int                       `json:"version"`
-				ID       string                    `json:"id"`
-				Kind     string                    `json:"kind"`
-				Answered string                    `json:"answered"`
-				Notes    map[string]crewNoteAnswer `json:"notes"`
-			}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), dismissedAnswers(o)}
-			return file, []outcomes.Record{rec}, nil
-		})
+		err = s.closeCrewItem(o, id, []outcomes.Record{rec})
 		return err == nil, fleet, err
 	}
 	// The labels left stand: dropping a note frees no saved line, so only the room it needed goes.
@@ -523,6 +514,20 @@ func (s *Service) dismissCrewNote(id, noteID string) (answered bool, fleet strin
 		s.Outcomes.Enqueue(rec, nil)
 	}
 	return false, fleet, nil
+}
+
+// closeCrewItem answers an item with nothing left on it. The caller holds answerMu and proposalMu.
+func (s *Service) closeCrewItem(o CrewObject, id string, recs []outcomes.Record) error {
+	return s.writeAnsweredLocked(AdmiralSession, id, KindCrewNotes, func(Item) (any, []outcomes.Record, error) {
+		file := struct {
+			Version  int                       `json:"version"`
+			ID       string                    `json:"id"`
+			Kind     string                    `json:"kind"`
+			Answered string                    `json:"answered"`
+			Notes    map[string]crewNoteAnswer `json:"notes"`
+		}{1, id, KindCrewNotes, time.Now().UTC().Format(time.RFC3339), dismissedAnswers(o)}
+		return file, recs, nil
+	})
 }
 
 func (s *Service) serveDismissCrewNote(w http.ResponseWriter, r *http.Request) {

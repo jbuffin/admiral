@@ -62,6 +62,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "fleets/{key}/crew/members/{name}/make-mine"},
 	{method: http.MethodPost, name: "fleets/{key}/crew/notes"},
 	{method: http.MethodPost, name: "fleets/{fleet}/crew/notes/consolidate"},
+	{method: http.MethodGet, name: "fleets/{fleet}/crew/notes/change"},
 	{method: http.MethodPost, name: "fleets/{key}/crew/imports/preview", slow: true},
 	{method: http.MethodPost, name: "fleets/{key}/crew/imports", slow: true},
 	{method: http.MethodPut, name: "fleets/{key}/crew/sources"},

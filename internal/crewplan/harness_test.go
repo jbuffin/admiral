@@ -55,6 +55,17 @@ func fails(err error) step {
 	return func(*testing.T, string) (map[string]any, error) { return nil, err }
 }
 
+// keepEach keeps every proposal the prompt shows, in its own words.
+func keepEach(t *testing.T, prompt string) (map[string]any, error) {
+	var kept []keep
+	for _, l := range idLine.FindAllStringSubmatch(prompt, -1) {
+		if strings.HasPrefix(l[1], "p") {
+			kept = append(kept, keep{From: []string{l[1]}})
+		}
+	}
+	return reply(t, kept, nil), nil
+}
+
 // idOf is the id of the one prompt line that carries fact.
 func idOf(t *testing.T, prompt, fact string) string {
 	t.Helper()

@@ -33,7 +33,8 @@ export function useCrewNotes(entry: Entry) {
   const [marks, setMarks] = useState<Record<string, SavedChange>>({});
   const [replacing, setReplacing] = useState<Record<string, Replacing>>({});
   const sent = useRef<{ answer: string; saved: SavedChange[] }>({ answer: '', saved: [] });
-  const url = item.fleet ? crewApi({ station: entry.station, key: item.fleet }, '') : '';
+  // A plan page shows the saved lines its changes name, so it reads no crew.
+  const url = item.fleet && !item.scopes ? crewApi({ station: entry.station, key: item.fleet }, '') : '';
   const [read, setRead] = useState<CrewData | 'failed'>();
   // One read: the tick answers true, so nothing polls.
   usePollUntil(
@@ -55,7 +56,7 @@ export type CrewNotesState = ReturnType<typeof useCrewNotes>;
 
 const scopeLine = (n: Pick<CrewNote, 'scope' | 'repo'>) => (n.scope === 'repo' ? `Repo ${n.repo ?? ''}` : 'Fleet');
 
-const shown = (text: string) => markHidden(text).text;
+export const shown = (text: string) => markHidden(text).text;
 
 export const scopeName = (s: NoteScope) => shown(`${s.member} · ${scopeLine(s)}`);
 

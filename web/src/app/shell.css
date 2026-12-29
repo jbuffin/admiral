@@ -874,6 +874,8 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .inbox-recommended { padding: 1px 6px; border-radius: var(--shape-radius-sm); background: var(--color-sel); color: var(--color-text2); font-size: var(--font-size-meta); font-weight: 500; }
 .inbox-input, .inbox-note { display: block; min-height: var(--shape-min-touch-target, 44px); width: 100%; box-sizing: border-box; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); background: var(--color-panel); color: var(--color-text); font: inherit; font-size: 16px; }
 .inbox-note { resize: vertical; }
+textarea.crew-edit { resize: none; overflow-y: auto; }
+.crew-waiting .btn.link { min-height: var(--shape-min-touch-target); }
 .inbox-error { margin: 0; color: var(--color-err); overflow-wrap: anywhere; }
 .inbox-send-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .inbox-progress { font-size: var(--font-size-meta); color: var(--color-muted); }
@@ -884,6 +886,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .inbox-finding { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .inbox-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-line2); overflow-wrap: anywhere; }
 .inbox-why, .inbox-summary-text, .inbox-reply { margin: 0; overflow-wrap: anywhere; }
+.inbox-why .inbox-input { margin-top: 6px; }
 .inbox-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--font-mono, monospace); }
 .inbox-hint { font-size: var(--font-size-meta); color: var(--color-muted); }
 .inbox-pr a { overflow-wrap: anywhere; }
@@ -986,6 +989,23 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .btn.crew-group { align-self: flex-start; max-width: 100%; justify-content: flex-start; padding-inline: 4px; font-weight: 600; white-space: normal; overflow-wrap: anywhere; text-align: left; }
 .btn.crew-group::before { content: '\25B8' / ''; margin-right: 6px; color: var(--color-muted); }
 .btn.crew-group[aria-expanded='true']::before { content: '\25BE' / ''; }
+.btn.crew-accept { align-self: flex-start; min-height: var(--shape-min-touch-target); }
+.crew-changed { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 12px; }
+.crew-changed .line, .crew-changed .alert { margin: 0; }
+.crew-changed .line { flex: 0 1 auto; min-width: 0; max-width: calc(100% - 6rem); }
+.crew-changed .btn { min-height: var(--shape-min-touch-target); }
+.crew-plan-status { margin: 0; }
+.btn.crew-group.crew-scope { height: auto; min-height: var(--shape-min-touch-target); margin-bottom: 0; column-gap: 6px; }
+/* The name and count keep their line; a long repo name wraps inside its share and the tally takes the rest. */
+.crew-scope-name { flex: none; max-width: 55%; }
+.crew-scope-count { flex: none; white-space: nowrap; }
+.crew-scope .inbox-hint { min-width: 0; }
+.crew-scope-count { font-variant-numeric: tabular-nums; }
+.phone .btn.crew-scope { padding-block: 6px; line-height: normal; }
+.phone .crew-scope .label { flex-wrap: wrap; row-gap: 2px; }
+.phone .crew-scope-name { flex-basis: 100%; max-width: 100%; }
+.crew-left-out { border-style: dashed; color: var(--color-muted); }
+.crew-lost { margin: 0; font-weight: 600; }
 .crew-source { padding: 0 6px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-sm); font-size: var(--font-size-meta); color: var(--color-muted); overflow-wrap: anywhere; }
 .crew-marked { color: var(--color-muted); text-decoration: line-through; }
 .inbox-definition { max-height: 40vh; overflow-y: auto; padding: 8px 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }

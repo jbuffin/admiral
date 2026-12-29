@@ -197,11 +197,11 @@ test("Draft and Save of a new member on another station go to that station", asy
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });
 
-test("Consolidate crew notes on another station's fleet posts to that station and opens the item in that station's Peek", async () => {
+test("Tidy up all notes on another station's fleet posts to that station", async () => {
   const { server, router } = await show();
   server.answers[`${CREW}/notes/consolidate`] = { id: 'consolidation-abc', changes: 2 };
-  fireEvent.click(await screen.findByRole('button', { name: 'Consolidate crew notes' }));
-  await waitFor(() => expect(router.loc.value.path).toBe(`/app/stations/${STUDIO}/inbox/_admiral/item/consolidation-abc`));
+  fireEvent.click(await screen.findByRole('button', { name: 'Tidy up all notes' }));
+  expect(await screen.findByText(/^Checking the notes\./)).toBeTruthy();
   expect(server.count(`POST ${CREW}/notes/consolidate`)).toBe(1);
   expect(server.sent.filter((r) => r.includes(LOCAL_CREW))).toEqual([]);
 });

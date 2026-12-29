@@ -9,11 +9,15 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/jbuffin/admiral/internal/crew"
 )
 
+const savedSaysIt = "A saved note already says this."
+
 // Saved is one note line of a scope's file.
+
 type Saved struct {
 	Line  string   // the exact line, "- 2026-12-01 (ship): text"
 	Ships []string // every ship the note came from; empty means the one in the line
@@ -104,10 +108,15 @@ func textPass(in Input) state {
 		seen[crew.NormalizeFact(n.text)] = n
 	}
 	for i, p := range in.Proposals {
-		key := crew.NormalizeFact(p.Note)
+		text := savable(p.Note)
+		if text == "" {
+			st.left = append(st.left, left{props: []int{i}, reason: "It has no text that can be saved."})
+			continue
+		}
+		key := crew.NormalizeFact(text)
 		switch same := seen[key]; {
 		case same == nil:
-			n := &note{text: p.Note, props: []int{i}}
+			n := &note{text: text, props: []int{i}}
 			st.pending = append(st.pending, n)
 			seen[key] = n
 		case len(same.saved) > 0:
@@ -116,18 +125,37 @@ func textPass(in Input) state {
 				if n := replacing[key]; n != nil {
 					n.props = append(n.props, i)
 				} else {
-					n = &note{text: p.Note, props: []int{i}}
+					n = &note{text: text, props: []int{i}}
 					replacing[key] = n
 					st.pending = append(st.pending, n)
 				}
 				continue
 			}
-			st.left = append(st.left, left{props: []int{i}, by: same, reason: "A saved note already says this."})
+			st.left = append(st.left, left{props: []int{i}, by: same, reason: savedSaysIt})
 		default:
 			same.props = append(same.props, i)
 		}
 	}
 	return st
+}
+
+// savable is a proposal's text as the crew files take it, or "" when nothing of it shows.
+func savable(text string) string {
+	if strings.ContainsFunc(text, crew.HiddenRune) {
+		text = strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+			switch {
+			case unicode.IsSpace(r):
+				return ' '
+			case crew.HiddenRune(r):
+				return -1
+			}
+			return r
+		}, text)), " ")
+	}
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // Make works out a plan, asking the model only when something needs judgment.
@@ -231,7 +259,7 @@ func (st state) asWritten(in Input) state {
 		case same < 0:
 			place(n)
 		case at < 0:
-			st.left = append(st.left, left{props: n.props, by: st.live[same], reason: "A saved note already says this."})
+			st.left = append(st.left, left{props: n.props, by: st.live[same], reason: savedSaysIt})
 		default:
 			old := st.live[same]
 			st.live[same] = &note{text: old.text, saved: append(slices.Clip(old.saved), st.live[at].saved...),
@@ -343,8 +371,11 @@ func (st state) changes(in Input) []Change {
 		if l.by != nil {
 			text, gone := st.covering(l.by)
 			coveredBy = text
-			if text == "" {
+			switch {
+			case text == "":
 				why = gone
+			case why == savedSaysIt && !slices.ContainsFunc(in.Saved, func(s Saved) bool { return crew.NoteFact(s.Line) == text }):
+				why = "Another proposed note already says this."
 			}
 		}
 		if len(l.saved) > 0 {
@@ -375,7 +406,7 @@ func changeID(in Input, c Change) string {
 
 func sameFact(in Input, props []int) bool {
 	return !slices.ContainsFunc(props, func(i int) bool {
-		return crew.NormalizeFact(in.Proposals[i].Note) != crew.NormalizeFact(in.Proposals[props[0]].Note)
+		return crew.NormalizeFact(savable(in.Proposals[i].Note)) != crew.NormalizeFact(savable(in.Proposals[props[0]].Note))
 	})
 }
 

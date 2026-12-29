@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -379,6 +380,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-notes/undo", s.serveUndoPlans)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/consolidation", s.serveConsolidation)
 	mux.HandleFunc("POST /api/fleets/{fleet}/crew/notes/consolidate", s.serveConsolidate)
+	mux.HandleFunc("GET /api/fleets/{fleet}/crew/notes/change", s.serveLatestChange)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/mission", s.serveMission)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/allow-rules", s.serveAllowRules)
@@ -488,6 +490,7 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	var gh *GhError
 	var crewRefused *crewRefusedError
 	var stale *crewStaleError
+	var choice *crewChoiceError
 	var refused *RefusedError
 	switch {
 	case errors.As(err, &refused):
@@ -513,6 +516,14 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 		writeError(w, http.StatusConflict, "item "+id+" is already answered")
 	case errors.Is(err, ErrBusy):
 		writeError(w, http.StatusConflict, err.Error())
+	case errors.As(err, &choice):
+		body := map[string]any{"error": choice.Msg}
+		if choice.Over != nil {
+			body["over_limit"] = choice.Over
+		} else {
+			body["change"], body["reason"] = choice.Change, choice.Reason
+		}
+		writeJSON(w, http.StatusBadRequest, body)
 	case errors.As(err, &bad):
 		writeError(w, http.StatusBadRequest, bad.Msg)
 	case errors.As(err, &stale):
@@ -602,6 +613,9 @@ func (s *Service) Run(ctx context.Context) {
 			}
 			if s.relevant(ev) {
 				timer.Reset(settle)
+				if strings.HasPrefix(ev.Name, filepath.Join(s.Home, "fleets")+string(filepath.Separator)) {
+					s.KickCrewCheck() // a notes file was edited, and no page need read the item for it to be planned
+				}
 			}
 		case <-errs: // events may have been lost: read again
 			timer.Reset(settle)
@@ -661,6 +675,9 @@ func (s *Service) syncWatchesOnce() (added bool) {
 				add(filepath.Join(inbox, e.Name()), false)
 			}
 		}
+	}
+	for _, path := range noteDirs(s.Home) {
+		add(path, false)
 	}
 	for path, fi := range s.watched {
 		if now, ok := want[path]; !ok || !os.SameFile(fi, now) {

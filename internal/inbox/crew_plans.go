@@ -135,6 +135,28 @@ func openCrewItems(home string) []Item {
 	return out
 }
 
+// noteDirs is every directory that holds, or is to hold, the notes of an open item's scopes. Directories, since an
+// editor saves by renaming a new file over the old one.
+func noteDirs(home string) []string {
+	var out []string
+	for _, it := range openCrewItems(home) {
+		o, _ := it.CrewObject()
+		for _, sc := range o.Scopes {
+			dir := filepath.Join(home, "fleets", o.Fleet, "crew", "memory")
+			parts := []string{sc.Member}
+			if owner, _, ok := crew.SplitRepo(sc.Repo); ok {
+				parts = append(parts, "repos", owner)
+			}
+			out = append(out, dir)
+			for _, part := range parts {
+				dir = filepath.Join(dir, part)
+				out = append(out, dir)
+			}
+		}
+	}
+	return out
+}
+
 // servedScopes shows a scope whose notes changed since its plan as working, and queues it: a notes file is edited by
 // hand or on the Crew page, which tells nobody. It takes no lock an answer holds, so a list can be read under one.
 func (s *Service) servedScopes(it Item, records *changeRecords) Item {
@@ -387,6 +409,12 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 		return false, false, nil // a run cut short is made again at the next start
 	}
 
+	var emptied string
+	defer func() { // runs after the locks are free, as the drain takes them
+		if emptied != "" {
+			s.drainOverflow(emptied, true)
+		}
+	}()
 	s.answerMu.Lock()
 	defer s.answerMu.Unlock()
 	proposalMu.Lock()
@@ -403,6 +431,24 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	if crewplan.Fingerprint(planInput(&changeRecords{home: s.Home}, o, *sc)) != plan.Base {
 		s.replanLater(o.Fleet, d)
 		return false, true, nil
+	}
+	if nothingToDo(o, sc.noteScope(), plan) {
+		o.Scopes = slices.Delete(o.Scopes, at, at+1)
+		if len(o.Scopes) == 0 && len(o.Notes) == 0 {
+			if err := s.closeCrewItem(o, d.item, nil); err != nil {
+				return false, false, err
+			}
+			emptied = o.Fleet
+		} else {
+			b, err := withCrewObject(it, o)
+			if err != nil {
+				return false, false, err
+			}
+			if err := writeCrewItem(s.Home, d.item, b); err != nil {
+				return false, false, err
+			}
+		}
+		return true, false, dequeue(s.Home, o, d)
 	}
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = plan.State, plan.Error, plan.Basis, plan.Revision, plan.Base
 	sc.Before, sc.After, sc.Limit, sc.Changes = plan.Before, plan.After, plan.Limit, plan.Changes
@@ -430,7 +476,14 @@ func (s *Service) planScope(ctx context.Context, d dueScope) (wrote, lost bool, 
 	return true, false, dequeue(s.Home, o, d)
 }
 
-const planTooBig = "These notes are too many to plan together. Leave some out and try again."
+// nothingToDo says a checked scope has no proposal and no change, so there is nothing to show for it.
+func nothingToDo(o CrewObject, scope NoteScope, plan crewplan.Plan) bool {
+	return plan.State == scopeReady && plan.Error == "" &&
+		!slices.ContainsFunc(plan.Changes, func(c crewplan.Change) bool { return c.Action != "skip" }) &&
+		!slices.ContainsFunc(o.Notes, func(n CrewNote) bool { return scopeOf(n) == scope })
+}
+
+const planTooBig = "These notes are too many to plan together. Remove some saved notes on the Crew page, then Retry."
 
 // dequeue takes the scope off the item's queue entry, and drops an entry with nothing left to wait for.
 func dequeue(home string, o CrewObject, d dueScope) error {

@@ -33,6 +33,25 @@ func (e *crewStaleError) Error() string {
 	return "the notes changed since this plan was made, so it is being made again; nothing was changed"
 }
 
+// crewChoiceError refuses a choice with fields beside its message, so a page builds its own words from them.
+type crewChoiceError struct {
+	InvalidError
+	Change, Reason string     // the change whose choice can't be taken, and why
+	Over           *overLimit // or the scope the choices would leave too full
+}
+
+type overLimit struct {
+	Scope  string `json:"scope"`
+	After  int    `json:"after"`
+	Limit  int    `json:"limit"`
+	Excess int    `json:"excess"`
+}
+
+func badChoice(change, format string, args ...any) error {
+	reason := fmt.Sprintf(format, args...)
+	return &crewChoiceError{InvalidError: InvalidError{"change " + change + ": " + reason}, Change: change, Reason: reason}
+}
+
 // A test stops the process at these points: before the swap of the notes files, after it, and once an accept
 // has answered the item.
 var (
@@ -187,13 +206,13 @@ func scopeOfSwap(w crewapi.NoteSwap) NoteScope {
 // planChange checks the request against the item and the notes files, each read once, and gives the record of
 // what accepting it will do. Staleness is told before anything about the choices: a new plan has new ids.
 func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewChange, kept map[string]KeptByChoice, err error) {
-	c = crewChange{Item: it.ID, Fleet: o.Fleet, State: changeAccepting, Ship: o.Ship, Answer: dismissedAnswers(o)}
+	c = crewChange{Item: it.ID, Fleet: o.Fleet, At: s.now(), State: changeAccepting, Ship: o.Ship, Answer: dismissedAnswers(o)}
 	if len(req.Plans) == 0 {
 		return c, nil, invalid("name the plans to accept, each scope id with its revision")
 	}
 	for id := range req.Plans {
 		if !slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.ID == id }) {
-			return c, nil, invalid("the item has no scope %q", id)
+			return c, nil, invalid("the item has no plan %q", id)
 		}
 	}
 	var named []CrewScope
@@ -233,6 +252,11 @@ func (s *Service) planChange(it Item, o CrewObject, req AcceptRequest) (c crewCh
 			return c, nil, err
 		}
 		c.Scopes = append(c.Scopes, changed)
+		for _, ch := range sc.Changes {
+			if ch.Action != "skip" && !req.Changes[ch.ID].LeaveOut && !stays.lost[ch.ID] {
+				c.Changes++
+			}
+		}
 		for _, id := range stays.waiting {
 			waiting[id] = true
 		}
@@ -310,6 +334,7 @@ type KeptByChoice struct {
 type stays struct {
 	saved   int
 	waiting []string
+	lost    map[string]bool // changes not applied because their cover was
 }
 
 func writesNote(ch crewplan.Change) bool { return ch.Action != "drop" && ch.Action != "skip" }
@@ -375,6 +400,7 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 	lines := noteLines(text)
 	crlf := len(lines) > 1 && strings.HasSuffix(lines[0], "\r")
 	lost := uncovered(sc, lines, choices)
+	kept.lost = lost
 	taken := make([]bool, len(lines))
 	put := map[int]string{} // the line that takes the place of a removed one
 	var added []string
@@ -389,9 +415,9 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 		writes := writesNote(ch)
 		switch {
 		case choice.LeaveOut && choice.Note != nil:
-			return out, kept, invalid("change %s: it is left out or edited, not both", ch.ID)
+			return out, kept, badChoice(ch.ID, "it is left out or edited, not both")
 		case chosen && choice.Note != nil && !writes:
-			return out, kept, invalid("change %s: it writes no note to edit", ch.ID)
+			return out, kept, badChoice(ch.ID, "it writes no note to edit")
 		case choice.LeaveOut:
 			decide("drop", "")
 			continue
@@ -434,7 +460,7 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 		line := "- " + date + " (" + ship + "): " + note
 		// The plan has checked the model's text, so only the engineer's is held to the length of a proposal.
 		if note == "" || (edited && len(note) > crewapi.MaxNoteText) || strings.ContainsAny(note, "\r\n") || !crew.ValidNote(line) {
-			return out, kept, invalid("change %s: the note is one line of visible text, at most %d bytes", ch.ID, crewapi.MaxNoteText)
+			return out, kept, badChoice(ch.ID, "the note is one line of visible text, at most %d bytes", crewapi.MaxNoteText)
 		}
 		ships := slices.Clone(ch.Ships)
 		if !slices.Contains(ships, ship) {
@@ -486,8 +512,10 @@ func applyPlan(o CrewObject, sc CrewScope, text *string, choices map[string]Plan
 		result = append(result, "")
 	}
 	if after := countNotes(result); after > crew.NoteCap {
-		return out, kept, invalid("scope %s: these choices would leave %d notes and %d is the most: keep enough of the plan that %d more come out",
-			sc.ID, after, crew.NoteCap, after-crew.NoteCap)
+		return out, kept, &crewChoiceError{
+			InvalidError: InvalidError{fmt.Sprintf("scope %s: these choices would leave %d notes and %d is the most: keep enough of the plan that %d more come out", sc.ID, after, crew.NoteCap, after-crew.NoteCap)},
+			Over:         &overLimit{sc.ID, after, crew.NoteCap, after - crew.NoteCap},
+		}
 	}
 	joined := strings.Join(result, "\n")
 	out.To = &joined
@@ -558,7 +586,11 @@ func (s *Service) undoPlans(id string) error {
 		return err
 	}
 	beforeCrewSwap(id)
-	if err := crewapi.SwapNotes(s.Home, c.Fleet, c.swaps(true)); err != nil {
+	swaps := c.swaps(true)
+	if c.Changes == 0 {
+		swaps = nil // it wrote no note, so a later edit of one is no reason to refuse
+	}
+	if err := crewapi.SwapNotes(s.Home, c.Fleet, swaps); err != nil {
 		c.State = changeAccepted
 		var changed *crewapi.NotesChangedError
 		if !errors.As(err, &changed) {

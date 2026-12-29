@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS, type CrewBoat, type Ship } from './api';
 import { cardFor } from './answerCard';
 import { DraftingEndedBody } from './PeekDraftingEnded';
+import { useFocusWhenLost } from './hooks/focus';
 import { InboxTitle } from './InboxTitle';
 import { Composer, useComposer } from './Composer';
 import { ConversationView } from './ConversationView';
@@ -16,6 +17,7 @@ import { ContextView } from './ContextView';
 import { AllowRulesBody } from './PeekAllowRules';
 import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
+import { CrewPlanBody, useCrewPlan } from './PeekCrewPlan';
 import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, RoutineProposalBody, useFindings, Failure, RemoveRow, ReviewBody, type ReviewUi, useActing } from './PeekItem';
 import { MergeBody } from './PeekMerge';
 import { RiskUnacceptedBody } from './PeekRisk';
@@ -122,6 +124,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
   const crewNotes = useCrewNotes(entry);
+  const crewPlan = useCrewPlan(entry);
   const [member, setMember] = useState<MemberStep>('idle');
   const crew = readCrew(entry);
   const admiral = entry.session === '_admiral';
@@ -129,6 +132,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // A chat question's refusal is told plainly: the server's text names its ids and its internal session.
   const [chatEnd, setChatEnd] = useState<'gone' | 'answered' | null>(null);
   const answeredHere = entry.fleet?.key ? chats.value[refIn({ station: entry.station, fleet: entry.fleet.key })]?.questions?.some((q) => q.id === entry.id && q.answer) : false;
+  const tidiedAway = gone && entry.item?.kind === 'crew_notes';
   const notice = !chat || !question ? '' : chatEnd === 'answered' || (gone && answeredHere) ? ANSWERED : chatEnd === 'gone' || gone ? GONE : '';
   const send = async (body: AnswerBody) => {
     if (lostQuestion) return;
@@ -155,7 +159,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const kind = entry.item?.kind;
   const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
   // A chat question is dismissed by its own button, not the remove row a ship's item has.
-  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat;
+  const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done && !tidiedAway;
   const mine = (a: KeyAct) => {
     if (a.kind === 'remove' && chat && question) {
       if (!notice && !questionLocked && !draft.sending && !relayReason(entry.station)) void dismiss();
@@ -185,6 +189,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const slot = useRef((a: KeyAct) => latest.current(a)).current;
   peekKeys.current = slot;
   useEffect(() => () => void (peekKeys.current === slot && (peekKeys.current = null)), []);
+  // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusWhenLost(crewPlan.done, heading);
   // A refusal that names a note or a saved change shows beside it.
   const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
   const form = !item ? null : (
@@ -241,6 +248,12 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'consolidation' ? (
         <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
+      ) : tidiedAway ? (
+        <p class="line" role="alert">
+          Nothing to tidy.
+        </p>
+      ) : kind === 'crew_notes' && crewPlan.item.scopes ? (
+        <CrewPlanBody entry={entry} state={crewPlan} />
       ) : kind === 'crew_notes' ? (
         <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />
       ) : kind === 'crew_member' ? (
@@ -276,10 +289,14 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           Back
         </a>
         <div class="peek-who">
-          <h2>
-            {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
-            {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
-          </h2>
+          {crewPlan.done || tidiedAway ? (
+            <h2 ref={heading} tabIndex={-1}>{tidiedAway ? 'Crew notes' : crewPlan.done === 'applied' ? 'Crew notes changed' : 'Crew notes restored'}</h2>
+          ) : (
+            <h2 ref={heading} tabIndex={-1}>
+              {rowShip(entry)} <span class="inbox-verb">{rowVerb(entry)}</span>
+              {rowVia(entry) ? <span class="muted"> via {rowVia(entry)}</span> : null}
+            </h2>
+          )}
           {titleLines(entry, entry.ships ? '' : (title ?? ''), shipTitle).map((t, i) => (
             <p key={i} class="peek-title"><InboxTitle entry={entry} text={t} /></p>
           ))}

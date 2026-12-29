@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/delay"
 	"github.com/jbuffin/admiral/internal/savefile"
 )
 
@@ -86,10 +87,10 @@ type queuedScope struct {
 	Now   bool      `json:"now,omitempty"`
 }
 
-const (
-	planQuiet   = 15 * time.Second
-	planLongest = 60 * time.Second
-)
+// A journey shortens the quiet wait, so it need not sit through it.
+var planQuiet = delay.From("ADMIRAL_CREW_PLAN_QUIET", 15*time.Second)
+
+const planLongest = 60 * time.Second
 
 func (e *queueEntry) set(id string, q queuedScope) {
 	if e.Scopes == nil {
