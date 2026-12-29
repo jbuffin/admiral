@@ -265,13 +265,9 @@ func (r *planRig) moreWaiting() int {
 	return 0
 }
 
-// manySources is n runs that each proposed a note, to make a row heavy without making its plan heavy.
-func manySources(prefix string, n int) []map[string]any {
-	out := make([]map[string]any, n)
-	for i := range out {
-		out[i] = source(fmt.Sprintf("%s-%06d", prefix, i), "Saltpaw", "2026-11-10")
-	}
-	return out
+// bulkSource makes a row heavy without making its plan heavy. One long run id parses far faster than thousands of runs.
+func bulkSource(run string, size int) map[string]any {
+	return source(run+strings.Repeat("r", size), "Saltpaw", "2026-11-10")
 }
 
 func heavyNote(id, member, text string, sources ...map[string]any) map[string]any {
@@ -296,7 +292,7 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 	for i := 1; i <= 40; i++ {
 		id, text := fmt.Sprintf("n%d", i), fmt.Sprintf("fact %d about the hull", i)
 		want[id] = text
-		notes = append(notes, heavyNote(id, "bosun", text, manySources("r"+id, 360)...))
+		notes = append(notes, heavyNote(id, "bosun", text, bulkSource(id, 22<<10)))
 	}
 	id := r.seedFleetItem(notes...)
 	if size := len(r.itemBytes(id)); size < readCap*3/4 || size > readCap {
@@ -347,8 +343,8 @@ func (r *planRig) nearlyFull(short int, cooper ...string) string {
 	r.t.Helper()
 	const opened = "2026-11-10T10:00:00.000000001Z"
 	id := "crew-notes-" + idHash("work", opened)
-	seed := func(runs int) int {
-		notes := []map[string]any{heavyNote("n1", "bosun", "the deck is oak", manySources("r", runs)...)}
+	build := func(padding int) ([]byte, map[string]any) {
+		notes := []map[string]any{heavyNote("n1", "bosun", "the deck is oak", bulkSource("a", padding))}
 		for i, text := range cooper {
 			notes = append(notes, heavyNote(fmt.Sprintf("n%d", i+2), "cooper", text, source("c", "Brine", "2026-11-10")))
 		}
@@ -358,20 +354,19 @@ func (r *planRig) nearlyFull(short int, cooper ...string) string {
 		if len(cooper) == 0 {
 			o["scopes"] = []any{scopeRow("bosun")}
 		}
-		// Written compact, as Admiral writes it, so its size is the size Admiral sees.
-		r.seed(item)
 		b, err := json.Marshal(item)
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		if err := os.WriteFile(itemFile(r.home, id), b, 0o600); err != nil {
-			r.t.Fatal(err)
-		}
-		return len(b)
+		return b, item
 	}
-	first := seed(1000)
-	per := float64(seed(2000)-first) / 1000
-	seed(1000 + int(float64(readCap-short-first)/per))
+	bare, _ := build(0)
+	b, item := build(readCap - short - len(bare))
+	r.seed(item)
+	// Written compact, as Admiral writes it, so its size is the size Admiral sees.
+	if err := os.WriteFile(itemFile(r.home, id), b, 0o600); err != nil {
+		r.t.Fatal(err)
+	}
 	return id
 }
 
@@ -427,9 +422,10 @@ func TestTheOnlyScopeWithNoRoomForItsPlanFailsAndSaysWhy(t *testing.T) {
 func TestRepeatsFromLaterRunsNeverTakeAnItemPastTheReadCap(t *testing.T) {
 	r := newPlanRig(t)
 	r.saveOne()
-	id := r.nearlyFull(17 << 10)
+	// Each repeat adds about 70 bytes to one row, so the eight of them would pass the cap if it took their sources.
+	id := r.nearlyFull(200)
 
-	for range 120 {
+	for range 8 {
 		r.propose(proposed("bosun", "", "the deck is oak"), proposed("bosun", "", "tests need tmux"))
 	}
 
