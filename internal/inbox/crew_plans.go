@@ -635,16 +635,13 @@ func (s *Service) evictScope(it Item, o CrewObject, at int) error {
 	return dequeue(s.Home, o, dueScope{it.ID, sc.ID})
 }
 
-// replanLater restarts the wait of a scope whose plan was thrown away from its newest note, so a steady stream does not
-// plan it back to back.
+// replanLater restarts the quiet time of a scope whose plan was thrown away, so a file edited again and again is not
+// planned back to back.
 func (s *Service) replanLater(fleetKey string, d dueScope) {
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
 	entry := readQueueEntry(s.Home, fleetKey, d.item)
-	now := s.now()
-	if entry.Last.IsZero() {
-		entry.Last = now
-	}
+	entry.Last = s.now()
 	entry.set(d.scope, queuedScope{First: entry.Last})
 	if err := writeQueueEntry(s.Home, fleetKey, d.item, entry); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: crew notes item %s: not queued: %v\n", d.item, err)

@@ -115,12 +115,12 @@ func TestAPlanThrownAwayIsMadeAgainWithoutAnotherKick(t *testing.T) {
 	l, w := r.startNote()
 	r.judge.during = func(planCall) {
 		r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
-		r.clock.advance(time.Minute)
 	}
 
 	r.fire(w)
-
 	<-l.called
+	r.fire(<-r.clock.waits)
+
 	<-l.called
 	l.waitReady(t, "bosun")
 }
@@ -645,5 +645,30 @@ func TestANewNoteDoesNotBringTheWaitingPartBackOntoTheItem(t *testing.T) {
 	}) {
 		t.Errorf("part = %d notes, was %d", len(got), len(part))
 	}
+	r.wantState("bosun", "", "ready")
+}
+
+func TestAPlanLostToAFileEditWaitsTheQuietTimeAgain(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", []string{savedFact})
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	r.clock.advance(61 * time.Second)
+	r.judge.during = func(planCall) {
+		r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
+	}
+	planned := func(want int) {
+		t.Helper()
+		r.check()
+		if got := r.judge.made(); len(got) != want {
+			t.Fatalf("calls = %v, want %d", got, want)
+		}
+	}
+
+	planned(1)
+	planned(0)
+	r.clock.advance(15*time.Second - time.Millisecond)
+	planned(0)
+	r.clock.advance(time.Millisecond)
+	planned(1)
 	r.wantState("bosun", "", "ready")
 }
