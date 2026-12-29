@@ -129,9 +129,11 @@ jobs:
         run: if [ -f web/test-results/flaky.json ]; then echo found=true >> "$GITHUB_OUTPUT"; fi
       # Copied after the run, which empties web/test-results when it starts.
       - if: failure() || steps.flaky.outputs.found
+        continue-on-error: true
         run: mkdir -p web/test-results && if [ -f "$RUNNER_TEMP/vmstat.log" ]; then cp "$RUNNER_TEMP/vmstat.log" web/test-results/; fi
       - uses: actions/upload-artifact@v4
         id: traces
+        continue-on-error: true
         if: failure() || steps.flaky.outputs.found
         with:
           name: playwright-traces-ubuntu-${{ matrix.shard }}

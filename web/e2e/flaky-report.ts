@@ -65,8 +65,8 @@ export default class FlakyReport implements Reporter {
   }
 
   private stuck(result: TestResult): string | undefined {
-    // expect.poll and toPass give up before the test deadline, so a stuck wait can fail without naming a timeout.
-    const timedOut = result.errors.some((e) => TIMED_OUT.test(firstLine(e)));
+    // expect.poll and toPass give up just before the test deadline, and name the timeout only in the call log.
+    const timedOut = result.errors.some((e) => TIMED_OUT.test(e.message ?? ''));
     const at = (what: string, l: Location) => `${timedOut ? 'not finished' : 'failed'}: ${what} at ${relative(this.rootDir, l.file)}:${l.line}`;
     // Playwright gives a cut-off step one of the test's own errors, or leaves it at duration -1.
     const failing = new Set(result.errors.map(firstLine));

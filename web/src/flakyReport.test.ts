@@ -64,7 +64,13 @@ test('with nothing left running, the last step is named, not one whose error the
   expect(flaky.step).toBe('nothing left running; last step: "Set content" at web/e2e/harbor.spec.ts:15');
 });
 
-// expect.poll gives up before the test deadline, so no error names a timeout.
+// expect.poll and toPass give up just before the test deadline, and name the timeout only in the call log.
+test('a poll that ran into the test timeout is named as not finished', () => {
+  const stuck = { message: 'Error: the ship is docked\n\nexpect(received).toBe(expected) // Object.is equality\n\nExpected: 200\nReceived: 401\n\nCall Log:\n- Test timeout of 30000ms exceeded' };
+  const flaky = report([{ ...stuck, location: at(5) }], [step('the ship is docked', 5, { error: stuck, steps: [step('the ship is docked', undefined, { error: stuck })] })], 'failed');
+  expect(flaky.step).toBe('not finished: "the ship is docked" at web/e2e/harbor.spec.ts:5');
+});
+
 test('a failure that was not a timeout is named by its step and line', () => {
   const failed = { message: 'Error: the ship is docked' };
   const flaky = report([{ ...failed, location: at(5) }], [step('the ship is docked', 5, { error: failed, steps: [step('the ship is docked', undefined, { error: failed })] })], 'failed');

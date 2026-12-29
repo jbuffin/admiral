@@ -63,6 +63,7 @@ jobs:
         run: if [ -f web/test-results/flaky.json ]; then echo found=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/upload-artifact@v4
         id: traces
+        continue-on-error: true
         if: failure() || steps.flaky.outputs.found
         with:
           name: playwright-traces
