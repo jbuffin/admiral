@@ -191,7 +191,7 @@ export function usePeekEntry(peek: PeekTarget | null, entries: Entry[], queue: I
   // Peek closes as soon as its entry folds or leaves the queue, and the list shows the fold. A path whose entry never arrived stays open.
   // A sheet open in it pins it, so results the item's closing would hide stay up until the sheet closes.
   // A chat question that leaves (expired, dismissed or answered elsewhere) stays open on a notice: only the person's own answer or Dismiss closes it.
-  // A tidy that finds nothing takes its item away with no answer, so its page stays to say so.
+  // A tidy that finds nothing takes its item away with no answer, so its page stays; removed elsewhere looks the same.
   const chat = peek !== null && isChatSession(peek.session);
   const stays = chat || (known?.item?.kind === 'crew_notes' && tidyOnly(known.item.crew_notes));
   const gone = stays && ready && !open && known !== undefined;

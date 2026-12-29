@@ -5,6 +5,7 @@ import { cardFor } from './answerCard';
 import { DraftingEndedBody } from './PeekDraftingEnded';
 import { useFocusWhenLost } from './hooks/focus';
 import { InboxTitle } from './InboxTitle';
+import { useFollowedHere } from './NavLink';
 import { Composer, useComposer } from './Composer';
 import { ConversationView } from './ConversationView';
 import { fleetSearch } from './fleets';
@@ -15,7 +16,7 @@ import { REMOVED_FOLD, discardFold, lockedBy, submitFold } from './itemActions';
 import { Actions, Button, ReasonContext } from './Button';
 import { ContextView } from './ContextView';
 import { AllowRulesBody } from './PeekAllowRules';
-import { CrewMemberBody, CrewNotesBody, MissionBody, isCrewKind, type MemberStep, readCrew, useCrewNotes } from './PeekCrew';
+import { CrewMemberBody, MissionBody, OldCrewNotesBody, isCrewKind, type MemberStep, readCrew } from './PeekCrew';
 import { crewRemoveFold, readMission } from './crewItems';
 import { CrewPlanBody, useCrewPlan } from './PeekCrewPlan';
 import { blankReview, CampaignDraftBody, EventProposalBody, FindingsBody, RoutineProposalBody, useFindings, Failure, RemoveRow, ReviewBody, type ReviewUi, useActing } from './PeekItem';
@@ -24,7 +25,7 @@ import { RiskUnacceptedBody } from './PeekRisk';
 import { ReReviewBody } from './ReReview';
 import { LostBody } from './PeekLost';
 import { PeekQuestions } from './PeekQuestions';
-import { ConsolidationBody } from './PeekConsolidate';
+import { OldConsolidationBody } from './PeekConsolidate';
 import { EVENTS } from './PeekItem';
 import type { KeyAct } from './peekKeys';
 import { bridgeSearch } from './peekLink';
@@ -123,7 +124,6 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   useSeenOnLeave((entry.type === 'stop' || entry.type === 'standing_by') && !entry.crew ? ship : undefined, { relayed: true });
   useReadySeenOnLeave(entry, ship);
   const findings = useFindings(entry);
-  const crewNotes = useCrewNotes(entry);
   const crewPlan = useCrewPlan(entry);
   const [member, setMember] = useState<MemberStep>('idle');
   const crew = readCrew(entry);
@@ -157,7 +157,6 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
     setDraft((d) => ({ ...d, sending: false, error: r.error }));
   };
   const kind = entry.item?.kind;
-  const crewNoteIds = (kind === 'crew_notes' ? crewNotes.item.notes : crew.notes).map((n) => n.id);
   // A chat question is dismissed by its own button, not the remove row a ship's item has.
   const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done && !tidiedAway;
   const mine = (a: KeyAct) => {
@@ -192,8 +191,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // Accept and Undo take their own button away, which would leave a keyboard or screen reader at the top of the page.
   const heading = useRef<HTMLHeadingElement>(null);
   useFocusWhenLost(crewPlan.done, heading);
-  // A refusal that names a note or a saved change shows beside it.
-  const noteShown = !removing && (crewNoteIds.includes(acting.note) || acting.saved !== undefined);
+  useFocusWhenLost(useFollowedHere(), heading);
+  // A refusal that names a note shows beside it.
+  const noteShown = !removing && crew.notes.some((n) => n.id === acting.note);
   const form = !item ? null : (
     <div class="peek-form">
       {question ? (
@@ -247,15 +247,15 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
       ) : kind === 'allow_rules' ? (
         <AllowRulesBody entry={entry} acting={acting} fleet={entry.fleet?.name || entry.fleet?.key || ''} />
       ) : kind === 'consolidation' ? (
-        <ConsolidationBody entry={entry} acting={acting} decided={() => setRemoving(false)} />
+        <OldConsolidationBody entry={entry} />
       ) : tidiedAway ? (
         <p class="line" role="alert">
-          Nothing to tidy.
+          This tidy is finished or was removed.
         </p>
       ) : kind === 'crew_notes' && crewPlan.item.scopes ? (
         <CrewPlanBody entry={entry} state={crewPlan} />
       ) : kind === 'crew_notes' ? (
-        <CrewNotesBody entry={entry} acting={acting} state={crewNotes} decided={() => setRemoving(false)} fold={fold} />
+        <OldCrewNotesBody entry={entry} item={crew} />
       ) : kind === 'crew_member' ? (
         <CrewMemberBody entry={entry} item={crew} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'mission' ? (

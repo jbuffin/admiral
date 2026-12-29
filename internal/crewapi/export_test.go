@@ -47,3 +47,16 @@ func StoreTakesALaterCheckOverAnEarlierSet() map[string]string {
 
 // AfterNoteSwapWrite runs after each scope a swap writes, so a test can kill the process there.
 var AfterNoteSwapWrite = &afterNoteSwapWrite
+
+// ApplyNotes drives the note writes KeepAdHoc makes, without an ad hoc member.
+func ApplyNotes(home, key string, writes []NoteWrite) error {
+	crewDir, _, err := walk(home, false, "fleets", key, "crew")
+	if err != nil {
+		return err
+	}
+	plans, err := planNotes(crewDir, writes)
+	if err != nil {
+		return err
+	}
+	return commitPlans(plans)
+}

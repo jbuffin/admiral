@@ -145,12 +145,12 @@ func (s *Service) writeAnsweredLocked(session, id, kind string, build func(Item)
 		return err
 	}
 	if s.Outcomes != nil {
-		for _, r := range recs {
-			if r.Ship == "" {
-				r.Ship = session
+		for i := range recs {
+			if recs[i].Ship == "" {
+				recs[i].Ship = session
 			}
-			s.Outcomes.Enqueue(r, nil)
 		}
+		s.Outcomes.EnqueueAll(recs)
 	}
 	s.CaptureResume(session) // before anything deletes the report
 	return nil

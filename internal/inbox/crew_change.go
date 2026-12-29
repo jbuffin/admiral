@@ -383,9 +383,7 @@ func (s *Service) finishUndo(c crewChange) (crewChange, error) {
 	}
 	// Recorded here, once, so an undo that startup finishes is recorded too.
 	if s.Outcomes != nil {
-		for _, r := range c.records("undo") {
-			s.Outcomes.Enqueue(r, nil)
-		}
+		s.Outcomes.EnqueueAll(c.records("undo"))
 	}
 	return c, nil
 }

@@ -56,7 +56,7 @@ func (s *Service) moveScopes(c crewChange) error {
 			if sc.Tidy && !held {
 				merge.tidies = append(merge.tidies, sc.noteScope())
 			}
-		case len(notes) > 0 || sc.Tidy:
+		case len(notes) > 0 || sc.Tidy || sc.Tidied:
 			if sc.Changes == nil {
 				sc.Changes = []crewplan.Change{}
 			}
@@ -70,7 +70,6 @@ func (s *Service) moveScopes(c crewChange) error {
 			first := originOf(CrewObject{}, obj.Notes[0])
 			obj.Ship, obj.RunDate = first.Ship, first.RunDate
 		}
-		obj.OverCap = overCapScopes(s.Home, c.Fleet, obj.Notes)
 		item := func(o CrewObject) ([]byte, error) {
 			return json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
 				"title": "Crew notes for " + fleet.Name, KindCrewNotes: o})

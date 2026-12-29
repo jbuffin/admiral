@@ -12,6 +12,7 @@ import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
 import { ModelSelect } from './LaunchPickers';
 import { MarkdownView } from './MarkdownView';
+import { PeekLink } from './NavLink';
 import { crewPath, go, loc } from './router';
 import { Sheet } from './Sheet';
 import { SkillPicker } from './SkillPicker';
@@ -558,7 +559,7 @@ function NoteScopes({ member, notes, regions, fleet, harness, reload }: { member
     setRaised(null);
     const r = await call('POST', crewApi(fleet, harness, '/notes'), { member, ...body });
     if (!r.ok) {
-      setRaised({ message: r.status === 409 ? 'That note changed or the scope is full, so the notes are reloaded. Try again.' : r.error, seen });
+      setRaised({ message: r.status === 409 ? 'That note changed or there is no room for it, so the notes are reloaded. Try again.' : r.error, seen });
       if (r.status === 409) {
         setOpen(null);
         await reload();
@@ -824,6 +825,15 @@ interface CrewProps {
   phone: boolean;
 }
 
+const tidyOutcome = (state?: string) =>
+  state === 'ready'
+    ? 'Checked the notes. A tidy proposal is in the Inbox.'
+    : state === 'failed'
+      ? "The tidy didn't finish."
+      : state === 'waiting'
+        ? 'The tidy is waiting for room among the open proposals.'
+        : 'Checked the notes. Nothing from this tidy is waiting.';
+
 export function CrewPage(props: CrewProps) {
   const { key, station } = fleetAddress(props.fleet);
   // One object per fleet, so effects that read it run on a switch and not on every render.
@@ -885,13 +895,31 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
   );
 
   // Tagged with its fleet, so it doesn't follow a switch to another.
-  const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string } | null>(null);
+  const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string; checking?: boolean; item?: string } | null>(null);
   const consolidate = async () => {
     setConsolidated(null);
     const r = await call<{ id: string }>('POST', crewApi(at, '', '/notes/consolidate'), {});
     if (!r.ok) return setConsolidated({ fleet: fleetRef(at), error: r.error });
-    setConsolidated({ fleet: fleetRef(at), said: r.data.id ? 'Checking the notes. A proposal shows in the Inbox if there is something to combine.' : 'There is nothing to tidy.' });
+    setConsolidated(
+      r.data.id
+        ? { fleet: fleetRef(at), checking: true, said: 'Checking the notes. A proposal shows in the Inbox if there is something to combine.' }
+        : { fleet: fleetRef(at), said: 'There is nothing to tidy.' },
+    );
   };
+  usePollUntil(
+    async (isLive) => {
+      const r = await call<{ tidy?: { state: string; item: string } | null }>('GET', crewApi(at, '', '/notes/change'), undefined, undefined, relayBudget(at));
+      if (!isLive()) return true;
+      if (!r.ok) return r.status === 404;
+      const { tidy } = r.data;
+      if (tidy === undefined) return true; // an older station can't say
+      if (tidy?.state === 'checking') return false;
+      setConsolidated({ fleet: fleetRef(at), said: tidyOutcome(tidy?.state), item: tidy?.item });
+      return true;
+    },
+    [at],
+    { everyMs: 1000, active: !!consolidated?.checking && consolidated.fleet === fleetRef(at) },
+  );
 
   const adding = name === null && !data?.commodore_reason && new URLSearchParams(loc.value.search).get('add') === '1';
   const toList = (replace = false) => go('/app/crew', search, replace);
@@ -996,8 +1024,14 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 {consolidated.error}
               </p>
             ) : (
-              <p class="line" role="status">
+              <p class="line crew-waiting" role="status">
                 {consolidated.said}
+                {consolidated.item ? (
+                  <>
+                    {' '}
+                    <PeekLink target={{ station: at.station, session: '_admiral', item: consolidated.item }}>Open it</PeekLink>
+                  </>
+                ) : null}
               </p>
             )}
             {checking && data.members.some(attached) ? <p class="muted">Checking for updates</p> : null}

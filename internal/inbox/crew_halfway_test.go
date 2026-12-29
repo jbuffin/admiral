@@ -69,22 +69,19 @@ func TestProposalsThatJoinAHalfAcceptedItemAreCarriedOn(t *testing.T) {
 
 	r.wantSettled(it.ID)
 	open := r.view()
-	if want := []string{"n2 a later ship's fact checked"}; open.ID == it.ID || !slices.Equal(open.noteIDs(), want) {
+	if want := []string{"n2 a later ship's fact"}; open.ID == it.ID || !slices.Equal(open.noteIDs(), want) {
 		t.Errorf("open item %s holds %v, want %v on a new one", open.ID, open.noteIDs(), want)
 	}
 }
 
 func TestARequestOnAHalfAcceptedItemFindsItAnsweredByTheAccept(t *testing.T) {
 	for name, request := range map[string]func(*inbox.Service, string) error{
-		"per-note answer": func(s *inbox.Service, id string) error {
-			return s.AnswerCrewNotes(id, inbox.CrewNotesRequest{Notes: map[string]inbox.CrewNoteDecision{"n1": {Decision: "drop"}}})
+		"accept": func(s *inbox.Service, id string) error {
+			_, err := s.AcceptCrewPlans(id, inbox.AcceptRequest{Plans: map[string]string{"bosun": "1"}})
+			return err
 		},
 		"Remove": func(s *inbox.Service, id string) error {
 			_, err := s.RemoveItem(inbox.AdmiralSession, id)
-			return err
-		},
-		"dismiss": func(s *inbox.Service, id string) error {
-			_, err := s.DismissCrewNote(id, "n1")
 			return err
 		},
 	} {
@@ -112,18 +109,18 @@ func TestARequestIsRefusedWhileTheHalfAcceptedItemCannotBeSettled(t *testing.T) 
 		}
 	}
 
-	_, err := r.s.DismissCrewNote(it.ID, "n1")
+	_, err := r.s.RemoveItem(inbox.AdmiralSession, it.ID)
 
 	if err == nil {
-		t.Fatal("dismiss went through, want the settle's error")
+		t.Fatal("remove went through, want the settle's error")
 	}
 	for _, err := range []error{os.Remove(notes), os.Rename(notes+".away", notes)} {
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := r.s.DismissCrewNote(it.ID, "n1"); !errors.Is(err, inbox.ErrAnswered) {
-		t.Errorf("dismiss = %v, want it to find the item answered", err)
+	if _, err := r.s.RemoveItem(inbox.AdmiralSession, it.ID); !errors.Is(err, inbox.ErrAnswered) {
+		t.Errorf("remove = %v, want it to find the item answered", err)
 	}
 	r.wantSettled(it.ID)
 }
@@ -136,14 +133,12 @@ func TestAnUndoneProposalWaitsAgainThoughItsCopyWasDismissed(t *testing.T) {
 	r.mustAccept(it.ID, plansOf(it.scope(t, "bosun", "")), nil)
 	r.propose(proposed("bosun", "", "tests need tmux"), proposed("bosun", "", "the port is fixed"))
 	open := r.view()
-	if _, err := r.s.DismissCrewNote(open.ID, open.CrewNotes.Notes[0].ID); err != nil {
-		t.Fatal(err)
-	}
+	dismissAsBefore(t, r.home, open.ID, open.CrewNotes.Notes[0].ID)
 
 	r.mustUndo(it.ID)
 
 	got := r.view().noteIDs()
-	if want := "n1 tests need tmux processing"; !slices.Contains(got, want) || len(got) != 2 {
+	if want := "n1 tests need tmux"; !slices.Contains(got, want) || len(got) != 2 {
 		t.Errorf("open notes = %v, want %q and the other one", got, want)
 	}
 }
@@ -170,5 +165,56 @@ func TestTheRunningServiceWaitsBeforeSettlingAgain(t *testing.T) {
 
 	if wait = <-r.clock.waits; wait.d != time.Minute {
 		t.Errorf("wait after a failed try = %v, want a minute", wait.d)
+	}
+}
+
+// dismissAsBefore moves a note of an open item to its dismissed rows, as an older Admiral left one.
+func dismissAsBefore(t *testing.T, home, item, note string) {
+	t.Helper()
+	it := readItem(t, home, item)
+	obj := it["crew_notes"].(map[string]any)
+	var kept, dismissed []any
+	for _, n := range obj["notes"].([]any) {
+		if n.(map[string]any)["id"] == note {
+			dismissed = append(dismissed, n)
+		} else {
+			kept = append(kept, n)
+		}
+	}
+	obj["notes"], obj["dismissed"] = kept, dismissed
+	writeItem(t, shipDir(t, home, inbox.AdmiralSession), item+".json", it)
+}
+
+func TestRemovingAnItemListsItsDismissedNotesAsDrops(t *testing.T) {
+	r := newCrewRig(t)
+	id := "crew-notes-0123456789abcdef"
+	r.seed(crewNotesItem(id, "work", "Saltpaw", threeNotes()))
+	dismissAsBefore(t, r.home, id, "n1")
+	r.s.Refresh()
+
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+
+	ns, _ := answerOf(t, r.home, id)["notes"].(map[string]any)
+	if d, _ := ns["n1"].(map[string]any); len(ns) != 3 || d["decision"] != "drop" {
+		t.Errorf("answer file notes = %v, want all three, the dismissed one a drop", ns)
+	}
+}
+
+func TestANoteCarriedOffAnItemWithNoSourcesKeepsThatItemsRun(t *testing.T) {
+	r := newPlanRig(t)
+	id := "crew-notes-aaaaaaaaaaaaaaaa"
+	r.seed(crewNotesItem(id, "work", "Brine", []map[string]any{crewNote("n1", "bosun", "fleet", "", "tests need tmux", nil)}))
+	r.migrate()
+
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+
+	next := r.open().CrewNotes
+	want := []inbox.NoteSource{{Run: "aaaaaaaaaaaaaaaa", Ship: "Brine", RunDate: "2026-11-10"}}
+	if next.Ship != "Brine" || next.RunDate != "2026-11-10" || len(next.Notes) != 1 || !slices.Equal(next.Notes[0].Sources, want) {
+		t.Errorf("new item = %+v, want the note with the removed item's run", next)
 	}
 }

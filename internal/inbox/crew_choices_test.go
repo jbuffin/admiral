@@ -121,8 +121,11 @@ func TestAProposalCoveredByAnEditedChangeWaitsForTheNextPlan(t *testing.T) {
 		t.Errorf("kept = %s, want %s", got, want)
 	}
 	next := r.view()
-	if want := []string{"n2 the tests run from make processing"}; next.ID == it.ID || !slices.Equal(next.noteIDs(), want) {
+	if want := []string{"n2 the tests run from make"}; next.ID == it.ID || !slices.Equal(next.noteIDs(), want) {
 		t.Errorf("open item %s holds %v, want %v on a new one", next.ID, next.noteIDs(), want)
+	}
+	if state := next.scope(t, "bosun", "").State; state != "working" {
+		t.Errorf("state = %q, want working", state)
 	}
 }
 

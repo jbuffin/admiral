@@ -64,6 +64,26 @@ func (r *planRig) fire(w armed) {
 	w.fire <- r.clock.now()
 }
 
+// fireUntilCalled fires every wait until a model call is made: each pass of the loop drops the wait before it, and the
+// number of passes a change on disk causes depends on how its events arrive.
+func (r *planRig) fireUntilCalled(l planLoop) string {
+	for {
+		select {
+		case member := <-l.called:
+			return member
+		case w := <-r.clock.waits:
+			// The call is sent before the wait that follows it, so a wait with a call pending is left armed.
+			select {
+			case member := <-l.called:
+				r.clock.waits <- w
+				return member
+			default:
+				r.fire(w)
+			}
+		}
+	}
+}
+
 func (l planLoop) scopeState(t *testing.T, member string) string {
 	t.Helper()
 	for _, it := range l.s.List() {
@@ -96,14 +116,12 @@ func TestAScopeThatFallsDueDuringAnothersModelCallIsPlanned(t *testing.T) {
 	r.saveOne()
 	r.fillScope("cooper", "", []string{savedFact})
 	r.propose(proposed("bosun", "", "tests need tmux"))
-	r.clock.advance(10 * time.Second)
+	r.clock.advance(50 * time.Second) // bosun's longest wait now ends before cooper's quiet one
 	r.propose(proposed("cooper", "", "the hull needs tar"))
 	r.judge.during = func(planCall) { r.clock.advance(30 * time.Second) }
 	l := r.loop()
 
-	r.fire(<-r.clock.waits)
-
-	got := []string{<-l.called, <-l.called}
+	got := []string{r.fireUntilCalled(l), <-l.called}
 	if !slices.Equal(got, []string{"bosun", "cooper"}) {
 		t.Fatalf("model calls = %v", got)
 	}
@@ -115,32 +133,12 @@ func TestAPlanThrownAwayIsMadeAgainWithoutAnotherKick(t *testing.T) {
 	l, w := r.startNote()
 	r.judge.during = func(planCall) {
 		r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
-		r.clock.advance(time.Minute)
 	}
 
 	r.fire(w)
+	r.fireUntilCalled(l)
+	r.fireUntilCalled(l)
 
-	<-l.called
-	<-l.called
-	l.waitReady(t, "bosun")
-}
-
-func TestAPlanThrownAwayByADismissIsMadeAgain(t *testing.T) {
-	r := newPlanRig(t)
-	r.propose(proposed("bosun", "", "the deck is oak"))
-	l, w := r.startNote()
-	it := r.open()
-	r.judge.during = func(planCall) {
-		if code, body := r.postJSON("/api/inbox/_admiral/"+it.ID+"/crew-notes/"+it.noteID(t, "the deck is oak")+"/dismiss", nil); code != 200 {
-			t.Errorf("dismiss = %d %v", code, body)
-		}
-		r.clock.advance(time.Minute)
-	}
-
-	r.fire(w)
-
-	<-l.called
-	<-l.called
 	l.waitReady(t, "bosun")
 }
 
@@ -152,27 +150,49 @@ func TestAPlanThatCannotBeSavedIsTriedAgainAfterAMinute(t *testing.T) {
 	l, w := r.startNote()
 	dir := filepath.Join(r.home, "inbox", inbox.AdmiralSession)
 	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
+	// The loop is inside the pass that makes the call, so every wait queued now is older than the failed save.
 	r.judge.during = func(planCall) {
+		for len(r.clock.waits) > 0 {
+			<-r.clock.waits
+		}
 		if err := testexe.ChmodDir(dir, 0o500); err != nil {
 			t.Error(err)
 		}
 	}
+	waitAfterTheFailure := func() armed {
+		t.Helper()
+		select {
+		case w := <-r.clock.waits:
+			if w.d != time.Minute {
+				t.Fatalf("wait after a failed save = %v, want 1m", w.d)
+			}
+			return w
+		case <-l.called:
+			t.Fatal("the plan was made again before the wait")
+			return armed{}
+		}
+	}
 
-	r.fire(w)
+	// An older wait is queued when the call starts, as a disk event can leave one.
+	l.s.KickCrewCheck()
+	r.clock.waits <- <-r.clock.waits
+	r.clock.advance(w.d)
+	l.s.KickCrewCheck()
 	<-l.called
-	retry := <-r.clock.waits
-	if retry.d != time.Minute {
-		t.Fatalf("wait after a failed save = %v, want 1m", retry.d)
+
+	// A kick before the minute is up must not plan again.
+	l.s.KickCrewCheck()
+	waitAfterTheFailure()
+	retry := waitAfterTheFailure()
+	if len(l.called) != 0 {
+		t.Fatal("the plan was made again before the wait")
 	}
 	if err := testexe.ChmodDir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if len(l.called) != 0 {
-		t.Fatal("the plan was made again before the wait")
-	}
 	r.fire(retry)
 
-	<-l.called
+	r.fireUntilCalled(l)
 	l.waitReady(t, "bosun")
 }
 
@@ -181,13 +201,12 @@ func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
 	r := newPlanRig(t)
 	l, w := r.startNote()
 	r.fire(w)
-	<-l.called
+	r.fireUntilCalled(l)
 	l.waitReady(t, "bosun")
 
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
 
-	r.fire(<-r.clock.waits)
-	<-l.called
+	r.fireUntilCalled(l)
 }
 
 // tidyItem is an open item whose only scope is a planned tidy of bosun's two saved notes.
@@ -202,24 +221,18 @@ func (r *planRig) tidyItem() string {
 	return id
 }
 
-func TestAnsweringCarriesATidyToTheNextItem(t *testing.T) {
-	for name, plan := range map[string]bool{"working": false, "ready": true} {
-		t.Run(name, func(t *testing.T) {
-			r := newPlanRig(t)
-			id := r.tidyItem()
-			if plan {
-				r.check()
-			}
+func TestAcceptingCarriesATidyStillWorkingToTheNextItem(t *testing.T) {
+	r := newPlanRig(t)
+	r.propose(proposed("cooper", "", "tests need tmux"))
+	r.quiet()
+	id := r.tidyItem()
+	it := r.view()
 
-			if code, body := r.answerNotes(id, map[string]any{"notes": map[string]any{}}); code != 200 {
-				t.Fatalf("answer = %d %v", code, body)
-			}
+	r.mustAccept(id, plansOf(it.scope(t, "cooper", "")), nil)
 
-			next := r.open()
-			if next.ID == id || !scopeOf(t, next, "bosun", "").Tidy {
-				t.Fatalf("next item = %+v, want the tidy on a new one", next)
-			}
-		})
+	next := r.open()
+	if next.ID == id || !scopeOf(t, next, "bosun", "").Tidy {
+		t.Fatalf("next item = %+v, want the tidy on a new one", next)
 	}
 }
 
@@ -280,15 +293,6 @@ func (r *planRig) moreWaiting() int {
 	return 0
 }
 
-// manySources is n runs that each proposed a note, to make a row heavy without making its plan heavy.
-func manySources(prefix string, n int) []map[string]any {
-	out := make([]map[string]any, n)
-	for i := range out {
-		out[i] = source(fmt.Sprintf("%s-%06d", prefix, i), "Saltpaw", "2026-11-10")
-	}
-	return out
-}
-
 // bulkSource makes a row heavy without making its plan heavy. One long run id parses far faster than thousands of runs.
 func bulkSource(run string, size int) map[string]any {
 	return source(run+strings.Repeat("r", size), "Saltpaw", "2026-11-10")
@@ -316,7 +320,7 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 	for i := 1; i <= 40; i++ {
 		id, text := fmt.Sprintf("n%d", i), fmt.Sprintf("fact %d about the hull", i)
 		want[id] = text
-		notes = append(notes, heavyNote(id, "bosun", text, manySources("r"+id, 360)...))
+		notes = append(notes, heavyNote(id, "bosun", text, bulkSource("r"+id, 24<<10)))
 	}
 	id := r.seedFleetItem(notes...)
 	if size := len(r.itemBytes(id)); size < readCap*3/4 || size > readCap {
@@ -339,12 +343,8 @@ func TestAMigratedItemPastTheRoomRuleKeepsEveryProposal(t *testing.T) {
 		t.Fatalf("more_waiting = %d, overflow = %d", r.moreWaiting(), len(waiting))
 	}
 
-	decisions := map[string]any{}
-	for _, n := range it.CrewNotes.Notes {
-		decisions[n.ID] = map[string]any{"decision": "drop"}
-	}
-	if code, body := r.answerNotes(it.ID, map[string]any{"notes": decisions}); code != 200 {
-		t.Fatalf("answer = %d %v", code, body)
+	if code, body := r.postJSON("/api/inbox/_admiral/"+it.ID+"/remove", nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
 	}
 	next := r.open()
 	if len(next.CrewNotes.Notes) != len(waiting) {
@@ -462,26 +462,6 @@ func TestRepeatsFromLaterRunsNeverTakeAnItemPastTheReadCap(t *testing.T) {
 	}
 }
 
-func TestDismissingANoteBringsUpTheOverflow(t *testing.T) {
-	r := newPlanRig(t)
-	id := r.seedFleetItem(fleetNote("n1", "the deck is oak", "processing", source("a", "Saltpaw", "2026-11-10")))
-	r.writeOverflow(`{"last_id":2,"overflow":[{"id":"n2","member":"bosun","role":"implementer","scope":"fleet","note":"tar the hull","sources":[{"run":"b","ship":"Brine","run_date":"2026-11-10"}]}]}`)
-
-	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/n1/dismiss", nil); code != 200 {
-		t.Fatalf("dismiss = %d %v", code, body)
-	}
-
-	var open []string
-	for _, it := range getInbox(t, r.srv.URL) {
-		if _, err := os.Stat(answerFile(r.home, it.ID)); err != nil {
-			open = append(open, it.texts()...)
-		}
-	}
-	if !slices.Equal(open, []string{"tar the hull"}) {
-		t.Fatalf("open notes = %v, want the one that waited", open)
-	}
-}
-
 func (r *planRig) writeOverflow(s string) {
 	r.t.Helper()
 	dir := filepath.Join(r.home, "crew-overflow")
@@ -526,15 +506,16 @@ func TestOneFleetsFailedDrainDoesNotDrainAnother(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(r.home, "crew-overflow", "other.json"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	r.loop()
+	l := r.loop()
 
 	retry := <-r.clock.waits
 	for retry.d != time.Minute {
 		r.fire(retry)
 		retry = <-r.clock.waits
 	}
-	r.fire(retry)
-	<-r.clock.waits
+	// A pass of our own: a wait read here could be one armed before the minute was up.
+	r.clock.advance(retry.d)
+	l.s.CheckCrewQueue(context.Background())
 
 	if got := r.moreWaiting(); got != 1 {
 		t.Fatalf("more_waiting = %d, want the waiting note left out", got)
@@ -631,7 +612,7 @@ func TestARepoNoteTakesTheSpellingOfTheSavedFile(t *testing.T) {
 	}
 }
 
-func TestASkipThatNamesNoSavedNoteIsNotCovered(t *testing.T) {
+func TestASkipThatNamesNoSavedNoteStaysASkip(t *testing.T) {
 	r := newPlanRig(t)
 	r.saveOne()
 	r.judge.reply = func(planCall) (judge.Reply, error) {
@@ -646,7 +627,99 @@ func TestASkipThatNamesNoSavedNoteIsNotCovered(t *testing.T) {
 	if s := scopeOf(t, it, "bosun", ""); s.State != "ready" || len(s.Changes) != 1 || s.Changes[0].Action != "skip" {
 		t.Fatalf("scope = %+v, want one skip", s)
 	}
-	if got := it.CrewNotes.Notes[0].Check; got != "new" {
-		t.Errorf("check = %q, want new", got)
+}
+
+func TestAFinishedTidyIsNoLongerOneNorIsItWhenANewNoteReopensTheScope(t *testing.T) {
+	r := newPlanRig(t)
+	id := r.tidyItem()
+	r.check()
+	if s := r.wantState("bosun", "", "ready"); s.Tidy {
+		t.Errorf("a planned tidy still serves tidy")
+	}
+
+	r.propose(proposed("bosun", "", "tests need tmux"))
+
+	if s := r.wantState("bosun", "", "working"); s.Tidy {
+		t.Errorf("item %s: a new note brought the tidy back", id)
+	}
+}
+
+func TestAcceptingAnotherScopeKeepsAPlannedTidy(t *testing.T) {
+	r := newPlanRig(t)
+	r.propose(proposed("cooper", "", "tests need tmux"))
+	r.quiet()
+	id := r.tidyItem()
+	r.check()
+	it := r.view()
+
+	r.mustAccept(id, plansOf(it.scope(t, "cooper", "")), nil)
+
+	next := r.open()
+	if next.ID == id || scopeOf(t, next, "bosun", "").State != "ready" {
+		t.Fatalf("next item = %+v, want the planned tidy on a new one", next)
+	}
+}
+
+func TestANewNoteDoesNotBringTheWaitingPartBackOntoTheItem(t *testing.T) {
+	r := newPlanRig(t)
+	r.saveOne()
+	var texts []string
+	for i := range 20 {
+		texts = append(texts, fmt.Sprintf("cask %02d %s", i, strings.Repeat("x", 140)))
+	}
+	r.nearlyFullScope(3<<10, texts)
+	r.check()
+	r.quiet()
+	part := r.open().texts()
+
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	r.quiet()
+
+	if got := r.open().texts(); len(got) > len(part)+1 || slices.ContainsFunc(texts, func(s string) bool {
+		return slices.Contains(got, s) && !slices.Contains(part, s)
+	}) {
+		t.Errorf("part = %d notes, was %d", len(got), len(part))
+	}
+	r.wantState("bosun", "", "ready")
+}
+
+func TestAPlanLostToAFileEditWaitsTheQuietTimeAgain(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", []string{savedFact})
+	r.propose(proposed("bosun", "", "tests need tmux"))
+	r.clock.advance(61 * time.Second)
+	r.judge.during = func(planCall) {
+		r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
+	}
+	planned := func(want int) {
+		t.Helper()
+		r.check()
+		if got := r.judge.made(); len(got) != want {
+			t.Fatalf("calls = %v, want %d", got, want)
+		}
+	}
+
+	planned(1)
+	planned(0)
+	r.clock.advance(15*time.Second - time.Millisecond)
+	planned(0)
+	r.clock.advance(time.Millisecond)
+	planned(1)
+	r.wantState("bosun", "", "ready")
+}
+
+func TestAHandEditIsPlannedInANotesDirectoryMadeAfterStart(t *testing.T) {
+	for name, repo := range map[string]string{"the fleet's notes": "", "a repo's notes": "acme/widgets"} {
+		t.Run(name, func(t *testing.T) {
+			r := newPlanRig(t)
+			r.propose(proposed("bosun", repo, "tests need tmux"), proposed("bosun", repo, "the map lives in docs"))
+			l := r.loop()
+			r.fireUntilCalled(l)
+			l.waitReady(t, "bosun")
+
+			r.fillScope("bosun", repo, []string{savedFact})
+
+			r.fireUntilCalled(l)
+		})
 	}
 }

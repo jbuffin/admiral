@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { crewNote, seedCrew, seedProvenJudge, seedSavedLines } from './crew';
@@ -22,13 +22,13 @@ function seedNotes(a: Admiral, id: string, notes: unknown[]) {
   });
 }
 
-async function openPlanned(page: Page, a: Admiral) {
+async function openPlanned(page: Page, a: Admiral, members = 1) {
   await expect
     .poll(async () => {
       const { items } = (await (await page.request.get(a.url + 'api/inbox')).json()) as { items: { kind: string; crew_notes?: { scopes?: { state: string }[] } }[] };
       return items.find((i) => i.kind === 'crew_notes')?.crew_notes?.scopes?.map((s) => s.state);
     })
-    .toEqual(['ready']);
+    .toEqual(Array(members).fill('ready'));
   await page.goto(a.url + 'app/inbox?fleet=zulu');
   await page.getByRole('main').getByRole('listitem').filter({ hasText: 'Crew notes for Westwind' }).getByRole('link').tap();
   return page.getByRole('region', { name: 'Peek' });
@@ -56,7 +56,7 @@ test('a full scope takes new crew notes with one tap on Accept, and Undo puts th
 test('a note that arrives while the page is open is in the plan before it is accepted', async ({ page, admiral }) => {
   seedPlanner(admiral);
   gitCheckout(join(admiral.home, 'proj'), 'https://github.com/acme/api.git');
-  seedNotes(admiral, 'cn-arrive', [crewNote('n1', 'bosun', { note: 'bosun coils the lines' })]);
+  seedNotes(admiral, 'cn-arrive', [crewNote('n1', 'bosun', { note: 'bosun coils the lines' }), crewNote('n2', 'cook', { note: 'cook salts the stew' })]);
   // The planner waits for notes to settle before it plans again; the journey needs only that it does.
   await admiral.start({ env: { ...withFakeGh(admiral), ADMIRAL_CREW_PLAN_QUIET: '100ms' } });
   const ship = await launchShip(admiral, { fleet: 'zulu', harness: 'claude', cue: 'wait go\nexit 0\n' });
@@ -64,21 +64,31 @@ test('a note that arrives while the page is open is in the plan before it is acc
   const env = () => (existsSync(join(rec, 'env')) ? readFileSync(join(rec, 'env'), 'utf8') : '');
   await expect.poll(env).toMatch(/^ADMIRAL_REPORT=.+$/m);
   const report = /^ADMIRAL_REPORT=(.*)$/m.exec(env())![1];
-  const peek = await openPlanned(page, admiral);
-  await expect(peek.getByText(/\b1 notes? proposed/)).toBeVisible();
+  const peek = await openPlanned(page, admiral, 2);
+  await expect(peek.getByText(/\b2 notes proposed/)).toBeVisible();
+  await peek.getByRole('button', { name: /^bosun · Fleet/ }).tap();
+  const bosun = peek.getByRole('region', { name: 'bosun · Fleet' });
+  await bosun.getByRole('button', { name: 'Leave out', exact: true }).tap();
 
+  // Holds the judge, so bosun stays being worked out until the file goes.
+  const hold = join(admiral.home, 'rec', 'crew-check.hold');
+  writeFileSync(hold, '');
   const note = { member: 'bosun', role: 'implementer', scope: 'fleet', repo: null, note: 'bosun stows the fenders', replaces: null, 'ad-hoc': false };
   writeFileSync(report, JSON.stringify({ version: 2, result: 'done', why: 'ok', notes: [note] }));
   writeFileSync(join(rec, 'go'), '');
 
-  await expect(peek.getByText(/\b2 notes proposed/)).toBeVisible();
-  // The count shows as soon as the note lands, so also wait for the plan that holds it.
-  await expect(peek.getByRole('button', { name: /^bosun · Fleet/ })).toContainText('1 → 2 of 30');
+  await peek.getByRole('button', { name: "Accept what's ready", exact: true }).tap();
+  await peek.getByRole('link', { name: 'Open them' }).tap();
+  // A link that loaded the app again would offer "Leave out".
+  await peek.getByRole('button', { name: /^bosun · Fleet/ }).tap();
+  await expect(bosun.getByRole('button', { name: 'Put back', exact: true })).toBeVisible();
+
+  rmSync(hold);
   await peek.getByRole('button', { name: 'Accept all changes', exact: true }).tap();
   await expect(peek.getByRole('button', { name: 'Undo', exact: true })).toBeVisible();
   const lines = readFileSync(join(admiral.home, 'fleets', 'zulu', 'crew', 'memory', 'bosun', 'fleet.md'), 'utf8');
-  expect(lines).toContain('bosun coils the lines');
   expect(lines).toContain('bosun stows the fenders');
+  expect(lines).not.toContain('bosun coils the lines');
 });
 
 for (const [size, viewport] of [['iPad landscape', { width: 1194, height: 834 }], ['phone', { width: 402, height: 874 }]] as const) {

@@ -135,12 +135,9 @@ var actionRoutes = []route{
 	{http.MethodPost, "inbox/_chat-saltpaw/q-1/remove"},
 	{http.MethodPost, "inbox/_admiral/n-1/answer"},
 	{http.MethodPost, "inbox/_admiral/n-1/remove"},
-	{http.MethodPost, "inbox/_admiral/n-1/crew-notes"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/retry"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/accept"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/undo"},
-	{http.MethodPost, "inbox/_admiral/n-1/crew-notes/note-1/dismiss"},
-	{http.MethodPost, "inbox/_admiral/n-1/consolidation"},
 	{http.MethodPost, "inbox/_admiral/n-1/crew-member"},
 	{http.MethodPost, "inbox/_admiral/n-1/mission"},
 	{http.MethodPost, "inbox/_admiral/n-1/allow-rules"},
@@ -232,6 +229,9 @@ func TestOnlyListedActionsAreForwarded(t *testing.T) {
 		"reading the restart":                    {http.MethodGet, "update/restart"},
 		"a path below the upgrade":               {http.MethodPost, "update/upgrade/extra"},
 		"another update path":                    {http.MethodGet, "update/check"},
+		"the retired per-note answer":            {http.MethodPost, "inbox/_admiral/n-1/crew-notes"},
+		"the retired per-note dismiss":           {http.MethodPost, "inbox/_admiral/n-1/crew-notes/note-1/dismiss"},
+		"the retired consolidation answer":       {http.MethodPost, "inbox/_admiral/n-1/consolidation"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -412,7 +412,7 @@ func TestOnlyASlowActionOutlastsTheOtherRoutesTimeout(t *testing.T) {
 	slow := map[route]bool{}
 	for _, rest := range []string{"ships/saltpaw/commodore", "ships/saltpaw/answer-review", "ships/saltpaw/fix",
 		"ships/saltpaw/rereview", "ships/saltpaw/stop", "ships/saltpaw/return", "ships/saltpaw/wake", "ships/saltpaw/resume", "ships/saltpaw/relaunch", "inbox/saltpaw/q-1/submit", "inbox/saltpaw/q-1/discard",
-		"inbox/_admiral/n-1/launch", "inbox/_admiral/n-1/create", "inbox/_admiral/n-1/consolidation"} {
+		"inbox/_admiral/n-1/launch", "inbox/_admiral/n-1/create"} {
 		slow[route{http.MethodPost, rest}] = true
 	}
 	for _, r := range mergeGuarded {

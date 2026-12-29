@@ -95,7 +95,7 @@ func TestAnUndoACrashCutShortIsSettledAtStartup(t *testing.T) {
 				return
 			}
 			r.wantRawNotes("bosun", "", handKept)
-			if got := r.view().noteIDs(); !slices.Equal(idTexts(got), idTexts(waiting)) {
+			if got := r.view().noteIDs(); !slices.Equal(got, waiting) {
 				t.Errorf("open notes = %q, want the ids and texts of %q", got, waiting)
 			}
 			undone := 0
@@ -134,7 +134,7 @@ func TestAnUndoInterruptedThenEditedStillGivesItsProposalsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := r.view().noteIDs(); !slices.Equal(idTexts(got), idTexts(waiting)) {
+	if got := r.view().noteIDs(); !slices.Equal(got, waiting) {
 		t.Errorf("open notes = %q, want the ids and texts of %q", got, waiting)
 	}
 }

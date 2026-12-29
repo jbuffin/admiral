@@ -33,4 +33,4 @@ Status: accepted
 - Every new note can change the plan on screen, so accepting names the revision the engineer saw.
 - A plan costs a model call for each scope that changed; a failed or slow judge leaves a plain text plan or a retry.
 - A combined note's line names one ship, so the accept record keeps the rest.
-- Consolidation items and the per-note labels are retired once the merge plan is in the app.
+- Consolidation items and the per-note labels are retired.

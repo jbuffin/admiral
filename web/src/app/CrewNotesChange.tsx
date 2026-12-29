@@ -2,11 +2,14 @@ import { useRef, useState } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS } from './api';
 import { Button } from './Button';
 import { crewApi } from './crew';
+import { readCrewNotes } from './crewItems';
 import { fleetRef, type FleetAddress } from './fleetAddress';
 import { useFocusWhenLost } from './hooks/focus';
 import { usePollUntil } from './hooks/poll';
-import { itemApi } from './shipAddress';
+import { itemApi, otherStation } from './shipAddress';
+import { inboxItems } from './shipsLink';
 import { when } from './when';
+import { PeekLink } from './NavLink';
 
 interface Change {
   id: string;
@@ -14,12 +17,14 @@ interface Change {
   changes: number;
   /** The proposed notes it dropped, sent when it changed no saved note. */
   left_out?: number;
+  /** The proposals Undo puts back. */
+  proposals?: number;
 }
 
 /** The fleet's latest accepted change to its crew notes, with the Undo that outlives the Inbox item. */
 export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUndone: () => unknown }) {
   // Tagged with its fleet, so it doesn't follow a switch to another.
-  const [state, setState] = useState<{ fleet: string; change?: Change; error?: string; unread?: boolean; undone?: boolean } | null>(null);
+  const [state, setState] = useState<{ fleet: string; change?: Change; error?: string; unread?: boolean; undone?: { proposals: number } } | null>(null);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const undone = useRef<HTMLSpanElement>(null);
@@ -51,9 +56,14 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
     );
   }
   if (mine?.undone) {
+    const back = mine.undone.proposals > 0;
+    const item = back ? inboxItems.value.find((i) => i.kind === 'crew_notes' && otherStation(i) === otherStation({ station }) && readCrewNotes(i.crew_notes).fleet === fleet.key) : undefined;
     return (
       <div class="crew-changed">
-        <span ref={undone} class="line" tabIndex={-1}>Undone. The notes are as they were.</span>
+        <span ref={undone} class="line" tabIndex={-1}>Undone. The notes are as they were{back ? ', and the proposals are back' : ''}.</span>
+        {item ? (
+          <PeekLink target={{ station, session: '_admiral', item: item.id }}>{mine.undone.proposals > 1 ? 'Open them' : 'Open it'}</PeekLink>
+        ) : null}
       </div>
     );
   }
@@ -65,7 +75,7 @@ export function CrewNotesChange({ fleet, onUndone }: { fleet: FleetAddress; onUn
     const r = await call('POST', itemApi({ station, session: '_admiral' }, latest.id, '/crew-notes/undo'), {}, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
     setBusy(false);
     if (!r.ok) return setState({ fleet: ref, change: latest, error: r.error });
-    setState({ fleet: ref, undone: true });
+    setState({ fleet: ref, undone: { proposals: latest.proposals ?? 0 } });
     await onUndone();
   };
 

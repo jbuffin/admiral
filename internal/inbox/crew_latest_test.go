@@ -2,9 +2,11 @@
 package inbox_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -18,6 +20,8 @@ type latestChange struct {
 	At      string `json:"at"`
 	Changes int    `json:"changes"`
 	LeftOut int    `json:"left_out"`
+	// Proposals is how many Undo puts back.
+	Proposals int `json:"proposals"`
 }
 
 func latestOf(t *testing.T, url string) *latestChange {
@@ -67,6 +71,9 @@ func TestTheLatestAcceptedChangeIsServedAcrossARestartUntilItIsUndone(t *testing
 	restarted := httptest.NewServer(mux)
 	defer restarted.Close()
 	wantLatest(t, latestOf(t, restarted.URL), it.ID, changesIn(it.CrewNotes.Scopes))
+	if got, want := latestOf(t, restarted.URL).Proposals, len(it.CrewNotes.Notes); want == 0 || got != want {
+		t.Errorf("proposals Undo puts back = %d, want %d", got, want)
+	}
 
 	r.mustUndo(it.ID)
 
@@ -186,4 +193,81 @@ func TestALineThatStayedBecauseOfAChoiceIsNotCountedAsAChange(t *testing.T) {
 	r.mustAccept(it.ID, plansOf(s), map[string]any{s.Changes[covering].ID: map[string]any{"leave_out": true}})
 
 	wantLatest(t, latestOf(t, r.srv.URL), it.ID, 1)
+}
+
+// tidyState is where the change read says the fleet's tidy stands, as "state item", or "null".
+func (r *planRig) tidyState() string {
+	r.t.Helper()
+	res, err := http.Get(r.srv.URL + "/api/fleets/work/crew/notes/change")
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	var out map[string]json.RawMessage
+	if err := json.NewDecoder(res.Body).Decode(&out); err != nil || res.StatusCode != 200 {
+		r.t.Fatalf("GET change = %d %v", res.StatusCode, err)
+	}
+	var tidy *struct{ State, Item string }
+	if err := json.Unmarshal(out["tidy"], &tidy); err != nil {
+		r.t.Fatalf("tidy = %q: %v", out["tidy"], err)
+	}
+	if tidy == nil {
+		return "null"
+	}
+	return tidy.State + " " + tidy.Item
+}
+
+func (r *planRig) wantTidyState(want string) {
+	r.t.Helper()
+	if got := r.tidyState(); got != want {
+		r.t.Errorf("tidy = %q, want %q", got, want)
+	}
+}
+
+func TestTheChangeReadSaysWhereATidyStandsUntilNothingOfItIsWaiting(t *testing.T) {
+	r := newPlanRig(t)
+	r.judge.reply = combineSaved
+	r.fillScope("bosun", "", fullScope(2))
+	r.wantTidyState("null")
+
+	_, id := r.tidy()
+	r.wantTidyState("checking " + id)
+	r.check()
+	r.wantTidyState("ready " + id)
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{}); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
+	}
+	r.wantTidyState("null")
+}
+
+func TestATidyThatFindsNothingIsNoLongerWaiting(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", fullScope(2))
+	r.tidy()
+
+	r.check()
+
+	r.wantTidyState("null")
+}
+
+func TestAFailedTidyAndOneWithNoRoomYetAreStillSaid(t *testing.T) {
+	r := newPlanRig(t)
+	r.fillScope("bosun", "", fullScope(2))
+	_, id := r.tidy()
+	path := filepath.Join(shipDir(t, r.home, inbox.AdmiralSession), id+".json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(b, []byte(`"state":"working"`), []byte(`"state":"failed"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.wantTidyState("failed " + id)
+
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	state := filepath.Join(r.home, "crew-overflow", "work.json")
+	writeFile(t, state, `{"last_id":1,"tidies":[{"member":"bosun","scope":"fleet"}]}`)
+	r.wantTidyState("waiting ")
 }

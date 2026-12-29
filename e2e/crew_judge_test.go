@@ -11,46 +11,8 @@ import (
 	"testing"
 )
 
-type checkedNote struct {
-	Note     string `json:"note"`
-	Check    string `json:"check"`
-	CheckRef string `json:"check_ref"`
-}
-
-// crewNotesOf is the notes of the one crew notes item the Inbox lists.
-func (w *world) crewNotesOf(t *testing.T) []checkedNote {
-	t.Helper()
-	code, body := send(t, http.MethodGet, w.in.LocalURL+"/api/inbox", nil)
-	var listed struct {
-		Items []struct {
-			Kind      string `json:"kind"`
-			CrewNotes struct {
-				Notes []checkedNote `json:"notes"`
-			} `json:"crew_notes"`
-		} `json:"items"`
-	}
-	if code != 200 || json.Unmarshal([]byte(body), &listed) != nil {
-		t.Fatalf("GET /api/inbox = %d: %s", code, body)
-	}
-	for _, it := range listed.Items {
-		if it.Kind == "crew_notes" {
-			return it.CrewNotes.Notes
-		}
-	}
-	return nil
-}
-
-func allChecked(notes []checkedNote) bool {
-	for _, n := range notes {
-		if n.Check == "processing" {
-			return false
-		}
-	}
-	return len(notes) > 0
-}
-
-// A ship's proposals show as processing while the fleet's judge reads them, then carry its labels.
-func TestAShipsCrewNoteProposalsGoFromProcessingToTheJudgesLabels(t *testing.T) {
+// A ship's proposals show as being worked out while the fleet's model plans them, then as a plan to accept and undo.
+func TestAShipsCrewNoteProposalsAreWorkedOutThenAcceptedAndUndone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{"f": {"hook working", "wait go", "exit 0"}})
@@ -85,42 +47,27 @@ func TestAShipsCrewNoteProposalsGoFromProcessingToTheJudgesLabels(t *testing.T) 
 	t.Cleanup(func() { _ = os.Remove(hold) })
 	w.touch(ship.Session, "go")
 
-	var notes []checkedNote
-	eventually(t, "the judge call, or a check that ended without one", func() (bool, string) {
-		notes = w.crewNotesOf(t)
+	var id string
+	var scopes []plannedScope
+	eventually(t, "the model call for the plan", func() (bool, string) {
+		id, scopes = w.crewPlanOf(t)
 		// The call can start before the Inbox lists the item.
-		return exists(started) && len(notes) > 0 || allChecked(notes), fmt.Sprintf("%+v", notes)
+		return exists(started) && len(scopes) > 0, fmt.Sprintf("%+v", scopes)
 	})
-	if !exists(started) {
-		t.Fatalf("the crew check made no judge call: %+v", notes)
-	}
-	processing := []checkedNote{
-		{Note: "tests need tmux 3.4 or later", Check: "processing"},
-		{Note: "the build needs make", Check: "processing"},
-	}
-	if !reflect.DeepEqual(notes, processing) {
-		t.Errorf("notes while the judge reads them = %+v, want %+v", notes, processing)
+	if len(scopes) != 1 || scopes[0].State != "working" {
+		t.Errorf("the scopes while the model plans = %+v, want one working", scopes)
 	}
 
 	if err := os.Remove(hold); err != nil {
 		t.Fatal(err)
 	}
 
-	eventually(t, "every proposal checked", func() (bool, string) {
-		notes = w.crewNotesOf(t)
-		return allChecked(notes), fmt.Sprintf("%+v", notes)
+	eventually(t, "the plan", func() (bool, string) {
+		id, scopes = w.crewPlanOf(t)
+		return plannedAll(scopes), fmt.Sprintf("%+v", scopes)
 	})
-	want := []checkedNote{
-		{Note: "tests need tmux 3.4 or later", Check: "extends", CheckRef: saved},
-		{Note: "the build needs make", Check: "new"},
-	}
-	if !reflect.DeepEqual(notes, want) {
-		t.Errorf("checked notes = %+v, want %+v", notes, want)
-	}
-
-	id, scopes := w.crewPlanOf(t)
-	if len(scopes) != 1 || scopes[0].State != "ready" || scopes[0].Before != 1 || scopes[0].After != 2 {
-		t.Fatalf("the merge plan = %+v, want one ready scope going from 1 note to 2", scopes)
+	if len(scopes) != 1 || scopes[0].Before != 1 || scopes[0].After != 2 {
+		t.Fatalf("the merge plan = %+v, want one scope going from 1 note to 2", scopes)
 	}
 	act := func(action string, body any) {
 		t.Helper()
@@ -178,4 +125,31 @@ func (w *world) crewPlanOf(t *testing.T) (string, []plannedScope) {
 		}
 	}
 	return "", nil
+}
+
+func plannedAll(scopes []plannedScope) bool {
+	for _, sc := range scopes {
+		if sc.State != "ready" {
+			return false
+		}
+	}
+	return len(scopes) > 0
+}
+
+// acceptCrewPlan accepts every scope of the open crew notes item.
+func (w *world) acceptCrewPlan(t *testing.T) {
+	t.Helper()
+	var id string
+	var scopes []plannedScope
+	eventually(t, "a plan for every scope", func() (bool, string) {
+		id, scopes = w.crewPlanOf(t)
+		return plannedAll(scopes), fmt.Sprintf("%+v", scopes)
+	})
+	plans := map[string]string{}
+	for _, sc := range scopes {
+		plans[sc.ID] = sc.Plan
+	}
+	if code, body := send(t, http.MethodPost, w.in.LocalURL+"/api/inbox/_admiral/"+id+"/crew-notes/accept", map[string]any{"plans": plans}); code != 200 {
+		t.Fatalf("accept = %d: %s", code, body)
+	}
 }

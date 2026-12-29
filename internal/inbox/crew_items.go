@@ -40,12 +40,6 @@ const (
 	maxReplacesChars = len("YYYY-MM-DD (") + 64 + len("): ") + crewapi.MaxNoteText
 )
 
-// A processing proposal takes no decision; one with no status counts as checked.
-const (
-	statusProcessing = "processing"
-	statusChecked    = "checked"
-)
-
 // FleetInfo is what the inbox knows of a configured fleet; Key is the configured one.
 type FleetInfo struct{ Key, Name, Color string }
 
@@ -58,11 +52,6 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
-	// Check is processing until a plan has the note, then covered or extends (CheckRef is a saved line), new or not_checked.
-	Check     string `json:"check,omitempty"`
-	CheckRef  string `json:"check_ref,omitempty"`
-	CheckItem string `json:"check_item,omitempty"`
-	Status    string `json:"status,omitempty"`
 	// Sources are the runs that proposed the note, in the order they were added.
 	Sources []NoteSource `json:"sources,omitempty"`
 }
@@ -88,11 +77,9 @@ type CrewObject struct {
 	Scopes []CrewScope `json:"scopes,omitempty"`
 	// Opened is set on a fleet's crew notes item, which runs merge into; an item without it belongs to one run.
 	Opened string `json:"opened,omitempty"`
-	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
-	OverCap []NoteScope `json:"over_cap,omitempty"`
 	// MoreWaiting is how many of the fleet's proposals no item has room for. It is served, never saved.
 	MoreWaiting int `json:"more_waiting,omitempty"`
-	// Dismissed are the notes the engineer dropped one at a time, kept so a run that proposes one again adds no row.
+	// Dismissed are rows an older Admiral's per-note dismiss left on an open item; a run that proposes one again adds no row.
 	Dismissed []CrewNote `json:"dismissed,omitempty"`
 }
 
@@ -307,7 +294,7 @@ var beforeCrewNotesWrite func(dir, id string)
 
 // crewMerge is what a merge puts on the fleet's open item. A run already named there adds nothing; run is empty for
 // what is carried over from an answered item or tidied. pull also brings what waits in the fleet's crew state, which a
-// merge onto an open item otherwise leaves, since only an answer, dismiss or removal makes room.
+// merge onto an open item otherwise leaves, since only an answer or removal makes room.
 type crewMerge struct {
 	run     string
 	notes   []CrewNote
@@ -389,6 +376,9 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 		if m.folding && (len(rest) > 0 || skipped) {
 			return "", fmt.Errorf("inbox: the proposals of run %s would take the crew notes item past %d bytes, so none were added", m.run, maxItem)
 		}
+		if skipped {
+			fmt.Fprintf(os.Stderr, "admiral: crew notes item %s is near its size limit: some sources of its notes were left off\n", id)
+		}
 		next.Overflow = dedupeNotes(slices.Concat(next.Overflow, rest))
 		next.Tidies = dedupeScopes(slices.Concat(next.Tidies, queued))
 		if fresh && len(obj.Notes) == 0 && len(obj.Scopes) == 0 {
@@ -432,7 +422,7 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m 
 	}
 }
 
-// writeQueuedCrewNotes queues the item's plan before writing it, so no item is left processing with nothing to plan it.
+// writeQueuedCrewNotes queues the item's plan before writing it, so no item is left with a scope nothing will plan.
 // Proposals carried or folded have waited already, so their plans are made at once.
 func writeQueuedCrewNotes(home, fleetKey, id string, b []byte, scopes []string, at time.Time, atOnce bool) error {
 	crewQueueMu.Lock()
@@ -537,7 +527,6 @@ func addNotes(obj *CrewObject, state *crewState, notes []CrewNote, undone bool, 
 		}
 		state.LastID = max(state.LastID, idNumber(n.ID))
 		n.Sources = slices.Clone(n.Sources)
-		n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
 		cost := rowSize(obj, n)
 		if size+cost > maxProposalBytes && len(obj.Notes) > 0 {
 			rest = append(rest, n)
@@ -622,15 +611,10 @@ func (o *CrewObject) dropPlans() (dropped []string) {
 	return dropped
 }
 
-// replan takes the scope's plan off and sets its proposals processing again.
+// replan takes the scope's plan off, to be made again.
 func (o *CrewObject) replan(sc *CrewScope) {
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = scopeWorking, "", "", "", ""
 	sc.Before, sc.After, sc.Changes = 0, 0, []crewplan.Change{}
-	for j := range o.Notes {
-		if n := &o.Notes[j]; scopeOf(*n) == sc.noteScope() {
-			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
-		}
-	}
 }
 
 // fitCrewItem marshals the item, without its plans if it would pass the read cap with them.

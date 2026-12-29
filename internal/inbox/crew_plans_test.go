@@ -55,11 +55,10 @@ type planScope struct {
 }
 
 type planNote struct {
-	ID     string `json:"id"`
-	Member string `json:"member"`
-	Note   string `json:"note"`
-	Check  string `json:"check"`
-	Status string `json:"status"`
+	ID      string             `json:"id"`
+	Member  string             `json:"member"`
+	Note    string             `json:"note"`
+	Sources []inbox.NoteSource `json:"sources"`
 }
 
 type planItem struct {
@@ -531,7 +530,7 @@ func TestANotesFileChangedSinceThePlanServesTheScopeAsWorkingAndPlansItAgain(t *
 			r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): written by hand"})
 		}},
 		{"on the Crew page", func(r *planRig) {
-			err := crewapi.ApplyNotes(r.home, "work", []crewapi.NoteWrite{{Member: "bosun", Line: "- 2026-09-02 (run-old): written on the Crew page"}})
+			err := crewapi.AppendNote(r.home, "work", "bosun", "", "- 2026-09-02 (run-old): written on the Crew page")
 			if err != nil {
 				r.t.Fatal(err)
 			}
@@ -686,8 +685,8 @@ func TestTidyOpensAnItemWithNoShipAndPlansEveryScopeWithTwoSavedNotes(t *testing
 		t.Fatalf("item = %+v, want %s for work with two scopes and no ship", it, id)
 	}
 	for _, repo := range []string{"", "acme/widgets"} {
-		if s := r.wantState("bosun", repo, "ready"); !s.Tidy {
-			t.Errorf("%q: tidy = false", repo)
+		if s := r.wantState("bosun", repo, "ready"); s.Tidy {
+			t.Errorf("%q: a planned tidy still serves tidy", repo)
 		}
 	}
 
@@ -751,10 +750,10 @@ func TestTidyMarksTheOpenItemAndKeepsItsProposals(t *testing.T) {
 	if got, want := r.judge.made(), []string{"bosun/fleet", "lookout/fleet"}; !slices.Equal(got, want) {
 		t.Errorf("model calls = %v, want %v", got, want)
 	}
-	if s := r.wantState("bosun", "", "ready"); !s.Tidy || !slices.Equal(addedNotes(s), []string{"tests need tmux"}) {
+	if s := r.wantState("bosun", "", "ready"); s.Tidy || !slices.Equal(addedNotes(s), []string{"tests need tmux"}) {
 		t.Errorf("bosun = tidy %v adds %q", s.Tidy, addedNotes(s))
 	}
-	if s := r.wantState("lookout", "", "ready"); !s.Tidy {
+	if s := r.wantState("lookout", "", "ready"); s.Tidy {
 		t.Errorf("lookout: tidy = false")
 	}
 }
@@ -774,13 +773,11 @@ func TestATidyWithNoRoomOnTheItemRunsOnceThereIsRoom(t *testing.T) {
 	if now := r.itemBytes(id); now != before {
 		t.Errorf("the item changed: %d bytes, was %d", len(now), len(before))
 	}
-	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/crew-notes/n1/dismiss", nil); code != 200 {
-		t.Fatalf("dismiss = %d %v", code, body)
+	if code, body := r.postJSON("/api/inbox/_admiral/"+id+"/remove", nil); code != 200 {
+		t.Fatalf("remove = %d %v", code, body)
 	}
 	r.check()
-	if s := r.wantState("bosun", "", "ready"); !s.Tidy {
-		t.Errorf("bosun: tidy = false")
-	}
+	r.wantState("bosun", "", "ready")
 }
 
 func TestTidyWithNoScopeOfTwoSavedNotesReturnsNoItem(t *testing.T) {
@@ -1130,32 +1127,6 @@ func TestAProposalKeepsItsIdWhenItMovesAndNoIdIsUsedAgain(t *testing.T) {
 	note(r.open(), "second fact")
 }
 
-func TestTheOldFieldsStillServeTheCurrentPageAndItsPerNoteAnswers(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.propose(proposed("bosun", "", "tests need tmux"), proposed("bosun", "", "Make builds it."))
-	r.quiet()
-
-	it := r.open()
-	if it.CrewNotes.Fleet != "work" || it.CrewNotes.Ship != "Saltpaw" || it.CrewNotes.RunDate != "2026-11-10" {
-		t.Errorf("fleet, ship, run_date = %q %q %q", it.CrewNotes.Fleet, it.CrewNotes.Ship, it.CrewNotes.RunDate)
-	}
-	want := map[string]string{"tests need tmux": "new", "Make builds it.": "covered"}
-	for _, n := range it.CrewNotes.Notes {
-		if n.Check != want[n.Note] || n.Status != "checked" {
-			t.Errorf("%q: check %q status %q, want %q checked", n.Note, n.Check, n.Status, want[n.Note])
-		}
-	}
-	scopeOf(t, it, "bosun", "")
-	code, body := r.answerNotes(it.ID, map[string]any{"notes": map[string]any{
-		it.noteID(t, "tests need tmux"): map[string]any{"decision": "keep"},
-		it.noteID(t, "Make builds it."): map[string]any{"decision": "drop"},
-	}})
-	if code != 200 {
-		t.Fatalf("per-note answer = %d %v", code, body)
-	}
-}
-
 func TestAnAdHocMembersNotesGetNoScopeOnTheCrewNotesItem(t *testing.T) {
 	r := newPlanRig(t)
 	putAdHoc(t, r.home, "scout", adHocDefinition)
@@ -1201,9 +1172,6 @@ func TestAnItemClosedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T
 		"removed": func(r *planRig, id string) (int, map[string]any) {
 			return r.postJSON("/api/inbox/_admiral/"+id+"/remove", map[string]any{})
 		},
-		"answered": func(r *planRig, id string) (int, map[string]any) {
-			return r.answerNotes(id, map[string]any{"notes": map[string]any{}})
-		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newPlanRig(t)
@@ -1233,32 +1201,6 @@ func TestAnItemClosedDuringItsPlanRunStaysAsClosedAndItsNoteMovesOn(t *testing.T
 			}
 			r.wantState("bosun", "", "ready")
 		})
-	}
-}
-
-func TestAPlanThatReplacesASavedNoteLeavesThePerNoteAnswerAdding(t *testing.T) {
-	r := newPlanRig(t)
-	r.saveOne()
-	r.judge.reply = func(planCall) (judge.Reply, error) {
-		return judge.Reply{Fields: map[string]any{"leave_out": []any{}, "keep": []any{map[string]any{
-			"from": []any{"s1", "p1"}, "note": "make build builds it", "replaces": true, "reason": "newer"}}}}, nil
-	}
-	r.propose(proposed("bosun", "", "make build builds it"))
-	r.quiet()
-	it := r.open()
-	if s := scopeOf(t, it, "bosun", ""); len(s.Changes) != 1 || s.Changes[0].Action != "replace" {
-		t.Fatalf("changes = %+v, want one replace", s.Changes)
-	}
-
-	code, body := r.answerNotes(it.ID, map[string]any{"notes": map[string]any{
-		it.noteID(t, "make build builds it"): map[string]any{"decision": "keep"}}})
-
-	if code != 200 {
-		t.Fatalf("keep = %d %v", code, body)
-	}
-	got := strings.Join(r.fileLines(r.notesFile("bosun", "")), "\n")
-	if !strings.Contains(got, strings.TrimPrefix(savedFact, "- ")) || !strings.Contains(got, "make build builds it") {
-		t.Errorf("notes = %q, want the saved line and the kept note", got)
 	}
 }
 
@@ -1292,8 +1234,11 @@ func TestEachFleetsScopesArePlannedFromItsOwnNotes(t *testing.T) {
 	if err := os.WriteFile(play, []byte("- 2026-09-01 (run-old): play keeps its own\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	var mu sync.Mutex
 	var chosen []string
 	r.s.Choose = func(key string) (judge.Choice, error) {
+		mu.Lock() // the two fleets are planned side by side
+		defer mu.Unlock()
 		chosen = append(chosen, key)
 		return judge.Choice{Name: "claude"}, nil
 	}

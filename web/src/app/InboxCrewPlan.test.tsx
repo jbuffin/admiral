@@ -52,8 +52,11 @@ test('the accepted item leaves the list and its page still offers Undo', async (
   expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
 });
 
-test('a page open on a tidy that finds nothing says so and offers no Accept and no Undo', async () => {
-  const tidying = { ...item, id: 'crew-notes-tidy', crew_notes: { fleet: 'zulu', ship: '', run_date: '', notes: [], scopes: [{ id: 's-ada', member: 'ada', role: '', scope: 'fleet', state: 'working', tidy: true, before: 0, after: 0, limit: 30, changes: [] }] } } as unknown as InboxItem;
+test.each([
+  ['being worked out', { tidy: true }],
+  ['being worked out again after its plan was ready', { tidied: true }],
+])('a page open on a tidy %s that then goes says so and offers no Accept and no Undo', async (_, flag) => {
+  const tidying = { ...item, id: 'crew-notes-tidy', crew_notes: { fleet: 'zulu', ship: '', run_date: '', notes: [], scopes: [{ id: 's-ada', member: 'ada', role: '', scope: 'fleet', state: 'working', ...flag, before: 0, after: 0, limit: 30, changes: [] }] } } as unknown as InboxItem;
   loc.value = { path: '/app/inbox/_admiral/item/crew-notes-tidy', search: '' };
   ships.value = [];
   inboxItems.value = [tidying];
@@ -64,7 +67,7 @@ test('a page open on a tidy that finds nothing says so and offers no Accept and 
   await act(async () => {
     inboxItems.value = [];
   });
-  expect((await screen.findByRole('alert')).textContent).toBe('Nothing to tidy.');
+  expect((await screen.findByRole('alert')).textContent).toBe('This tidy is finished or was removed.');
   expect(screen.getByRole('region', { name: 'Peek' })).toBeTruthy();
   for (const name of [/^Accept/, /^Undo/, /^Remove/, /Tidy up/]) expect(screen.queryByRole('button', { name })).toBeNull();
 });
