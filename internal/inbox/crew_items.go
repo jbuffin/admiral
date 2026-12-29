@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/jbuffin/admiral/internal/allowrules"
 	"github.com/jbuffin/admiral/internal/crew"
 	"github.com/jbuffin/admiral/internal/crewapi"
+	"github.com/jbuffin/admiral/internal/crewplan"
 	"github.com/jbuffin/admiral/internal/fsguard"
 )
 
@@ -56,7 +58,7 @@ type CrewNote struct {
 	Repo     string  `json:"repo,omitempty"`
 	Note     string  `json:"note"`
 	Replaces *string `json:"replaces"`
-	// Check is processing until the job runs, then covered or extends (CheckRef is a saved line), duplicate (CheckRef is CheckItem's proposal), new or not_checked.
+	// Check is processing until a plan has the note, then covered or extends (CheckRef is a saved line), new or not_checked.
 	Check     string `json:"check,omitempty"`
 	CheckRef  string `json:"check_ref,omitempty"`
 	CheckItem string `json:"check_item,omitempty"`
@@ -82,10 +84,14 @@ type CrewObject struct {
 	AdHocRun   string     `json:"ad_hoc_run,omitempty"`
 	Definition string     `json:"definition,omitempty"`
 	Notes      []CrewNote `json:"notes"`
+	// Scopes are the merge plans of a crew_notes item.
+	Scopes []CrewScope `json:"scopes,omitempty"`
 	// Opened is set on a fleet's crew notes item, which runs merge into; an item without it belongs to one run.
 	Opened string `json:"opened,omitempty"`
 	// OverCap lists the scopes that keeping every note of a crew_notes item would take past the cap.
 	OverCap []NoteScope `json:"over_cap,omitempty"`
+	// MoreWaiting is how many of the fleet's proposals no item has room for. It is served, never saved.
+	MoreWaiting int `json:"more_waiting,omitempty"`
 	// Dismissed are the notes the engineer dropped one at a time, kept so a run that proposes one again adds no row.
 	Dismissed []CrewNote `json:"dismissed,omitempty"`
 }
@@ -111,8 +117,13 @@ func (it Item) CrewObject() (CrewObject, bool) {
 	if it.Kind != KindCrewNotes && it.Kind != KindCrewMember {
 		return o, false
 	}
-	return o, json.Unmarshal(it.fields[it.Kind], &o) == nil && o.Fleet != "" && o.Ship != "" && validDay(o.RunDate) &&
+	return o, json.Unmarshal(it.fields[it.Kind], &o) == nil && o.Fleet != "" && o.fromRun(it.Kind) &&
 		(it.Kind == KindCrewNotes || (crew.ValidName(o.Member) && o.Definition != ""))
+}
+
+// An item a tidy opened has no ship.
+func (o CrewObject) fromRun(kind string) bool {
+	return kind == KindCrewNotes && o.Ship == "" && o.RunDate == "" || o.Ship != "" && validDay(o.RunDate)
 }
 
 func validDay(s string) bool {
@@ -258,7 +269,8 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 		if now == nil {
 			now = time.Now
 		}
-		errs = append(errs, mergeCrewNotes(run.Home, fleet, source.Run, now, shared))
+		_, err := mergeCrewNotes(run.Home, fleet, now, crewMerge{run: source.Run, notes: shared})
+		errs = append(errs, err)
 	}
 	var builtIns []string
 	if run.BuiltIns != nil {
@@ -293,40 +305,91 @@ func WriteCrewItems(run CrewRun, report []byte) error {
 // beforeCrewNotesWrite is a test seam: it runs once the writer has chosen its item and not yet checked for an answer.
 var beforeCrewNotesWrite func(dir, id string)
 
-// mergeCrewNotes puts proposals on the fleet's open crew notes item, or opens one. A run already named there adds
-// nothing; run is empty for proposals carried over from an answered item. An item it opens is dated by now.
-func mergeCrewNotes(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
-	if len(notes) == 0 {
-		return nil
-	}
+// crewMerge is what a merge puts on the fleet's open item. A run already named there adds nothing; run is empty for
+// what is carried over from an answered item or tidied. pull also brings what waits in the fleet's crew state, which a
+// merge onto an open item otherwise leaves, since only an answer, dismiss or removal makes room.
+type crewMerge struct {
+	run     string
+	notes   []CrewNote
+	tidies  []NoteScope
+	pull    bool
+	folding bool
+}
+
+// mergeCrewNotes puts proposals on the fleet's open crew notes item, or opens one dated by now, and gives its id.
+func mergeCrewNotes(home string, fleet FleetInfo, now func() time.Time, m crewMerge) (string, error) {
 	// Two runs ending together must not each find no open item, and an answer must not land on a half-merged one.
 	proposalMu.Lock()
 	defer proposalMu.Unlock()
-	return mergeCrewNotesLocked(home, fleet, run, now, notes)
+	return mergeCrewNotesLocked(home, fleet, now, m)
 }
 
 // mergeCrewNotesLocked is mergeCrewNotes for a caller that holds proposalMu.
-func mergeCrewNotesLocked(home string, fleet FleetInfo, run string, now func() time.Time, notes []CrewNote) error {
+func mergeCrewNotesLocked(home string, fleet FleetInfo, now func() time.Time, m crewMerge) (string, error) {
 	dir := filepath.Join(home, "inbox", AdmiralSession)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
+		return "", err
+	}
+	state, err := loadCrewState(home, fleet.Key)
+	if err != nil {
+		return "", err
 	}
 	id, created, obj := openCrewNotesItem(dir, fleet.Key)
-	if run != "" && slices.ContainsFunc(slices.Concat(obj.Notes, obj.Dismissed), func(n CrewNote) bool { return hasRun(n, run) }) {
-		return nil
+	if m.run != "" && slices.ContainsFunc(slices.Concat(obj.Notes, obj.Dismissed, state.Overflow), func(n CrewNote) bool { return hasRun(n, m.run) }) {
+		return id, nil
 	}
 	for attempt := 0; ; attempt++ {
-		if id == "" {
-			at := now().UTC()
-			opened, first := at.Format(time.RFC3339Nano), originOf(CrewObject{}, notes[0])
-			id, created = "crew-notes-"+itemHash(fleet.Key, opened), at.Format(time.RFC3339)
-			obj = CrewObject{Fleet: fleet.Key, Ship: first.Ship, RunDate: first.RunDate, Opened: opened}
+		at := now().UTC()
+		fresh := id == ""
+		pull := m.pull || fresh
+		waiting, tidies := slices.Clone(m.notes), m.tidies
+		canonicalRepos(home, fleet.Key, obj, state, waiting)
+		next := state
+		next.Overflow = slices.Clone(state.Overflow)
+		joined := false
+		if pull {
+			waiting, tidies = slices.Concat(state.Overflow, waiting), slices.Concat(state.Tidies, m.tidies)
+			next.Overflow, next.Tidies = nil, nil
+		} else {
+			waiting = slices.DeleteFunc(waiting, func(n CrewNote) bool {
+				at := slices.IndexFunc(next.Overflow, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
+				if at >= 0 {
+					next.Overflow[at].Sources, joined = withRuns(slices.Clone(next.Overflow[at].Sources), n.Sources), true
+				}
+				return at >= 0
+			})
 		}
-		addNotes(&obj, notes)
-		b, err := json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
-			"title": "Crew notes for " + fleet.Name, KindCrewNotes: obj})
+		if len(waiting) == 0 && len(tidies) == 0 {
+			if joined {
+				return id, writeCrewState(home, fleet.Key, next)
+			}
+			return id, nil
+		}
+		if fresh {
+			opened := at.Format(time.RFC3339Nano)
+			id, created = newCrewNotesID(dir, fleet.Key, opened), at.Format(time.RFC3339)
+			obj = CrewObject{Fleet: fleet.Key, Opened: opened, Notes: []CrewNote{}}
+		}
+		item := func(o CrewObject) ([]byte, error) {
+			return json.Marshal(map[string]any{"version": 1, "id": id, "kind": KindCrewNotes, "created": created,
+				"title": "Crew notes for " + fleet.Name, KindCrewNotes: o})
+		}
+		touched, rest, skipped, err := addNotes(&obj, &next, waiting, item)
 		if err != nil {
-			return err
+			return "", err
+		}
+		marked, queued, err := addTidies(home, &obj, tidies, item)
+		if err != nil {
+			return "", err
+		}
+		// A folded item stays as it was until all of it fits.
+		if m.folding && (len(rest) > 0 || skipped) {
+			return "", fmt.Errorf("inbox: the proposals of run %s would take the crew notes item past %d bytes, so none were added", m.run, maxItem)
+		}
+		next.Overflow = dedupeNotes(slices.Concat(next.Overflow, rest))
+		next.Tidies = dedupeScopes(slices.Concat(next.Tidies, queued))
+		if fresh && len(obj.Notes) == 0 && len(obj.Scopes) == 0 {
+			return "", writeCrewState(home, fleet.Key, next)
 		}
 		if beforeCrewNotesWrite != nil {
 			beforeCrewNotesWrite(dir, id)
@@ -335,28 +398,66 @@ func mergeCrewNotesLocked(home string, fleet FleetInfo, run string, now func() t
 			id, obj = "", CrewObject{} // answered meanwhile: these proposals go on a new item
 			continue
 		} else if err == nil {
-			return nil
+			return id, nil
 		}
-		// An item past the read cap leaves the inbox, with every earlier run's proposals.
-		if len(b) > maxItem {
-			from := "carried over from an answered item"
-			if run != "" {
-				from = "of run " + run + " (" + originOf(obj, notes[0]).Ship + ")"
+		// The crew state is written before the item and shrunk after it, so a crash repeats a proposal and loses none.
+		before := state
+		before.LastID, before.Tidies = next.LastID, dedupeScopes(slices.Concat(state.Tidies, queued))
+		if len(rest) > 0 {
+			before.Overflow = dedupeNotes(slices.Concat(state.Overflow, waiting))
+		}
+		if err := writeCrewState(home, fleet.Key, before); err != nil {
+			return "", err
+		}
+		touched = append(touched, marked...)
+		// An item that only gained waiting proposals is written too, so the page hears of them.
+		if len(touched) > 0 || len(rest) > 0 {
+			b, replan, err := fitCrewItem(&obj, item)
+			if err != nil {
+				return "", err
 			}
-			return fmt.Errorf("inbox: the proposals %s would take the crew notes item past %d bytes, so none were added", from, maxItem)
+			if touched = append(touched, replan...); len(touched) > 0 {
+				err = writeQueuedCrewNotes(home, fleet.Key, id, b, touched, at, m.folding || m.run == "")
+			} else {
+				err = writeCrewItem(home, id, b)
+			}
+			if err != nil {
+				return "", err
+			}
 		}
-		return writeQueuedCrewNotes(home, fleet.Key, id, b)
+		return id, writeCrewState(home, fleet.Key, next)
 	}
 }
 
-// writeQueuedCrewNotes queues the item's check before writing it, so no item is left processing with nothing to check it.
-func writeQueuedCrewNotes(home, fleetKey, id string, b []byte) error {
+// writeQueuedCrewNotes queues the item's plan before writing it, so no item is left processing with nothing to plan it.
+// Proposals carried or folded have waited already, so their plans are made at once.
+func writeQueuedCrewNotes(home, fleetKey, id string, b []byte, scopes []string, at time.Time, atOnce bool) error {
 	crewQueueMu.Lock()
 	defer crewQueueMu.Unlock()
-	if err := enqueueCrewRun(home, fleetKey, id); err != nil {
+	entry := readQueueEntry(home, fleetKey, id)
+	entry.arrive(scopes, at)
+	if atOnce {
+		for _, scope := range scopes {
+			entry.set(scope, queuedScope{First: at, Now: true})
+		}
+	}
+	if err := writeQueueEntry(home, fleetKey, id, entry); err != nil {
 		return err
 	}
-	return allowrules.WriteFile(filepath.Join(home, "inbox", AdmiralSession, id+".json"), b)
+	return writeCrewItem(home, id, b)
+}
+
+// newCrewNotesID is an id no item or answer has yet, so two items opened in one instant stay two.
+func newCrewNotesID(dir, fleetKey, opened string) string {
+	id := "crew-notes-" + itemHash(fleetKey, opened)
+	for n := 1; ; n++ {
+		_, item := os.Lstat(filepath.Join(dir, id+".json"))
+		_, answer := os.Lstat(filepath.Join(dir, answerName(id)))
+		if errors.Is(item, fs.ErrNotExist) && errors.Is(answer, fs.ErrNotExist) {
+			return id
+		}
+		id = "crew-notes-" + itemHash(fleetKey, opened, strconv.Itoa(n))
+	}
 }
 
 // openCrewNotesItem finds the fleet's newest crew notes item that runs merge into and has no answer file.
@@ -375,38 +476,181 @@ func openCrewNotesItem(dir, fleetKey string) (id, created string, obj CrewObject
 	return
 }
 
-// addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own.
-func addNotes(obj *CrewObject, notes []CrewNote) {
-	last := 0
+// Plans grow an item past its proposals, so proposals stop at half the read cap. Sources may fill it further, short of
+// itemReserve, which the scopes' states and the warnings still need.
+const (
+	maxProposalBytes = maxItem / 2
+	itemReserve      = 16 << 10
+)
+
+// addNotes adds each proposal's runs to the row that already says it, or gives it a row of its own while the item has
+// room, measured without plans, which can be made again. It returns the scopes it added to, the proposals there was no
+// room for, and whether a row is missing runs it had no room for.
+func addNotes(obj *CrewObject, state *crewState, notes []CrewNote, item func(CrewObject) ([]byte, error)) (touched []string, rest []CrewNote, skipped bool, err error) {
+	size, err := bareSize(*obj, item)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	used := map[string]bool{}
 	for _, row := range slices.Concat(obj.Notes, obj.Dismissed) {
-		if k, err := strconv.Atoi(strings.TrimPrefix(row.ID, "n")); err == nil {
-			last = max(last, k)
+		used[row.ID] = true
+		state.LastID = max(state.LastID, idNumber(row.ID))
+	}
+	grow := func(row *CrewNote, more []NoteSource) bool {
+		all := withRuns(slices.Clone(row.Sources), more)
+		if len(all) == len(row.Sources) {
+			return false
 		}
+		delta := jsonSize(all) - jsonSize(row.Sources)
+		if size+delta > maxItem-itemReserve {
+			skipped = true
+			return false
+		}
+		size += delta
+		row.Sources = all
+		return true
 	}
 	for _, n := range notes {
 		// A dismissed note stays dismissed on this item: its new runs go on the dismissed row.
 		if at := slices.IndexFunc(obj.Dismissed, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
-			for _, source := range n.Sources {
-				if !hasRun(obj.Dismissed[at], source.Run) {
-					obj.Dismissed[at].Sources = append(obj.Dismissed[at].Sources, source)
-				}
+			grow(&obj.Dismissed[at], n.Sources)
+			continue
+		}
+		if at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) }); at >= 0 {
+			if grow(&obj.Notes[at], n.Sources) {
+				touched = append(touched, obj.working(obj.Notes[at]))
 			}
 			continue
 		}
-		at := slices.IndexFunc(obj.Notes, func(row CrewNote) bool { return keyOf(row) == keyOf(n) })
-		if at < 0 {
-			last++
-			n.ID, n.Sources = "n"+strconv.Itoa(last), slices.Clone(n.Sources)
-			n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
-			obj.Notes = append(obj.Notes, n)
+		// An id stays with its proposal for life, so a new one is taken only when there is none to keep.
+		if n.ID == "" || used[n.ID] {
+			state.LastID++
+			n.ID = "n" + strconv.Itoa(state.LastID)
+		}
+		state.LastID = max(state.LastID, idNumber(n.ID))
+		n.Sources = slices.Clone(n.Sources)
+		n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
+		cost := rowSize(obj, n)
+		if size+cost > maxProposalBytes && len(obj.Notes) > 0 {
+			rest = append(rest, n)
 			continue
 		}
-		for _, source := range n.Sources {
-			if !hasRun(obj.Notes[at], source.Run) {
-				obj.Notes[at].Sources = append(obj.Notes[at].Sources, source)
+		size += cost
+		used[n.ID] = true
+		if obj.Ship == "" {
+			first := originOf(CrewObject{}, n)
+			obj.Ship, obj.RunDate = first.Ship, first.RunDate
+		}
+		obj.Notes = append(obj.Notes, n)
+		touched = append(touched, obj.working(n))
+	}
+	return touched, rest, skipped, nil
+}
+
+// addTidies marks each scope that still has something to tidy, and gives those the item has no room for.
+func addTidies(home string, obj *CrewObject, tidies []NoteScope, item func(CrewObject) ([]byte, error)) (marked []string, queued []NoteScope, err error) {
+	if len(tidies) == 0 {
+		return nil, nil, nil
+	}
+	size, err := bareSize(*obj, item)
+	if err != nil {
+		return nil, nil, err
+	}
+	for _, scope := range dedupeScopes(tidies) {
+		if len(savedNotes(home, obj.Fleet, scope)) < 2 && !slices.ContainsFunc(obj.Notes, func(n CrewNote) bool { return scopeOf(n) == scope }) {
+			continue
+		}
+		if !obj.has(scope) {
+			cost := jsonSize(CrewScope{ID: scopeID(scope), Member: scope.Member, Scope: scope.Scope, Repo: scope.Repo, State: scopeWorking, Tidy: true})
+			if size+cost > maxItem-itemReserve {
+				queued = append(queued, scope)
+				continue
+			}
+			size += cost
+		}
+		sc := obj.scope(scope, "")
+		sc.Tidy, sc.State = true, scopeWorking
+		marked = append(marked, sc.ID)
+	}
+	return marked, queued, nil
+}
+
+func (o CrewObject) has(scope NoteScope) bool {
+	return slices.ContainsFunc(o.Scopes, func(sc CrewScope) bool { return sc.noteScope() == scope })
+}
+
+// rowSize is what a row of its own adds to the item, with its scope when it is the first of one.
+func rowSize(o *CrewObject, n CrewNote) int {
+	size := jsonSize(n) + 1
+	if !o.has(scopeOf(n)) {
+		size += jsonSize(CrewScope{ID: scopeID(scopeOf(n)), Member: n.Member, Role: n.Role, Scope: n.Scope, Repo: n.Repo,
+			State: scopeWorking, Limit: crew.NoteCap, Changes: []crewplan.Change{}}) + 1
+	}
+	return size
+}
+
+func jsonSize(v any) int {
+	b, _ := json.Marshal(v)
+	return len(b)
+}
+
+func bareSize(o CrewObject, item func(CrewObject) ([]byte, error)) (int, error) {
+	o.Scopes, o.Notes = slices.Clone(o.Scopes), slices.Clone(o.Notes)
+	o.dropPlans()
+	b, err := item(o)
+	return len(b), err
+}
+
+// dropPlans takes every plan off the item, to be made again, and gives the scopes that had one.
+func (o *CrewObject) dropPlans() (dropped []string) {
+	for i := range o.Scopes {
+		sc := &o.Scopes[i]
+		if sc.Base == "" && sc.Plan == "" && len(sc.Changes) == 0 {
+			continue
+		}
+		sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = scopeWorking, "", "", "", ""
+		sc.Before, sc.After, sc.Changes = 0, 0, []crewplan.Change{}
+		dropped = append(dropped, sc.ID)
+		for j := range o.Notes {
+			if n := &o.Notes[j]; scopeOf(*n) == sc.noteScope() {
+				n.Check, n.CheckRef, n.CheckItem, n.Status = checkProcessing, "", "", statusProcessing
 			}
 		}
 	}
+	return dropped
+}
+
+// fitCrewItem marshals the item, without its plans if it would pass the read cap with them.
+func fitCrewItem(o *CrewObject, item func(CrewObject) ([]byte, error)) (b []byte, replan []string, err error) {
+	if b, err = item(*o); err != nil || len(b) <= maxItem {
+		return b, nil, err
+	}
+	replan = o.dropPlans()
+	b, err = item(*o)
+	return b, replan, err
+}
+
+// writeCrewItem is the only write of a crew notes item: one past the read cap would leave the inbox with every
+// proposal in it.
+func writeCrewItem(home, id string, b []byte) error {
+	if len(b) > maxItem {
+		return fmt.Errorf("inbox: crew notes item %s would pass %d bytes", id, maxItem)
+	}
+	return allowrules.WriteFile(filepath.Join(home, "inbox", AdmiralSession, id+".json"), b)
+}
+
+func withRuns(have, more []NoteSource) []NoteSource {
+	for _, source := range more {
+		if !slices.ContainsFunc(have, func(s NoteSource) bool { return s.Run == source.Run }) {
+			have = append(have, source)
+		}
+	}
+	return have
+}
+
+func idNumber(id string) int {
+	k, _ := strconv.Atoi(strings.TrimPrefix(id, "n"))
+	return k
 }
 
 func hasRun(n CrewNote, run string) bool {

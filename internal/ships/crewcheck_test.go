@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -27,7 +28,8 @@ func TestTheOutcomeWriteQueuesCrewProposalsAndRunsNoCheck(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(memory, "fleet.md"), []byte("- 2026-09-01 (run-old): the build needs make\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			job := &inbox.Service{Home: home, Hub: server.NewHub()}
+			// Past the quiet time that groups reports.
+			job := &inbox.Service{Home: home, Hub: server.NewHub(), Now: func() time.Time { return time.Now().Add(time.Minute) }}
 			cfg := &config.Config{Fleets: []config.Fleet{{Key: "work", Name: "Work"}}}
 			s := &Service{Launcher: &launcher.Launcher{Home: home, Config: func() *config.Config { return cfg }}}
 			kicks := 0

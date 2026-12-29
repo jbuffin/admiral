@@ -28,7 +28,7 @@ type Proposal struct {
 
 // Input is everything a scope's plan is made from.
 type Input struct {
-	Member, Where string // Where is "fleet" or "repo <name>", for the prompt only
+	Member, Where string // Where is "fleet" or "repo <owner/name>": the prompt names it and change ids follow from it
 	Saved         []Saved
 	Proposals     []Proposal
 	Tidy          bool

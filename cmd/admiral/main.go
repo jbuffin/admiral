@@ -477,6 +477,9 @@ func serve(args []string) error {
 	if err := inbox.FoldLegacyCrewNotes(absDir, inboxService.Fleet); err != nil {
 		fmt.Fprintf(os.Stderr, "admiral: inbox: %v\n", err)
 	}
+	if err := inboxService.MigrateCrewPlans(); err != nil {
+		fmt.Fprintln(os.Stderr, "admiral: crew notes items:", err)
+	}
 	inboxService.BuiltIns = func(key string) []string {
 		f, ok := cfg.Current().Fleet(key)
 		if !ok {
