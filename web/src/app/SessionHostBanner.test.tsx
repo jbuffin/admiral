@@ -17,7 +17,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('only an outdated session host is told of', () => {
+test('the restart is offered only for an outdated session host', () => {
   for (const host of [null, { state: 'ok', ships: 2 }, { state: 'down', ships: 2 }] as (SessionHost | null)[]) {
     sessionHost.value = host;
     render(<SessionHostBanner />);
@@ -113,4 +113,21 @@ test('an open confirmation and an old failure are gone once the host was no long
 
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test.each([
+  ['a fleet', { fleet: 'quasar', ships: 2 }, /quasar/i],
+  ['the station', { ships: 1 }, /station/i],
+])('%s tmux server that stopped answering is told of, with nothing to press', (_who, server, named) => {
+  sessionHost.value = { state: 'not_answering', ships: server.ships, not_answering: [server] };
+  render(<SessionHostBanner />);
+  const said = screen.getByRole('status').textContent;
+  expect(said).toMatch(named);
+  expect(said).toContain('tmux server');
+  expect(said).toContain('stopped answering');
+  expect(said).toContain('kept');
+  expect(said).toContain('may still be running');
+  expect(said).toContain('reconnects');
+  expect(said).not.toContain('lost');
+  expect(screen.queryByRole('button')).toBeNull();
 });

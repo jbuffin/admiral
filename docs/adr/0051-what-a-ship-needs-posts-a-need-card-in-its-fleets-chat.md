@@ -1,6 +1,6 @@
 # 51. What a ship needs posts a need card in its fleet's chat
 
-Status: accepted, amended 2026-12-03: a Ready to merge Inbox entry now leaves the Inbox once seen in Peek ([ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md)). Its need card stays, since the ship is still ready, so the card outlives the entry
+Status: accepted, amended 2026-12-03: a Ready to merge Inbox entry now leaves the Inbox once seen in Peek ([ADR 0028](0028-a-ship-with-an-open-pr-moors-and-relaunches-for-each-feedback-round.md)). Its need card stays, since the ship is still ready, so the card outlives the entry. Amended 2026-12-28: in the web chat a finished turn's card links to its ship and takes no next prompt, since the engineer prompts a ship on its own page, and it folds with that ship's stall nudges into one row. The card route still takes the prompt
 
 ## Context
 

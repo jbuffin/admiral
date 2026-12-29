@@ -173,7 +173,7 @@ main() {
 			[ -n "$url" ] || fail "no release carries a tarball for $os-$arch"
 			name=${url##*/}
 		fi
-		# curl leaves no quarantine attribute, so Gatekeeper doesn't block the ad-hoc signed binary.
+		# curl leaves no quarantine attribute, so Gatekeeper doesn't stop even a release from before notarization.
 		fetch "$url" "$work/$name" || fail "could not download $url"
 		fetch "$url.sha256" "$work/$name.sha256" || fail "could not download $url.sha256"
 		tarball=$work/$name

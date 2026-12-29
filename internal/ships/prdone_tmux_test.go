@@ -33,7 +33,7 @@ func TestARunningShipIsToldOnceWhenItsPRsMergeOrCloseAtTheEndOfItsTurn(t *testin
 
 	const want = "PR acme/widgets#7 merged as dc07c5bf. PR acme/widgets#9 closed without merging. Do any follow-ups this leaves you."
 	m.wantWaitingAndUntyped(t, want)
-	if posts := m.chatPosts(); len(posts) != 1 || posts[0].text != want {
+	if posts := m.chatPosts(); len(posts) != 1 || posts[0].text != want || posts[0].nudge != "" {
 		t.Errorf("chat posts = %+v, want the one notice", posts)
 	}
 

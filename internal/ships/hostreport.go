@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"sync"
 
+	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
-// HostReport serves GET /api/session-host and the `session_host` message with the same body, for a session host reached over a pipe.
+// HostReport serves GET /api/session-host and the `session_host` message with the same body.
 type HostReport struct {
 	Ships *Service
 	Hub   *server.Hub
@@ -31,19 +32,45 @@ type hostReport struct {
 	Ships int `json:"ships"`
 }
 
-func (h *HostReport) body() map[string]any {
-	status, _, _ := sessionhost.StatusOf(h.Ships.Host)
-	return map[string]any{"type": "session_host", "host": hostReport{status, h.Ships.runningShips()}}
+// stalledReport adds the tmux servers that have stopped answering, without their sockets' paths.
+type stalledReport struct {
+	hostReport
+	NotAnswering []unansweredServer `json:"not_answering"`
 }
 
-// runningShips counts launch records, as an outdated host cannot be asked what it runs.
-func (s *Service) runningShips() (n int) {
+type unansweredServer struct {
+	Fleet string `json:"fleet,omitempty"` // none for the Station tmux server
+	Ships int    `json:"ships"`
+}
+
+func (h *HostReport) body() map[string]any {
+	status, _, _ := sessionhost.StatusOf(h.Ships.Host)
+	running := h.Ships.runningShips()
+	var stalled []unansweredServer
+	for _, u := range sessionhost.NotAnsweringOf(h.Ships.Host) {
+		server := unansweredServer{Fleet: u.Fleet}
+		for _, r := range running {
+			if r.Socket == u.Socket || (r.Socket == "" && u.Fleet == "") {
+				server.Ships++
+			}
+		}
+		stalled = append(stalled, server)
+	}
+	var host any = hostReport{status, len(running)}
+	if stalled != nil {
+		host = stalledReport{hostReport{status, len(running)}, stalled}
+	}
+	return map[string]any{"type": "session_host", "host": host}
+}
+
+// runningShips is by launch record, as an outdated or stalled host cannot be asked what it runs.
+func (s *Service) runningShips() (running []moor.LaunchRecord) {
 	for _, r := range s.launchRecords() {
 		if _, moored := s.mooredRecord(r.Session); !moored && r.LostAt.IsZero() && !r.Ended {
-			n++
+			running = append(running, r)
 		}
 	}
-	return n
+	return running
 }
 
 // Run pushes each change of the host's state until ctx ends.

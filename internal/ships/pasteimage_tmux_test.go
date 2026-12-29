@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // fakeClaudeImages makes the rig's ship pane a Claude Code pane that draws its input box once its tty is raw, and on each Ctrl-V adds
@@ -22,9 +24,7 @@ func fakeClaudeImages(t *testing.T, r *stuckRig, attach bool) {
 draw() { printf '\033[H\033[2J'; i=0; while [ $i -lt $t ]; do printf 'Read [Image #9]\r\n'; i=$((i+1)); done
   printf '──────────\r\n> '; i=0; while [ $i -lt $n ]; do i=$((i+1)); printf '[Image #%d] ' $i; done; printf '\r\n──────────\r\n'; }
 draw; while :; do c=$(dd bs=1 count=1 2>/dev/null | od -An -c | tr -d ' '); [ "$c" = "026" ] && { ` + grow + `; draw; }; done`
-	if out, err := exec.Command(r.tmux, "-S", r.sock, "respawn-pane", "-k", "-t", "=stuck:0", "sh", "-c", script).CombinedOutput(); err != nil {
-		t.Fatalf("respawn-pane: %v\n%s", err, out)
-	}
+	tmuxtest.Respawn(t, r.tmux, r.sock, "=stuck:0", "sh", "-c", script)
 	if out, err := exec.Command(r.tmux, "-S", r.sock, "set-option", "-t", "=stuck:", "@admiral-harness", "claude").CombinedOutput(); err != nil {
 		t.Fatalf("set-option: %v\n%s", err, out)
 	}
