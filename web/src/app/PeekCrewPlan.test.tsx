@@ -13,7 +13,7 @@ import type { Surface } from './surfaces';
 
 type Action = 'add' | 'combine' | 'replace' | 'drop' | 'skip';
 type Change = { id: string; action: Action; note: string; proposals: string[]; saved: string[]; ships: string[]; reason: string; covered_by: string };
-type Scope = { id: string; member: string; role: string; scope: 'fleet'; state: 'working' | 'ready' | 'failed'; error?: string; cause?: unknown; tries?: unknown; retry_at?: unknown; basis?: 'judge' | 'text'; plan?: string; before: number; after: number; limit: number; tidy?: boolean; changes: Change[] };
+type Scope = { id: string; member: string; role: string; scope: 'fleet'; state: 'working' | 'ready' | 'failed'; error?: string; cause?: unknown; tries?: unknown; retry_at?: unknown; basis?: 'judge' | 'text'; plan?: string; base?: string; before: number; after: number; limit: number; tidy?: boolean; changes: Change[] };
 type Note = { id: string; member: string; role: string; scope: 'fleet'; note: string; replaces: null };
 type Plan = { scopes: Scope[]; notes: Note[]; more_waiting?: number };
 
