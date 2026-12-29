@@ -422,9 +422,12 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
   const refusedLine = refused?.reason && at !== undefined && at >= 0 ? `${scopeName(accepted.find((s) => s.id === refused.scope)!)}, change ${at + 1}: ${refused.reason}` : '';
   const placed = (key: string) => scopes.some((s) => s.changes.some((c) => keyOf(s, c) === key && writes(c)));
   const adrift = Object.entries(picks).filter(([key, p]) => typed(p) && !placed(key));
+  const beingMade = new Set(working.map((s) => s.member)).size;
+  // A member with one part ready and another working is not one "more" member.
+  const more = accepted.length > 0 && !working.some((w) => accepted.some((s) => s.member === w.member));
   const waiting = [
     held.length > 0 && `Accept waits for your edit in ${held.map(scopeName).join(', ')}.`,
-    working.length > 0 && `${working.length}${accepted.length ? ' more' : ''} ${working.length === 1 ? 'is' : 'are'} being worked out.`,
+    beingMade > 0 && `${beingMade}${more ? ' more' : ''} ${beingMade === 1 ? 'member is' : 'members are'} being worked out.`,
     failed.length > 0 && `${plural(failed.length, 'check', 'checks')} didn't run.`,
   ]
     .filter(Boolean)

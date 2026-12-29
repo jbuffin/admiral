@@ -142,16 +142,24 @@ test('with a scope still being worked out, only the ready ones are accepted and 
   plan.scopes[1] = { ...plan.scopes[1], state: 'working' };
   show(plan);
   expect(accept().textContent).toBe("Accept what's ready");
-  expect(screen.getByText(/1 more (is|are) being worked out/i)).toBeTruthy();
+  expect(screen.getByText(/^1 more member is being worked out\./)).toBeTruthy();
   fireEvent.click(accept());
   await waitFor(() => expect(sent('accept')).toHaveLength(1));
   expect(sent('accept')[0].plans).toEqual({ 's-ada': 'p-ada' });
 });
 
+test('a member with two parts still being worked out is counted once', () => {
+  const plan = twoScopes();
+  const bosun = { ...plan.scopes[1], state: 'working' as const };
+  plan.scopes = [plan.scopes[0], bosun, { ...bosun, id: 's-bosun-repo', scope: 'repo' as 'fleet', repo: 'o/r' }];
+  show(plan);
+  expect(screen.getByText(/^1 more member is being worked out\./)).toBeTruthy();
+});
+
 test('with nothing ready the button is disabled and the reason is beside it', () => {
   show({ notes: [note('n1')], scopes: [scope('ada', 20, 20, [], { state: 'working', plan: undefined, basis: undefined })] });
   expect(accept().disabled).toBe(true);
-  expect(screen.getByText(/^1 is being worked out\./)).toBeTruthy();
+  expect(screen.getByText(/^1 member is being worked out\./)).toBeTruthy();
 });
 
 test('while a check has not run, the summary counts every proposal and says nothing about the limit', () => {
