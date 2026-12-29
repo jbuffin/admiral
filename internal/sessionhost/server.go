@@ -100,6 +100,7 @@ type call struct {
 	path      string // replaces PATH in the environment when set
 	stdin     string
 	utf8After bool // -u after the socket instead of first
+	retried   bool // made again after meeting a server that was starting
 }
 
 func (s Server) run(c call) (string, error) {
@@ -107,7 +108,7 @@ func (s Server) run(c call) (string, error) {
 		return "", s.refuse
 	}
 	if !s.noStart && commandName(c.args) == "new-session" {
-		served, err := guardStart(s.socket)
+		served, err := guardStart(cmp.Or(c.ctx, context.Background()), s.socket)
 		if err != nil {
 			return "", err
 		}
@@ -157,8 +158,13 @@ func (s Server) run(c call) (string, error) {
 			text = errOut.String()
 		}
 		if refusedText(text) {
-			if err := stillServed(s.socket); err != nil {
+			again, err := afterRefusal(c.ctx, s.socket, c.retried)
+			if err != nil {
 				return "", err
+			}
+			if again {
+				c.retried = true
+				return s.run(c)
 			}
 		}
 		return out.String(), &CallError{Command: commandName(c.args), Output: text, Err: s.callErr(c.ctx, ctx, err)}
