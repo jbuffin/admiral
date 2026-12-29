@@ -24,6 +24,8 @@ ADR 0067, the pane-isolation decision, keeps a ship's pane from reaching Admiral
 
 **Amended 2026-12-09: what a start waits for.** A launch, resume, relaunch, wake or chat start into a fleet waits for the Station tmux server and that fleet's own server to be read. It waits for any other member only until a short bound (`sessionhost.DefaultReadBound`, 3 s) has passed since that member started; after that the member is unread and the start goes ahead, so one server that never answers holds up its own fleet alone. An unread member's ships are unknown, not gone. Names Admiral already holds for it stay taken, but a name known only to that server can be picked again: a name on two servers is refused by every write that goes by name.
 
+**Amended 2026-12-28: a server that stops answering.** "Doesn't answer" above splits in two. A socket that no process serves means the server is dead: its member goes gone, or for the Station tmux server is restarted, as decided. A server that is alive but gives no answer within the bound, or refuses connections because its backlog is full, is neither gone nor restarted. It is marked lost and not answering for as long as that lasts, not only until a probe decides. One client waits for it, its ships are kept, calls that need it fail at once, and no `new-session` runs on its socket. Admiral does not end it: that ends every ship in it, which is the engineer's call.
+
 ## Considered options
 
 - **Per-fleet tmux servers** (chosen). One death takes down one fleet, and the fleet-wide chat and crew model stay as they are.

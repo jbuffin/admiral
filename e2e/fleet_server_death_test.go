@@ -255,6 +255,24 @@ func TestFleetServerDeath_StationServerSparesTheFleets(t *testing.T) {
 	if !spared() {
 		t.Error("a fleet ship was lost when the station came back")
 	}
+	code, body := send(t, http.MethodGet, w.in.LocalURL+"/api/session-host", nil)
+	if code != http.StatusOK || !strings.Contains(body, `"state":"ok"`) {
+		t.Fatalf("GET /api/session-host = %d %s, want 200 with state ok once the tmux servers answer", code, body)
+	}
+	page := w.ws()
+	ctx := testCtx(t)
+	for {
+		_, data, err := page.Read(ctx)
+		if err != nil {
+			t.Fatalf("a connecting page was sent no session_host message: %v", err)
+		}
+		if strings.Contains(string(data), `"type":"session_host"`) {
+			if !strings.Contains(string(data), `"state":"ok"`) {
+				t.Errorf("session_host = %s, want state ok", data)
+			}
+			return
+		}
+	}
 }
 
 func TestFleetServerDeath_AResumedShipComesBackUnderwayInItsConversation(t *testing.T) {

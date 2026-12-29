@@ -1,6 +1,6 @@
 # 5. The server is written in Go and shipped as a CLI
 
-Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing), amended 2026-12-17 for Linux (targets, install channels, the service, upgrades, signing)
+Status: accepted, amended 2026-12-03 for Windows 11 (targets, install channels, the service, signing), amended 2026-12-17 for Linux (targets, install channels, the service, upgrades, signing), amended 2026-12-28 for Mac signing
 
 ## Context
 
@@ -48,3 +48,5 @@ Amended 2026-12-17 ([Linux port spec](https://github.com/jbuffin/admiral/issues/
 - **Logins.** Each harness keeps its login in its own Linux store, as on the Mac. Admiral never stores one.
 - **Unsigned on Linux.** There is no code signing.
 - **Releases.** Linux builds ship in the Mac's own release run ([ADR 0064](0064-windows-builds-are-published-by-hand-after-the-mac-release.md)).
+
+Amended 2026-12-28 ([ADR 0086](0086-the-mac-release-is-signed-with-a-developer-id-and-notarized.md)): the released Mac binary is signed with a Developer ID and notarized. This supersedes "The binary is ad-hoc signed" and "needs no Developer ID or notarization" in the Decision, and the Consequences' line that they are needed only for a menu-bar app.

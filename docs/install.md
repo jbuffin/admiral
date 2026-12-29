@@ -20,8 +20,7 @@ The script checks the tarball against its SHA-256 file before unpacking it. It r
 To upgrade, run the script again with the same `PREFIX`, then restart the service:
 
 ```sh
-launchctl kickstart -k gui/$UID/dev.jasonbuffin.admiral   # macOS
-admiral service restart                                   # Linux
+admiral service restart   # macOS or Linux
 ```
 
 ## Linux
@@ -74,7 +73,7 @@ Codex and Copilot ships on Linux run without Admiral's guard, and Admiral asks y
 
 ## Windows
 
-Windows support is new, and only some releases carry a Windows zip: Windows builds are published by hand and can trail the Mac release. Once one does, run this in a PowerShell that is not elevated:
+Windows support is new: Windows builds are published by hand and can trail the Mac release. Run this in a PowerShell that is not elevated:
 
 ```powershell
 irm https://raw.githubusercontent.com/jbuffin/admiral/main/packaging/install.ps1 | iex
@@ -119,7 +118,19 @@ On a Homebrew install the update sheet has an **Update** button. It runs `brew u
 
 ## Gatekeeper
 
-The binary is ad-hoc signed, not notarized. Homebrew and the install script leave no quarantine attribute, so Gatekeeper doesn't stop it. A tarball downloaded in a browser needs `xattr -d com.apple.quarantine bin/admiral` first.
+The released Mac binary is signed with a Developer ID and notarized by Apple. To check the one you run:
+
+```sh
+codesign --verify --strict --check-notarization -R="notarized" -vvvv "$(command -v admiral)"
+```
+
+A bare program can't carry its notarization ticket, so Gatekeeper looks it up online: after a browser download, the Mac has to be online the first time you run it.
+
+Versions up to 2.16.0 were ad hoc signed, and a tarball of one downloaded in a browser needs `xattr -d com.apple.quarantine admiral` first. When you move from one of them to a signed release:
+
+- macOS may ask once more for permissions you gave the old binary, such as folder or local network access, or the firewall. On a Homebrew install, macOS can ask again after each upgrade for permission to control another app: it ties that permission to the program's full path, and Homebrew's includes the version.
+- Restart Admiral after a Homebrew upgrade. Once Homebrew has removed the old version, macOS refuses a ship's requests to control other apps, with `Not authorized to send Apple events` and no prompt, until you do.
+- The background item may show the developer's name.
 
 ## Switch from the script to Homebrew
 
@@ -131,7 +142,7 @@ rm ~/.local/bin/admiral                        # or <PREFIX>/bin/admiral
 
 ## Where Admiral keeps its data
 
-Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, the access token, state, `logs/`, `plugins/` (the bundled plugins and any you added) and `data/` (each order source's data).
+Everything lives in `~/.admiral/`, or in `$ADMIRAL_HOME` if you set it: your config, your paired devices and stations, state, `logs/`, `plugins/` (any you added) and `data/` (each order source's data). Keep the folder private: it holds station tokens and any secrets in your source settings.
 
 ## Uninstall
 

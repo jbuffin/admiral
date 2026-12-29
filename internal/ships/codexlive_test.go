@@ -13,6 +13,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/sessionhost"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 // codexAsking makes tailService's ship a Codex ship whose pane echoes what is typed into it and shows the bell.
@@ -30,7 +31,7 @@ func codexAsking(t *testing.T, s *Service, harness, reason string) (typed func()
 		return strings.TrimSpace(string(out))
 	}
 	run("set-option", "-t", "alpha", "@admiral-harness", harness)
-	run("respawn-pane", "-k", "-t", "alpha", "cat")
+	tmuxtest.Respawn(t, tmux, sock, "alpha", "cat")
 	pane := run("list-panes", "-t", "alpha", "-F", "#{pane_id}")
 	ctx := context.Background()
 	id, err := sessionhost.PaneAt(sock, pane)
