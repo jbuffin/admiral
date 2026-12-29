@@ -1072,6 +1072,7 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 /* The row itself must not clip, or the focus ring on its link and toggle is cut. */
 .launch-row .launch-sentence, .launch-row .launch-title, .launch-row span.launch-name, .launch-row .launch-name .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .launch-row .launch-sentence { margin: 0; }
+.launch-row .group-needs_you { display: inline-flex; flex: none; align-items: center; gap: 4px; }
 /* A zero basis gives the title only the room the sentence and name leave, and the minimum keeps its ellipsis in sight. */
 .launch-row .launch-title { flex: 1 1 0; min-width: 3em; font-size: var(--font-size-meta); color: var(--color-muted); }
 .launch-row .launch-name { flex: none; max-width: 25%; }
@@ -1085,15 +1086,15 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
   .launch-row .tool-head, .launch-row .btn.link.launch-name { min-height: var(--shape-min-touch-target); margin-block: -13px; }
   .launch-line .launch-text { margin-top: 14px; }
 }
-.need-head { display: flex; align-items: center; gap: 8px; }
-.need-head .line { flex: 1; min-width: 0; margin: 0; }
-.need-head .btn { flex: none; }
-/* The card is a flex column that shrink-wraps its children, so a no-wrap line must be stretched to the card or it sizes to its whole text and never clips. */
-.need-head, .need-prompt, .need-tail { align-self: stretch; }
-.need-tail p { display: inline; margin: 0; }
-.need-tail { margin: 4px 0 8px; font-size: var(--font-size-meta); color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.need-prompt { display: flex; align-items: center; gap: 8px; }
-.need-prompt .inbox-input { flex: 1; min-width: 0; }
+/* A tail's markdown can be a block, which would break the one line. */
+.need-tail :is(div, p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, pre, hr) { display: inline; margin: 0; padding: 0; border: 0; font-size: inherit; }
+/* In a full ship row the name gives way first, down to 25%, so a short state stays whole. */
+.ship-turns .launch-row .launch-name { flex: 0 1000 max-content; width: 25%; max-width: none; min-width: auto; }
+.ship-turns .launch-row span.launch-name { overflow: clip; }
+.ship-turns .launch-row .launch-title { flex: 1 1 auto; }
+@media (pointer: coarse) {
+  .ship-turns .launch-row .launch-name .label { min-width: var(--shape-min-touch-target); }
+}
 .chat-card-reply { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--color-line); }
 .chat-rail { flex: none; width: 320px; overflow-y: auto; border-left: 1px solid var(--color-line); padding-left: 16px; }
 .rail-bar { margin-bottom: 10px; }

@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { restartSessionHost, type SessionHost } from './api';
 import { Button } from './Button';
+import { fleets } from './fleets';
 import { Sheet, useCancelFocus } from './Sheet';
 import { sessionHost } from './shipsLink';
 
@@ -14,7 +15,23 @@ const ending = (n: number) =>
 export function SessionHostBanner() {
   const host = sessionHost.value;
   // Mounted only while outdated, so that nothing asked or refused outlasts that host.
+  if (host?.state === 'not_answering') return <NotAnswering host={host} />;
   return host?.state === 'outdated' ? <Outdated host={host} /> : null;
+}
+
+const serverName = (key?: string) => (key ? `The ${fleets.value.find((f) => f.key === key)?.name || key} Fleet tmux server` : 'The Station tmux server');
+
+function NotAnswering({ host }: { host: SessionHost }) {
+  return (
+    <div class="holdfire-banner host-banner" role="status">
+      <span>
+        {(host.not_answering ?? [])
+          .map((s) => `${serverName(s.fleet)} has stopped answering. Its ships are kept and may still be running.`)
+          .join(' ')}{' '}
+        Admiral reconnects by itself once it answers.
+      </span>
+    </div>
+  );
 }
 
 function Outdated({ host }: { host: SessionHost }) {

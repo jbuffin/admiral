@@ -13,9 +13,10 @@ import (
 
 // Admiral writes focus sequences itself because to tmux every control client is a focused terminal.
 type focusDesk struct {
-	tmux  string
-	mu    sync.Mutex
-	panes map[paneKey]*paneFocus // never pruned: a reused pane id is told apart by its pid
+	tmux   string
+	stalls *stalls // no focus report is sent to a stuck server
+	mu     sync.Mutex
+	panes  map[paneKey]*paneFocus // never pruned: a reused pane id is told apart by its pid
 }
 
 type paneKey struct{ socket, pane string }
@@ -142,7 +143,9 @@ func (d *focusDesk) settle(ctx context.Context, k paneKey, f *paneFocus) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
 	args := hexKeys(k.pane, fmt.Appendf(nil, "\x1b[%c", want))
-	if _, err := NewServer(d.tmux, k.socket).run(call{ctx: ctx, args: args}); err != nil {
+	srv := NewServer(d.tmux, k.socket)
+	srv.refuse = d.stalls.err(k.socket)
+	if _, err := srv.run(call{ctx: ctx, args: args}); err != nil {
 		// A View often outlives its pane, and then there is nothing to report.
 		if !errors.Is(paneError(err), ErrPaneGone) {
 			log.Printf("admiral: could not tell pane %s about focus: %v", k.pane, err)

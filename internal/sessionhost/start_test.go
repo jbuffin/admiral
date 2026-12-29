@@ -3,8 +3,11 @@ package sessionhost
 import (
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -159,6 +162,9 @@ exec ` + tmux + ` "$@"
 	if got, err := s.run(call{args: []string{"show-options", "-pqv", "-t", "=ship:", "remain-on-exit"}}); err != nil || strings.TrimSpace(got) != "" {
 		t.Errorf("remain-on-exit on a ship that is not anchored = %q, %v, want it unset again", got, err)
 	}
+	if got, err := s.run(call{args: []string{"display-message", "-p", "-t", "=ship:", "#{history_size}"}}); err != nil || strings.TrimSpace(got) != "0" {
+		t.Errorf("history of a ship just launched = %q lines, %v, want none of its first program's", got, err)
+	}
 }
 
 // failedCreate launches "ship" beside a session "other", through a tmux that makes the session and fails the call as
@@ -231,6 +237,29 @@ exec ` + tmux + ` "$@"
 	}
 }
 
+// A chained command that fails after new-session made the terminal must not leave it for the next setup to attach to.
+func TestAFailedDetachedCreateEndsItsSession(t *testing.T) {
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" new-session "*) id=$(` + tmux + ` "$@") || exit
+echo "no such pane: =setup:" >&2; echo "$id"; exit 1;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	other := NewServer(needTmux(t), sock)
+	if _, err := other.run(call{args: []string{"new-session", "-d", "-s", "other", "--", "/bin/cat"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StartDetached(SetupName, 80, 24, nil, []string{"/bin/cat"}); err == nil {
+		t.Fatal("StartDetached succeeded, want the create's failure")
+	}
+	if rows, _ := s.SessionRows(); len(rows) != 1 || rows[0][0] != "other" {
+		t.Errorf("sessions = %v, want only the other one", rows)
+	}
+}
+
 func TestAFailedCreateLeavesTheSessionThatHoldsTheName(t *testing.T) {
 	s, _ := wrapperRig(t, func(tmux string) string {
 		return `#!/bin/sh
@@ -267,9 +296,216 @@ exec ` + tmux + ` "$@"
 	if err == nil {
 		t.Fatal("StartSession succeeded, want the batch's failure")
 	}
-	for _, want := range []string{"tmux could not start the ship:", "no such session: =ship:", "sessions: ship", "pane_dead=0"} {
+	for _, want := range []string{"tmux could not start the ship:", "no such session: =ship:", "sessions: ship"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error %q lacks %q", err, want)
 		}
+	}
+	// The first program may have been ended by now, and tmux may or may not have noticed.
+	if !regexp.MustCompile(`pane_dead=[01] pane_dead_status=`).MatchString(err.Error()) {
+		t.Errorf("error %q does not say what tmux saw of the pane", err)
+	}
+}
+
+// namelessTmux drops the name from new-session, as tmux does when its format time limit is up while it expands -s.
+// The first times creates are nameless, and refused answers them as tmux 3.4 does. guard "0" stands in for a kill in a
+// create's call whose check ran out of time.
+func namelessTmux(t *testing.T, times int, refused bool, guard string, others []string) Server {
+	t.Helper()
+	s, sock := wrapperRig(t, func(tmux string) string {
+		return `#!/bin/sh
+case " $* " in
+*" if-shell "*" new-session "*)
+	if [ -n "` + guard + `" ]; then
+		for a do
+			shift
+			case $a in "#{?#{pane_id},"*) a="` + guard + `";; esac
+			set -- "$@" "$a"
+		done
+	fi;;
+esac
+case " $* " in
+*" new-session "*)
+	made="$(dirname "$0")/nameless"
+	if [ "$(cat "$made" 2>/dev/null | wc -l)" -lt ` + strconv.Itoa(times) + ` ]; then
+		echo >> "$made"
+		if ` + strconv.FormatBool(refused) + `; then echo "invalid session: " >&2; exit 1; fi
+		prev=
+		for a do
+			shift
+			if [ "$prev" = -s ]; then set -- "$@" ""; else set -- "$@" "$a"; fi
+			prev=$a
+		done
+	fi;;
+esac
+exec ` + tmux + ` "$@"
+`
+	})
+	for _, name := range others {
+		if _, err := NewServer(needTmux(t), sock).run(call{args: []string{"new-session", "-d", "-s", name, "--", "/bin/cat"}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return s
+}
+
+var namelessStarts = []struct {
+	name, session string
+	start         func(s Server, dir string) error
+}{
+	{"StartSession", "ship", func(s Server, dir string) error {
+		return s.StartSession(SessionSpec{Name: "ship", Dir: dir, Argv: []string{"/bin/cat"}, Anchor: true})
+	}},
+	{"StartDetached", SetupName, func(s Server, _ string) error {
+		return s.StartDetached(SetupName, 80, 24, nil, []string{"/bin/cat"})
+	}},
+}
+
+func namesOnServer(t *testing.T, s Server) []string {
+	t.Helper()
+	rows, err := s.SessionRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, r := range rows {
+		got = append(got, r[0])
+	}
+	slices.Sort(got)
+	return got
+}
+
+func TestANamelessSessionIsMadeAgainOnce(t *testing.T) {
+	servers := []struct {
+		on     string
+		others []string
+	}{
+		{"beside another session", []string{"other"}},
+		{"on a server of its own", nil},
+	}
+	answers := []struct {
+		as      string
+		refused bool
+	}{
+		{"", false},
+		{" and refused as tmux 3.4 does", true},
+	}
+	for _, c := range namelessStarts {
+		for _, sv := range servers {
+			for _, an := range answers {
+				t.Run(c.name+" succeeds when only the first create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 1, an.refused, "", sv.others)
+					if err := c.start(s, t.TempDir()); err != nil {
+						t.Fatal(err)
+					}
+					want := append([]string{c.session}, sv.others...)
+					slices.Sort(want)
+					if got := namesOnServer(t, s); !slices.Equal(got, want) {
+						t.Errorf("sessions = %q, want %q", got, want)
+					}
+				})
+				t.Run(c.name+" fails and leaves nothing when every create is nameless "+sv.on+an.as, func(t *testing.T) {
+					s := namelessTmux(t, 100, an.refused, "", sv.others)
+					err := c.start(s, t.TempDir())
+					// tmux 3.8 takes the empty name and fails after it; 3.4 refuses it.
+					if err == nil || !strings.Contains(err.Error(), "no such pane") && !strings.Contains(err.Error(), "invalid session") {
+						t.Errorf("start = %v, want the create's failure", err)
+					}
+					if got := namesOnServer(t, s); !slices.Equal(got, sv.others) {
+						t.Errorf("sessions = %q, want %q", got, sv.others)
+					}
+				})
+			}
+		}
+	}
+}
+
+// The listener plays a server that exits for want of a session, as the one a refused create started does under tmux 3.4:
+// it still takes the dial that asks whether a server is there, and is gone by the time the create reaches it.
+func TestAStartThatMeetsAServerOnItsWayOutStillMakesTheSession(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		takesClient bool
+	}{
+		{"gone before the create connects", false},
+		{"gone after it took the create's connection", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			takes := 2 // the dials made before the refused create and before the one made again
+			hold := `mkdir "$d/refused" 2>/dev/null && { echo "invalid session: " >&2; exit 1; }
+	mkdir "$d/held" 2>/dev/null && read -r _ < "$d/gone"`
+			if c.takesClient {
+				takes++
+				hold = `mkdir "$d/refused" 2>/dev/null && { echo "invalid session: " >&2; exit 1; }`
+			}
+			s, sock := wrapperRig(t, func(tmux string) string {
+				return `#!/bin/sh
+d=$(dirname "$0")
+case " $* " in
+*" new-session "*)
+	` + hold + `;;
+esac
+exec ` + tmux + ` "$@"
+`
+			})
+			gone := filepath.Join(filepath.Dir(sock), "gone")
+			if err := mkfifo(gone, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			release := holdFIFO(t, gone)
+			l, err := net.ListenUnix("unix", &net.UnixAddr{Name: sock, Net: "unix"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			l.SetUnlinkOnClose(false)
+			t.Cleanup(func() { _ = l.Close() })
+			go func() {
+				for n := 1; n <= takes; n++ {
+					conn, err := l.Accept()
+					if err != nil {
+						return
+					}
+					if c.takesClient && n == takes {
+						_, _ = conn.Read(make([]byte, 1))
+						_ = l.Close()
+					}
+					_ = conn.Close()
+				}
+				_ = l.Close()
+				_, _ = release.WriteString("\n")
+			}()
+
+			if err := s.StartSession(SessionSpec{Name: "ship", Dir: t.TempDir(), Argv: []string{"/bin/cat"}, Anchor: true}); err != nil {
+				t.Fatal(err)
+			}
+			if got := namesOnServer(t, s); !slices.Equal(got, []string{"ship"}) {
+				t.Errorf("sessions = %q, want the ship's", got)
+			}
+		})
+	}
+}
+
+func TestANamelessSessionTheRetryDidNotEndIsStillEnded(t *testing.T) {
+	for _, c := range namelessStarts {
+		t.Run(c.name+" succeeds when the second create is named", func(t *testing.T) {
+			s := namelessTmux(t, 1, false, "0", []string{"other"})
+			if err := c.start(s, t.TempDir()); err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"other", c.session}
+			slices.Sort(want)
+			if got := namesOnServer(t, s); !slices.Equal(got, want) {
+				t.Errorf("sessions = %q, want %q", got, want)
+			}
+		})
+		t.Run(c.name+" fails and leaves nothing when the second create is nameless", func(t *testing.T) {
+			s := namelessTmux(t, 100, false, "0", []string{"other"})
+			if err := c.start(s, t.TempDir()); err == nil {
+				t.Error("start succeeded, want the second create's failure")
+			}
+			if got := namesOnServer(t, s); !slices.Equal(got, []string{"other"}) {
+				t.Errorf("sessions = %q, want only the other one", got)
+			}
+		})
 	}
 }

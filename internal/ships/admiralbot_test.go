@@ -30,8 +30,8 @@ const (
 )
 
 type postedMessage struct {
-	fleet, session, id, text string
-	at                       time.Time
+	fleet, session, id, text, nudge string
+	at                              time.Time
 }
 
 // msgRig drives the ship saltpaw with an injected clock, recording what reaches the chat.
@@ -51,10 +51,10 @@ func newMsgRig(t *testing.T, n *nextRig) *msgRig {
 	t.Helper()
 	r := &msgRig{nextRig: n, now: time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC), ticks: make(chan time.Time)}
 	n.s.messageNow = func() time.Time { r.mu.Lock(); defer r.mu.Unlock(); return r.now }
-	n.s.PostAdmiralBotMessage = func(fleet, session, id, text string, at time.Time) error {
+	n.s.PostAdmiralBotMessage = func(fleet, session, id, text, nudge string, at time.Time) error {
 		r.mu.Lock()
 		defer r.mu.Unlock()
-		r.posted = append(r.posted, postedMessage{fleet, session, id, text, at})
+		r.posted = append(r.posted, postedMessage{fleet, session, id, text, nudge, at})
 		return nil
 	}
 	n.s.ticks = r.ticks
@@ -213,9 +213,9 @@ func TestASentMessageWaitsAndIsRecordedForTheChatWhileTheShipIsMidTurnOrAskingSo
 			if len(msgs) != 1 || msgs[0].Text != "alpha" || msgs[0].ID == "" || !msgs[0].At.Equal(r.now) {
 				t.Fatalf("messages = %+v, want one, alpha, with an id and the time it started waiting", msgs)
 			}
-			want := postedMessage{"work", "saltpaw", msgs[0].ID, "alpha", r.now}
+			want := postedMessage{"work", "saltpaw", msgs[0].ID, "alpha", "", r.now}
 			if got := r.chatPosts(); len(got) != 1 || got[0].fleet != want.fleet || got[0].session != want.session ||
-				got[0].id != want.id || got[0].text != want.text || !got[0].at.Equal(want.at) {
+				got[0].id != want.id || got[0].text != want.text || got[0].nudge != want.nudge || !got[0].at.Equal(want.at) {
 				t.Errorf("chat posts = %+v, want %+v", got, want)
 			}
 			r.passes()
@@ -762,7 +762,7 @@ func TestAMessageTheChatCannotTakeIsNeverTypedKeptOrCounted(t *testing.T) {
 	r := newMsgRig(t, newNextRig(t))
 	r.turn(t, "working", "")
 	stop := r.endTurn(t)
-	r.s.PostAdmiralBotMessage = func(string, string, string, string, time.Time) error {
+	r.s.PostAdmiralBotMessage = func(string, string, string, string, string, time.Time) error {
 		r.passes() // the ship's turn has ended: a pass may run while the chat is being written
 		return errors.New("the disk is full")
 	}

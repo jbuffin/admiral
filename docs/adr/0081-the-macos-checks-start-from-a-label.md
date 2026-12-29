@@ -1,6 +1,6 @@
 # 81. The macOS checks start from a label
 
-Status: accepted
+Status: superseded by [ADR 0085](0085-a-pull-request-merges-up-to-date-with-main-and-macos-runs-on-every-push.md)
 
 ## Context
 

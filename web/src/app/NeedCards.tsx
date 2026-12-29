@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
 import { AllowRulesBody } from './PeekAllowRules';
 import { blankReview, CampaignDraftBody, Failure, FindingsBody, ReviewBody, RoutineProposalBody, useFindings, type Acting } from './PeekItem';
-import { MarkdownView } from './MarkdownView';
 import { PeekQuestions } from './PeekQuestions';
 import { markHidden } from './crewItems';
 import { fleetSearch, openableFleets } from './fleets';
@@ -11,7 +10,7 @@ import { shipPath } from './shipAddress';
 import { ships, inboxItems } from './shipsLink';
 import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
-import type { NeedCard, ThreadItem } from './chat';
+import { ANSWERED_WORDS, SETTLED_WORDS, type NeedCard, type ThreadItem } from './chat';
 import type { useChat } from './useChat';
 import { otherStation, shipAt } from './shipAddress';
 import { fleetRef, type FleetAddress, refOf } from './fleetAddress';
@@ -68,51 +67,30 @@ function FindingsCardBody({ entry, acting }: { entry: Entry; acting: Acting }) {
   return <FindingsBody entry={entry} acting={acting} state={useFindings(entry)} />;
 }
 
-type StopCard = Extract<NeedCard, { item_kind: 'permission' | 'stop' | 'not_started' }>;
+type StopCard = Extract<NeedCard, { item_kind: 'permission' | 'not_started' }>;
 
-function StopCardBody({ id, card, chat, name }: { id: string; card: StopCard; chat: Chat; name: string }) {
-  const [text, setText] = useState('');
+function StopCardBody({ id, card, chat }: { id: string; card: StopCard; chat: Chat }) {
   const error = chat.drafts[id]?.error;
   const busy = chat.drafts[id]?.sending === true;
-  const held = busy || text.trim() === '';
-  const send = () => chat.answerNeed(id, { text });
   if (card.item_kind === 'not_started') return <p class="line">It has not started: answer it in its Terminal tab.</p>;
   if (!card.answerable) return <p class="line">Answer this one in the terminal.</p>;
   return (
     <>
-      {card.item_kind === 'permission' ? (
-        <Actions class="inbox-send-row">
-          <Button disabled={busy} onClick={() => void chat.answerNeed(id, { choice: 'allow' })} label="Allow once" variant="primary" />
-          <Button disabled={busy} onClick={() => void chat.answerNeed(id, { choice: 'deny' })} label="Deny" />
-        </Actions>
-      ) : (
-        <div class="need-prompt">
-          <input
-            class="inbox-input"
-            type="text"
-            value={text}
-            placeholder={`Next prompt for ${name}`}
-            aria-label={`Next prompt for ${name}`}
-            onInput={(e) => setText((e.currentTarget as HTMLInputElement).value)}
-            onKeyDown={(e) => {
-              if (e.isComposing || e.keyCode === 229 || e.repeat) return;
-              if (e.key === 'Enter' && !held) void send();
-            }}
-          />
-          <Button disabled={held} onClick={() => void send()} label="Send" variant="primary" />
-        </div>
-      )}
+      <Actions class="inbox-send-row">
+        <Button disabled={busy} onClick={() => void chat.answerNeed(id, { choice: 'allow' })} label="Allow once" variant="primary" />
+        <Button disabled={busy} onClick={() => void chat.answerNeed(id, { choice: 'deny' })} label="Deny" />
+      </Actions>
       {error ? <p class="line error" role="alert">{error}</p> : null}
     </>
   );
 }
 
 /** A reply in words under the card, for the engineer to talk it over with AdmiralBot before acting on the card's buttons. */
-function ReplyBox({ id, chat, placeholder }: { id: string; chat: Chat; placeholder: string }) {
+function ReplyBox({ id, chat }: { id: string; chat: Chat }) {
   const r = chat.replies[id] ?? { text: '', sending: false, error: '' };
   return (
     <div class="chat-card-reply">
-      <textarea class="inbox-note" value={r.text} rows={2} placeholder={placeholder} aria-label="Reply to AdmiralBot" onInput={(e) => chat.editReply(id, (e.currentTarget as HTMLTextAreaElement).value)} />
+      <textarea class="inbox-note" value={r.text} rows={2} placeholder="Reply to AdmiralBot" aria-label="Reply to AdmiralBot" onInput={(e) => chat.editReply(id, (e.currentTarget as HTMLTextAreaElement).value)} />
       <Actions class="inbox-send-row">
         <Button disabled={r.sending || r.text.trim() === ''} onClick={() => void chat.replyNeed(id)} label="Send reply" />
       </Actions>
@@ -128,7 +106,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const { station, key } = fleet;
   const ref = fleetRef(fleet);
   const card = item.card;
-  const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} placeholder={card.item_kind === 'stop' ? 'Or ask AdmiralBot about it' : 'Reply to AdmiralBot'} /> : null;
+  const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
   // The same session on another station is another ship, so items and ships match by station too.
@@ -144,9 +122,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
-  if (card.item_kind === 'permission' || card.item_kind === 'stop' || card.item_kind === 'not_started') {
-    const stop = card.item_kind === 'stop';
-    const tail = stop ? listed?.tail?.trim() : '';
+  if (card.item_kind === 'permission' || card.item_kind === 'not_started') {
     const open = listed ? (
       <Button
         label={`Open ship ${name}`}
@@ -160,24 +136,13 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
         Open ship
       </Button>
     ) : null;
-    const line = `${title}${card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}`;
     return (
       <div class="convo-card chat-card">
-        {stop ? (
-          <div class="need-head">
-            <p class="line">{line}</p>
-            {open}
-          </div>
-        ) : (
-          <>
-            <p class="chat-card-eyebrow">{eyebrow}</p>
-            <p class="line">{line}</p>
-            {open}
-          </>
-        )}
-        {tail ? <div class="need-tail"><MarkdownView variant="approval" tag="span" copy={false} src={tail} /></div> : null}
-        <StopCardBody id={item.id} card={card} chat={chat} name={name} />
-        {stop ? null : reply}
+        <p class="chat-card-eyebrow">{eyebrow}</p>
+        <p class="line">{`${title}${card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}`}</p>
+        {open}
+        <StopCardBody id={item.id} card={card} chat={chat} />
+        {reply}
       </div>
     );
   }
@@ -214,13 +179,10 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   );
 }
 
-const WORDS = { removed: 'Removed', moved_on: 'Moved on', settled_terminal: 'Settled in the terminal' } as const;
-const ANSWERED = { inbox: 'Answered in the Inbox', admiralbot: 'Answered via AdmiralBot', chat: 'Answered in the chat' } as const;
-
 export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fleet: FleetAddress }) {
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
-  const words = card.state === 'answered' ? ANSWERED[card.answered_in ?? 'chat'] : WORDS[card.state];
+  const words = card.state === 'answered' ? ANSWERED_WORDS[card.answered_in ?? 'chat'] : SETTLED_WORDS[card.state];
   const name = 'ship' in card ? shipAt(ships.value, { station: fleet.station, session: card.ship })?.name || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">

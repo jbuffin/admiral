@@ -356,6 +356,9 @@ func (o serverOps) ReadSessions(ctx context.Context) ([]Session, error) {
 	if err := o.ready(ctx); err != nil {
 		return nil, err
 	}
+	if o.srv.refuse != nil {
+		return nil, o.srv.refuse
+	}
 	bounded, cancel := context.WithTimeout(ctx, DefaultReadBound)
 	defer cancel()
 	rows, err := readOnce(bounded, o.srv.tmux, o.srv.socket)

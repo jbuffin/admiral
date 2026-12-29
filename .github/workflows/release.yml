@@ -1,9 +1,10 @@
 name: Release
 
 # Cuts a release from main: picks the next version, builds the macOS and Linux
-# tarballs and checks them, tags the commit, publishes the GitHub release and
-# pushes the formula to the tap. Nothing is tagged or published until the macOS
-# and Linux tests, the offline formula audit and both Linux smoke jobs pass.
+# tarballs, signs and notarizes the macOS one, checks them, tags the commit,
+# publishes the GitHub release and pushes the formula to the tap. Nothing is
+# tagged or published until the macOS and Linux tests, the signing and
+# notarization, the offline formula audit and both Linux smoke jobs pass.
 # See docs/agents/releasing.md.
 
 on:
@@ -19,7 +20,7 @@ on:
         type: string
         required: false
       dry_run:
-        description: Build and audit only; tag, publish and push nothing
+        description: Build, sign, notarize and audit only; tag, publish and push nothing
         type: boolean
         default: false
 
@@ -37,8 +38,37 @@ env:
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
 
 jobs:
+  # Fails in seconds, before the test jobs, when a dry run or a release could not sign.
+  signing-ready:
+    runs-on: ubuntu-latest
+    # Must allow deployments from main only, set before any secret is stored (releasing.md): that setting, not this workflow, keeps other branches from the secrets.
+    environment: macos-signing
+    permissions:
+      contents: read
+    steps:
+      - name: Refuse refs other than main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "Releases run from main only, not $GITHUB_REF." >&2
+          exit 1
+
+      - name: Check the signing secrets are set
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          missing=
+          for name in MACOS_CERTIFICATE_P12 MACOS_CERTIFICATE_PASSWORD APPLE_NOTARY_KEY APPLE_NOTARY_KEY_ID APPLE_NOTARY_ISSUER_ID; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          [ -z "$missing" ] || { echo "Not set in the macos-signing environment:$missing. See Signing setup in docs/agents/releasing.md." >&2; exit 1; }
+
   # The macOS checks a pull request passes before it merges (macos.yml), run again on the commit that ships.
   check:
+    needs: signing-ready
     uses: ./.github/workflows/macos.yml
     # macos-e2e files flaky-test issues; a called workflow gets no more than this grants.
     permissions:
@@ -47,6 +77,7 @@ jobs:
 
   # The Linux checks every pull request runs (linux.yml), run again on the commit that ships.
   check-linux:
+    needs: signing-ready
     uses: ./.github/workflows/linux.yml
     permissions:
       contents: read
@@ -86,36 +117,151 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+          # What a release ships is built from nothing another run cached.
+          cache: false
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
       - run: npm ci
         working-directory: web
 
       - name: Build the release
         env:
           VERSION: ${{ steps.version.outputs.version }}
+        run: make release VERSION="$VERSION"
+
+      # The macOS tarball is not signed yet, so these files go to sign-macos only.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-unsigned
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Signs and notarizes the macOS binary on a runner of its own. Nothing else reads the build's output in the job that holds the secrets.
+  sign-macos:
+    needs: build
+    runs-on: macos-latest
+    # Must allow deployments from main only, set before any secret is stored (releasing.md): that setting, not this workflow, keeps other branches from the secrets.
+    environment: macos-signing
+    permissions:
+      contents: read
+    timeout-minutes: 60
+    outputs:
+      team: ${{ steps.identity.outputs.team }}
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-unsigned
+          path: dist
+
+      - name: Import the signing certificate
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         run: |
-          make release VERSION="$VERSION"
-          for target in darwin-arm64 linux-amd64 linux-arm64; do
-            echo "sha256_${target%%-*}_${target#*-}=$(cut -d ' ' -f 1 "dist/admiral-$VERSION-$target.tar.gz.sha256")" >> "$GITHUB_ENV"
-          done
+          p12=$RUNNER_TEMP/signing.p12
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          password=$(openssl rand -base64 32)
+          (umask 077 && printf '%s' "$MACOS_CERTIFICATE_P12" | base64 --decode -o "$p12")
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$p12" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$password" "$keychain" > /dev/null
+          security list-keychain -d user -s "$keychain"
+          rm "$p12"
+
+      - name: Read the signing identity and team id
+        id: identity
+        run: |
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          identities=$(security find-identity -v -p codesigning "$keychain" | grep '"Developer ID Application: ' || true)
+          if [ "$(printf '%s' "$identities" | grep -c .)" != 1 ]; then
+            echo "The certificate must hold exactly one valid Developer ID Application identity. None is listed when it has expired, was revoked, came without its private key, or its intermediate certificate is missing. Found:" >&2
+            security find-identity -p codesigning "$keychain" >&2
+            exit 1
+          fi
+          identity=$(printf '%s\n' "$identities" | awk '{print $2}')
+          cert=$RUNNER_TEMP/signing.pem
+          security find-certificate -a -Z -p "$keychain" |
+            awk -v sha="$identity" '/^SHA-1 hash:/ {want = ($3 == sha)} /BEGIN CERTIFICATE/ {show = want} show {print} /END CERTIFICATE/ {show = 0}' > "$cert"
+          team=$(openssl x509 -noout -subject -nameopt multiline -in "$cert" | sed -n 's/^ *organizationalUnitName *= *//p')
+          [ -n "$team" ] || { echo "The signing certificate names no team id." >&2; exit 1; }
+          openssl x509 -noout -checkend $((30 * 24 * 60 * 60)) -in "$cert" ||
+            echo "::warning::The Developer ID certificate expires within 30 days ($(openssl x509 -noout -enddate -in "$cert")). Renew it: docs/agents/releasing.md."
+          echo "SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+          echo "APPLE_TEAM_ID=$team" >> "$GITHUB_ENV"
+          echo "team=$team" >> "$GITHUB_OUTPUT"
+
+      - name: Sign and notarize the macOS tarball
+        env:
+          APPLE_NOTARY_KEY: ${{ secrets.APPLE_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.APPLE_NOTARY_ISSUER_ID }}
+        run: |
+          export NOTARY_KEY_FILE=$RUNNER_TEMP/notary-key.p8
+          (umask 077 && printf '%s\n' "$APPLE_NOTARY_KEY" > "$NOTARY_KEY_FILE")
+          sh packaging/sign-macos.sh "dist/admiral-$VERSION-darwin-arm64.tar.gz"
+
+      - name: Delete the keychain and key files
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/signing.p12" "$RUNNER_TEMP/notary-key.p8"
+          keychain=$RUNNER_TEMP/signing.keychain-db
+          if [ -e "$keychain" ]; then security delete-keychain "$keychain"; fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-signed
+          path: dist/
+          retention-days: 1
+          if-no-files-found: error
+
+  # Renders the formula on a runner with no environment and no secrets, since it reads files the build made.
+  package:
+    needs: [build, sign-macos]
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-signed
+          path: dist
 
       # The tarball isn't published yet, so this audit stays offline. The
       # online audit runs once the release exists.
       - name: Render and check the formula
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          sh packaging/homebrew/render.sh "$VERSION" "$sha256_darwin_arm64" "$sha256_linux_amd64" "$sha256_linux_arm64" > dist/admiral.rb
+          checksum() {
+            file=dist/admiral-$VERSION-$1.tar.gz
+            sum=$(shasum -a 256 "$file" | awk '{print $1}')
+            [ -n "$sum" ] && [ "$sum" = "$(awk '{print $1}' "$file.sha256")" ] || { echo "$file does not match its .sha256." >&2; return 1; }
+            echo "$sum"
+          }
+          darwin_arm64=$(checksum darwin-arm64)
+          linux_amd64=$(checksum linux-amd64)
+          linux_arm64=$(checksum linux-arm64)
+          sh packaging/homebrew/render.sh "$VERSION" "$darwin_arm64" "$linux_amd64" "$linux_arm64" > dist/admiral.rb
           brew tap-new --no-git jbuffin/admiral-check
           cp dist/admiral.rb "$(brew --repository)/Library/Taps/jbuffin/homebrew-admiral-check/Formula/admiral.rb"
           brew style jbuffin/admiral-check/admiral
           brew trust --formula jbuffin/admiral-check/admiral
           brew audit --strict jbuffin/admiral-check/admiral
           brew untap jbuffin/admiral-check
+
+      - name: Check the macOS binary's version
+        run: |
+          name=admiral-$VERSION-darwin-arm64
+          tar -xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/$name/admiral" --version | grep -q "^admiral $VERSION "
 
       # Every tarball, the formula and install.sh, for the smoke job and the publish job.
       - uses: actions/upload-artifact@v4
@@ -127,7 +273,7 @@ jobs:
 
   # Both Linux tarballs are cross-built on the Mac runner, so this runs each on its own CPU before anything is published.
   smoke-linux:
-    needs: build
+    needs: [build, package]
     strategy:
       fail-fast: false
       matrix:
@@ -151,11 +297,12 @@ jobs:
       - run: sh packaging/smoke-linux.sh "$VERSION" ${{ matrix.arch }}
 
   release:
-    needs: [build, smoke-linux]
+    needs: [build, sign-macos, package, smoke-linux]
     if: ${{ !inputs.dry_run }}
     runs-on: macos-latest
     env:
       VERSION: ${{ needs.build.outputs.version }}
+      TEAM: ${{ needs.sign-macos.outputs.team }}
     steps:
       # The tap is pushed over SSH with a write deploy key on the tap repo.
       # github.com's host keys come from GitHub's API, so host checking stays on.
@@ -181,6 +328,12 @@ jobs:
         with:
           name: dist
           path: dist
+
+      - name: Check the macOS binary is signed and notarized
+        run: |
+          name=admiral-$VERSION-darwin-arm64
+          tar -xzf "dist/$name.tar.gz" -C "$RUNNER_TEMP"
+          sh packaging/verify-macos.sh "$RUNNER_TEMP/$name/admiral" "$TEAM"
 
       - name: Tag and publish the GitHub release
         env:
@@ -223,7 +376,9 @@ jobs:
           brew install "$TAP/admiral"
           brew test admiral
           "$(brew --prefix)/bin/admiral" --version | grep -q "^admiral $VERSION "
+          sh packaging/verify-macos.sh "$(brew --prefix)/bin/admiral" "$TEAM"
 
           curl --proto '=https' --tlsv1.2 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION/install.sh" \
             | ADMIRAL_VERSION="$VERSION" PREFIX="$RUNNER_TEMP/curl-install" sh
           "$RUNNER_TEMP/curl-install/bin/admiral" --version | grep -q "^admiral $VERSION "
+          sh packaging/verify-macos.sh "$RUNNER_TEMP/curl-install/bin/admiral" "$TEAM"

@@ -1,13 +1,13 @@
 # Admiral designs
 
-The design reference for building Admiral. Start with the prototype, then read the [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45).
+The design reference for building Admiral. Start with the prototype, then read the [Admiral MVP spec](https://github.com/jbuffin/admiral/issues/45), closed now, for what the MVP was built from.
 
 | Path | What |
 | --- | --- |
 | `prototype/index.html` | The clickable prototype. Open it in a browser (no server needed; React is vendored in `prototype/vendor/`). It is the reference for look, layout and motion. |
 | `screenshots/` | The prototype rendered at desktop (1440×900), iPad landscape (1194×834) and iPad portrait (834×1194) and, for the phone layout, phone (402×874: inbox, ships, bridge, launch, chat). The chat, the settings and the Autopilot form are rendered too. Not every scene is rendered at every size. |
-| `tokens.json` | Colors, fonts, sizes and motion timings taken from the prototype. Today's UI is generated from it (`web/scripts/gen-tokens.mjs`), so it stays until the redesign's build swaps in `redesign/tokens.json`. |
-| `redesign/` | The redesign's visual system: `tokens.json` (light and dark, status, fleet and crew colors, harness flag fields, type, density) and `icons/` (status, ship and bot glyphs). `web/scripts/gen-shell-tokens.mjs` turns its `tokens.json` into the CSS variables of the new shell at `/app/`; the old UI, served at `/classic/` until it is removed, doesn't read `redesign/`. The variants it was chosen from are on the `prototype/visual-system` branch (#233). |
+| `tokens.json` | Colors, fonts, sizes and motion timings taken from the prototype. The CSS variables of the classic view at `/classic/` are generated from it (`web/scripts/gen-tokens.mjs`). |
+| `redesign/` | The redesign's visual system: `tokens.json` (light and dark, status, fleet and crew colors, harness flag fields, type, density) and `icons/` (status, ship and bot glyphs). `web/scripts/gen-shell-tokens.mjs` turns its `tokens.json` into the CSS variables of the new shell at `/app/`; the old UI, served at `/classic/`, doesn't read `redesign/`. The variants it was chosen from are on the `prototype/visual-system` branch (#233). |
 | `assets/` | The ship, crew boat (live and anchored), subagent bot, flag, Admiral mark and scenery as standalone SVGs. |
 | `canvas/` | The source design files (`.dc.html`, a Design Component format: HTML with `{{holes}}`, `<sc-if>`, `<sc-for>` and a `Component` class) and the canvas layout. `Main.dc.html` also uses `<sc-def>` and `<sc-use>` partials (one question card for the inbox and the chat), which only `runtime.js` knows. |
 | `prototype/build/` | `build.py` turns `canvas/Main.dc.html` into `prototype/index.html`; `runtime.js` is the small React renderer it embeds. |
@@ -60,6 +60,8 @@ The component decides the size class in one place (`phoneQuery()` and `wideQuery
 - A ship with crew needs more room than a ship alone: the rafted crew reach about 75 px to the left of the ship. Placement in open water has to leave that room.
 
 ## Try it
+
+This describes the prototype, not the product.
 
 - Drag an order card onto a dock (or tap a card, then tap a dock), pick a skill, Hoist sails. The moored ship leaves the marina, a ship sails into open water, a new ship fades in at the dock, crew boats join, and after a few seconds a Commodore ship starts needing you.
 - Tap a ship or a crew boat to board it, or tap a ship's deck crew to see its subagents. Type into the terminal (Shift+Enter for a new line), or use the key buttons on a touch screen; a ship that needs you is answered in its terminal. Full view gives the terminal the whole screen, and the chip under the ship's name copies `admiral attach <ship>`.
