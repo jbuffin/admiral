@@ -3,7 +3,9 @@ package crewplan_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -42,7 +44,98 @@ func raw(kept []keep, left []leave) step {
 	return func(t *testing.T, _ string) (map[string]any, error) { return reply(t, kept, left), nil }
 }
 
-func TestABadReplyGetsOneRepair(t *testing.T) {
+// repairText is what a repair prompt adds to the first prompt.
+func repairText(first, repair string) string { return strings.TrimPrefix(repair, first) }
+
+// withoutReply takes the JSON object equal to want out of text, and says whether it was there.
+func withoutReply(text string, want map[string]any) (string, bool) {
+	for i := range len(text) {
+		if text[i] != '{' {
+			continue
+		}
+		var got map[string]any
+		d := json.NewDecoder(strings.NewReader(text[i:]))
+		if d.Decode(&got) == nil && reflect.DeepEqual(got, want) {
+			return text[:i] + text[i+int(d.InputOffset()):], true
+		}
+	}
+	return text, false
+}
+
+// sent scripts a step and keeps what it answered.
+func sent(into *map[string]any, s step) step {
+	return func(t *testing.T, prompt string) (map[string]any, error) {
+		fields, err := s(t, prompt)
+		*into = fields
+		return fields, err
+	}
+}
+
+func TestARepairShowsTheReplyItRefused(t *testing.T) {
+	t.Parallel()
+	p1, p2 := keep{From: []string{"p1"}}, keep{From: []string{"p2"}}
+	invented := raw([]keep{p1, p2, {From: []string{"p9"}, Note: "x"}}, nil)
+	missing := raw([]keep{p1}, nil)
+
+	t.Run("each repair shows the reply before it", func(t *testing.T) {
+		t.Parallel()
+		var one, two map[string]any
+		m := newModel(t, sent(&one, invented), sent(&two, missing), goodReply)
+		in := room()
+		ready(t, in, run(t, in, m))
+		m.calls(3)
+		if len(m.prompts) != 3 {
+			return
+		}
+		for i, want := range []map[string]any{one, two} {
+			if _, ok := withoutReply(repairText(m.prompts[0], m.prompts[i+1]), want); !ok {
+				t.Errorf("repair %d doesn't show the reply it refused:\n%s", i+1, repairText(m.prompts[0], m.prompts[i+1]))
+			}
+		}
+	})
+	t.Run("a reply that didn't parse leaves none to show", func(t *testing.T) {
+		t.Parallel()
+		var one map[string]any
+		m := newModel(t, sent(&one, invented), fails(&judge.Failure{Kind: judge.KindBadReply}), goodReply)
+		in := room()
+		ready(t, in, run(t, in, m))
+		m.calls(3)
+		if len(m.prompts) != 3 {
+			return
+		}
+		if said := repairText(m.prompts[0], m.prompts[2]); strings.Contains(said, `"keep"`) {
+			t.Errorf("the repair shows an older reply:\n%s", said)
+		}
+	})
+	t.Run("a note too long is named by its size in bytes", func(t *testing.T) {
+		t.Parallel()
+		var one map[string]any
+		long := raw([]keep{{From: []string{"p1"}, Note: strings.Repeat("é", 262)}, p2}, nil)
+		m := newModel(t, sent(&one, long), goodReply)
+		in := room()
+		ready(t, in, run(t, in, m))
+		m.calls(2)
+		if len(m.prompts) != 2 {
+			return
+		}
+		said, _ := withoutReply(repairText(m.prompts[0], m.prompts[1]), one)
+		if !strings.Contains(said, "524") || !strings.Contains(said, "500") {
+			t.Errorf("the repair doesn't name the note's 524 bytes and the limit of 500:\n%s", said)
+		}
+	})
+}
+
+func TestThePromptAsksForShortCombinedNotes(t *testing.T) {
+	t.Parallel()
+	m := newModel(t, goodReply)
+	run(t, room(), m)
+	m.calls(1)
+	if !strings.Contains(m.prompts[0], "300") || !strings.Contains(m.prompts[0], "500") {
+		t.Errorf("the prompt doesn't aim for 300 bytes under a limit of 500:\n%s", m.prompts[0])
+	}
+}
+
+func TestABadReplyGetsTwoRepairs(t *testing.T) {
 	t.Parallel()
 	p1, p2 := keep{From: []string{"p1"}}, keep{From: []string{"p2"}}
 	noted := func(note string) step {
@@ -73,14 +166,15 @@ func TestABadReplyGetsOneRepair(t *testing.T) {
 			t.Run("repaired", func(t *testing.T) {
 				t.Parallel()
 				in := room()
-				m := newModel(t, tc.bad, goodReply)
+				var refused map[string]any
+				m := newModel(t, sent(&refused, tc.bad), tc.bad, goodReply)
 				p := run(t, in, m)
 				ready(t, in, p)
-				m.calls(2)
-				if p.Basis != "judge" || p.Error != "" {
-					t.Errorf("basis, error = %q, %q; want judge and none", p.Basis, p.Error)
+				m.calls(3)
+				if p.Basis != "judge" || p.Error != "" || p.Cause != "" {
+					t.Errorf("basis, error, cause = %q, %q, %q; want judge and none", p.Basis, p.Error, p.Cause)
 				}
-				if len(m.prompts) != 2 {
+				if len(m.prompts) != 3 {
 					return
 				}
 				first, second := m.prompts[0], m.prompts[1]
@@ -90,18 +184,22 @@ func TestABadReplyGetsOneRepair(t *testing.T) {
 				if got, was := len(idLine.FindAllString(second, -1)), len(idLine.FindAllString(first, -1)); got != was {
 					t.Errorf("the repair call has %d id lines, the first had %d", got, was)
 				}
-				if tc.names != "" && outsideIDLines(second, tc.names) <= outsideIDLines(first, tc.names) {
+				said, _ := withoutReply(second, refused)
+				if tc.names != "" && outsideIDLines(said, tc.names) <= outsideIDLines(first, tc.names) {
 					t.Errorf("the repair call doesn't name %s:\n%s", tc.names, second)
 				}
 			})
 			t.Run("still bad", func(t *testing.T) {
 				t.Parallel()
 				in := room()
-				m := newModel(t, tc.bad, tc.bad)
+				m := newModel(t, tc.bad, tc.bad, tc.bad)
 				p := run(t, in, m)
 				ready(t, in, p)
-				m.calls(2)
+				m.calls(3)
 				added(t, p)
+				if p.Cause != "unusable" {
+					t.Errorf("cause = %q, want unusable", p.Cause)
+				}
 				if p.Error == "" || p.Error == modelCouldNotRun || strings.Contains(p.Error, "reply.keep") {
 					t.Errorf("error = %q, want the sentence for an unusable answer", p.Error)
 				}
@@ -143,7 +241,7 @@ func TestAProposalKeptAsWrittenIsNeverTooLong(t *testing.T) {
 func TestACallThatFailsFallsBackToATextPlan(t *testing.T) {
 	t.Parallel()
 	const harness = "harness-stderr-line"
-	sentence := func(t *testing.T, calls int, steps ...step) string {
+	sentence := func(t *testing.T, cause string, calls int, steps ...step) string {
 		t.Helper()
 		in := room()
 		m := newModel(t, steps...)
@@ -151,6 +249,9 @@ func TestACallThatFailsFallsBackToATextPlan(t *testing.T) {
 		ready(t, in, p)
 		m.calls(calls)
 		added(t, p)
+		if p.Cause != cause {
+			t.Errorf("cause of %q = %q, want %q", p.Error, p.Cause, cause)
+		}
 		if p.Error == "" || strings.Contains(p.Error, harness) {
 			t.Errorf("error = %q, want a fixed sentence without the harness's words", p.Error)
 		}
@@ -158,12 +259,13 @@ func TestACallThatFailsFallsBackToATextPlan(t *testing.T) {
 	}
 	of := func(k judge.FailureKind) error { return &judge.Failure{Kind: k, Detail: harness} }
 
-	broken := sentence(t, 1, fails(of(judge.KindError)))
-	timedOut := sentence(t, 1, fails(of(judge.KindTimeout)))
-	overBudget := sentence(t, 1, fails(of(judge.KindBudgetSpent)))
-	other := sentence(t, 1, fails(errors.New(harness)))
-	unusable := sentence(t, 2, fails(of(judge.KindBadReply)), fails(of(judge.KindBadReply)))
-	afterRepair := sentence(t, 2, fails(of(judge.KindBadReply)), fails(of(judge.KindTimeout)))
+	bad := fails(of(judge.KindBadReply))
+	broken := sentence(t, "not_run", 1, fails(of(judge.KindError)))
+	timedOut := sentence(t, "timeout", 1, fails(of(judge.KindTimeout)))
+	overBudget := sentence(t, "budget", 1, fails(of(judge.KindBudgetSpent)))
+	other := sentence(t, "not_run", 1, fails(errors.New(harness)))
+	unusable := sentence(t, "unusable", 3, bad, bad, bad)
+	afterRepair := sentence(t, "timeout", 2, bad, fails(of(judge.KindTimeout)))
 
 	if broken != modelCouldNotRun || other != modelCouldNotRun {
 		t.Errorf("errors = %q and %q, want %q", broken, other, modelCouldNotRun)
@@ -231,6 +333,9 @@ func TestATextPlanSkipsDuplicatesAndHonorsReplaces(t *testing.T) {
 		p := run(t, in, m)
 		failed(t, p)
 		m.calls(1)
+		if p.Cause != "timeout" {
+			t.Errorf("cause = %q, want timeout", p.Cause)
+		}
 		if p.Base != crewplan.Fingerprint(in) || p.Before != 30 || p.Limit != 30 {
 			t.Errorf("base, before, limit = %q, %d, %d; want the input's", p.Base, p.Before, p.Limit)
 		}
@@ -255,7 +360,7 @@ func TestACanceledContextMakesNoPlan(t *testing.T) {
 			cancel()
 			return nil, &judge.Failure{Kind: judge.KindBadReply}
 		})
-		failed(t, crewplan.Make(ctx, room(), m.ask))
+		failed(t, crewplan.Make(ctx, input(nil, proposals(numbered("backlog fact", 20)...)), m.ask))
 		m.calls(1)
 	})
 }

@@ -61,6 +61,7 @@ type Plan struct {
 	State                string // "ready" or "failed"
 	Basis                string // "judge" or "text"
 	Error                string
+	Cause                string // why Error: "timeout", "budget", "unusable" or "not_run"
 	Base                 string // Fingerprint of the input
 	Revision             string // hash of Base and the changes
 	Before, After, Limit int
