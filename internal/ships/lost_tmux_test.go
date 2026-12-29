@@ -458,6 +458,45 @@ func TestAShipAdmiralCannotBeSureIsGoneIsNotLost(t *testing.T) {
 	}
 }
 
+// lateLossHost holds its first snapshot once armed, after reading it.
+type lateLossHost struct {
+	*veiledHost
+	gate  *gate
+	armed atomic.Bool
+}
+
+func (h *lateLossHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	rows, lost := h.veiledHost.Snapshot()
+	if h.armed.Load() {
+		h.gate.hold(context.Background())
+	}
+	return rows, lost
+}
+
+func TestAShipWhoseServerIsLostMidPassIsNotLost(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	g := newGate(t)
+	veil := &veiledHost{SessionHost: r.s.Host, sock: r.s.Launcher.Socket}
+	host := &lateLossHost{veiledHost: veil, gate: g}
+	r.s.Host = host
+	sh := r.mustLaunch(t, nil)
+	r.wantRecord(t, sh)
+
+	host.armed.Store(true)
+	checked := behind(t, g, func() bool { return r.s.checkLaunches(context.Background()) })
+	waitUntil(t, "the pass to read the sessions", func() bool { return closed(g.held) })
+	veil.set("lost server")
+	r.kill(t, sh.Session)
+	g.open()
+	<-checked
+	r.wantNotLost(t, sh.Session, "when its server was lost mid-pass")
+
+	veil.set("")
+	r.s.checkLaunches(context.Background())
+	r.wantLost(t, sh)
+}
+
 // gate holds the first caller until open, or until that caller's context ends.
 type gate struct {
 	held, release chan struct{}
