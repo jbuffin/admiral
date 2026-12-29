@@ -435,9 +435,9 @@ export function CrewPlanBody({ entry, state }: { entry: Entry; state: CrewPlanSt
     if (r.ok) {
       const kept = r.data?.kept ?? {};
       const counts = tally(picks, accepted, kept);
-      const applied = [counts.proposed && `${plural(counts.total, 'proposal', 'proposals')} (${counts.proposed})`, counts.savedAlone].filter(Boolean).join('; ');
+      const applied = [counts.proposed && `${plural(counts.total, 'proposal', 'proposals')}: ${counts.proposed}`, counts.savedAlone].filter(Boolean).join('; ');
       const proposed = accepted.some((s) => s.changes.some((c) => c.proposals.length > 0));
-      return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `: ${applied}`}.${keptLine(kept)}` });
+      return setSent({ done: 'applied', plans, proposed, said: `Applied${applied && `${counts.proposed ? '.' : ':'} ${applied}`}.${keptLine(kept)}` });
     }
     pinnedPeek.value = '';
     if (r.stale?.length) return setSent({ stale: r.stale.map((id) => ({ id, plan: plans[id], had: new Set(accepted.find((s) => s.id === id)?.changes.flatMap((c) => c.proposals)) })) });
