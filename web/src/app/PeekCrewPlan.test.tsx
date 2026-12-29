@@ -151,7 +151,7 @@ test('with a scope still being worked out, only the ready ones are accepted and 
 test('a member with two parts still being worked out is counted once', () => {
   const plan = twoScopes();
   const bosun = { ...plan.scopes[1], state: 'working' as const };
-  plan.scopes = [plan.scopes[0], bosun, { ...bosun, id: 's-bosun-repo', scope: 'repo' as 'fleet', repo: 'o/r' }];
+  plan.scopes = [plan.scopes[0], bosun, Object.assign({ ...bosun, id: 's-bosun-repo' }, { scope: 'repo', repo: 'o/r' })];
   show(plan);
   expect(screen.getByText(/^1 more member is being worked out\./)).toBeTruthy();
 });
