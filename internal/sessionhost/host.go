@@ -514,11 +514,24 @@ func (h *Host) Run(ctx context.Context) {
 // errNoPtyStart is a connect whose client could not open a pty for its first session, which a start can try again.
 var errNoPtyStart = errors.New("tmux could not open a terminal to start its server")
 
-func (h *Host) connect(ctx context.Context) (err error) {
+func (h *Host) connect(ctx context.Context) error {
+	err := h.connectOnce(ctx, false)
+	if errors.Is(err, errStartedSince) {
+		err = h.connectOnce(ctx, true)
+	}
+	return err
+}
+
+// errStartedSince is a connect refused by a server that was starting and now listens.
+var errStartedSince = errors.New("the tmux server was still starting")
+
+func (h *Host) connectOnce(ctx context.Context, retried bool) (err error) {
 	args := []string{"-f", "/dev/null", "-S", h.sock, "-u"}
-	served, err := guardStart(h.sock)
+	served, err := guardStart(ctx, h.sock)
 	if err != nil {
-		h.stall(err)
+		if ctx.Err() == nil {
+			h.stall(err)
+		}
 		return err
 	}
 	if h.noStart || served {
@@ -567,9 +580,14 @@ func (h *Host) connect(ctx context.Context) (err error) {
 		_ = cmd.Wait()
 		// A client that may not start a server is refused by a live one whose backlog filled up.
 		if ctx.Err() == nil && refusedText(errOut.String()) {
-			if refused := stillServed(h.sock); refused != nil {
-				h.stall(refused)
+			switch again, refused := afterRefusal(ctx, h.sock, retried); {
+			case refused != nil:
+				if ctx.Err() == nil {
+					h.stall(refused)
+				}
 				err = refused
+			case again:
+				err = errStartedSince
 			}
 		}
 		if strings.Contains(errOut.String(), noPty) {
@@ -975,7 +993,8 @@ func readOnceUnbounded(tmux, sock string) ([]Session, error) {
 // readOnceWithin is readOnce with its own wait for a child that keeps the pipe open.
 func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, sock string) ([]Session, error) {
 	return func(ctx context.Context, tmux, sock string) ([]Session, error) {
-		run := func(args ...string) ([]string, error) {
+		var attempt func(retried bool, args []string) ([]string, error)
+		attempt = func(retried bool, args []string) ([]string, error) {
 			cmd := exec.CommandContext(ctx, tmux, append([]string{"-f", "/dev/null", "-S", sock, "-u"}, args...)...)
 			cmd.WaitDelay = waitDelay // a child that keeps the pipe open must not outlast the deadline
 			out, err := cmd.Output()
@@ -986,14 +1005,19 @@ func readOnceWithin(waitDelay time.Duration) func(ctx context.Context, tmux, soc
 					stderr = string(exit.Stderr)
 				}
 				if refusedText(stderr) {
-					if err := stillServed(sock); err != nil {
+					again, err := afterRefusal(ctx, sock, retried)
+					if err != nil {
 						return nil, err
+					}
+					if again {
+						return attempt(true, args)
 					}
 				}
 				return nil, &CallError{Command: args[0], Output: stderr, Err: err}
 			}
 			return strings.Split(strings.TrimRight(readBack(tmux, string(out)), "\n"), "\n"), nil
 		}
+		run := func(args ...string) ([]string, error) { return attempt(false, args) }
 		rows, err := readSessions(run, reapServer)
 		// A killed call reads like any other failure, so the deadline is reported here.
 		if cerr := ctx.Err(); cerr != nil {
