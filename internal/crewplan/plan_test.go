@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -699,5 +700,38 @@ func TestAChangeKeepsItsIDAndScopesDoNotShareOne(t *testing.T) {
 	}
 	if other := id("repo admiral", []string{"s1", "p1"}); other == first {
 		t.Errorf("two scopes share the change id %q", first)
+	}
+}
+
+func TestAReasonNeverShowsTheIDsOfItsCall(t *testing.T) {
+	t.Parallel()
+	const bucket, named = "The s3 bucket holds the release tarballs", "Run job p1 before job s1"
+	in := input(saved(buildFact, gitFact), proposals(nodeFact, "Build with make all", "Use git worktrees for branches", bucket, named))
+	m := newModel(t, says([]keep{
+		{From: []string{"p1"}, Reason: "S1 is about something else."},
+		{From: []string{"s1", "p2"}, Note: "Build with make all", Replaces: true, Reason: "p2 corrects the command in s1."},
+		{From: []string{"p4"}, Reason: "The s3 bucket is new, unlike s16 in the run log."},
+		{From: []string{"p5"}, Reason: "new"},
+	}, []leave{{From: []string{"p3"}, CoveredBy: "s2", Reason: "s2 already says it."}}))
+	p := run(t, in, m)
+	ready(t, in, p)
+	want := map[string]string{
+		"n1": "A ship proposed this.",
+		"n2": "Corrects a saved note.",
+		"n3": "Another note already says this.",
+		"n4": "The s3 bucket is new, unlike s16 in the run log.",
+		"n5": "new",
+	}
+	got := map[string]string{}
+	for _, c := range p.Changes {
+		for _, id := range c.Proposals {
+			got[id] = c.Reason
+		}
+		if slices.Contains(c.Proposals, "n5") && c.Note != named {
+			t.Errorf("note = %q, want it as proposed", c.Note)
+		}
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("reasons = %v, want %v", got, want)
 	}
 }

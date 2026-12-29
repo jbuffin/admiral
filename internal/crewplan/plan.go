@@ -14,7 +14,10 @@ import (
 	"github.com/jbuffin/admiral/internal/crew"
 )
 
-const savedSaysIt = "A saved note already says this."
+const (
+	savedSaysIt   = "A saved note already says this."
+	anotherSaysIt = "Another note already says this."
+)
 
 // Saved is one note line of a scope's file.
 
@@ -392,7 +395,7 @@ func (st state) changes(in Input) []Change {
 var unsaid = map[string]string{
 	"add":     "A ship proposed this.",
 	"combine": "Merged or reworded.",
-	"replace": "A ship asked to replace a saved note.",
+	"replace": "Corrects a saved note.",
 	"drop":    "Left out of the merged notes.",
 	"skip":    "Not added to the notes.",
 }
