@@ -56,7 +56,12 @@ func (h *heldPlans) count(by int) {
 }
 
 func (h *heldPlans) pass(ctx context.Context) <-chan struct{} {
+	ctx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
+	h.t.Cleanup(func() {
+		stop()
+		<-done
+	})
 	go func() {
 		defer close(done)
 		h.s.CheckCrewQueue(ctx)
