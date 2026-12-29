@@ -64,6 +64,19 @@ func (r *planRig) fire(w armed) {
 	w.fire <- r.clock.now()
 }
 
+// fireUntilCalled fires every wait until a model call is made: each pass of the loop drops the wait before it, and the
+// number of passes a change on disk causes depends on how its events arrive.
+func (r *planRig) fireUntilCalled(l planLoop) {
+	for {
+		select {
+		case <-l.called:
+			return
+		case w := <-r.clock.waits:
+			r.fire(w)
+		}
+	}
+}
+
 func (l planLoop) scopeState(t *testing.T, member string) string {
 	t.Helper()
 	for _, it := range l.s.List() {
@@ -119,9 +132,8 @@ func TestAPlanThrownAwayIsMadeAgainWithoutAnotherKick(t *testing.T) {
 
 	r.fire(w)
 	<-l.called
-	r.fire(<-r.clock.waits)
+	r.fireUntilCalled(l)
 
-	<-l.called
 	l.waitReady(t, "bosun")
 }
 
@@ -167,8 +179,7 @@ func TestAHandEditIsPlannedWithNothingReadingTheItem(t *testing.T) {
 
 	r.fillScope("bosun", "", []string{savedFact, "- 2026-09-02 (run-old): edited by hand"})
 
-	r.fire(<-r.clock.waits)
-	<-l.called
+	r.fireUntilCalled(l)
 }
 
 // tidyItem is an open item whose only scope is a planned tidy of bosun's two saved notes.
@@ -679,14 +690,12 @@ func TestAHandEditIsPlannedInANotesDirectoryMadeAfterStart(t *testing.T) {
 			r := newPlanRig(t)
 			r.propose(proposed("bosun", repo, "tests need tmux"), proposed("bosun", repo, "the map lives in docs"))
 			l := r.loop()
-			r.fire(<-r.clock.waits)
-			<-l.called
+			r.fireUntilCalled(l)
 			l.waitReady(t, "bosun")
 
 			r.fillScope("bosun", repo, []string{savedFact})
 
-			r.fire(<-r.clock.waits)
-			<-l.called
+			r.fireUntilCalled(l)
 		})
 	}
 }
