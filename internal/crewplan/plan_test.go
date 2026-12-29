@@ -232,9 +232,9 @@ func TestAFullScopeMakesRoomForNewNotes(t *testing.T) {
 	}
 	t.Run("never", func(t *testing.T) {
 		t.Parallel()
-		m := newModel(t, over, over)
+		m := newModel(t, over, over, over)
 		failed(t, run(t, in, m))
-		m.calls(2)
+		m.calls(3)
 	})
 }
 
@@ -256,7 +256,7 @@ func TestASavedNoteIsNotRewordedAloneWhileThereIsRoom(t *testing.T) {
 	t.Parallel()
 	in := input(saved(buildFact), proposals(nodeFact))
 	reword := answer([]kp{{of: []string{buildFact}, note: "build with make"}, {of: []string{nodeFact}}}, nil)
-	m := newModel(t, reword, reword)
+	m := newModel(t, reword, reword, reword)
 	p := run(t, in, m)
 	ready(t, in, p)
 	changes(t, p, want{action: "add", note: nodeFact, proposals: []string{"n1"}})
@@ -577,10 +577,10 @@ func TestASavedNoteIsLeftOutWithRoomOnlyWhenAnotherSaysIt(t *testing.T) {
 	t.Run("with nothing that says it", func(t *testing.T) {
 		t.Parallel()
 		drop := answer([]kp{{of: []string{nodeFact}}}, []lo{{of: []string{buildFact}}})
-		m := newModel(t, drop, drop)
+		m := newModel(t, drop, drop, drop)
 		p := run(t, in, m)
 		ready(t, in, p)
-		m.calls(2)
+		m.calls(3)
 		changes(t, p, want{action: "add", note: nodeFact, proposals: []string{"n1"}})
 	})
 	t.Run("with a note that does", func(t *testing.T) {
@@ -658,14 +658,14 @@ func TestAReasonIsNeverEmptyOrHidden(t *testing.T) {
 
 func TestALaterBatchDecidesWhetherACombineReplaces(t *testing.T) {
 	t.Parallel()
-	in := input(saved(buildFact), proposals(numbered("new fact", 61)...))
+	in := input(saved(buildFact), proposals(numbered("new fact", 21)...))
 	first := []string{"s1"}
-	for i := range 60 {
+	for i := range 20 {
 		first = append(first, fmt.Sprintf("p%d", i+1))
 	}
 	m := newModel(t,
 		says([]keep{{From: first, Note: "everything so far", Replaces: true}}, nil),
-		says([]keep{{From: []string{"s1", "p61"}, Note: "everything"}}, nil))
+		says([]keep{{From: []string{"s1", "p21"}, Note: "everything"}}, nil))
 	p := run(t, in, m)
 	ready(t, in, p)
 	m.calls(2)

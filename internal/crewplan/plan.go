@@ -184,7 +184,7 @@ func Make(ctx context.Context, in Input, ask Ask) Plan {
 		case why == "":
 			st, p.Basis = judged, "judge"
 		default:
-			p.Error = why
+			p.Error, p.Cause = why, causes[why]
 		}
 	}
 	if p.Basis == "text" {

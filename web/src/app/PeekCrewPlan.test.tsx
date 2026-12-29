@@ -223,7 +223,7 @@ test.each(CAUSES)('a check that ended in $cause says why, what Admiral did inste
   show(troubled({ cause, error: stored }));
   expect(times(why)).toBeGreaterThan(0);
   expect(times(hint)).toBeGreaterThan(0);
-  expect(times(NO_ROOM)).toBe(1);
+  expect(times(cause === 'too_big' ? 'Admiral changed nothing, and every note is kept.' : NO_ROOM)).toBe(1);
   expect(times(BY_TEXT)).toBe(1);
   expect(accept().disabled).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -233,7 +233,7 @@ test.each(CAUSES)('a check that ended in $cause says why, what Admiral did inste
 test('a single note too large to plan says so and nothing about Retry', () => {
   show({ notes: [note('n1')], scopes: [scope('ada', 30, 30, [], { state: 'failed', cause: 'too_big', error: TOO_LARGE, plan: undefined, basis: undefined })] });
   expect(times(TOO_LARGE)).toBe(1);
-  expect(times(NO_ROOM)).toBe(1);
+  expect(times('Admiral changed nothing, and every note is kept.')).toBe(1);
   expect(times('Retry helps')).toBe(0);
 });
 

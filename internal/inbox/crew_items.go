@@ -567,6 +567,7 @@ func addTidies(home string, obj *CrewObject, tidies []NoteScope, item func(CrewO
 		}
 		sc := obj.scope(scope, "")
 		sc.Tidy, sc.State = true, scopeWorking
+		sc.forgetTries()
 		marked = append(marked, sc.ID)
 	}
 	return marked, queued, nil
@@ -615,6 +616,7 @@ func (o *CrewObject) dropPlans() (dropped []string) {
 func (o *CrewObject) replan(sc *CrewScope) {
 	sc.State, sc.Error, sc.Basis, sc.Plan, sc.Base = scopeWorking, "", "", "", ""
 	sc.Before, sc.After, sc.Changes = 0, 0, []crewplan.Change{}
+	sc.forgetTries()
 }
 
 // fitCrewItem marshals the item, without its plans if it would pass the read cap with them.
