@@ -248,7 +248,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
         <OldConsolidationBody entry={entry} />
       ) : tidiedAway ? (
         <p class="line" role="alert">
-          Nothing to tidy.
+          This tidy is finished or was removed.
         </p>
       ) : kind === 'crew_notes' && crewPlan.item.scopes ? (
         <CrewPlanBody entry={entry} state={crewPlan} />
