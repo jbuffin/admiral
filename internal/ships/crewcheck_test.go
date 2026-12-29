@@ -1,6 +1,6 @@
 package ships
 
-// An ended ship's crew proposals are queued for the check job, never checked by the outcome write.
+// An ended ship's crew proposals are queued to be planned, never planned by the outcome write.
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func TestTheOutcomeWriteQueuesCrewProposalsAndRunsNoCheck(t *testing.T) {
 			s.writeCrewItems(sessionhost.Session{Name: "saltpaw", Options: map[string]string{"fleet": "work", "launched": "2026-11-10T09:00:00Z"}},
 				[]byte(`{"version":2,"notes":[{"member":"bosun","role":"implementer","scope":"fleet","repo":null,"note":"the build needs make","replaces":null,"ad-hoc":false}]}`))
 
-			label := func() string {
+			state := func() string {
 				files, _ := filepath.Glob(filepath.Join(home, "inbox", inbox.AdmiralSession, "crew-notes-*.json"))
 				if len(files) != 1 {
 					t.Fatalf("crew notes items = %v, want one", files)
@@ -51,23 +51,23 @@ func TestTheOutcomeWriteQueuesCrewProposalsAndRunsNoCheck(t *testing.T) {
 				}
 				var it struct {
 					CrewNotes struct {
-						Notes []struct{ Check string }
+						Scopes []struct{ State string }
 					} `json:"crew_notes"`
 				}
-				if err := json.Unmarshal(b, &it); err != nil || len(it.CrewNotes.Notes) != 1 {
-					t.Fatalf("item = %s (%v), want one note", b, err)
+				if err := json.Unmarshal(b, &it); err != nil || len(it.CrewNotes.Scopes) != 1 {
+					t.Fatalf("item = %s (%v), want one scope", b, err)
 				}
-				return it.CrewNotes.Notes[0].Check
+				return it.CrewNotes.Scopes[0].State
 			}
-			if got := label(); got != "processing" {
-				t.Errorf("check after the outcome write = %q, want processing", got)
+			if got := state(); got != "working" {
+				t.Errorf("state after the outcome write = %q, want working", got)
 			}
 			if wired && kicks != 1 {
 				t.Errorf("the job was kicked %d times, want once", kicks)
 			}
 			job.CheckCrewQueue(context.Background())
-			if got := label(); got != "covered" {
-				t.Errorf("check after the job = %q, want covered", got)
+			if got := state(); got != "ready" {
+				t.Errorf("state after the job = %q, want ready", got)
 			}
 		})
 	}

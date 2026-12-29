@@ -58,8 +58,6 @@ type planNote struct {
 	ID     string `json:"id"`
 	Member string `json:"member"`
 	Note   string `json:"note"`
-	Check  string `json:"check"`
-	Status string `json:"status"`
 }
 
 type planItem struct {
