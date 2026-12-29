@@ -26,6 +26,8 @@ func TestATranscriptRecordedDuringABroadcastSendsTheShipsAgainOnTheNextTick(t *t
 			tmux("new-window", "-d", "-t", "=ship:", "-n", "mate", "sleep", "600")
 			tmux("set-option", "-w", "-t", "=ship:mate", "@admiral-crew-name", "mate")
 			tmux("set-option", "-w", "-t", "=ship:mate", "@admiral-harness", "claude")
+			// A stamp ahead of the clock is never due again, however late Run's first pass comes.
+			tmux("set-option", "-t", "=ship:", "@admiral-seen-alive", "2100-01-01T00:00:00Z")
 			r.startHost()
 			<-r.s.Host.Ready()
 

@@ -14,16 +14,20 @@ import (
 	"time"
 )
 
+// standIn is a listener on a port of its own: a fake bind that reuses a released port can lose it to another process.
+func standIn() (net.Listener, error) { return net.Listen("tcp", "127.0.0.1:0") }
+
 // linuxBinds answers like Linux: a wildcard bind fails while anything holds the port, loopback included, and a
 // non-loopback address fails while lanTaken is set.
 type linuxBinds struct {
 	lanTaken bool
 	lan      net.IP
 	refusal  syscall.Errno // EADDRINUSE when zero
+	loopback *heldListener // the listener a wildcard bind collides with
 }
 
 func (b *linuxBinds) bind(addr string) (net.Listener, error) {
-	host, port, _ := net.SplitHostPort(addr)
+	host, _, _ := net.SplitHostPort(addr)
 	refusal := b.refusal
 	if refusal == 0 {
 		refusal = syscall.EADDRINUSE
@@ -34,26 +38,25 @@ func (b *linuxBinds) bind(addr string) (net.Listener, error) {
 		if b.lanTaken {
 			return nil, busy
 		}
-		return net.Listen("tcp", "127.0.0.1:0")
 	case host == "" || host == "0.0.0.0":
-		if probe, err := net.Listen("tcp", "127.0.0.1:"+port); err != nil || b.lanTaken {
+		if b.loopback.listening() || b.lanTaken {
 			busy.Addr = tcpAddr(addr)
 			return nil, busy
-		} else {
-			probe.Close()
 		}
 	}
-	return net.Listen("tcp", addr)
+	return standIn()
 }
 
 func tcpAddr(s string) net.Addr { a, _ := net.ResolveTCPAddr("tcp", s); return a }
 
 func moveRig(t *testing.T, b *linuxBinds) (*listener, net.Listener, string) {
 	t.Helper()
-	old, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
+	old := &heldListener{Listener: ln}
+	b.loopback = old
 	t.Cleanup(func() { old.Close() })
 	addr := old.Addr().String()
 	l := newListener(old, addr, false)
@@ -125,7 +128,8 @@ func TestAMoveToTheWildcardOnALinuxHostHappensOverALiveConnection(t *testing.T) 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	l := serveRig(t, ln, ln.Addr().String())
+	b.loopback = &heldListener{Listener: ln}
+	l := serveRig(t, b.loopback, ln.Addr().String())
 	l.bind = b.bind
 	_, port, _ := net.SplitHostPort(l.Addr())
 	openLive(t, port)
@@ -161,6 +165,12 @@ func (h *heldListener) Close() error {
 	h.closed = true
 	h.mu.Unlock()
 	return h.Listener.Close()
+}
+
+func (h *heldListener) listening() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.closed
 }
 
 func (h *heldListener) busy() bool {
@@ -201,13 +211,13 @@ func (c *heldConn) Close() error {
 	return c.Conn.Close()
 }
 
-// bind refuses with refusal while h holds the port, and otherwise stands on loopback.
-func (h *heldListener) bind(port string, refusal syscall.Errno) func(string) (net.Listener, error) {
+// bind refuses with refusal while h holds the port, and otherwise stands in.
+func (h *heldListener) bind(refusal syscall.Errno) func(string) (net.Listener, error) {
 	return func(addr string) (net.Listener, error) {
 		if h.busy() {
 			return nil, bindRefused(addr, refusal)
 		}
-		return net.Listen("tcp", "127.0.0.1:"+port)
+		return standIn()
 	}
 }
 
@@ -319,6 +329,15 @@ func wantServed(t *testing.T, addr string) {
 	resp.Body.Close()
 }
 
+// wantServing asks l's current socket, which after a move stands on a port other than l.Addr's.
+func wantServing(t *testing.T, l *listener) {
+	t.Helper()
+	l.mu.Lock()
+	addr := l.ln.Addr().String()
+	l.mu.Unlock()
+	wantServed(t, addr)
+}
+
 // exclusiveRig is a listener on fromHost whose port Windows refuses, with refusal, while that listener or a connection
 // it accepted holds it. Every socket stands on loopback.
 func exclusiveRig(t *testing.T, fromHost, toHost string, refusal syscall.Errno) (l *listener, from, to string) {
@@ -332,7 +351,7 @@ func exclusiveRig(t *testing.T, fromHost, toHost string, refusal syscall.Errno) 
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	from, to = net.JoinHostPort(fromHost, port), net.JoinHostPort(toHost, port)
 	l = serveRig(t, held, from)
-	l.bind = held.bind(port, refusal)
+	l.bind = held.bind(refusal)
 	handClock(l)
 	return l, from, to
 }
@@ -361,7 +380,7 @@ func TestAMoveWindowsRefusesOverItsOwnListenerStillHappens(t *testing.T) {
 			if err := l.Err(); err != nil || l.Addr() != to {
 				t.Errorf("Addr() = %q, Err() = %v, want the move to %q", l.Addr(), err, to)
 			}
-			wantServed(t, to)
+			wantServing(t, l)
 		})
 	}
 }
@@ -377,7 +396,7 @@ func wantMoved(t *testing.T, l *listener, to string) {
 	if addr, err := l.Addr(), l.Err(); addr != to || err != nil {
 		t.Errorf("Addr() = %q, Err() = %v, want the move to %q", addr, err, to)
 	}
-	wantServed(t, to)
+	wantServing(t, l)
 }
 
 func TestAMoveWindowsRefusesClosesLiveConnectionsAndHappens(t *testing.T) {
@@ -484,7 +503,7 @@ func startWaiting(t *testing.T, fromHost, toHost string) *waitingRig {
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		if addr == r.free {
-			return net.Listen("tcp", "127.0.0.1:"+port)
+			return standIn()
 		}
 		return nil, bindRefused(addr, wsaEADDRINUSE)
 	}
@@ -529,7 +548,7 @@ func TestAMoveWindowsKeepsRefusingKeepsTheOldAddressAndTheServer(t *testing.T) {
 	if err := r.l.Err(); r.l.Addr() != r.from || err == nil || !strings.Contains(err.Error(), "Restart Admiral") {
 		t.Errorf("Addr() = %q, Err() = %v, want %q and word to restart Admiral", r.l.Addr(), err, r.from)
 	}
-	wantServed(t, r.from)
+	wantServing(t, r.l)
 }
 
 func TestAMoveWindowsKeepsRefusingTakesTheNewAddressWhenItFreesFirst(t *testing.T) {
@@ -596,7 +615,7 @@ func TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst(t *testing.T) {
 		}
 	})})
 	t.Cleanup(func() { _ = l.srv.Close() })
-	l.bind = held.bind(port, wsaEADDRINUSE)
+	l.bind = held.bind(wsaEADDRINUSE)
 	waiting, answered := make(chan struct{}), make(chan struct{})
 	l.after = func(d time.Duration) <-chan time.Time {
 		if d == answerBound { // never ends: only the answer does

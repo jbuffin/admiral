@@ -237,14 +237,76 @@ func (r *wakeRig) post(t *testing.T, path string) *httptest.ResponseRecorder {
 	return rec
 }
 
-// passUntil runs passes until the ship is gone from the sessions and the list.
+// passUntilGone runs passes until the ship is gone from the list and what ended it has finished: the row can go first.
 func (r *wakeRig) passUntilGone(t *testing.T, pass func(), session string) {
 	t.Helper()
 	waitUntil(t, session+" to be gone", func() bool {
 		pass()
 		_, listed := r.listed(session)
-		return !listed
+		return !listed && !r.ending(session)
 	})
+}
+
+// ending says a sail-off, a return or a kill of the ship is still running.
+func (r *wakeRig) ending(session string) bool {
+	r.s.mu.Lock()
+	settling := r.s.settling[session]
+	r.s.mu.Unlock()
+	_, returning := r.s.returning.Load(session)
+	return settling || returning || r.s.isKilling(session)
+}
+
+func sailsOff(t *testing.T, r *wakeRig, pass func(), sh Ship) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r.passUntilGone(t, pass, sh.Session)
+}
+
+func returnsToPort(t *testing.T, r *wakeRig, pass func(), sh Ship) {
+	t.Helper()
+	if rec := r.post(t, "/api/ships/"+sh.Session+"/return"); rec.Code != http.StatusOK {
+		t.Fatalf("return = %d %s", rec.Code, rec.Body)
+	}
+	turnEnds := func() { r.turnEnds(t, sh.Session) }
+	turnEnds()
+	waitUntil(t, "the clean-up prompt", func() bool {
+		pass()
+		return r.options(t, sh.Session)[sessionhost.OptReturning] == "sent"
+	})
+	turnEnds()
+	r.passUntilGone(t, pass, sh.Session)
+}
+
+// The row goes when tmux drops the session, which can be before the kill returns and the record goes.
+func TestAShipsEndIsNotOverWhileItsKillIsStillRunning(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(*testing.T, *wakeRig, func(), Ship){"sails off": sailsOff, "returns to port": returnsToPort} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			g := newGate(t)
+			r.s.Host = stoppingHost{r.s.Host, g}
+			pass, _ := r.running(t)
+			t.Cleanup(g.open)
+			sh := r.mustLaunch(t, nil)
+			r.started(t, 1)
+			r.wantRecord(t, sh)
+
+			gone := false
+			end(t, r, func() {
+				if gone {
+					g.open() // the ship left the list on an earlier pass
+				}
+				pass()
+				_, listed := r.listed(sh.Session)
+				gone = gone || !listed
+			}, sh)
+
+			r.wantNoRecord(t, sh, "after a clean end")
+		})
+	}
 }
 
 func TestACleanEndLeavesNoLaunchRecord(t *testing.T) {
@@ -254,12 +316,7 @@ func TestACleanEndLeavesNoLaunchRecord(t *testing.T) {
 		end  func(t *testing.T, r *wakeRig, pass func(), sh Ship)
 	}{
 		{"stopped", func(t *testing.T, r *wakeRig, _ func(), sh Ship) { r.stopShip(t, sh.Session) }},
-		{"sails off", func(t *testing.T, r *wakeRig, pass func(), sh Ship) {
-			if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("0"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			r.passUntilGone(t, pass, sh.Session)
-		}},
+		{"sails off", sailsOff},
 		{"anchored and dismissed", func(t *testing.T, r *wakeRig, pass func(), sh Ship) {
 			if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("1"), 0o600); err != nil {
 				t.Fatal(err)
@@ -273,19 +330,7 @@ func TestACleanEndLeavesNoLaunchRecord(t *testing.T) {
 				t.Fatalf("dismiss = %d %s", rec.Code, rec.Body)
 			}
 		}},
-		{"returns to port", func(t *testing.T, r *wakeRig, pass func(), sh Ship) {
-			if rec := r.post(t, "/api/ships/"+sh.Session+"/return"); rec.Code != http.StatusOK {
-				t.Fatalf("return = %d %s", rec.Code, rec.Body)
-			}
-			turnEnds := func() { r.turnEnds(t, sh.Session) }
-			turnEnds()
-			waitUntil(t, "the clean-up prompt", func() bool {
-				pass()
-				return r.options(t, sh.Session)[sessionhost.OptReturning] == "sent"
-			})
-			turnEnds()
-			r.passUntilGone(t, pass, sh.Session)
-		}},
+		{"returns to port", returnsToPort},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -456,6 +501,45 @@ func TestAShipAdmiralCannotBeSureIsGoneIsNotLost(t *testing.T) {
 			r.wantLost(t, sh)
 		})
 	}
+}
+
+// lateLossHost holds its first snapshot once armed, after reading it.
+type lateLossHost struct {
+	*veiledHost
+	gate  *gate
+	armed atomic.Bool
+}
+
+func (h *lateLossHost) Snapshot() ([]sessionhost.Session, map[string]bool) {
+	rows, lost := h.veiledHost.Snapshot()
+	if h.armed.Load() {
+		h.gate.hold(context.Background())
+	}
+	return rows, lost
+}
+
+func TestAShipWhoseServerIsLostMidPassIsNotLost(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	g := newGate(t)
+	veil := &veiledHost{SessionHost: r.s.Host, sock: r.s.Launcher.Socket}
+	host := &lateLossHost{veiledHost: veil, gate: g}
+	r.s.Host = host
+	sh := r.mustLaunch(t, nil)
+	r.wantRecord(t, sh)
+
+	host.armed.Store(true)
+	checked := behind(t, g, func() bool { return r.s.checkLaunches(context.Background()) })
+	waitUntil(t, "the pass to read the sessions", func() bool { return closed(g.held) })
+	veil.set("lost server")
+	r.kill(t, sh.Session)
+	g.open()
+	<-checked
+	r.wantNotLost(t, sh.Session, "when its server was lost mid-pass")
+
+	veil.set("")
+	r.s.checkLaunches(context.Background())
+	r.wantLost(t, sh)
 }
 
 // gate holds the first caller until open, or until that caller's context ends.

@@ -312,7 +312,9 @@ func (s *Service) startedCh() chan struct{} {
 
 // detectLost marks each recorded ship whose session is gone though its server can be read, and says it changed one.
 func (s *Service) detectLost(ctx context.Context, skip map[string]bool) (changed bool) {
-	listed, _ := s.listedSessions()
+	// A server can be lost since skip was made, and the rows read here no longer hold its ships.
+	listed, lost := s.listedSessions()
+	maps.Copy(skip, lost)
 	for _, r := range s.launchRecords() {
 		if !r.LostAt.IsZero() {
 			s.logLossAgain(r)
