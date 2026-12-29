@@ -311,7 +311,7 @@ func (c *call) result(from []*note, ids []string, text string) (*note, string) {
 
 // reason is the model's reason made safe to show, or "" when it names a note by an id the engineer never sees.
 func (c *call) reason(said string) string {
-	words := strings.FieldsFunc(said, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' })
+	words := strings.FieldsFunc(savable(said), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '_' })
 	if slices.ContainsFunc(words, func(w string) bool { return c.ids[strings.ToLower(w)] != nil }) {
 		return ""
 	}

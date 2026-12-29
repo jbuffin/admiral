@@ -711,7 +711,7 @@ func TestAReasonNeverShowsTheIDsOfItsCall(t *testing.T) {
 		{From: []string{"p1"}, Reason: "S1 is about something else."},
 		{From: []string{"s1", "p2"}, Note: "Build with make all", Replaces: true, Reason: "p2 corrects the command in s1."},
 		{From: []string{"p4"}, Reason: "The s3 bucket is new, unlike s16 in the run log."},
-		{From: []string{"p5"}, Reason: "new"},
+		{From: []string{"p5"}, Reason: "Unlike s\u200b1."},
 	}, []leave{{From: []string{"p3"}, CoveredBy: "s2", Reason: "s2 already says it."}}))
 	p := run(t, in, m)
 	ready(t, in, p)
@@ -720,7 +720,7 @@ func TestAReasonNeverShowsTheIDsOfItsCall(t *testing.T) {
 		"n2": "Corrects a saved note.",
 		"n3": "Another note already says this.",
 		"n4": "The s3 bucket is new, unlike s16 in the run log.",
-		"n5": "new",
+		"n5": "A ship proposed this.",
 	}
 	got := map[string]string{}
 	for _, c := range p.Changes {
