@@ -28,7 +28,7 @@ func TestAShipOnADockWithoutCommodoreSaysSoAsItsHandRefusal(t *testing.T) {
 		t.Fatalf("hand_refusal = %v while the dock has Commodore, want none", v)
 	}
 	r.removeCommodore(t)
-	now = now.Add(commodoreFresh)
+	now = now.Add(commodoreExpired)
 	got, _ := r.saltpaw(t)["hand_refusal"].(string)
 	if !strings.Contains(got, "Commodore") {
 		t.Errorf("hand_refusal = %q, want it to name Commodore", got)
