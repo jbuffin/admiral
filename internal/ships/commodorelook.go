@@ -20,19 +20,25 @@ const (
 	commodoreExpired = 2 * commodoreFresh
 )
 
-// commodoreLook is whether a launch of a dock in a directory finds Commodore, and why this computer can't run it, or "".
+// commodoreLook is the Commodore a launch of a dock in a directory would use, if it finds one.
 type commodoreLook struct {
-	installed bool
-	refusal   string
+	found    skillindex.Commodore
+	detected bool
+}
+
+func (l commodoreLook) installed() bool {
+	return l.detected && skillindex.SafeInvocation(l.found.Name)
+}
+
+// refusal is why this computer can't run it, or "".
+func (l commodoreLook) refusal() string {
+	return commodore.Refusal(l.found, l.detected, computer.GOOS())
 }
 
 // lookupCommodore reads every skill and plugin folder of the dock, which takes tens of milliseconds on Windows.
 func lookupCommodore(dock config.Harness, dir string) commodoreLook {
 	c, detected := skillindex.LookupCommodore(dock.Name, dock.Environ(), dir)
-	return commodoreLook{
-		installed: detected && skillindex.SafeInvocation(c.Name),
-		refusal:   commodore.Refusal(c, detected, computer.GOOS()),
-	}
+	return commodoreLook{c, detected}
 }
 
 // commodoreLooks keeps the ship list's lookups: the list is built several times a second and at every key typed in a terminal.
@@ -69,7 +75,9 @@ func (l *commodoreLooks) look(now time.Time, dock config.Harness, dir string) co
 			found := lookupCommodore(dock, dir)
 			l.mu.Lock()
 			defer l.mu.Unlock()
-			l.kept[key] = &keptLook{at: now, read: func() commodoreLook { return found }}
+			if l.kept[key] == k { // a reading made after this one began is newer
+				l.kept[key] = &keptLook{at: now, read: func() commodoreLook { return found }}
+			}
 		})
 	}
 	l.mu.Unlock()
@@ -91,5 +99,5 @@ func (s *Service) listedRefusal(dock config.Harness, dir string) string {
 	if computer.GOOS() != "windows" {
 		return ""
 	}
-	return s.listedCommodore(dock, dir).refusal
+	return s.listedCommodore(dock, dir).refusal()
 }

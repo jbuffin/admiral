@@ -211,8 +211,8 @@ func (s *Service) handNoCommodore(fleetKey, harness, dir string, look func(confi
 	if !ok {
 		return "fleet " + fleet.Name + " has no " + harness + " dock any more: a relaunch could not happen"
 	}
-	if found := look(dock, dir); found.installed {
-		return found.refusal
+	if c := look(dock, dir); c.installed() {
+		return c.refusal()
 	}
 	return "Commodore is not installed for " + harness + " in fleet " + fleet.Name + ": install it first, then hand the ship"
 }
