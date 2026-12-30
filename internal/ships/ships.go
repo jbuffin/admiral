@@ -219,6 +219,9 @@ type Service struct {
 	launchNow func() time.Time
 	// ItemGitHubFor is the fleet's client for host; a nil func or client means none.
 	ItemGitHubFor func(fleet, host string) ItemGitHub
+	// commodoreNow is the clock what the list read about Commodore is aged by; nil is time.Now.
+	commodoreNow   func() time.Time
+	commodoreLooks commodoreLooks
 	// itemsNow is the clock an answer about a pull request or issue is aged by; nil is time.Now.
 	itemsNow func() time.Time
 	// StationOf is the paired station making a request, empty for any other caller.
@@ -521,15 +524,15 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if s.Launcher != nil {
 		sh.Worktree, _ = launcher.WorktreeOf(s.Launcher.Home, sess.Name)
 	}
-	// The scan reads the disk, so a ship that cannot be handed anyway skips it.
+	// The lookup can read the disk, so a ship that cannot be handed anyway skips it.
 	if sh.HandRefusal == "" && sh.SkillKind != "commodore" && sh.Status != StatusAnchored && sh.Status != StatusSailingOff {
-		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir)
+		sh.HandRefusal = s.handNoCommodore(sh.Fleet, sh.Harness, sh.Dir, s.listedCommodore)
 	}
 	var skill string
 	if sh.Skill != nil {
 		skill = *sh.Skill
 	}
-	sh.CommodoreReason = s.commodoreReason(sh.Fleet, sh.Harness, sh.Dir, sh.SkillKind, skill, "")
+	sh.CommodoreReason = s.commodoreReason(sh.Fleet, sh.Harness, sh.Dir, sh.SkillKind, skill, "", s.listedRefusal)
 	sh.OriginRepo = s.originRepo(CheckoutOf(sh))
 	s.showDrafting(&sh)
 	if sh.Status == StatusNeedsYou {

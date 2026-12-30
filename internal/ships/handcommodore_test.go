@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // removeCommodore deletes the loose Commodore the rig's claude dock starts with.
@@ -21,10 +22,13 @@ func (r *handRig) removeCommodore(t *testing.T) {
 func TestAShipOnADockWithoutCommodoreSaysSoAsItsHandRefusal(t *testing.T) {
 	t.Parallel()
 	r := newHandRig(t)
+	now := time.Now()
+	r.s.commodoreNow = func() time.Time { return now }
 	if v, ok := r.saltpaw(t)["hand_refusal"]; ok {
 		t.Fatalf("hand_refusal = %v while the dock has Commodore, want none", v)
 	}
 	r.removeCommodore(t)
+	now = now.Add(commodoreFresh)
 	got, _ := r.saltpaw(t)["hand_refusal"].(string)
 	if !strings.Contains(got, "Commodore") {
 		t.Errorf("hand_refusal = %q, want it to name Commodore", got)
