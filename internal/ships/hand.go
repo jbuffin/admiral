@@ -18,7 +18,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jbuffin/admiral/internal/commodore"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/fsguard"
 	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -130,8 +130,8 @@ func (s *Service) serveHand(w http.ResponseWriter, r *http.Request) {
 	case handHarnessRefusal(session, o["harness"]) != "":
 		writeError(w, http.StatusConflict, handHarnessRefusal(session, o["harness"]))
 		return
-	case s.handNoCommodore(o["fleet"], o["harness"], o["dir"]) != "":
-		writeError(w, http.StatusConflict, s.handNoCommodore(o["fleet"], o["harness"], o["dir"]))
+	case s.handNoCommodore(o["fleet"], o["harness"], o["dir"], lookupCommodore) != "":
+		writeError(w, http.StatusConflict, s.handNoCommodore(o["fleet"], o["harness"], o["dir"], lookupCommodore))
 		return
 	case o["scout"] != "":
 		writeError(w, http.StatusBadRequest, "a scout cannot be handed on: make it a fresh launch instead")
@@ -199,7 +199,7 @@ func handHarnessRefusal(session, harness string) string {
 }
 
 // handNoCommodore is why a ship cannot be handed because its dock has no Commodore a relaunch could use, or "".
-func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
+func (s *Service) handNoCommodore(fleetKey, harness, dir string, look func(config.Harness, string) commodoreLook) string {
 	if s.Launcher == nil || s.Launcher.Config == nil {
 		return ""
 	}
@@ -211,8 +211,8 @@ func (s *Service) handNoCommodore(fleetKey, harness, dir string) string {
 	if !ok {
 		return "fleet " + fleet.Name + " has no " + harness + " dock any more: a relaunch could not happen"
 	}
-	if _, found := launcher.CommodoreInvocation(dock, dir); found {
-		return commodore.RefusalFor(dock, dir)
+	if found := look(dock, dir); found.installed {
+		return found.refusal
 	}
 	return "Commodore is not installed for " + harness + " in fleet " + fleet.Name + ": install it first, then hand the ship"
 }
@@ -420,7 +420,7 @@ func (s *Service) finishHand(sess sessionhost.Session, e *handEntry) {
 		s.failHand(sess, e, why)
 		return
 	}
-	if why := s.handNoCommodore(e.fleet, e.harness, e.dir); why != "" {
+	if why := s.handNoCommodore(e.fleet, e.harness, e.dir, lookupCommodore); why != "" {
 		s.failHand(sess, e, why)
 		return
 	}

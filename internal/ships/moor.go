@@ -294,7 +294,7 @@ func (s *Service) mooredShips(live map[string]bool) []Ship {
 			sh.Skill = &name
 		}
 		sh.SkillKind = r.Skill.Kind
-		sh.CommodoreReason = s.commodoreReason(r.Fleet, r.Harness, r.Checkout, r.Skill.Kind, r.Skill.Name, resumeCommand(r.Resume))
+		sh.CommodoreReason = s.commodoreReason(r.Fleet, r.Harness, r.Checkout, r.Skill.Kind, r.Skill.Name, resumeCommand(r.Resume), s.listedRefusal)
 		if p, ok := s.State.Position(r.Session); ok {
 			sh.Position = &p
 		}
