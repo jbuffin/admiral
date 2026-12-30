@@ -13,8 +13,12 @@ import (
 	"github.com/jbuffin/admiral/internal/skillindex"
 )
 
-// commodoreFresh is how long the ship list goes on what it read about a dock's Commodore.
-const commodoreFresh = 5 * time.Second
+const (
+	// commodoreFresh is how long the ship list goes on what it read about a dock's Commodore before it reads again.
+	commodoreFresh = 5 * time.Second
+	// commodoreExpired is when the list no longer shows a reading while it waits for the next.
+	commodoreExpired = 2 * commodoreFresh
+)
 
 // commodoreLook is whether a launch of a dock in a directory finds Commodore, and why this computer can't run it, or "".
 type commodoreLook struct {
@@ -33,28 +37,40 @@ func lookupCommodore(dock config.Harness, dir string) commodoreLook {
 
 // commodoreLooks keeps the ship list's lookups: the list is built several times a second and at every key typed in a terminal.
 type commodoreLooks struct {
-	mu   sync.Mutex
-	kept map[string]*keptLook
+	mu      sync.Mutex
+	kept    map[string]*keptLook
+	reading sync.WaitGroup
 }
 
 type keptLook struct {
-	at   time.Time
-	read func() commodoreLook // reads the disk once, however many callers wait for it
+	at        time.Time
+	read      func() commodoreLook // reads the disk once, however many callers wait for it
+	replacing bool
 }
 
+// look waits for the disk only when it has no reading to give: a key typed in a terminal waits for this answer.
 func (l *commodoreLooks) look(now time.Time, dock config.Harness, dir string) commodoreLook {
 	env := dock.Environ()
 	slices.Sort(env) // it comes in no fixed order
 	key := strings.Join(append(env, dock.Name, dir), "\x00")
 	l.mu.Lock()
 	k := l.kept[key]
-	if k == nil || now.Sub(k.at) >= commodoreFresh {
-		maps.DeleteFunc(l.kept, func(_ string, old *keptLook) bool { return now.Sub(old.at) >= commodoreFresh })
+	switch {
+	case k == nil || now.Sub(k.at) >= commodoreExpired:
+		maps.DeleteFunc(l.kept, func(_ string, old *keptLook) bool { return now.Sub(old.at) >= commodoreExpired })
 		if l.kept == nil {
 			l.kept = map[string]*keptLook{}
 		}
 		k = &keptLook{at: now, read: sync.OnceValue(func() commodoreLook { return lookupCommodore(dock, dir) })}
 		l.kept[key] = k
+	case now.Sub(k.at) >= commodoreFresh && !k.replacing:
+		k.replacing = true
+		l.reading.Go(func() {
+			found := lookupCommodore(dock, dir)
+			l.mu.Lock()
+			defer l.mu.Unlock()
+			l.kept[key] = &keptLook{at: now, read: func() commodoreLook { return found }}
+		})
 	}
 	l.mu.Unlock()
 	return k.read()

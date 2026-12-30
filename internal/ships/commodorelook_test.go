@@ -1,6 +1,7 @@
 package ships
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -55,7 +56,20 @@ func TestTheListKeepsWhatItReadAboutCommodoreForAWhileAndAHandReadsItAgain(t *te
 	}
 
 	now = now.Add(time.Millisecond)
+	if got := refusal(); got != "" {
+		t.Errorf("hand refusal = %q as the reading turns stale, want the list not to wait for a new one", got)
+	}
+	p.s.commodoreLooks.reading.Wait()
 	if got := refusal(); !strings.Contains(got, "Commodore is not installed") {
-		t.Errorf("hand refusal = %q once the last reading is stale, want the missing Commodore", got)
+		t.Errorf("hand refusal = %q after the new reading, want the missing Commodore", got)
+	}
+
+	skill := filepath.Join(config, "skills", "commodore")
+	if err := errors.Join(os.MkdirAll(skill, 0o755), os.WriteFile(filepath.Join(skill, "SKILL.md"), []byte("---\nname: commodore\n---\n"), 0o644)); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(commodoreExpired)
+	if got := refusal(); got != "" {
+		t.Errorf("hand refusal = %q from an expired reading, want the disk read first", got)
 	}
 }
