@@ -1,18 +1,31 @@
 package ships
 
-import "testing"
+import (
+	"maps"
+	"sync"
+	"testing"
+)
 
-func TestStationGroupTheShipsMessageListsThePairedStations(t *testing.T) {
+func TestStationGroupAnOpenSocketIsToldWhichStationsArePaired(t *testing.T) {
 	t.Parallel()
 	f, _, dial := mergeFixture(t)
+	var mu sync.Mutex
 	paired := map[string]string{otherStation: "Far"}
-	f.s.PairedStations = func() map[string]string { return paired }
-
-	if got := string(dial.raw("/ws/v1", "")()["paired"]); got != `["`+otherStation+`"]` {
+	f.s.PairedStations = func() map[string]string {
+		mu.Lock()
+		defer mu.Unlock()
+		return maps.Clone(paired)
+	}
+	next := dial.raw("/ws/v1", "")
+	if got := string(next()["paired"]); got != `["`+otherStation+`"]` {
 		t.Fatalf("paired = %s", got)
 	}
+
+	mu.Lock()
 	clear(paired)
-	if got := string(dial.raw("/ws/v1", "")()["paired"]); got != `[]` {
-		t.Fatalf("paired after the group is cleared = %s", got)
+	mu.Unlock()
+	f.s.StationShipsChanged()
+	// Messages queued before the change may still arrive; the dialer's deadline ends the wait.
+	for string(next()["paired"]) != `[]` {
 	}
 }

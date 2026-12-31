@@ -173,6 +173,7 @@ test("shows this station's module at the same path when the other station leaves
   await vi.waitFor(() => expect(text('Local release')).toBeTruthy());
   expect(text('Far release')).toBeNull();
   expect(page.fleets.activeFleet.value?.station).toBeUndefined();
+  await vi.waitFor(() => expect(urlRef()).not.toBe(AWAY));
   expect(page.router.loc.value.path).toBe('/app/deploys');
 });
 

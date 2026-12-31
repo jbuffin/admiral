@@ -153,6 +153,7 @@ test("falls back to this station's fleet when the open fleet's station is remove
   socket().receive({ type: 'ships', ships: [], paired: [] });
   await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
   expect(switcher().textContent).not.toContain('Far harbor');
+  await vi.waitFor(() => expect(urlRef()).toBe('alpha'));
 });
 
 test("opens a ship launched in another station's fleet on that station", async () => {
