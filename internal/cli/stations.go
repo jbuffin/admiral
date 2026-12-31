@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Longer than the server's own budget for an add, so its answer is heard.
@@ -73,6 +74,8 @@ func Stations(args []string, std IO) error {
 			return stationsAdd(args[1:], std)
 		case "remove":
 			return stationsRemove(args[1:], std)
+		case "leave":
+			return stationsLeave(args[1:], std)
 		case "home":
 			return stationsHome(args[1:], std)
 		}
@@ -252,7 +255,17 @@ func putHomeStation(base, id string) error {
 }
 
 func stationsRemove(args []string, std IO) error {
-	name, base, err := oneName("stations remove", args)
+	fs := newFlags("stations remove")
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	yes := fs.Bool("yes", false, "remove without asking")
+	pos, err := positionals(fs, args)
+	if err != nil {
+		return err
+	}
+	if len(pos) != 1 {
+		return usagef("%s", Usage("stations"))
+	}
+	base, err := deviceServer(*port)
 	if err != nil {
 		return err
 	}
@@ -260,13 +273,115 @@ func stationsRemove(args []string, std IO) error {
 	if err != nil {
 		return err
 	}
-	s, err := resolveStation(l.Stations, name, "no paired station %q", "paired stations")
+	s, err := resolveStation(l.Stations, pos[0], "no paired station %q", "paired stations")
 	if err != nil {
 		return err
 	}
-	if _, err := sendJSON(http.MethodDelete, base, "/api/stations/"+url.PathEscape(s.ID), nil); err != nil {
+	if !*yes {
+		ok, err := confirmRemoval(base, s.ID, "Remove "+stationName(s.Name)+" from the group?", std)
+		if err != nil || !ok {
+			return cmp.Or(err, errors.New("not removed"))
+		}
+	}
+	if err := deleteStation(base, s.ID); err != nil {
 		return err
 	}
-	fmt.Fprintf(std.Out, "Removed %s from "+computer.Here()+". %s still lists "+computer.Here()+" until you remove it there.\n", printable(s.Name), printable(s.Name))
+	fmt.Fprintf(std.Out, "Removed %s from the group.\n", stationName(s.Name))
 	return nil
+}
+
+func stationsLeave(args []string, std IO) error {
+	fs := newFlags("stations leave")
+	port := fs.String("port", defaultPort(), "the port Admiral listens on")
+	yes := fs.Bool("yes", false, "leave without asking")
+	if err := parseFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return usagef("%s", Usage("stations"))
+	}
+	base, err := deviceServer(*port)
+	if err != nil {
+		return err
+	}
+	l, _, err := listStations(base)
+	if err != nil {
+		return err
+	}
+	if len(l.Stations) == 0 {
+		return errors.New(computer.Here() + " is not in a group")
+	}
+	if !*yes {
+		ok, err := confirmRemoval(base, l.Self.ID, "Leave the group?", std)
+		if err != nil || !ok {
+			return cmp.Or(err, errors.New("still in the group"))
+		}
+	}
+	if err := deleteStation(base, l.Self.ID); err != nil {
+		return err
+	}
+	fmt.Fprintln(std.Out, "Left the group.")
+	return nil
+}
+
+func deleteStation(base, id string) error {
+	if _, err := sendJSON(http.MethodDelete, base, "/api/stations/"+url.PathEscape(id), nil); err != nil {
+		// The reason goes to a terminal and can hold another station's text.
+		return errors.New(printable(err.Error()))
+	}
+	return nil
+}
+
+// confirmRemoval says what stops showing, then asks.
+func confirmRemoval(base, id, question string, std IO) (bool, error) {
+	path := "/api/stations/" + url.PathEscape(id) + "/removal"
+	raw, err := getJSON(base, path)
+	if err != nil {
+		return false, errors.New(printable(err.Error()))
+	}
+	var c struct {
+		Ships          int    `json:"ships"`
+		Moored         int    `json:"moored"`
+		KeepsRunningOn string `json:"keeps_running_on"`
+		Known          string `json:"known"`
+	}
+	if err := json.Unmarshal(raw, &c); err != nil {
+		return false, fmt.Errorf("GET %s: %w", path, err)
+	}
+	// Empty when leaving, where the ships are spread over the other stations.
+	where := cmp.Or(stationName(c.KeepsRunningOn), "their own stations")
+	what := "Its ships stop showing here; they keep running on " + where
+	switch {
+	case c.Known == "none":
+	case c.Ships == 1:
+		what = "1 ship" + mooredCount(c.Moored) + " stops showing here; it keeps running on " +
+			cmp.Or(stationName(c.KeepsRunningOn), "its own station")
+	default:
+		what = fmt.Sprintf("%d ships%s stop showing here; they keep running on %s", c.Ships, mooredCount(c.Moored), where)
+	}
+	fmt.Fprintf(std.Err, "%s.\n%s [y/N] ", what, question)
+	answer, err := bufio.NewReader(std.In).ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return false, err
+	}
+	answer = strings.ToLower(strings.TrimSpace(answer))
+	return answer == "y" || answer == "yes", nil
+}
+
+// mooredCount follows the ship count, set off by commas on both sides.
+func mooredCount(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprintf(", %d moored,", n)
+}
+
+// stationName also drops format characters, which can reorder or hide what a station's name sits beside.
+func stationName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, printable(name))
 }
