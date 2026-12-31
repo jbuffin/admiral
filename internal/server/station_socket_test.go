@@ -101,7 +101,7 @@ func TestAStationSocketIsSentOnlyShipsInboxAndAttentionAndNothingItSaysCounts(t 
 	}
 
 	station := dial("0123456789abcdef0123456789abcdef")
-	if got, want := until(station, "ships"), []string{"inbox", "attention", "ships"}; !slices.Equal(got, want) {
+	if got, want := until(station, "ships"), []string{"watching", "inbox", "attention", "ships"}; !slices.Equal(got, want) {
 		t.Errorf("on connect a station was sent %v, want %v", got, want)
 	}
 	window := dial("")

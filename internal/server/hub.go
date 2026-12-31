@@ -32,7 +32,7 @@ type Client struct {
 	path   string // how the browser reached Admiral: "local", "lan", "tailnet" or ""
 	bearer bool
 	device string
-	// station is the paired station on the other end; such a client is sent only what stationKeys names and what it opened.
+	// station is the paired station on the other end; such a client is sent only what stationKeys names, what it opened and what the hub and SendStations send stations.
 	station string
 	// fleets is what a station's socket has open; replaced under mu, never changed in place.
 	fleets atomic.Pointer[[]string]
@@ -45,6 +45,9 @@ type Client struct {
 
 	mu   sync.Mutex
 	sent map[string][]byte // last message each key delivered
+	// told is the watching end a station was last sent; toldWatching is false until it was sent one. Both under mu.
+	told         time.Time
+	toldWatching bool
 
 	// presence is the window's last report; it is the zero value until the window reports.
 	presenceMu sync.Mutex
@@ -125,7 +128,7 @@ func marshal(v any) ([]byte, error) {
 	return json.Marshal(v)
 }
 
-// stationKeys is what a station is sent; each is built from this Admiral's own data, so none echoes back.
+// stationKeys is what a station is sent through SendOnce; each is built from this Admiral's own data, so none echoes back.
 var stationKeys = []string{"ships", "inbox", "attention"}
 
 // A message counts as delivered only when its write succeeds. build runs under
@@ -192,6 +195,77 @@ func (h *Hub) Watching() bool {
 	return false
 }
 
+// watchedUntil is when this station's own windows stop counting as watched, zero when none does.
+func (h *Hub) watchedUntil(now time.Time) time.Time {
+	var until time.Time
+	for _, c := range h.snapshot() {
+		if !c.watching(now) {
+			continue
+		}
+		c.presenceMu.Lock()
+		if end := c.lastUsed.Add(WatchWindow); end.After(until) {
+			until = end
+		}
+		c.presenceMu.Unlock()
+	}
+	return until
+}
+
+type watchingMessage struct {
+	Type  string `json:"type"`
+	ForMS int64  `json:"for_ms"`
+}
+
+// tellWatching sends a station how long this station's windows still count, if that end moved since it was last told.
+// It reads the end under the client's lock, so concurrent calls deliver the newest one last.
+func (h *Hub) tellWatching(c *Client) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	now := h.Now()
+	until := h.watchedUntil(now)
+	if c.toldWatching && until.Equal(c.told) {
+		return
+	}
+	msg := watchingMessage{Type: "watching"}
+	if !until.IsZero() {
+		msg.ForMS = until.Sub(now).Milliseconds()
+	}
+	data, err := marshal(msg)
+	if err != nil || c.write(data) != nil {
+		return
+	}
+	c.told, c.toldWatching = until, true
+}
+
+// tellStations does not wait, so a slow station never holds up a window's reads.
+func (h *Hub) tellStations() {
+	for _, c := range h.snapshot() {
+		if c.station != "" {
+			go h.tellWatching(c)
+		}
+	}
+}
+
+// Stations is the paired stations that have a socket open to this one.
+func (h *Hub) Stations() []string {
+	var ids []string
+	for _, c := range h.snapshot() {
+		if c.station != "" && !slices.Contains(ids, c.station) {
+			ids = append(ids, c.station)
+		}
+	}
+	return ids
+}
+
+// SendStations delivers v to every paired station's socket and to no window.
+func (h *Hub) SendStations(v any) {
+	h.each(func(c *Client) {
+		if c.station != "" {
+			_ = c.send(v)
+		}
+	})
+}
+
 // SendWatching delivers v to the windows Watching counts and to no other client.
 func (h *Hub) SendWatching(v any) {
 	now := h.Now()
@@ -217,6 +291,9 @@ func (h *Hub) remove(c *Client) {
 	h.mu.Lock()
 	delete(h.clients, c.id)
 	h.mu.Unlock()
+	if c.station == "" {
+		h.tellStations()
+	}
 }
 
 func (h *Hub) snapshot() []*Client {

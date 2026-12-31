@@ -114,7 +114,7 @@ func (r *fleetRig) until(c *websocket.Conn, last string) []string {
 			r.t.Fatal(err)
 		}
 		seen := strings.TrimSpace(m.Type + " " + m.Fleet + m.Mark)
-		if m.Type != "hello" && m.Type != "config" {
+		if m.Type != "hello" && m.Type != "config" && m.Type != "watching" {
 			got = append(got, seen)
 		}
 		if seen == last {

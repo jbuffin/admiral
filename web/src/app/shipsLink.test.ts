@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import { thisStation } from './shipAddress';
-import { inboxItems, openRemoteFleet, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats, sessionHost } from './shipsLink';
+import { inboxItems, openRemoteFleet, remoteSources, retryShips, servedAttention, servedBadge, ships, shipsLink, sources, sourcesLoaded, watchShips, chats, sessionHost, completeItems, completeShips } from './shipsLink';
 
 class FakeSocket extends EventTarget {
   static all: FakeSocket[] = [];
@@ -99,6 +99,18 @@ describe('watchShips', () => {
 
     last().send({ type: 'ships', ships: [ship('a', 'underway', 'Reading main.go')] });
     expect(ships.value.map((s) => [s.name, s.status, s.tail])).toEqual([['a', 'underway', 'Reading main.go']]);
+  });
+
+  it('takes which stations are held whole from each list, and none from a message that does not say', () => {
+    stop = watchShips();
+    last().open();
+    const there = 'b'.repeat(32);
+    last().send({ type: 'ships', ships: [], complete_stations: [there] });
+    last().send({ type: 'inbox', items: [], complete_stations: [there] });
+    expect([completeShips.value, completeItems.value]).toEqual([[there], [there]]);
+    last().send({ type: 'ships', ships: [] });
+    last().send({ type: 'inbox', items: [] });
+    expect([completeShips.value, completeItems.value]).toEqual([[], []]);
   });
 
   it('ignores a message that is not the ships', () => {

@@ -255,6 +255,9 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	c := s.Hub.add(ctx, conn, path, s.Bearer != nil && s.Bearer(r), device, station, versioned)
 	defer s.Hub.remove(c)
 	s.sendConfig(c)
+	if station != "" {
+		s.Hub.tellWatching(c)
+	}
 	for _, m := range s.Modules {
 		m.Connected(c)
 	}
@@ -295,6 +298,7 @@ func (s *Server) handlePresence(c *Client, data []byte) {
 	}
 	// Anything past the window is idle already; the clamp keeps the Duration from overflowing.
 	c.setPresence(p.Visible, time.Duration(min(p.IdleMS, int(WatchWindow.Milliseconds())+1000))*time.Millisecond, s.Hub.Now())
+	s.Hub.tellStations()
 }
 
 func (s *Server) sendConfig(c *Client) {

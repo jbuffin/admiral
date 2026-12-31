@@ -270,6 +270,8 @@ type Service struct {
 	OnChange func()
 	// StationShips is the connected stations' ships, listed after this Admiral's own for every caller but a station.
 	StationShips func() []json.RawMessage
+	// StationComplete is the stations whose list is held whole.
+	StationComplete func() []string
 	// StationOffline is the offline stations, told to the same callers as StationShips.
 	StationOffline func() map[string]server.OfflineStation
 	// StationListing is one station's ships, and whether it has listed them on its current connection.
@@ -697,8 +699,17 @@ func (s *Service) message() any {
 // messageFor is the ships message c gets. Stations' ships go only to a /ws/v1 browser: the classic UI on /ws acts by
 // session alone, and a station would be sent its own ships back.
 func (s *Service) messageFor(c *server.Client) any {
-	if _, station := c.Station(); station || !c.Versioned() || s.StationShips == nil {
+	if _, station := c.Station(); station {
+		read := s.Host.ReadAll() // before the list, which is then at least as whole
+		return map[string]any{"type": "ships", "ships": s.List(), "complete": read}
+	}
+	if !c.Versioned() || s.StationShips == nil {
 		return s.message()
+	}
+	// Read before the ships, which are then at least as new as what it says of them.
+	whole := []string{}
+	if s.StationComplete != nil {
+		whole = append(whole, s.StationComplete()...)
 	}
 	all := []any{}
 	for _, sh := range s.List() {
@@ -707,7 +718,7 @@ func (s *Service) messageFor(c *server.Client) any {
 	for _, sh := range s.StationShips() {
 		all = append(all, sh)
 	}
-	m := map[string]any{"type": "ships", "ships": all}
+	m := map[string]any{"type": "ships", "ships": all, "complete_stations": whole}
 	if s.PairedStations != nil {
 		// Never null: an empty list is how an open page learns this station left its group.
 		m["paired"] = append([]string{}, slices.Sorted(maps.Keys(s.PairedStations()))...)
@@ -917,6 +928,8 @@ func (s *Service) broadcastSeen() string {
 
 func (s *Service) signature() string {
 	var b strings.Builder
+	// A server read with no ship to show still changes what stations are told.
+	b.WriteString(strconv.FormatBool(s.Host.ReadAll()))
 	for _, sh := range s.List() {
 		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + ":" + sh.Recover + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
 		if sh.Sandbox != nil {

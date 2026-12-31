@@ -46,7 +46,7 @@ type Event struct {
 	Name string
 	Text string
 	// A tap lands on a Peek (Target "peek") for Session plus Item, Crew or Merge, or on the ship's own view
-	// (Target "ship") for an anchored ship, which is never an Inbox entry.
+	// (Target "ship") for an anchored ship or one a routine launched.
 	Target  string
 	Session string
 	Item    string
@@ -56,6 +56,8 @@ type Event struct {
 	Routine string
 	// A tap lands on the fleet's chat at this message (Target "chat").
 	Message string
+	// Station is the paired station the event happened on, empty for this one.
+	Station string
 	// Card is the need card the event asks on, with the choices one tap answers it with; only the follower feed carries them.
 	Card    string
 	Choices []needcard.Choice
@@ -174,11 +176,12 @@ type Payload struct {
 	Merge     bool   `json:"merge,omitempty"`
 	Routine   string `json:"routine,omitempty"`
 	Message   string `json:"message,omitempty"`
+	Station   string `json:"station,omitempty"`
 }
 
 func PayloadOf(ev Event) Payload {
 	return Payload{Fleet: ev.Fleet, FleetName: clean(ev.FleetName), Name: clean(ev.Name), Line: oneLine(ev.Text), Tag: ev.Key,
-		Target: ev.Target, Session: ev.Session, Item: ev.Item, Crew: ev.Crew, Merge: ev.Merge, Routine: ev.Routine, Message: ev.Message}
+		Target: ev.Target, Session: ev.Session, Item: ev.Item, Crew: ev.Crew, Merge: ev.Merge, Routine: ev.Routine, Message: ev.Message, Station: ev.Station}
 }
 
 func oneLine(s string) string {

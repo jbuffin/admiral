@@ -613,14 +613,18 @@ func serve(args []string) error {
 	followers = push.NewFollowers(push.FollowersConfig{Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadAll() }, Record: guard})
 	pushSinks = append(pushSinks, followers)
 	pushFeed := &push.Feed{Ships: shipService.List, Items: inboxService.List, InboxReady: inboxService.Scanned, ShipsReady: func() bool { return sessionHost.ReadFor("") }}
-	pushFeed.Watcher = push.NewWatcher(hub.Watching, func(fleet string) bool {
+	// Set below, before anything feeds the watcher.
+	var stationRelay *relay.Relay
+	watched, decided, received := pushAcrossStations(hub, func(connected []string) bool { return stationRelay.WatchedElsewhere(connected) },
+		append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
+	pushFeed.Watcher = push.NewWatcher(watched, func(fleet string) bool {
 		for _, f := range cfg.Current().Fleets {
 			if f.Key == fleet {
 				return f.Notify
 			}
 		}
 		return true
-	}, append([]push.Sink{push.NewAlertSink(push.Async(hub))}, pushSinks...)...)
+	}, decided...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
 	pushFeed.Watcher.WithAnnouncements(shipService)
 	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
@@ -936,12 +940,12 @@ func serve(args []string) error {
 	hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
 	hostReport.StationOf = s.StationOf
 	s.Modules = append(s.Modules, hostReport)
-	stationRelay := &relay.Relay{Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
-	shipService.StationShips = stationRelay.Ships
+	shipService.StationShips, shipService.StationComplete = stationRelay.Ships, stationRelay.ShipsComplete
 	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
@@ -960,6 +964,7 @@ func serve(args []string) error {
 	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
+	inboxService.StationComplete = stationRelay.ItemsComplete
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	stationRelay.WentOffline = func(id, name string, at time.Time) {
 		// A removed station's feed can report it down once more.
