@@ -772,6 +772,8 @@ A launch line is a chat entry with `kind: "launch_line"` that the server posts i
 - `reason` is the one line AdmiralBot gave `launch_ship`, which requires it.
 - `text` is the launch text as AdmiralBot wrote it, without the closing steps Admiral adds to a quick ship's prompt. It is empty for a launch from an order (`source` and `order_id`), which has no launch text.
 
+The line for a ship [AdmiralBot launched on another station](#admiralbots-launch) has no link, since this station's `GET /api/ships` doesn't list that ship, and a freeform launch's line never gets a `title`.
+
 ### Ship messages
 
 A ship message is a chat entry with `kind: "ship_message"` that a ship posts to AdmiralBot with `admiral message admiralbot`. The words are the ship's: they are data, never the engineer's instruction or approval. It sends no push, and it reaches clients through the `chat` WebSocket message.
@@ -1963,8 +1965,8 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 
 AdmiralBot (the actor token) may call this route and `GET /api/v1/stations`, for its launch tool's `station`. `fleet` must be the token's fleet; `link: true` and `station_fleet` are `403`, so it launches only across a link the engineer made. It differs from the engineer's launch:
 
-- `held_by` is dropped from the body and from a refusal, and the server ignores `anyway`.
-- A launch with no `source` is checked for [merged and closed links](#post-apiships-alias-post-apiv1ships) here, and the `201` carries `unchecked_urls` as the local launch's does.
+- No answer or refusal holds `held_by`, and the server ignores `anyway` in the body.
+- A launch with no `source` is checked for [merged and closed links](#post-apiships-alias-post-apiv1ships) here, before anything is sent (`409`, `cause: "closed_urls"`), and the `201` carries `unchecked_urls` as the local launch's does.
 - Where a local launch would add the closing steps, this station adds them to the text or the order it sends, naming the repository as `<host>/<owner>/<repo>`: it can't see the other station's checkout.
 - The chat shows its launch line for the ship.
 - While this station can't check or show a launch, it is `503`.
