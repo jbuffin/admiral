@@ -2154,7 +2154,7 @@ Each station decides which of its own events push, under its own rules and fleet
 - `{"type":"push_clear","tag":"s-1"}`: that key stopped needing the engineer. Web Push devices get no clear.
 - `{"type":"alert",…}`: an event for watched windows, with the payload's fields.
 
-None of them carries a count, a need card, choices, a subscription or a VAPID key. The receiver sets `station` to the id it paired, whatever the message says, and tags the event `<station id>:<tag>`. It drops a message with no `tag`, an unknown type, a `push` whose `kind` never pushes, a `push` or `alert` with an unknown `target`, an id over 512 bytes or a payload over 3 KiB, and cleans `fleet_name`, `name` and `line` as it does its own. It never sends a received event on to a station.
+None of them carries a count, a need card, choices, a subscription or a VAPID key. The receiver sets `station` to the id it paired, whatever the message says, and tags the event `<station id>:<tag>`. It drops a message with no `tag`, an unknown type, a `push` whose `kind` never pushes, a `push` or `alert` with an unknown `target`, an id over 512 bytes or holding a control, bidi or zero-width character, or a payload over 3 KiB, and cleans `fleet_name`, `name` and `line` as it does its own. It never sends a received event on to a station.
 
 ### The move message
 

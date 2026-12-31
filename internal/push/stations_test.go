@@ -166,8 +166,8 @@ func TestAnotherStationsPushClearAndAlertReachThisStationsSinksUnderItsPairedID(
 }
 
 func TestAnotherStationsBadMessageReachesNoSink(t *testing.T) {
-	// Each field alone is short enough to pass a cap, so only the total drops the last one.
-	long := strings.Repeat("x", 600)
+	// Each id is within its own cap, so only the total drops the message that holds them all.
+	long := strings.Repeat("x", 500)
 	for name, bad := range map[string][]byte{
 		"not JSON":            []byte("{"),
 		"an unknown type":     frame("push_all", nil),
@@ -175,18 +175,19 @@ func TestAnotherStationsBadMessageReachesNoSink(t *testing.T) {
 		"an unknown kind":     frame("push", map[string]any{"kind": "made_up"}),
 		"an unknown target":   frame("push", map[string]any{"target": "shell"}),
 		"an alert's target":   frame("alert", map[string]any{"target": "shell"}),
-		"over 3 KB in all": frame("push", map[string]any{"fleet": long, "fleet_name": long, "name": long, "session": long,
-			"item": long, "crew": long, "routine": long, "message": long, "tag": long}),
+		"over 3 KB in all": frame("push", map[string]any{"fleet": long, "session": long, "item": long, "crew": long,
+			"routine": long, "message": long, "tag": long}),
+		"a bidi rune in an id": frame("push", map[string]any{"session": "s\u202e1"}),
+		"a control in a tag":   frame("push_clear", map[string]any{"tag": "s\x1b1"}),
+		"an alert's id":        frame("alert", map[string]any{"fleet": "f\n"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := &push.Recorder{}
 			r := push.NewReceiver(got)
 			r.Received(otherStationID, bad)
 			for _, d := range got.Events() {
-				// A field cap may cut a long message down instead of dropping it; what gets through stays under 3 KB.
-				if b, _ := json.Marshal(push.PayloadOf(d.Event)); name != "over 3 KB in all" || len(b) > 3<<10 {
-					t.Errorf("reached the sinks as %.300s", b)
-				}
+				b, _ := json.Marshal(push.PayloadOf(d.Event))
+				t.Errorf("reached the sinks as %.300s", b)
 			}
 			before := len(got.Events())
 			r.Received(otherStationID, frame("push", nil))
@@ -240,8 +241,8 @@ func TestAReceivedPushReachesFollowersNamingItsStationAndCarriesNoCounts(t *test
 		if m["tag"] != otherStationID+":s1" {
 			t.Errorf("%s: tag %v, want it under the other station", typ, m["tag"])
 		}
-		if typ == "push" && m["station"] != otherStationID {
-			t.Errorf("push: station %v, want %s", m["station"], otherStationID)
+		if m["station"] != otherStationID {
+			t.Errorf("%s: station %v, want %s", typ, m["station"], otherStationID)
 		}
 		for _, k := range []string{"attention", "badge"} {
 			if v, ok := m[k]; ok {

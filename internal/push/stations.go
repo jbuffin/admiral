@@ -3,7 +3,10 @@ package push
 import (
 	"encoding/json"
 	"log"
+	"strings"
 	"unicode/utf8"
+
+	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 // The messages one station sends another on the socket the other holds to it.
@@ -97,7 +100,7 @@ func (r *Receiver) Received(stationID string, msg []byte) {
 		return
 	}
 	for _, id := range []string{p.Tag, p.Fleet, p.Session, p.Item, p.Crew, p.Routine, p.Message} {
-		if len(id) > maxReceivedID || !utf8.ValidString(id) {
+		if len(id) > maxReceivedID || !utf8.ValidString(id) || strings.ContainsFunc(id, textsafe.Hidden) {
 			return
 		}
 	}

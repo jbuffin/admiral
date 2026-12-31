@@ -46,7 +46,7 @@ type Event struct {
 	Name string
 	Text string
 	// A tap lands on a Peek (Target "peek") for Session plus Item, Crew or Merge, or on the ship's own view
-	// (Target "ship") for an anchored ship, which is never an Inbox entry.
+	// (Target "ship") for an anchored ship or one a routine launched.
 	Target  string
 	Session string
 	Item    string
