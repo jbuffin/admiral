@@ -195,6 +195,32 @@ func (a *Auth) unmarkRemoved() error {
 	return nil
 }
 
+var errLeaving = errors.New("this station is leaving its group")
+
+func (a *Auth) isLeaving() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.leaving
+}
+
+// finishClearing runs before this station joins: a removal still marked, or a group the sponsor no longer has it
+// in (replaced), is cleared first. A mark with no records left was already cleared. Callers hold removeMu.
+func (a *Auth) finishClearing(replaced bool) error {
+	a.mu.Lock()
+	m, grouped := a.removed, len(a.stations) > 0
+	a.mu.Unlock()
+	if grouped && (m != nil || replaced) {
+		mark := removalMark{By: a.Self().Name, At: a.now(), Left: true}
+		if m != nil {
+			mark = *m
+		}
+		if err := a.clearSelf(mark); err != nil {
+			return err
+		}
+	}
+	return a.unmarkRemoved()
+}
+
 // removalShown is nil after leaving, which needs no notice.
 func (a *Auth) removalShown() *removalLine {
 	a.mu.Lock()

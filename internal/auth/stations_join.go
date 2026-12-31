@@ -82,7 +82,8 @@ func (a *Auth) refuseJoin(members []groupMember, sponsor string, logins []string
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for _, s := range a.stations {
-		if s.ID != sponsor && !slices.ContainsFunc(members, func(m groupMember) bool { return m.ID == s.ID && m.NodeID == s.NodeID }) {
+		// Records left by a removal are cleared before the join.
+		if a.removed == nil && s.ID != sponsor && !slices.ContainsFunc(members, func(m groupMember) bool { return m.ID == s.ID && m.NodeID == s.NodeID }) {
 			return "this station is in another group; leave that group first (`admiral stations` there lists it)"
 		}
 	}

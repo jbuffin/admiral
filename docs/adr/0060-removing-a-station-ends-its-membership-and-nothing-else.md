@@ -20,7 +20,7 @@ Status: accepted
 - **Tokens.** Each side deletes the station tokens it minted for the other and the ones it holds. When the removed Mac is offline, the group deletes its side alone.
 - **Devices.** A device paired with the removed Mac stays paired with it, and it sees and hears only that Mac from then on. Devices on remaining stations stop getting its pushes. No device is warned.
 - **On the removed Mac.** Its Stations page shows only This Mac and one line: "Removed from the group by Mac Studio on 3 Dec". Its home station clears, so its launches run on it ([#1084](https://github.com/jbuffin/admiral/issues/1084)).
-- **Pairing again** is a fresh join. Nothing is restored: links are offered again at the first launch across, and the station's name starts again as the Mac's computer name.
+- **Pairing again** is a fresh join. Nothing is restored: links are offered again at the first launch across, and the station's name starts again as the Mac's computer name. Adding a station its sponsor still lists refreshes the pairing and keeps its links; in every other case the station clears its old group before it joins.
 
 ## Considered options
 

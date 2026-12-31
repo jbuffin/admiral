@@ -132,12 +132,11 @@ func (a *Auth) AddStation(n NewStation) error {
 		ID: n.Station.ID, Name: n.Station.Name, Login: n.Node.Login, NodeID: n.Node.StableID, NodeName: n.Node.Name,
 		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now, Joined: n.Joined,
 	}
-	// Pairing again ends the notice of a removal, and any clearing still to finish.
-	if err := a.unmarkRemoved(); err != nil {
-		return err
-	}
 	a.mu.Lock()
-	err := a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), rec))
+	err := errLeaving
+	if !a.leaving && a.removed == nil {
+		err = a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), rec))
+	}
 	a.mu.Unlock()
 	if err == nil {
 		a.stationsChanged()
@@ -258,6 +257,8 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		Members     []groupMember
 		// Joined is the pairing id the sponsor gave this station.
 		Joined int64
+		// Listed is that the sponsor already has a record of this station's computer.
+		Listed bool
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	peer := station.Identity{ID: body.Station.ID, Name: cleanName(body.Station.Name)}
@@ -278,7 +279,23 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, why)
 		return
 	}
+	// Asked before the code is spent, and again under the lock a leave starts in.
+	if a.isLeaving() {
+		fail(http.StatusConflict, errLeaving.Error())
+		return
+	}
 	if !a.redeemOrFail(w, body.Code, fail) {
+		return
+	}
+	a.removeMu.Lock()
+	defer a.removeMu.Unlock()
+	if a.isLeaving() {
+		fail(http.StatusConflict, errLeaving.Error())
+		return
+	}
+	if err := a.finishClearing(body.Joined != 0 && !body.Listed); err != nil {
+		logRemoval("clear the previous group", err)
+		fail(http.StatusInternalServerError, "could not clear the previous group")
 		return
 	}
 	token, err := newToken()
@@ -296,12 +313,6 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		err = a.forgetHome()
 	}
 	if err == nil && body.Joined != 0 {
-		a.mu.Lock()
-		held := a.joined
-		a.mu.Unlock()
-		if held != 0 && held != body.Joined {
-			err = a.resetName()
-		}
 		if err == nil {
 			err = a.setOwnPairing(body.Joined)
 		}

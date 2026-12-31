@@ -95,6 +95,10 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, `expected {"name": "…", "code": "…"}`)
 		return
 	}
+	if a.isLeaving() {
+		fail(http.StatusConflict, errLeaving.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), addStationBudget)
 	defer cancel()
 	peer, node, no := a.checkStation(ctx, name)
@@ -111,9 +115,17 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	deadline, _ := ctx.Deadline()
 	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer sendCancel()
+	a.removeMu.Lock()
+	err = a.finishClearing(false)
+	a.removeMu.Unlock()
+	if err != nil {
+		logRemoval("clear the previous group", err)
+		fail(http.StatusInternalServerError, "could not clear the previous group")
+		return
+	}
 	members := a.membersBesides(node.StableID)
 	joined, own := a.pairingsFor()
-	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined)
+	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined, a.listsNode(node.StableID))
 	if no != nil {
 		fail(no.status, no.reason)
 		return
@@ -164,6 +176,12 @@ func (a *Auth) pairingsFor() (joined, own int64) {
 		return next, next
 	}
 	return next, a.joined
+}
+
+func (a *Auth) listsNode(nodeID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.stations, func(s *stationRecord) bool { return s.NodeID == nodeID })
 }
 
 func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
@@ -306,13 +324,13 @@ func unusableAnswer(dns string) string {
 
 // redeemAt trades the code and the token made for the other station for its identity, its token
 // and the token it made for each member.
-func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined int64) (station.Identity, string, map[string]string, *addRefusal) {
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined int64, listed bool) (station.Identity, string, map[string]string, *addRefusal) {
 	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
 		return station.Identity{}, "", nil, &addRefusal{status: status, reason: reason}
 	}
 	unsure := a.mayHavePaired()
 	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members,
-		"joined": joined})
+		"joined": joined, "listed": listed})
 	if errors.As(err, new(*tailscale.LookupError)) {
 		return no(http.StatusBadGateway, err.Error())
 	}
