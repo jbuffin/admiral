@@ -84,6 +84,12 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 		return "", err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusGone && r.Refused != nil {
+		body, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		if err == nil {
+			r.Refused(s.ID, s.Token, body)
+		}
+	}
 	if res.StatusCode != http.StatusOK {
 		return "", errors.New(res.Status)
 	}

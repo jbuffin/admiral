@@ -50,6 +50,8 @@ type Orders interface {
 }
 
 type Relay struct {
+	// Refused is told of a station that answers 410 to the token held for it, with what it said.
+	Refused func(stationID, token string, body []byte)
 	// Self is this Admiral's station ID.
 	Self     string
 	Stations Stations

@@ -122,6 +122,7 @@ func (r *Relay) Routes(mux *http.ServeMux) {
 	r.launchRoutes(mux)
 	r.fleetRoutes(mux)
 	r.updateRoutes(mux)
+	mux.HandleFunc("GET /api/stations/{id}/removal", r.serveRemovalCount)
 	mux.HandleFunc("POST /api/stations/{id}/ships", r.serveRelayedLaunch)
 	for _, route := range itemRoutes {
 		session := "{session}"
