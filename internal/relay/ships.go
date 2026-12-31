@@ -9,8 +9,10 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
@@ -346,11 +348,19 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	}
 	ctx, cancel := r.deadline(ctx, timeout)
 	defer cancel()
-	fail := func(err error) { unreached(w, station, err) }
+	var connected atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }})
+	// Status 0 is a call that may have reached the station; one that never left counts as refused.
+	fail := func(err error) (int, http.Header, []byte, bool) {
+		unreached(w, station, err)
+		if !connected.Load() {
+			return http.StatusBadGateway, nil, nil, false
+		}
+		return 0, nil, nil, false
+	}
 	out, err := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(station.URL, "/")+target, bytes.NewReader(body))
 	if err != nil {
-		fail(err)
-		return 0, nil, nil, false
+		return fail(err)
 	}
 	if len(body) > 0 {
 		out.Header.Set("Content-Type", "application/json")
@@ -358,14 +368,12 @@ func (r *Relay) call(w http.ResponseWriter, ctx context.Context, station auth.Pa
 	out.Header.Set("Authorization", "Bearer "+station.Token)
 	resp, err := r.client().Do(out)
 	if err != nil {
-		fail(err)
-		return 0, nil, nil, false
+		return fail(err)
 	}
 	defer resp.Body.Close()
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, route.maxAnswer+1))
 	if err != nil {
-		fail(err)
-		return 0, nil, nil, false
+		return fail(err)
 	}
 	if what := olderRefusal(answer); route.merges && resp.StatusCode == http.StatusForbidden && what != "" {
 		msg := station.Name + " refused this " + what + "; it may need an update"

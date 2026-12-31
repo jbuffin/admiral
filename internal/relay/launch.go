@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -74,11 +75,15 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 		// An older owner would take auto_merge from any station, so it is only trusted with the mark of a checked token.
 		path += "?" + launcher.MergeCheckedQuery + "=1"
 	}
-	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, path, body)
+	held := &heldAnswer{ResponseWriter: w}
+	status, _, answer, ok := r.call(held, context.WithoutCancel(req.Context()), station, route, http.MethodPost, path, body)
 	if claim != nil {
 		settle(claim, status, answer, ok)
 	}
+	// The same cases that leave the order held.
+	unanswered := status < http.StatusBadRequest && !(ok && status == http.StatusCreated)
 	if !ok {
+		writeAnswer(w, held.status, markUnanswered(held.body.Bytes(), unanswered))
 		return
 	}
 	if status == http.StatusCreated {
@@ -96,8 +101,51 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 			answer = withField(answer, "link_error", why)
 		}
 	}
-	writeAnswer(w, status, answer)
+	if status >= http.StatusMultipleChoices && status < http.StatusBadRequest {
+		answer = namedRefusal(station.Name, status, answer)
+	}
+	writeAnswer(w, status, markUnanswered(answer, unanswered))
 }
+
+// The mark this station alone sets on a launch: it was sent and no answer says what became of it.
+const unansweredField = "unanswered"
+
+func markUnanswered(answer []byte, unanswered bool) []byte {
+	var fields map[string]json.RawMessage
+	object := json.Unmarshal(answer, &fields) == nil && fields != nil
+	// Untouched when there is nothing to add or drop, so the answer goes on as the station wrote it.
+	if !unanswered && (!object || !hasKey(fields, unansweredField)) {
+		return answer
+	}
+	if !object {
+		fields = map[string]json.RawMessage{}
+	}
+	dropKeys(fields, unansweredField)
+	if unanswered {
+		fields[unansweredField] = json.RawMessage("true")
+	}
+	out, _ := json.Marshal(fields)
+	return out
+}
+
+func hasKey(fields map[string]json.RawMessage, name string) bool {
+	for key := range fields {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldAnswer keeps back what a failed call writes, so the launch can be marked first.
+type heldAnswer struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *heldAnswer) WriteHeader(status int)      { w.status = status }
+func (w *heldAnswer) Write(b []byte) (int, error) { return w.body.Write(b) }
 
 // settle tells the claim what became of its call; without an error status the station may be running the ship.
 func settle(claim *launcher.OrderClaim, status int, answer []byte, answered bool) {
@@ -193,10 +241,9 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	}
 	dropKeys(fields, drop...)
 	if bot != nil && !ordered {
-		if text := launcher.ForwardedClosingSteps(bot.req, bot.req.Text); text != bot.req.Text {
-			dropKeys(fields, "text")
-			fields["text"], _ = json.Marshal(text)
-		}
+		// What was checked is what is sent, whichever spellings the body had.
+		dropKeys(fields, "text")
+		fields["text"], _ = json.Marshal(launcher.ForwardedClosingSteps(bot.req, bot.req.Text))
 	}
 	fields["fleet"], _ = json.Marshal(fleet)
 	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.

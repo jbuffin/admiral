@@ -56,6 +56,8 @@ type httpError struct {
 	Msg    string
 	// HeldStation is set when another station's ship holds the issue.
 	HeldStation string
+	// Unanswered marks a relayed launch that was sent and got no answer.
+	Unanswered bool
 }
 
 func (e *httpError) Error() string { return e.Msg }
@@ -125,11 +127,15 @@ func (c *mcpClient) do(method, path string, body any, timeout time.Duration) ([]
 			Cause       string `json:"cause"`
 			HeldStation string `json:"held_station"`
 		}
+		var mark struct {
+			Unanswered bool `json:"unanswered"`
+		}
+		_ = json.Unmarshal(b, &mark)
 		msg := errorText(bytes.TrimSpace(b))
 		if json.Unmarshal(b, &held) != nil || held.Cause != launcher.CauseIssueHeld {
 			held.HeldStation = ""
 		}
-		return nil, &httpError{resp.StatusCode, msg, held.HeldStation}
+		return nil, &httpError{resp.StatusCode, msg, held.HeldStation, mark.Unanswered}
 	}
 	return b, nil
 }

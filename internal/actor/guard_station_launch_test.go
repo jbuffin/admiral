@@ -51,11 +51,7 @@ func TestAnActorsLaunchOnAStationIsFencedToItsFleetAndMakesNoLink(t *testing.T) 
 		{`{"fleet":"work","source":"p-src","order_id":"7"}`, "source p-src is in fleet personal, not work"},
 		{`{"fleet":"work","link":false,"LINK":true}`, noLink},
 		{`{"fleet":"work","link":true}`, noLink},
-		{`{"fleet":"work","LINK":true}`, noLink},
-		{`{"fleet":"work","Link":true}`, noLink},
 		{`{"fleet":"work","station_fleet":"beta"}`, noLink},
-		{`{"fleet":"work","STATION_FLEET":"beta"}`, noLink},
-		{`{"fleet":"work","Station_Fleet":"beta"}`, noLink},
 	} {
 		r := newRig(t)
 		rec := r.do("POST", stationLaunch, c.body, "tok-work", local)

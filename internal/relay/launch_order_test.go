@@ -3,7 +3,9 @@ package relay_test
 // A launch of an order on another station carries the order as this station's sources resolve it.
 
 import (
+	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +17,8 @@ import (
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/relay"
+	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/tailscale"
 	"github.com/jbuffin/admiral/internal/testnet"
 )
 
@@ -322,5 +326,66 @@ func TestListingTellsAStationWithNoShipsFromADisconnectedOne(t *testing.T) {
 	run.waitHeld()
 	if got, listed := run.r.Listing(aID); !listed || len(got) != 0 {
 		t.Errorf("Listing of an empty list = %d ships, listed %v, want none, listed", len(got), listed)
+	}
+}
+
+func TestALaunchIsMarkedUnansweredOnlyWhenItsOrderStaysHeld(t *testing.T) {
+	t.Parallel()
+	says := func(status int, body string) func(*testing.T) (*station, func(*relay.Relay)) {
+		return func(t *testing.T) (*station, func(*relay.Relay)) {
+			return newStation(t, answers(status, "application/json", body)), func(*relay.Relay) {}
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		station func(*testing.T) (*station, func(*relay.Relay))
+		extra   map[string]any
+		status  int
+		unknown bool
+	}{
+		{"its failed clone", says(http.StatusBadGateway, `{"error":"gh could not clone acme/widget"}`), nil, http.StatusBadGateway, false},
+		{"a refused token", says(http.StatusUnauthorized, `{"error":"no"}`), nil, http.StatusBadGateway, false},
+		{"an older station's refusal", says(http.StatusForbidden, `{"error":"`+server.MergeRefusedMessage+`"}`),
+			map[string]any{"auto_merge": true}, http.StatusBadGateway, false},
+		{"its refusal claiming the mark", says(http.StatusConflict, `{"error":"no","unanswered":true,"UNANSWERED":true}`), nil, http.StatusConflict, false},
+		{"a name that can't be looked up", func(t *testing.T) (*station, func(*relay.Relay)) {
+			return launched(t), func(r *relay.Relay) {
+				r.Dial = func(context.Context, string, string) (net.Conn, error) {
+					return nil, &tailscale.LookupError{Name: "barnacle"}
+				}
+			}
+		}, nil, http.StatusBadGateway, false},
+		{"no answer in time", func(t *testing.T) (*station, func(*relay.Relay)) {
+			b := hangs(t)
+			return b, func(r *relay.Relay) { r.AnswerTimeout, r.Deadline = picked, expiresOnArrival(t, b) }
+		}, nil, http.StatusGatewayTimeout, true},
+		{"an answer over the cap", says(http.StatusCreated, strings.Repeat(" ", 1<<20+1)), nil, http.StatusBadGateway, true},
+		{"a redirect", says(http.StatusFound, ``), nil, http.StatusFound, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			b, set := c.station(t)
+			o := &ownOrders{order: sentOrder}
+			bd := orderBoard(t, b, o, linkedToBarnacle(), func(r *relay.Relay) {
+				r.MergeGuard = func(next http.Handler) http.Handler { return next }
+			}, set)
+			rec := bd.launch(t, anOrder(c.extra))
+			got := answerFields(t, rec)
+			if rec.Code != c.status || got["error"] == nil {
+				t.Errorf("answered %d %.200s, want %d with an error", rec.Code, rec.Body, c.status)
+			}
+			marks := keysLike(got, "unanswered")
+			if c.unknown {
+				if !slices.Equal(marks, []string{"unanswered"}) || got["unanswered"] != true {
+					t.Errorf("answered %.200s, want it marked unanswered", rec.Body)
+				}
+				wantOutcome(t, o, "claim", "unanswered")
+				return
+			}
+			if len(marks) != 0 {
+				t.Errorf("answered %.200s, want no unanswered mark", rec.Body)
+			}
+			wantOutcome(t, o, "claim", "refused")
+		})
 	}
 }

@@ -384,3 +384,23 @@ func TestAdmiralBotsLaunchIsRefusedByAStationThatCannotCheckOrShowIt(t *testing.
 	}
 	b.none(t)
 }
+
+// A station reads the last spelling of a key, and re-encoding the body reorders them.
+func TestAdmiralBotsFreeformLaunchSendsTheTextThatWasChecked(t *testing.T) {
+	t.Parallel()
+	b, c := botStation(t), &ownChat{}
+	bd := botBoard(t, b, &ownOrders{}, c, linkedToBarnacle())
+	body := `{"fleet":"alpha","scout":true,"text":"see https://github.com/acme/widget/pull/1","TEXT":"clean"}`
+	req := httptest.NewRequestWithContext(actor.WithFleet(testCtx(t), "alpha"), http.MethodPost, launchPath(bID), strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	bd.mux.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
+	}
+	checks, _ := c.got()
+	sent := sentBody(t, b)
+	if keys := keysLike(sent, "text"); len(checks) != 1 || !slices.Equal(keys, []string{"text"}) || !slices.Equal(checks[0].texts, []string{sent["text"].(string)}) {
+		t.Errorf("checked %+v, sent %v; want the one text sent to be the one checked", checks, sent)
+	}
+}

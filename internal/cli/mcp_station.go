@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -20,7 +19,8 @@ import (
 const relayedLaunchTimeout = 4 * time.Minute
 
 const (
-	noOtherStation = "Don't launch this on another station; tell the engineer."
+	maxStationRefusal = 500
+	noOtherStation    = "No ship started. Don't launch this on another station; tell the engineer."
 	// The relay cuts neither its launch short nor its wait, so these say nothing about whether a ship started.
 	mayHaveStarted = "The ship may have started on %s. Don't launch it again; check list_ships and tell the engineer."
 )
@@ -93,12 +93,13 @@ func stationLaunchError(station string, err error) error {
 	if !errors.As(err, &refused) {
 		var op *net.OpError
 		if errors.As(err, &op) && op.Op == "dial" {
-			return err // nothing was sent
+			return fmt.Errorf("%w. %s", err, noOtherStation) // nothing was sent
 		}
 		return fmt.Errorf("the connection was lost. "+mayHaveStarted, station)
 	}
-	why := strings.TrimSuffix(refused.Msg, ".")
-	if refused.Status == http.StatusBadGateway || refused.Status == http.StatusGatewayTimeout {
+	// Another station wrote some of this text.
+	why := strings.TrimSuffix(clip(refused.Msg, maxStationRefusal), ".")
+	if refused.Unanswered {
 		return fmt.Errorf("%s. "+mayHaveStarted, why, station)
 	}
 	// "on" keeps a refusal by this station from reading as the other one's.
