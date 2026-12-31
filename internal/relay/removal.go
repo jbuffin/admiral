@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/jbuffin/admiral/internal/auth"
-	"github.com/jbuffin/admiral/internal/ships"
 )
 
 // How current the ships a removal count was made from are.
@@ -15,6 +14,9 @@ const (
 	knownLast = "last_known"
 	knownNone = "none"
 )
+
+// The ship status a count sets apart, spelled out because the ships tests import this package.
+const statusMoored = "moored"
 
 type removalCount struct {
 	Name           string `json:"name"`
@@ -64,7 +66,7 @@ func (r *Relay) serveRemovalCount(w http.ResponseWriter, req *http.Request) {
 				continue
 			}
 			c.Ships++
-			if sh.Status == ships.StatusMoored {
+			if sh.Status == statusMoored {
 				c.Moored++
 			}
 		}
