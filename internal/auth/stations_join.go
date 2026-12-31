@@ -157,13 +157,13 @@ func (a *Auth) spreadJoin(joined station.Identity, pairing int64, node TailnetNo
 
 // applyJoin records the station that joined and sends it a token. A payload it can't use is dropped,
 // since an error would hold up every later change from the sender.
-func (a *Auth) applyJoin(_ context.Context, _ string, payload json.RawMessage) error {
+func (a *Auth) applyJoin(_ context.Context, from string, payload json.RawMessage) error {
 	var c joinChange
 	if json.Unmarshal(payload, &c) != nil {
 		return nil
 	}
 	id, name := c.Station.ID, cleanName(c.Station.Name)
-	if !station.ValidID(id) || id == a.Self().ID || name == "" || c.Token == "" || c.Node.Login == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
+	if !station.ValidID(id) || id == a.Self().ID || id == from || name == "" || c.Token == "" || c.Node.Login == "" || c.Node.NodeID == "" || c.Node.NodeName == "" {
 		return nil
 	}
 	token, err := newToken()
@@ -193,7 +193,7 @@ func (a *Auth) recordJoined(rec stationRecord) (bool, error) {
 			return false, nil
 		}
 		// A later pairing starts afresh.
-		if samePairing(old.Joined, rec.Joined) {
+		if old.Joined == rec.Joined || old.Joined == 0 || rec.Joined == 0 {
 			rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
 			rec.Version, rec.Ships, rec.Fleets = old.Version, old.Ships, old.Fleets
 			rec.Joined = max(old.Joined, rec.Joined)

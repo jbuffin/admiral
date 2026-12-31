@@ -256,9 +256,8 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		Code, Token string
 		Station     station.Identity
 		Members     []groupMember
-		// Joined is the pairing id the sponsor gave this station, and SponsorJoined its own.
-		Joined        int64
-		SponsorJoined int64 `json:"sponsor_joined"`
+		// Joined is the pairing id the sponsor gave this station.
+		Joined int64
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	peer := station.Identity{ID: body.Station.ID, Name: cleanName(body.Station.Name)}
@@ -308,7 +307,7 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err == nil {
-		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token, Joined: body.SponsorJoined})
+		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
 	}
 	var tokens map[string]string
 	if err == nil {

@@ -90,8 +90,13 @@ func WithRemovalCleanup(clean func(stationID string) error) Option {
 	return func(a *Auth) { a.cleanup = clean }
 }
 
-// samePairing takes 0, from a record made before pairings had ids, to match any.
-func samePairing(a, b int64) bool { return a == 0 || b == 0 || a == b }
+// effective orders an unknown id by when it ended: ids are clock milliseconds or later.
+func (a *Auth) effective(joined int64, at time.Time) int64 {
+	if joined != 0 {
+		return joined
+	}
+	return min(at.UnixMilli(), a.now().UnixMilli())
+}
 
 // newPairing is later than every pairing id this station knows. Callers hold mu.
 func (a *Auth) newPairing() int64 {
@@ -208,8 +213,9 @@ func (a *Auth) dropStation(id string, r removal) error {
 	}
 	a.clearHomeOf(id)
 	joined := max(rec.Joined, r.joined)
+	ended := a.effective(joined, r.at)
 	if r.spread {
-		c := removeChange{Station: id, Joined: joined, By: r.by, At: r.at.UTC().Format(time.RFC3339), Left: r.left}
+		c := removeChange{Station: id, Joined: joined, By: r.by, At: r.at.UTC().Format(time.RFC3339Nano), Left: r.left}
 		err := a.enqueue(kindRemove, c, func() ([]string, error) {
 			var ids []string
 			for _, s := range a.stations {
@@ -229,7 +235,7 @@ func (a *Auth) dropStation(id string, r removal) error {
 	a.mu.Lock()
 	err := a.forgetStation(id)
 	if err == nil {
-		err = a.saveStations(a.stationsWithout(id), a.joined, a.withTombstones(tombstone{Station: id, Joined: joined,
+		err = a.saveStations(a.stationsWithout(id), a.joined, a.withTombstones(tombstone{Station: id, Joined: ended,
 			TokenHash: rec.TokenHash, Login: rec.Login, NodeID: rec.NodeID, Code: codeRemoved, By: r.by.Name, At: r.at}))
 		if err == nil {
 			a.closeStationSockets(map[string]bool{id: true})
@@ -303,9 +309,10 @@ func (a *Auth) clearSelf(m removalMark) error {
 	a.mu.Lock()
 	ids := map[string]bool{}
 	var left []tombstone
+	ended := a.effective(a.joined, m.At)
 	for _, s := range a.stations {
 		ids[s.ID] = true
-		left = append(left, tombstone{Station: s.ID, Joined: a.joined, TokenHash: s.TokenHash, Login: s.Login, NodeID: s.NodeID,
+		left = append(left, tombstone{Station: s.ID, Joined: ended, TokenHash: s.TokenHash, Login: s.Login, NodeID: s.NodeID,
 			Code: codeLeft, By: name, At: m.At})
 	}
 	err := a.saveStations(nil, a.joined, a.withTombstones(left...))
@@ -417,10 +424,10 @@ func (a *Auth) PeerRefused(stationID, token string, body []byte) {
 	switch {
 	case !current:
 		return
-	case g.Code == codeLeft && samePairing(theirs, g.Joined):
+	case g.Code == codeLeft && theirs <= g.Joined:
 		err = a.dropStation(stationID, removal{by: station.Identity{ID: stationID, Name: by}, at: at})
 	// While leaving, the member that was asked refuses the token before this station has cleared.
-	case g.Code == codeRemoved && !leaving && samePairing(ours, g.Joined):
+	case g.Code == codeRemoved && !leaving && ours <= g.Joined:
 		err = a.clearSelf(removalMark{By: by, At: at})
 	default:
 		return
@@ -450,17 +457,18 @@ func (a *Auth) applyRemove(_ context.Context, from string, payload json.RawMessa
 	if err != nil {
 		at = a.now()
 	}
+	ended := a.effective(c.Joined, at)
 	a.mu.Lock()
 	rec := a.station(c.Station)
 	if rec == nil {
 		defer a.mu.Unlock()
-		if a.removedSince(c.Station, c.Joined) || c.Joined == 0 {
+		if a.removedSince(c.Station, ended) {
 			return nil
 		}
-		return a.saveStations(a.stations, a.joined, a.withTombstones(tombstone{Station: c.Station, Joined: c.Joined, Code: codeRemoved, By: by.Name, At: at}))
+		return a.saveStations(a.stations, a.joined, a.withTombstones(tombstone{Station: c.Station, Joined: ended, Code: codeRemoved, By: by.Name, At: at}))
 	}
-	// A pairing later than the one named is not the one removed.
-	stale := rec.Joined != 0 && c.Joined != 0 && c.Joined < rec.Joined
+	// A pairing later than the one removed stays.
+	stale := rec.Joined > ended
 	a.mu.Unlock()
 	if stale {
 		return nil

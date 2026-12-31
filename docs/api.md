@@ -1595,12 +1595,12 @@ Body `{"code","name"?,"cookie"?}`. A code is case-insensitive, with or without t
 Another station redeems a pairing code. No token; only this versioned path is open. Stations pair only over Tailscale.
 
 ```json
-{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>", "members": [{"id": "…", "name": "Mac mini", "login": "alice@example.com", "nodeId": "…", "nodeName": "mini.tailnet.ts.net", "joined": 1767139200000}], "joined": 1767225600000, "sponsor_joined": 1767139200000}
+{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>", "members": [{"id": "…", "name": "Mac mini", "login": "alice@example.com", "nodeId": "…", "nodeName": "mini.tailnet.ts.net", "joined": 1767139200000}], "joined": 1767225600000}
 ```
 
 `members` is the rest of the caller's group, as the caller recorded it: at most 64 stations, in a body of at most 64 KiB. This station skips its own ID and the caller's.
 
-A **pairing id** names one stay of a station in a group, so a removal ends that stay and no later one. `joined` is the id the caller gives this station, `sponsor_joined` the caller's own, and a member's `joined` that member's. A new one is later than every id the caller knows, in Unix milliseconds. A station given an id other than the one it held goes back to its computer's name. A record from before pairing ids has 0, which matches any.
+A **pairing id** names one stay of a station in a group, so a removal ends that stay and no later one. The caller mints `joined` anew on every add, later than every id it knows, in Unix milliseconds; a member's `joined` is that member's. A station never stores the id another station gives for itself: the caller's ID here is 0, unknown, and `station-join` from a station about itself is dropped. A station given an id other than the one it held goes back to its computer's name. A record from before pairing ids has 0 too. A removal naming 0 is ordered by its time.
 
 Answers `{"station":{"id","name"},"token","tokens":{"<member id>":"…"}}`: this station's identity, a token for the caller and one for each member, which the caller passes on (see `station-join`). Pairing a station ID again replaces its record. This station also records each member; the record has no token to call that member with until its `station-join-token` arrives. Errors are `{"error"}`:
 

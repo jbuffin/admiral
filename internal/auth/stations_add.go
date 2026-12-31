@@ -112,8 +112,8 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer sendCancel()
 	members := a.membersBesides(node.StableID)
-	joined, own := a.pairingsFor(node.StableID)
-	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined, own)
+	joined, own := a.pairingsFor()
+	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined)
 	if no != nil {
 		fail(no.status, no.reason)
 		return
@@ -155,21 +155,15 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
 }
 
-// pairingsFor is the pairing id to give the station on nodeID, the one held if it is still listed, and this station's own.
-func (a *Auth) pairingsFor(nodeID string) (joined, own int64) {
+// pairingsFor is a new pairing id for the station being added, and this station's own.
+func (a *Auth) pairingsFor() (joined, own int64) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	next := a.newPairing()
-	own = a.joined
 	if len(a.stations) == 0 {
-		own = next
+		return next, next
 	}
-	for _, s := range a.stations {
-		if s.NodeID == nodeID {
-			return s.Joined, own
-		}
-	}
-	return next, own
+	return next, a.joined
 }
 
 func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
@@ -312,13 +306,13 @@ func unusableAnswer(dns string) string {
 
 // redeemAt trades the code and the token made for the other station for its identity, its token
 // and the token it made for each member.
-func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined, own int64) (station.Identity, string, map[string]string, *addRefusal) {
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined int64) (station.Identity, string, map[string]string, *addRefusal) {
 	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
 		return station.Identity{}, "", nil, &addRefusal{status: status, reason: reason}
 	}
 	unsure := a.mayHavePaired()
 	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members,
-		"joined": joined, "sponsor_joined": own})
+		"joined": joined})
 	if errors.As(err, new(*tailscale.LookupError)) {
 		return no(http.StatusBadGateway, err.Error())
 	}
