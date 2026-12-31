@@ -119,6 +119,7 @@ type clearMsg struct {
 	Boot      string `json:"boot"`
 	Seq       int    `json:"seq"`
 	Tag       string `json:"tag"`
+	Station   string `json:"station,omitempty"`
 	Attention *int   `json:"attention,omitempty"`
 	Badge     *int   `json:"badge,omitempty"`
 }
@@ -158,8 +159,12 @@ func (f *Followers) Deliver(d Decided) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	att := f.current()
-	badge := f.currentBadge(att)
+	var att, badge *int
+	// Another station's push says nothing about the count, which this station sends when its own lists move.
+	if d.Event.Station == "" {
+		att = f.current()
+		badge = f.currentBadge(att)
+	}
 	f.seq++
 	var msg any
 	if d.Outcome == Push {
@@ -169,7 +174,7 @@ func (f *Followers) Deliver(d Decided) {
 		}
 		msg = pushMsg{Type: "push", Boot: f.cfg.Boot, Seq: f.seq, Kind: d.Event.Kind, Attention: att, Badge: badge, Card: d.Event.Card, Choices: choices, Payload: PayloadOf(d.Event)}
 	} else {
-		msg = clearMsg{Type: "push_clear", Boot: f.cfg.Boot, Seq: f.seq, Tag: d.Event.Key, Attention: att, Badge: badge}
+		msg = clearMsg{Type: "push_clear", Boot: f.cfg.Boot, Seq: f.seq, Tag: d.Event.Key, Station: d.Event.Station, Attention: att, Badge: badge}
 	}
 	b, err := json.Marshal(msg)
 	if err != nil {

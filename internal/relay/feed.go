@@ -43,6 +43,8 @@ type stationFeed struct {
 	items         []json.RawMessage
 	// attention is nil until the station first sends one; a dropped connection keeps the last.
 	attention *inbox.StationAttention
+	// watchedUntil is when the station's own windows stop counting as watched, as it last said; a dropped connection clears it.
+	watchedUntil time.Time
 	// seen is when the last message arrived on a subscription.
 	seen    time.Time
 	offline bool
@@ -299,6 +301,45 @@ func (r *Relay) unlist(f *stationFeed) {
 		f.unlistedSince = r.clock()
 	}
 	f.listed = false
+	f.watchedUntil = time.Time{}
+}
+
+// holdWatching takes how much longer the station says its windows count, never longer than one window of ours.
+func (r *Relay) holdWatching(f *stationFeed, data []byte) {
+	var m struct {
+		ForMS int64 `json:"for_ms"`
+	}
+	if json.Unmarshal(data, &m) != nil || m.ForMS < 0 {
+		return
+	}
+	// Clamped before it is a Duration, which a huge number would overflow.
+	left := time.Duration(min(m.ForMS, server.WatchWindow.Milliseconds())) * time.Millisecond
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f.watchedUntil = r.clock().Add(left)
+}
+
+// WatchedElsewhere is whether a window is watched on a station in connected, the ones that have a socket open here.
+func (r *Relay) WatchedElsewhere(connected []string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.clock()
+	for _, id := range connected {
+		if f := r.feeds[id]; f != nil && now.Before(f.watchedUntil) {
+			return true
+		}
+	}
+	return false
+}
+
+// pushed hands on an event of the feed's station, unless that feed was replaced or removed.
+func (r *Relay) pushed(f *stationFeed, data []byte) {
+	r.mu.Lock()
+	current := r.feeds[f.station.ID] == f
+	r.mu.Unlock()
+	if current && r.Pushed != nil {
+		r.Pushed(f.station.ID, data)
+	}
 }
 
 func (r *Relay) holdItems(f *stationFeed, items []json.RawMessage) {
@@ -459,6 +500,10 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 			} else {
 				r.holdAttention(f, a)
 			}
+		case "watching":
+			r.holdWatching(f, data)
+		case "push", "push_clear", "alert":
+			r.pushed(f, data)
 		}
 	}
 }
