@@ -23,3 +23,11 @@ func TestARemovedStationsOfflineLineLeavesTheInbox(t *testing.T) {
 		t.Errorf("the line left is %s's, want only %s's", got.Station, stationB)
 	}
 }
+
+func TestRemovingAStationThatWasNeverOfflineNeedsNoInboxYet(t *testing.T) {
+	t.Parallel()
+	s := &Service{Home: t.TempDir(), Hub: server.NewHub()}
+	if err := s.StationRemoved(stationA); err != nil {
+		t.Errorf("StationRemoved on a home with no Inbox = %v, want none", err)
+	}
+}

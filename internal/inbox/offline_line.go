@@ -104,7 +104,7 @@ func (s *Service) StationRemoved(station string) error {
 	defer s.answerMu.Unlock()
 	s.offlineEvent(station, time.Now())
 	dir, err := openShipDir(s.Home, AdmiralSession)
-	if errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, ErrNotFound) {
 		return nil
 	}
 	if err != nil {
