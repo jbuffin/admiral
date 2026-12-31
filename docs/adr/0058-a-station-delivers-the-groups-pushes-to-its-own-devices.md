@@ -1,6 +1,6 @@
 # 58. A station delivers the group's pushes to its own devices
 
-Status: accepted
+Status: accepted; amended 2026-12-31 (a window holds a push only while its station is connected both ways, and a received push carries no counts)
 
 ## Context
 
