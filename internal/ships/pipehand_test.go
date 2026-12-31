@@ -9,10 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/sessionhost/pipeproto"
@@ -21,8 +19,18 @@ import (
 // handShips is alpha's ship with its hand ready to finish.
 type handShips struct {
 	*pipeShips
-	// onConfig runs as the config is read, once a test stores it.
-	onConfig atomic.Pointer[func()]
+	// SessionHost is the real host under the service, wrapped to see a stop end.
+	sessionhost.SessionHost
+	// onStopped runs once a stop has had its answer from the host, when a test sets it.
+	onStopped func()
+}
+
+func (p *handShips) KillTarget(ctx context.Context, t sessionhost.Target) error {
+	err := p.SessionHost.KillTarget(ctx, t)
+	if err == nil && p.onStopped != nil {
+		p.onStopped()
+	}
+	return err
 }
 
 // readyHand is alpha's hand with its ref written. Nothing follows the host: a pass would take the hand a test
@@ -30,14 +38,9 @@ type handShips struct {
 func readyHand(t *testing.T) (*handShips, sessionhost.Session, *handEntry) {
 	t.Helper()
 	p := &handShips{pipeShips: newPipeShips(t)}
-	// Wrapped before the first launch, which can leave a goroutine reading the config.
-	cfg := p.s.Launcher.Config
-	p.s.Launcher.Config = func() *config.Config {
-		if f := p.onConfig.Load(); f != nil {
-			(*f)()
-		}
-		return cfg()
-	}
+	p.SessionHost = p.host
+	// Wrapped before the first launch, which can leave a goroutine reading the host.
+	p.s.Host = p
 	if _, lerr := p.s.LaunchOrder(launcher.Request{Fleet: "work", Harness: "claude", Dir: p.work, Session: "alpha", Name: "Alpha",
 		Skill: launcher.Skill{Kind: "none"}}); lerr != nil {
 		t.Fatalf("LaunchOrder = %v", lerr)
@@ -75,8 +78,8 @@ func readyHand(t *testing.T) (*handShips, sessionhost.Session, *handEntry) {
 	return p, sess, e
 }
 
-// handOnAClosingHost finishes alpha's hand with the host closing as the relaunch is admitted, and returns once
-// the relaunch has been turned away, with the hand still waiting. prepare changes things before it is finished.
+// handOnAClosingHost finishes alpha's hand with the host closing between the stop and the relaunch, and returns
+// once the relaunch has been turned away, with the hand still waiting. prepare changes things before it is finished.
 func handOnAClosingHost(t *testing.T, prepare func(*handShips, *handEntry)) (p *handShips, done chan struct{}) {
 	t.Helper()
 	p, sess, e := readyHand(t)
@@ -84,15 +87,11 @@ func handOnAClosingHost(t *testing.T, prepare func(*handShips, *handEntry)) (p *
 	if prepare != nil {
 		prepare(p, e)
 	}
-	// The config is read as the relaunch is admitted, the one step between the stop and the start.
-	var closed atomic.Bool
-	closeAtAdmission := func() {
-		if _, listed := p.s.find("alpha"); !listed && closed.CompareAndSwap(false, true) {
-			p.pipe.Closing()
-			statusGone(t, p.host)
-		}
+	// Any sooner and the close can cut the stop's own reply.
+	p.onStopped = func() {
+		p.pipe.Closing()
+		statusGone(t, p.host)
 	}
-	p.onConfig.Store(&closeAtAdmission)
 	done = make(chan struct{})
 	go func() {
 		defer close(done)
