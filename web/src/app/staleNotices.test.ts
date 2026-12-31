@@ -49,6 +49,14 @@ describe('which shown notifications to close when the app opens', () => {
     expect(staleNotices([a, b], now)).toEqual([]);
   });
 
+  it('closes an anchored notice once its ship recovers, and keeps a routine’s while the ship it launched is there', () => {
+    const anchored = note('s1:anchored', { target: 'ship', session: 's1', tag: 's1:anchored' });
+    const routine = note('routine:r1:t1', { target: 'ship', session: 's1', tag: 'routine:r1:t1' });
+    expect(staleNotices([anchored, routine], { ships: [ship({ status: 'anchored' })], items: [] })).toEqual([]);
+    expect(staleNotices([anchored, routine], { ships: [ship({ status: 'underway' })], items: [] })).toEqual([anchored]);
+    expect(staleNotices([anchored, routine], { ships: [], items: [] })).toEqual([anchored, routine]);
+  });
+
   it('closes none while nothing has been shown', () => {
     expect(staleNotices([], { ships: [], items: [] })).toEqual([]);
   });
@@ -70,5 +78,20 @@ describe('a notification from another station', () => {
     thisStation.value = HERE;
     expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE })], items: [] })).toEqual([]);
     expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [] })).toEqual([theirs]);
+  });
+
+  it('keeps an item’s notice while only that station’s ships are listed, and closes it once its items show it gone', () => {
+    thisStation.value = HERE;
+    const asked = note(`${THERE}:s1/q-1`, { target: 'peek', station: THERE, session: 's1', item: 'q-1' });
+    const ships = [mine, ship({ station: THERE })];
+    expect(staleNotices([asked], { ships, items: [] })).toEqual([]);
+    expect(staleNotices([asked], { ships, items: [{ ...item('q-2'), station: THERE }] })).toEqual([asked]);
+  });
+
+  it('tells that station’s anchored ship from the one its routine launched', () => {
+    thisStation.value = HERE;
+    const anchored = note('a', { target: 'ship', station: THERE, session: 's1', tag: `${THERE}:s1:anchored` });
+    const routine = note('r', { target: 'ship', station: THERE, session: 's1', tag: `${THERE}:routine:r1:t1` });
+    expect(staleNotices([anchored, routine], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [] })).toEqual([anchored]);
   });
 });

@@ -18,8 +18,10 @@ const handle = createAlertHandler({ toasts: queue, chime, muted: () => muted.val
 function open(t: Toast<Alert | ResultAlert>) {
   queue.dismiss(t.id);
   sync();
-  if (!('session' in t.alert)) return;
-  go(alertDestination(t.alert, { ships: ships.value, items: inboxItems.value }), alertSearch(t.alert));
+  // A chat or routine alert names a target and no session; a result toast names neither.
+  const alert: Partial<Alert> = t.alert;
+  if (alert.session === undefined && alert.target === undefined) return;
+  go(alertDestination(alert, { ships: ships.value, items: inboxItems.value }), alertSearch(alert));
 }
 
 /** What a module action's result puts on the queue. */

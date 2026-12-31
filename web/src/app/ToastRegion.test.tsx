@@ -19,7 +19,8 @@ import { ships } from './shipsLink';
 
 const HOSTILE = '<img src=x onerror="window.__xss=1"> <script>window.__xss=1</script>';
 const alert = (over: Record<string, unknown> = {}) => ({ type: 'alert', name: 'Mizzen', line: 'wants to run Bash', tag: 'needs-you:s1', session: 's1', fleet: 'zulu', ...over });
-const send = (m: Record<string, unknown>) => act(() => h.listener!(m as { type: string }));
+// Through JSON, as off the socket, so a field left undefined is absent.
+const send = (m: Record<string, unknown>) => act(() => h.listener!(JSON.parse(JSON.stringify(m)) as { type: string }));
 let n = 0;
 
 beforeEach(() => {
@@ -54,6 +55,14 @@ test('a toast for an entry that is gone lands on the Inbox, not a Peek that is e
   ships.value = [];
   fireEvent.click(await arrive());
   expect(h.go).toHaveBeenCalledWith('/app/inbox', '?fleet=zulu');
+});
+
+test.each([
+  ['AdmiralBot’s reply', { target: 'chat', message: 'm1' }, '/app/chat/zulu/message/m1'],
+  ['a routine run', { target: 'routine', routine: 'r1' }, '/app/routines/r1'],
+])('a tap on a toast for %s, which names no ship, opens it', async (_, over, path) => {
+  fireEvent.click(await arrive({ session: undefined, ...over }));
+  expect(h.go).toHaveBeenCalledWith(path, '?fleet=zulu');
 });
 
 test('markup in a toast shows as text and nothing in it runs, and Dismiss removes it without going anywhere', async () => {

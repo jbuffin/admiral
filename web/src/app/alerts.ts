@@ -37,7 +37,7 @@ export function alertDestination(alert: Pick<Alert, 'target' | 'item' | 'crew' |
     const waits = alert.crew === undefined ? ship?.terminal : ship?.crew?.find((b) => b.name === alert.crew)?.terminal;
     return waits ? shipPath({ station, session }) : INBOX;
   }
-  if (alert.target === 'ship') return ship?.status === 'anchored' ? shipPath({ station, session }) : INBOX;
+  if (alert.target === 'ship') return ship ? shipPath({ station, session }) : INBOX;
   // This station's own items name a station too, so none is ruled out before this station's ID is known.
   const here = (i: InboxItem) => (station ? otherStation(i) === station : !canTellLocal([i]) || isLocal(i));
   if (alert.item !== undefined) return now.items.some((i) => here(i) && i.session === session && i.id === alert.item) ? peekPath({ station, session, item: alert.item }) : INBOX;

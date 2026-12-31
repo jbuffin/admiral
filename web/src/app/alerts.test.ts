@@ -46,6 +46,12 @@ describe('where a tapped toast lands', () => {
     expect(alertDestination({ target: 'peek', session: 's1', merge: true }, { ...none, ships: [ship({ status: 'moored', stack_ready: false })] })).toBe('/app/inbox');
   });
 
+  it('opens the ship a routine launched, whatever it is doing, on this station or another', () => {
+    expect(alertDestination({ target: 'ship', session: 's1' }, { ...none, ships: [ship({ status: 'underway' })] })).toBe('/app/ships/s1');
+    const station = 'b'.repeat(32);
+    expect(alertDestination({ target: 'ship', station, session: 's1' }, { ...none, ships: [ship({ station, status: 'underway' })] })).toBe(`/app/stations/${station}/ships/s1`);
+  });
+
   it('opens an anchored ship’s own view, which the Inbox never lists', () => {
     expect(alertDestination({ target: 'ship', session: 's1' }, { ...none, ships: [ship({ status: 'anchored' })] })).toBe('/app/ships/s1');
     expect(alertDestination({ target: 'ship', session: 's1' }, none)).toBe('/app/inbox');
