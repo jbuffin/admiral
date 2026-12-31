@@ -44,7 +44,7 @@ Stations: pairing records, station tokens, the pairing route, the group join, th
   - An in-group re-pair keeps the new station's old `PeerToken` for a member until the new one arrives.
 - **Pushes across stations** (`cmd/admiral/push_stations.go`, ADR 0058; wire shapes in `docs/api.md`). The station of the event decides; `push.StationSink` writes the decision on the socket each other station holds here (`Hub.SendStations`), and `push.Receiver` takes theirs (`Relay.Pushed`) to local sinks only, so nothing loops. A sink added to the watcher goes in `local`, or received events miss it.
   - Watched is this hub's windows or `Relay.WatchedElsewhere`; `Hub.tellWatching` reports only this hub's own.
-  - A received alert or tap carries `station`, and `alerts.ts` `alertDestination` opens that station's ship or item here (`staleNotices.ts` keeps its notice until that station's ships or items are listed).
+  - A received alert or tap carries `station`, and `alerts.ts` `alertDestination` opens that station's ship or item here (`staleNotices.ts` closes its notice only once that station's list is in `complete_stations`, from the `complete` it sends, or it is no longer paired; an empty list alone may not have arrived).
   - A received event's key is `<station id>:<tag>` and it has `Event.Station`; anything that reads a session, item or count from an event checks that field.
   - Trap: a paired station can hold or flood pushes; removing it ends that.
   - Trap: after a restart, pushes from a station are missed until it redials (up to a minute).

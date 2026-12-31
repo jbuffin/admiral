@@ -14,6 +14,9 @@ export const shipsLoaded = signal(false);
 /** The offline stations by ID; one not listed is online. */
 /** The paired stations' ids as the last list of ships gave them. */
 export const paired = signal<string[] | null>(null);
+/** The paired stations whose last list of ships, and of Inbox items, the server holds whole: what one lacks is gone. */
+export const completeShips = signal<string[]>([]);
+export const completeItems = signal<string[]>([]);
 export const offline = signal<Record<string, { seen?: string; reason?: string }>>({});
 /** What is known of a station while it is offline; undefined while it is online. */
 export const offlineStation = (station: string | undefined) => (station && Object.hasOwn(offline.value, station) ? offline.value[station] : undefined);
@@ -173,13 +176,18 @@ export function watchShips(): () => void {
           ships.value = msg.ships ?? [];
           offline.value = msg.offline ?? {};
           if (msg.paired) paired.value = msg.paired;
+          completeShips.value = msg.complete_stations ?? [];
           shipsLoaded.value = true;
           shipsFresh.value = true;
         });
       } else if (msg.type === 'inbox') {
-        inboxItems.value = msg.items ?? [];
-        inboxLoaded.value = true;
-        inboxFresh.value = true;
+        // Together, so no view judges the new items by what was said of the old.
+        batch(() => {
+          completeItems.value = msg.complete_stations ?? [];
+          inboxItems.value = msg.items ?? [];
+          inboxLoaded.value = true;
+          inboxFresh.value = true;
+        });
       }
       else if (msg.type === 'move') {
         const to = moveTarget(msg, location.href);

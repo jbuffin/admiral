@@ -41,6 +41,8 @@ type stationFeed struct {
 	// unlistedSince is when the station last stopped having a list: its pairing, or the disconnect that ended its last one; zero while listed.
 	unlistedSince time.Time
 	items         []json.RawMessage
+	// shipsWhole and itemsWhole are whether the current connection's last list left nothing out.
+	shipsWhole, itemsWhole bool
 	// attention is nil until the station first sends one; a dropped connection keeps the last.
 	attention *inbox.StationAttention
 	// watchedUntil is when the station's own windows stop counting as watched, as it last said; a dropped connection clears it.
@@ -140,6 +142,28 @@ func (r *Relay) Items() []json.RawMessage {
 	return out
 }
 
+// ShipsComplete is the stations whose ships are held whole, so a ship not among them is gone.
+func (r *Relay) ShipsComplete() []string {
+	return r.whole(func(f *stationFeed) bool { return f.shipsWhole })
+}
+
+// ItemsComplete is ShipsComplete for inbox items.
+func (r *Relay) ItemsComplete() []string {
+	return r.whole(func(f *stationFeed) bool { return f.itemsWhole })
+}
+
+func (r *Relay) whole(is func(*stationFeed) bool) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []string
+	for _, id := range slices.Sorted(maps.Keys(r.feeds)) {
+		if is(r.feeds[id]) {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
 // Attention is the latest entries of every station that has sent them and is not offline, so an offline station is out of the count.
 func (r *Relay) Attention() []inbox.StationAttention {
 	r.mu.Lock()
@@ -170,13 +194,13 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 		if s, ok := paired[id]; !ok || repaired(s, f.station) {
 			f.cancel()
 			removed = true
-			droppedShips = droppedShips || len(f.ships) > 0 || f.offline
+			droppedShips = droppedShips || len(f.ships) > 0 || f.offline || f.shipsWhole
 			f.stopOutage()
 			if ok {
 				repairedIDs[id] = true
 				r.keep(f, true)
 			}
-			droppedItems = droppedItems || len(f.items) > 0
+			droppedItems = droppedItems || len(f.items) > 0 || f.itemsWhole
 			delete(r.feeds, id)
 		}
 	}
@@ -245,9 +269,15 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 			// With no mismatch known, a station that answers no version may still serve the subscription.
 			listed, err = r.subscribe(ctx, f)
 		}
-		r.unlist(f)
+		ships, items := r.unlist(f)
 		if ctx.Err() != nil {
 			return
+		}
+		if ships {
+			r.changed()
+		}
+		if items {
+			call(r.ItemsChanged)
 		}
 		r.startOutage(ctx, f)
 		if listed {
@@ -268,7 +298,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 
 // hold replaces the ships of the feed's station, which has thereby returned; a feed that was replaced or removed
 // changes nothing.
-func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
+func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, whole bool) {
 	r.mu.Lock()
 	changed, returned := false, false
 	at := r.clock()
@@ -276,7 +306,8 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 		f.stopOutage()
 		returned = f.offline
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
-		changed = f.offline || !f.listed || len(f.ships) > 0 || len(ships) > 0
+		changed = f.offline || !f.listed || f.shipsWhole != whole || len(f.ships) > 0 || len(ships) > 0
+		f.shipsWhole = whole
 		f.ships, f.listed, f.offline, f.reason, f.unlistedSince = ships, true, false, "", time.Time{}
 		f.lookup, f.lineHeld = "", false
 		r.keep(f, false)
@@ -293,15 +324,20 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage) {
 	}
 }
 
-// unlist keeps the station's ships and says they are no longer a current list.
-func (r *Relay) unlist(f *stationFeed) {
+// unlist keeps the station's ships and says they are no longer a current list. It reports which lists stopped being
+// whole, unless the feed was replaced or removed.
+func (r *Relay) unlist(f *stationFeed) (ships, items bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	current := r.feeds[f.station.ID] == f
+	ships, items = current && f.shipsWhole, current && f.itemsWhole
+	f.shipsWhole, f.itemsWhole = false, false
 	if f.listed {
 		f.unlistedSince = r.clock()
 	}
 	f.listed = false
 	f.watchedUntil = time.Time{}
+	return ships, items
 }
 
 // holdWatching takes how much longer the station says its windows count, never longer than one window of ours.
@@ -342,11 +378,11 @@ func (r *Relay) pushed(f *stationFeed, data []byte) {
 	}
 }
 
-func (r *Relay) holdItems(f *stationFeed, items []json.RawMessage) {
+func (r *Relay) holdItems(f *stationFeed, items []json.RawMessage, whole bool) {
 	r.mu.Lock()
-	same := r.feeds[f.station.ID] != f || sameMessages(f.items, items)
+	same := r.feeds[f.station.ID] != f || f.itemsWhole == whole && sameMessages(f.items, items)
 	if !same {
-		f.items = items
+		f.items, f.itemsWhole = items, whole
 	}
 	r.mu.Unlock()
 	if !same {
@@ -471,8 +507,9 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 		}
 		r.saw(f)
 		var m struct {
-			Type  string          `json:"type"`
-			Ships json.RawMessage `json:"ships"`
+			Type     string          `json:"type"`
+			Ships    json.RawMessage `json:"ships"`
+			Complete bool            `json:"complete"`
 		}
 		if json.Unmarshal(data, &m) != nil {
 			continue
@@ -487,12 +524,13 @@ func (r *Relay) subscribe(ctx context.Context, f *stationFeed) (listed bool, err
 				return listed, errors.New("it lists more ships than one station may")
 			}
 			listed = true
-			r.hold(f, own(all, f.station.ID))
+			kept := own(all, f.station.ID)
+			r.hold(f, kept, m.Complete && len(kept) == len(all))
 		case "inbox":
 			if items, err := r.stationItems(data, f.station.ID); err != nil {
 				skip(m.Type, err)
 			} else {
-				r.holdItems(f, items)
+				r.holdItems(f, items, m.Complete)
 			}
 		case "attention":
 			if a, err := r.stationAttention(data, f.station.ID); err != nil {

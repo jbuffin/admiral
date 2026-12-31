@@ -945,7 +945,7 @@ func serve(args []string) error {
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
-	shipService.StationShips = stationRelay.Ships
+	shipService.StationShips, shipService.StationComplete = stationRelay.Ships, stationRelay.ShipsComplete
 	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
@@ -964,6 +964,7 @@ func serve(args []string) error {
 	s.Messages = withMessage(withMessage(s.Messages, "fleet_open", s.FleetOpen), "fleet_close", s.FleetClose)
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
+	inboxService.StationComplete = stationRelay.ItemsComplete
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	stationRelay.WentOffline = func(id, name string, at time.Time) {
 		// A removed station's feed can report it down once more.

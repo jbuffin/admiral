@@ -1,6 +1,7 @@
 package inbox
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,7 +62,9 @@ type Service struct {
 	Self string
 	// StationItems is the connected stations' items.
 	StationItems func() []json.RawMessage
-	Ship         func(session string) (ShipInfo, bool)
+	// StationComplete is the stations whose list is held whole.
+	StationComplete func() []string
+	Ship            func(session string) (ShipInfo, bool)
 	// Fleet looks a configured fleet up by key; a crew item carries its fleet's tags only while it is configured.
 	Fleet func(key string) (FleetInfo, bool)
 	// BuiltIns names a fleet's built-in crew members; Keep refuses an ad hoc member of one of those names.
@@ -270,6 +273,11 @@ func (s *Service) messageFor(c *server.Client) any {
 	if !c.Versioned() || s.StationItems == nil {
 		return map[string]any{"type": "inbox", "items": items}
 	}
+	// Read before the items, which are then at least as new as what it says of them.
+	whole := []string{}
+	if s.StationComplete != nil {
+		whole = append(whole, s.StationComplete()...)
+	}
 	all := []any{}
 	for _, it := range items {
 		all = append(all, ownItem{it, s.Self})
@@ -277,7 +285,7 @@ func (s *Service) messageFor(c *server.Client) any {
 	for _, it := range s.StationItems() {
 		all = append(all, it)
 	}
-	m := map[string]any{"type": "inbox", "items": all}
+	m := map[string]any{"type": "inbox", "items": all, "complete_stations": whole}
 	encoded, err := server.Encode(m)
 	if err != nil {
 		return m
@@ -304,10 +312,12 @@ func (o ownItem) MarshalJSON() ([]byte, error) {
 	return slices.Concat([]byte(`{"station":`), id, []byte(","), b[1:]), nil
 }
 
-// stationMessage holds the items that fit the bounds, so the receiver never skips the whole list.
+// stationMessage holds the items that fit the bounds, so the receiver never skips the whole list. It is complete once
+// the Inbox has been scanned and none is left out.
 func (s *Service) stationMessage() server.Encoded {
-	const head, tail = `{"type":"inbox","items":[`, `]}`
+	const head, tail = `{"type":"inbox","complete":false,"items":[`, `]}`
 	out := []byte(head)
+	scanned := s.Scanned() // before the list, which an earlier scan could leave empty
 	items := s.List()
 	sent, unencodable := 0, 0
 	for _, it := range items {
@@ -336,7 +346,11 @@ func (s *Service) stationMessage() server.Encoded {
 	} else if s.truncated.CompareAndSwap(false, true) {
 		log.Printf("admiral: the inbox is too large to send a station whole: %d of %d items left out", left, len(items))
 	}
-	return append(out, tail...)
+	out = append(out, tail...)
+	if scanned && sent == len(items) {
+		out = bytes.Replace(out, []byte(`"complete":false`), []byte(`"complete":true`), 1)
+	}
+	return out
 }
 
 // Notify never blocks.

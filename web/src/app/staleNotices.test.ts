@@ -68,30 +68,63 @@ describe('a notification from another station', () => {
   afterEach(() => { thisStation.value = ''; });
   const theirs = note(`${THERE}:s1`, { target: 'peek', station: THERE, session: 's1' });
   const mine = ship({ station: HERE, seen: true });
+  const whole = { ships: [THERE], items: [THERE] };
+  const unheard = { ships: [] as string[], items: [] as string[] };
+  const asked = note(`${THERE}:s1/q-1`, { target: 'peek', station: THERE, session: 's1', item: 'q-1' });
 
   it('stays while only this station’s lists have arrived, though the same session here is seen', () => {
     thisStation.value = HERE;
-    expect(staleNotices([theirs], { ships: [mine], items: [] })).toEqual([]);
+    expect(staleNotices([theirs], { ships: [mine], items: [], paired: [THERE], complete: unheard })).toEqual([]);
+  });
+
+  it('closes its only item’s notice once that station’s Inbox is held whole and empty', () => {
+    thisStation.value = HERE;
+    expect(staleNotices([asked], { ships: [], items: [], paired: [THERE], complete: whole })).toEqual([asked]);
+  });
+
+  it('closes a needs-you stop with no ship and no item left, only once both lists are held whole', () => {
+    thisStation.value = HERE;
+    const now = { ships: [], items: [], paired: [THERE] };
+    expect(staleNotices([theirs], { ...now, complete: { ships: [THERE], items: [] } })).toEqual([]);
+    expect(staleNotices([theirs], { ...now, complete: { ships: [], items: [THERE] } })).toEqual([]);
+    expect(staleNotices([theirs], { ...now, complete: whole })).toEqual([theirs]);
+  });
+
+  it('keeps every notice of a station that is not held whole, as an offline one is not, though its last lists lack the entry', () => {
+    thisStation.value = HERE;
+    const anchored = note('a', { target: 'ship', station: THERE, session: 's1', tag: `${THERE}:s1:anchored` });
+    const now = { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [{ ...item('q-2'), station: THERE }] };
+    expect(staleNotices([asked, theirs, anchored], { ...now, paired: [THERE], complete: unheard })).toEqual([]);
+  });
+
+  it('closes every notice of a station that has left the group', () => {
+    thisStation.value = HERE;
+    expect(staleNotices([asked, theirs], { ships: [], items: [], paired: [], complete: unheard })).toEqual([asked, theirs]);
+    expect(staleNotices([asked, theirs], { ships: [], items: [], paired: null, complete: unheard })).toEqual([]);
+  });
+
+  it('keeps this station’s own notice while its ID is unknown and the lists are empty', () => {
+    const own = note('s1/q-1', { target: 'peek', station: HERE, session: 's1', item: 'q-1' });
+    expect(staleNotices([own], { ships: [], items: [], paired: [], complete: unheard })).toEqual([]);
   });
 
   it('closes once that station’s ships show its stop is over, and stays while it waits', () => {
     thisStation.value = HERE;
-    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE })], items: [] })).toEqual([]);
-    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [] })).toEqual([theirs]);
+    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE })], items: [], complete: whole })).toEqual([]);
+    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [], complete: whole })).toEqual([theirs]);
   });
 
-  it('keeps an item’s notice while only that station’s ships are listed, and closes it once its items show it gone', () => {
+  it('keeps an item’s notice while only that station’s ships are held whole, and closes it once its items show it gone', () => {
     thisStation.value = HERE;
-    const asked = note(`${THERE}:s1/q-1`, { target: 'peek', station: THERE, session: 's1', item: 'q-1' });
     const ships = [mine, ship({ station: THERE })];
-    expect(staleNotices([asked], { ships, items: [] })).toEqual([]);
-    expect(staleNotices([asked], { ships, items: [{ ...item('q-2'), station: THERE }] })).toEqual([asked]);
+    expect(staleNotices([asked], { ships, items: [], complete: { ships: [THERE], items: [] } })).toEqual([]);
+    expect(staleNotices([asked], { ships, items: [{ ...item('q-2'), station: THERE }], complete: whole })).toEqual([asked]);
   });
 
   it('tells that station’s anchored ship from the one its routine launched', () => {
     thisStation.value = HERE;
     const anchored = note('a', { target: 'ship', station: THERE, session: 's1', tag: `${THERE}:s1:anchored` });
     const routine = note('r', { target: 'ship', station: THERE, session: 's1', tag: `${THERE}:routine:r1:t1` });
-    expect(staleNotices([anchored, routine], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [] })).toEqual([anchored]);
+    expect(staleNotices([anchored, routine], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [], complete: whole })).toEqual([anchored]);
   });
 });

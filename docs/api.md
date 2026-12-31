@@ -40,6 +40,10 @@ On a socket opened on `/ws/v1` by anything but a paired station, the `ships` mes
 
 The merged message also has `paired`, the ids of the paired stations, `[]` when there are none. An open page reads its station list again when a station it lists is no longer among them.
 
+The merged `ships` and `inbox` messages also have `complete_stations`, `[]` when there are none: the ids of the paired stations whose list of that kind this Admiral holds whole, over the current connection. A ship or item of such a station that is not listed is gone; an empty list alone does not say that, since it may not have arrived. A page closes another station's notification once its item is missing from an Inbox held whole (a ship's needs-you stop also waits for the ships), or once the station is no longer in `paired`. A station that is disconnected, or not heard from since a restart, is not held whole, so its notifications stay.
+
+A paired station is sent its own ships with `complete` (boolean): whether this Admiral has read every terminal server, so the list is whole. Its `inbox` message's `complete` is true once the Inbox has been scanned and no item is left out.
+
 The merged message also has `offline`, listing only the paired stations that are offline, by station id; it is absent when none is:
 
 ```json

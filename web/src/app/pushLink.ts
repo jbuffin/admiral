@@ -4,7 +4,7 @@ import { canResolve } from './pushResolve';
 import { canTellLocal } from './shipAddress';
 import { pushTargetOf, pushTargetOfData, type PushTarget } from './pushTarget';
 import { go } from './router';
-import { inboxFresh, inboxItems, ships, shipsFresh, shipsLink } from './shipsLink';
+import { completeItems, completeShips, inboxFresh, inboxItems, paired, ships, shipsFresh, shipsLink } from './shipsLink';
 import { staleNotices } from './staleNotices';
 
 interface Registration {
@@ -16,7 +16,9 @@ async function closeStale(): Promise<void> {
   if (!('serviceWorker' in navigator)) return;
   const reg = (await navigator.serviceWorker.getRegistration('/app/')) as unknown as Registration | undefined;
   if (!reg) return;
-  for (const n of staleNotices(await reg.getNotifications(), { ships: ships.value, items: inboxItems.value })) n.close();
+  const shown = await reg.getNotifications();
+  const now = { ships: ships.value, items: inboxItems.value, paired: paired.value, complete: { ships: completeShips.value, items: completeItems.value } };
+  for (const n of staleNotices(shown, now)) n.close();
 }
 
 /** Opens a tapped push. The payload (from the address a tap opened, or the worker's message to an open window) waits until the lists are fresh: a page resumed from the background holds old ones. Also closes stale notifications whenever fresh lists change. */
@@ -35,6 +37,9 @@ export function watchPush(): () => void {
   const stop = effect(() => {
     void ships.value;
     void inboxItems.value;
+    void paired.value;
+    void completeShips.value;
+    void completeItems.value;
     if (!canResolve({ link: shipsLink.value, shipsFresh: shipsFresh.value, inboxFresh: inboxFresh.value })) return;
     if (!canTellLocal([...ships.value, ...inboxItems.value])) return;
     const p = pending.value;
