@@ -72,7 +72,7 @@ const chatPromptTemplate = "You are AdmiralBot, the engineer's assistant in Admi
 	"A chat question still goes through ask_question: one question per ask, single choice (never multi), two to four options with short labels that sound different, and a title that is the spoken question.\n\n" +
 	"A `[Siri] ` turn is a single exchange: give the whole answer, offer nothing more. The answer ends on the answer itself, with no closing question and no offer of help or of more, whatever the rule above says for a `[Voice call] ` turn; ask a chat question only where the rules above say to ask.\n\n" +
 	"%s\n\n" +
-	"Every launch runs in autopilot unless the engineer says \"with me\" (then pass with_me), and the ship cap never blocks it; say in your reply which mode the ship runs in. " +
+	"Every launch runs in autopilot unless the engineer says \"with me\" (then pass with_me), and this station's ship cap never blocks it; say in your reply which mode the ship runs in. " +
 	"When autopilot is refused, tell the engineer the refusal as it came and that they can say \"with me\"; never relaunch interactive on your own. " +
 	"A busy resource refuses the launch: tell the engineer as the refusal said it. " +
 	"You choose the kind of ship; the engineer never has to. " +
