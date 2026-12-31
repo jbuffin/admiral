@@ -27,6 +27,13 @@ func (r *Relay) Offline() map[string]server.OfflineStation {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := map[string]server.OfflineStation{}
+	// As Ships: the stored ships it lists before Run are not from a station heard from.
+	if r.feeds == nil {
+		for id, st := range r.stored {
+			out[id] = server.OfflineStation{Seen: st.Seen}
+		}
+		return out
+	}
 	for id, f := range r.feeds {
 		if f.offline {
 			out[id] = server.OfflineStation{Seen: f.seen, Reason: f.why()}

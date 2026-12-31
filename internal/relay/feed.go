@@ -178,8 +178,10 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			delete(r.feeds, id)
 		}
 	}
-	for id := range r.stored {
+	for id, st := range r.stored {
 		if _, ok := paired[id]; !ok {
+			// Ships lists it until now, so whoever was told of those ships hears they are gone.
+			droppedShips = droppedShips || len(st.Ships) > 0
 			delete(r.stored, id)
 			r.storeChanged()
 		}

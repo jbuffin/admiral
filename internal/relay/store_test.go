@@ -459,4 +459,21 @@ func TestStationGroupStoredShipsAreListedBeforeTheRelayRuns(t *testing.T) {
 	if got := held(t, r); !slices.Equal(got, []string{aID + "/ada"}) {
 		t.Errorf("before Run the relay lists %v, want the stored ship", got)
 	}
+	if off, is := r.Offline()[aID]; !is || !off.Seen.Equal(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)) {
+		t.Errorf("before Run the relay has offline %+v, want the station seen when it was stored", r.Offline())
+	}
+}
+
+func TestDroppingAnUnpairedStationsStoredShipsIsToldToOpenPages(t *testing.T) {
+	t.Parallel()
+	path := storePath(t)
+	stored := `{"` + aID + `":{"seen":"2026-01-02T03:04:05Z","ships":[{"station":"` + aID + `","session":"ada"}]}}`
+	if err := os.WriteFile(path, []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	run := startStored(t, path, &paired{})
+
+	recv(t, run.ctx, run.changed, "Changed telling that the stored ship is gone")
+	run.waitHeld()
 }
