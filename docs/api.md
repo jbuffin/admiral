@@ -38,6 +38,8 @@ A ship carries `station`, the `station.id` of the Admiral that runs it (see [Ver
 
 On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the last ships of every paired station, sent again whenever any of those lists changes or a station goes offline or returns. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. A disconnected station keeps the ships it last sent, until it sends a new list or is removed. Those ships and `seen` are also kept in `$ADMIRAL_HOME/station-ships.json`, so they survive a restart of this Admiral; a stored station is offline from that start until it sends a `ships` message. A station's stored fleets are not in that file: they are on its station record, as of the last stations listing (`GET /api/stations`).
 
+The merged message also has `paired`, the ids of the paired stations, `[]` when there are none. An open page reads its station list again when a station it lists is no longer among them.
+
 The merged message also has `offline`, listing only the paired stations that are offline, by station id; it is absent when none is:
 
 ```json

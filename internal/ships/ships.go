@@ -708,6 +708,10 @@ func (s *Service) messageFor(c *server.Client) any {
 		all = append(all, sh)
 	}
 	m := map[string]any{"type": "ships", "ships": all}
+	if s.PairedStations != nil {
+		// Never null: an empty list is how an open page learns this station left its group.
+		m["paired"] = append([]string{}, slices.Sorted(maps.Keys(s.PairedStations()))...)
+	}
 	if s.StationOffline != nil {
 		if offline := s.StationOffline(); len(offline) > 0 {
 			m["offline"] = offline
