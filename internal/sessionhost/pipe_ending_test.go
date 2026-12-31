@@ -75,6 +75,15 @@ func TestPipeReadOnAHostThatExitedSaysThereIsNone(t *testing.T) {
 	}
 }
 
+func TestPipeDoesNotRepeatAReadOfAPane(t *testing.T) {
+	_, h := exitedUnnoticed(t)
+	_, err := h.ReadOption(t.Context(), sessionhost.PaneTarget("%1"), "fleet")
+	// The next host numbers its panes afresh, so its %1 is another ship's.
+	if !errors.Is(err, sessionhost.ErrHostUnavailable) || errors.Is(err, sessionhost.ErrNoHost) {
+		t.Errorf("ReadOption = %v, want the lost connection's error", err)
+	}
+}
+
 func TestPipeEnsureFleetReplacesAHostThatExited(t *testing.T) {
 	pipe, h := exitedUnnoticed(t)
 	if err := h.EnsureFleet(t.Context(), "work"); err != nil {

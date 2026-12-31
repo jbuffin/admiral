@@ -23,7 +23,7 @@ func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (
 	}
 	err = c.call(limited, name, req, &reply)
 	// A read changes nothing, so one whose connection ended under it is asked again of the host there now.
-	if errors.Is(err, ErrHostUnavailable) && c.lost() && limited.Err() == nil && reads(name) {
+	if errors.Is(err, ErrHostUnavailable) && c.lost() && limited.Err() == nil && repeatable(name, req) {
 		if c, err = h.connection(ctx, limited); err != nil {
 			return reply, err
 		}
@@ -36,14 +36,13 @@ func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (
 	return reply, err
 }
 
-// reads says name has no effect on the host; any other request may have reached it, so is never sent twice.
-func reads(name string) bool {
+// repeatable says req is a read a replaced host can answer: one with an effect may have reached the old one, and
+// the new one numbers its panes afresh, so a pane id there names another pane.
+func repeatable(name string, req pipeproto.Request) bool {
 	switch name {
-	case pipeproto.OpCapture, pipeproto.OpHasSession, pipeproto.OpReadLivePanes, pipeproto.OpReadOption,
-		pipeproto.OpReadOptions, pipeproto.OpReadOwnOption, pipeproto.OpReadPanePID, pipeproto.OpReadPaneSession,
-		pipeproto.OpReadPaneStartCommand, pipeproto.OpReadPaneStarted, pipeproto.OpReadSession,
-		pipeproto.OpReadSessionEnv, pipeproto.OpReadSessionOption, pipeproto.OpReadSessions:
-		return true
+	case pipeproto.OpHasSession, pipeproto.OpReadLivePanes, pipeproto.OpReadOption, pipeproto.OpReadOptions,
+		pipeproto.OpReadSession, pipeproto.OpReadSessionEnv, pipeproto.OpReadSessionOption, pipeproto.OpReadSessions:
+		return req.Pane == ""
 	}
 	return false
 }
