@@ -11,12 +11,12 @@ import { otherStation, type ShipAddress } from './shipAddress';
 export const ships = signal<Ship[]>([]);
 // False until the first ships message, so the empty state doesn't show before the list has arrived.
 export const shipsLoaded = signal(false);
-/** The offline stations by ID; one not listed is online. */
 /** The paired stations' ids as the last list of ships gave them. */
 export const paired = signal<string[] | null>(null);
 /** The paired stations whose last list of ships, and of Inbox items, the server holds whole: what one lacks is gone. */
 export const completeShips = signal<string[]>([]);
 export const completeItems = signal<string[]>([]);
+/** The offline stations by ID; one not listed is online. */
 export const offline = signal<Record<string, { seen?: string; reason?: string }>>({});
 /** What is known of a station while it is offline; undefined while it is online. */
 export const offlineStation = (station: string | undefined) => (station && Object.hasOwn(offline.value, station) ? offline.value[station] : undefined);
