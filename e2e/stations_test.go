@@ -816,7 +816,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(chat.transcript("t1")), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	chat.writeCue("record", "bracketedpaste", sessionStartCue(chat.transcript("t1"), "startup"), "wait go", "exit 0")
+	chat.writeCue("record", "bracketedpaste", sessionStartCue(chat.transcript("t1"), "startup"), "wait go-work", "hook working", "wait go", "exit 0")
 	wb.newFakeGH()
 	path := fakeStationPath(t)
 	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
@@ -941,16 +941,18 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	awaitFleetPush(t, live, "sources", idB, "the source added on B", func(p fleetPush) bool {
 		return slices.ContainsFunc(p.Sources, func(s fleetPushSource) bool { return s.Key == added.Key })
 	})
+
+	deviceUsesStationB(t, a, wb, chat, idB)
 }
 
-type fleetPushMessage struct{ Text string }
+type fleetPushMessage struct{ Kind, Text string }
 
 type fleetPushSource struct{ Key, Fleet string }
 
 type fleetPush struct {
-	Type, Station, Fleet string
-	Messages             []fleetPushMessage
-	Sources              []fleetPushSource
+	Type, Station, Fleet, State string
+	Messages                    []fleetPushMessage
+	Sources                     []fleetPushSource
 }
 
 // awaitFleetPush reads past the socket's other messages to a typ from station that matches.
