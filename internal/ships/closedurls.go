@@ -26,11 +26,6 @@ const (
 	maxItemsKept   = 1000
 )
 
-type uncheckedURL struct {
-	URL    string `json:"url"`
-	Reason string `json:"reason"`
-}
-
 // sendWording is how a refusal and a lookup limit name what was stopped.
 type sendWording struct{ noun, done, again string }
 
@@ -65,15 +60,15 @@ func itemKey(url string) (key, host string) {
 
 // closedRefusal is the refusal of texts that link something merged or closed that known does not hold, and else what
 // could not be looked up.
-func (s *Service) closedRefusal(ctx context.Context, as sendWording, fleet string, texts, known []string) (*launcher.Error, []uncheckedURL) {
+func (s *Service) closedRefusal(ctx context.Context, as sendWording, fleet string, texts, known []string) (*launcher.Error, []launcher.UncheckedURL) {
 	var closed []string
-	var unchecked []uncheckedURL
+	var unchecked []launcher.UncheckedURL
 	for _, it := range s.itemStates(ctx, as, fleet, texts, known) {
 		switch it.state {
 		case "MERGED", "CLOSED":
 			closed = append(closed, it.url+" ("+strings.ToLower(it.state)+")")
 		case "":
-			unchecked = append(unchecked, uncheckedURL{URL: it.url, Reason: it.reason})
+			unchecked = append(unchecked, launcher.UncheckedURL{URL: it.url, Reason: it.reason})
 		}
 	}
 	if len(closed) == 0 {
@@ -84,9 +79,14 @@ func (s *Service) closedRefusal(ctx context.Context, as sendWording, fleet strin
 			". Correct the text, or " + as.again + " again with them in known_closed if they are linked on purpose."}, nil
 }
 
+// ClosedLinks is the closed-link check of a launch's texts, for a launch here or one relayed to another station.
+func (s *Service) ClosedLinks(ctx context.Context, fleet string, texts, known []string) (*launcher.Error, []launcher.UncheckedURL) {
+	return s.closedRefusal(ctx, launchWording, fleet, texts, known)
+}
+
 // staleText refuses AdmiralBot's ship text that links something merged or closed, and returns what could not be looked
 // up. The engineer's own text is never looked up.
-func (s *Service) staleText(w http.ResponseWriter, r *http.Request, text string, known []string) (unchecked []uncheckedURL, refused bool) {
+func (s *Service) staleText(w http.ResponseWriter, r *http.Request, text string, known []string) (unchecked []launcher.UncheckedURL, refused bool) {
 	fleet, ok := actor.FleetOf(r.Context())
 	if !ok {
 		return nil, false
@@ -99,7 +99,7 @@ func (s *Service) staleText(w http.ResponseWriter, r *http.Request, text string,
 	return unchecked, false
 }
 
-func withUnchecked(res map[string]any, unchecked []uncheckedURL) map[string]any {
+func withUnchecked(res map[string]any, unchecked []launcher.UncheckedURL) map[string]any {
 	if len(unchecked) > 0 {
 		res["unchecked_urls"] = unchecked
 	}

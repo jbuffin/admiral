@@ -946,7 +946,8 @@ func serve(args []string) error {
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips, shipService.StationComplete = stationRelay.Ships, stationRelay.ShipsComplete
-	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
+	shipService.StationListing = stationRelay.Listing
+	wireStationLaunches(stationRelay, shipService)
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
 		for _, st := range guard.PairedStations() {

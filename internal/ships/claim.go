@@ -407,10 +407,10 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req launcher.Request, knownClosed []string) {
 	req.Via = viaOf(r)
 	req.OnInstruction = req.Via == actor.Via
-	var unchecked []uncheckedURL
+	var unchecked []launcher.UncheckedURL
 	// an order launch carries its source's item, not text AdmiralBot wrote
 	if req.OnInstruction && req.Source == "" {
-		refused, un := s.closedRefusal(r.Context(), launchWording, req.Fleet, append([]string{req.Text}, req.Issues...), knownClosed)
+		refused, un := s.ClosedLinks(r.Context(), req.Fleet, append([]string{req.Text}, req.Issues...), knownClosed)
 		if refused != nil {
 			writeRefusal(w, r, refused)
 			return
@@ -422,16 +422,25 @@ func (s *Service) launchRequest(w http.ResponseWriter, r *http.Request, req laun
 		writeRefusal(w, r, lerr)
 		return
 	}
-	if req.OnInstruction && s.PostLaunchLine != nil {
-		line := LaunchLine{Ship: got.Session, Name: got.Name, FirstLaunched: cmpFirst(got.FirstLaunched, got.Launched), Kind: launchKind(req), Reason: req.Reason, Text: req.Text}
+	if req.OnInstruction {
+		ship := launcher.ChatShip{Session: got.Session, Name: got.Name, FirstLaunched: cmpFirst(got.FirstLaunched, got.Launched)}
 		if got.Titled { // an untitled ship's title is its prompt's first line, which the line's text already shows
-			line.Title = got.Title
+			ship.Title = got.Title
 		}
-		if err := s.PostLaunchLine(req.Fleet, line); err != nil {
-			log.Printf("ships: launch line for %s: %v", got.Session, err)
-		}
+		s.PostChatLaunch(req, ship)
 	}
 	writeJSON(w, http.StatusCreated, withUnchecked(map[string]any{"ship": got}, unchecked))
+}
+
+// PostChatLaunch puts a chat launch's line in its fleet's chat, for a ship started here or on another station.
+func (s *Service) PostChatLaunch(req launcher.Request, ship launcher.ChatShip) {
+	if s.PostLaunchLine == nil {
+		return
+	}
+	line := LaunchLine{Ship: ship.Session, Name: ship.Name, Title: ship.Title, FirstLaunched: ship.FirstLaunched, Kind: launchKind(req), Reason: req.Reason, Text: req.Text}
+	if err := s.PostLaunchLine(req.Fleet, line); err != nil {
+		log.Printf("ships: launch line for %s: %v", ship.Session, err)
+	}
 }
 
 // launchKind is what a chat launch's line calls the ship: scout, quick_ship, commodore, or the skill's name.

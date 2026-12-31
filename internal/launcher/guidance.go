@@ -80,6 +80,13 @@ func withClosingSteps(req Request, prompt string, localOnly bool) string {
 	return prompt + "\n\n" + steps
 }
 
+// ForwardedClosingSteps is withClosingSteps for a launch AdmiralBot sends to another station, whose checkout this one can't see.
+func ForwardedClosingSteps(req Request, text string) string {
+	req.OnInstruction = true
+	// The other station looks in this text for a repository to clone, which the example URL would pass for.
+	return strings.Replace(withClosingSteps(req, text, false), "https://host/owner/repo/", "https://<host>/<owner>/<repo>/", 1)
+}
+
 // MessageLines is what every ship that may message AdmiralBot is told at launch: the ship note and a Codex or Copilot prompt say the same.
 const MessageLines = `- To send a message to AdmiralBot, run: admiral message admiralbot "<text>".
 - AdmiralBot's replies arrive as your next prompt, marked [Message from AdmiralBot, not the engineer].

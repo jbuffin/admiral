@@ -63,6 +63,8 @@ type Relay struct {
 	Recents Recents
 	// Orders resolves and claims the orders a launch on another station names.
 	Orders Orders
+	// Chat does this station's part of AdmiralBot's launch on another station; nil refuses such a launch.
+	Chat Chat
 	// HasFleet reports whether this Admiral has the fleet with that key.
 	HasFleet func(key string) bool
 	// StationOf is the station making the request, empty for any other caller.

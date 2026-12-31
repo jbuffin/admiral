@@ -1,6 +1,7 @@
 package relay
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -45,15 +47,25 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	_ = json.Unmarshal(body, &fields)
 	route := launchRoute
 	route.merges = anyTrue(fields, "auto_merge")
+	// AdmiralBot turns auto-merge on for its fleet's launch with no merge token, as on this station.
+	botFleet, isBot := actor.FleetOf(req.Context())
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.launchOn(w, req, station, route, body)
+		var bot *botLaunch
+		if isBot {
+			asked, ok := r.botAsks(w, req.Context(), botFleet, body)
+			if !ok {
+				return
+			}
+			bot = asked
+		}
+		r.launchOn(w, req, station, route, body, bot)
 	})
 	// Checked before launchFor claims an order, so a refusal leaves it launchable.
-	r.guardedIf(route.merges, launch).ServeHTTP(w, req)
+	r.guardedIf(route.merges && !isBot, launch).ServeHTTP(w, req)
 }
 
-func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte) {
-	body, link, claim, ok := r.launchFor(w, station, body)
+func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte, bot *botLaunch) {
+	body, link, claim, ok := r.launchFor(w, station, body, bot)
 	if !ok {
 		return
 	}
@@ -63,15 +75,22 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 		// An older owner would take auto_merge from any station, so it is only trusted with the mark of a checked token.
 		path += "?" + launcher.MergeCheckedQuery + "=1"
 	}
-	status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, path, body)
+	held := &heldAnswer{ResponseWriter: w}
+	status, _, answer, ok := r.call(held, context.WithoutCancel(req.Context()), station, route, http.MethodPost, path, body)
 	if claim != nil {
 		settle(claim, status, answer, ok)
 	}
+	// The same cases that leave the order held.
+	unanswered := status < http.StatusBadRequest && !(ok && status == http.StatusCreated)
 	if !ok {
+		writeAnswer(w, held.status, markUnanswered(held.body.Bytes(), unanswered))
 		return
 	}
 	if status == http.StatusCreated {
 		r.recordLaunch(station.ID)
+	}
+	if bot != nil {
+		answer = r.botAnswer(bot, status, answer)
 	}
 	switch {
 	case status >= http.StatusBadRequest:
@@ -82,8 +101,51 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 			answer = withField(answer, "link_error", why)
 		}
 	}
-	writeAnswer(w, status, answer)
+	if status >= http.StatusMultipleChoices && status < http.StatusBadRequest {
+		answer = namedRefusal(station.Name, status, answer)
+	}
+	writeAnswer(w, status, markUnanswered(answer, unanswered))
 }
+
+// The mark this station alone sets on a launch: it was sent and no answer says what became of it.
+const unansweredField = "unanswered"
+
+func markUnanswered(answer []byte, unanswered bool) []byte {
+	var fields map[string]json.RawMessage
+	object := json.Unmarshal(answer, &fields) == nil && fields != nil
+	// Untouched when there is nothing to add or drop, so the answer goes on as the station wrote it.
+	if !unanswered && (!object || !hasKey(fields, unansweredField)) {
+		return answer
+	}
+	if !object {
+		fields = map[string]json.RawMessage{}
+	}
+	dropKeys(fields, unansweredField)
+	if unanswered {
+		fields[unansweredField] = json.RawMessage("true")
+	}
+	out, _ := json.Marshal(fields)
+	return out
+}
+
+func hasKey(fields map[string]json.RawMessage, name string) bool {
+	for key := range fields {
+		if strings.EqualFold(key, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// heldAnswer keeps back what a failed call writes, so the launch can be marked first.
+type heldAnswer struct {
+	http.ResponseWriter
+	status int
+	body   bytes.Buffer
+}
+
+func (w *heldAnswer) WriteHeader(status int)      { w.status = status }
+func (w *heldAnswer) Write(b []byte) (int, error) { return w.body.Write(b) }
 
 // settle tells the claim what became of its call; without an error status the station may be running the ship.
 func settle(claim *launcher.OrderClaim, status int, answer []byte, answered bool) {
@@ -133,7 +195,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // launchFor is the body to send station, the link to make once it has started the ship and the claim on the order it
 // names, or the refusal it writes.
-func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
+func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
 	var asked struct {
 		Fleet        string   `json:"fleet"`
 		StationFleet string   `json:"station_fleet"`
@@ -171,19 +233,37 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	if ordered {
 		drop = append(drop, "text")
 	}
+	byFleet := ""
+	if bot != nil {
+		// AdmiralBot's never opens a second ship on a held order.
+		drop = append(drop, "anyway")
+		asked.Anyway, byFleet = false, bot.req.Fleet
+	}
 	dropKeys(fields, drop...)
+	if bot != nil && !ordered {
+		// What was checked is what is sent, whichever spellings the body had.
+		dropKeys(fields, "text")
+		fields["text"], _ = json.Marshal(launcher.ForwardedClosingSteps(bot.req, bot.req.Text))
+	}
 	fields["fleet"], _ = json.Marshal(fleet)
 	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.
 	fields["launching_fleet"], _ = json.Marshal(asked.Fleet)
 	// Claimed last, so a refusal above leaves no order held.
 	if ordered {
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
-			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name})
+			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name, ByFleet: byFleet})
 		if lerr != nil {
-			writeJSON(w, lerr.Status, lerr.Body())
+			refusal := lerr.Body()
+			if bot != nil {
+				delete(refusal, "held_by")
+			}
+			writeJSON(w, lerr.Status, refusal)
 			return nil, nil, nil, false
 		}
 		claim = &got
+		if bot != nil {
+			got.Order.Text = launcher.ForwardedClosingSteps(bot.req, got.Order.Text)
+		}
 		fields["source"], _ = json.Marshal(asked.Source)
 		fields["order_id"], _ = json.Marshal(got.OrderID)
 		fields["order"], _ = json.Marshal(got.Order)
@@ -270,7 +350,7 @@ func namedRefusal(name string, status int, answer []byte) []byte {
 }
 
 // withField is the JSON object answer with key set; an answer that is no object is replaced.
-func withField(answer []byte, key, value string) []byte {
+func withField(answer []byte, key string, value any) []byte {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(answer, &fields) != nil || fields == nil {
 		fields = map[string]json.RawMessage{}

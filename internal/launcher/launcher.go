@@ -59,6 +59,19 @@ type OrderAsk struct {
 	Stack, Anyway   bool
 	// Station is the station that will run the ship; StationName names it in a refusal.
 	Station, StationName string
+	// ByFleet is the fleet of the AdmiralBot asking, empty for the engineer; a refusal hides other fleets' ships from it.
+	ByFleet string
+}
+
+// UncheckedURL is a link in a launch's text whose state could not be looked up.
+type UncheckedURL struct {
+	URL    string `json:"url"`
+	Reason string `json:"reason"`
+}
+
+// ChatShip is a ship started on another station, as the launching station's chat line shows it.
+type ChatShip struct {
+	Session, Name, Title, FirstLaunched string
 }
 
 // OrderClaim holds an order for a launch on another station; exactly one of the three outcomes is called.
