@@ -2050,6 +2050,26 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 
 These are `{"error"}`. A call is made once: after a 502 or 504 on a write, the station may still have acted, so read before sending again. A risk acceptance with `launch_held` keeps replaying the held launches there even when the call is cut off.
 
+### A device reaching another station's fleet
+
+A [paired device](#devices-and-pairing) needs one token, from the station it paired with, to use the fleets of every [paired station](#get-apiv1stations-and-delete-apiv1stationsid). The token works only on that station, which relays each call with its own. In the order a client makes them:
+
+1. [`GET /api/v1/stations`](#get-apiv1stations-and-delete-apiv1stationsid) lists the fleets of `self` and of each station in `stations`, with `online` and `missing`. A fleet can be used only when its station is `online` and `missing` lacks `fleet-relay`; an offline station still lists its last-known fleets, with `missing` empty. A station that lacks the relay may never answer `fleet_open`.
+2. Open `/ws/v1` with the token in the `Authorization: Bearer` header, never in the URL, and send [`fleet_open`](#a-fleet-on-another-station) for the fleet. Its `chat` messages then arrive, tagged `station`.
+3. When `session` answers `running: false`, [`POST …/start`](#post-apichatfleetstart) first. A message answers 409 until the chat is ready, and `session`'s `error` says what it waits for. Read and write the chat on [the fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute): [`session`](#get-apichatfleetsession), [`messages`](#post-apichatfleetmessages), [`interrupt`](#post-apichatfleetinterrupt-also-apiv1chatfleetinterrupt), [question answers](#post-apichatfleetquestionsidanswer) and [need cards](#need-cards).
+4. [Inbox](#inbox) items of other stations arrive in the socket's `inbox` message with `station`. Answer or remove them, and mark a ship seen, on [the ship's routes](#a-ships-routes-on-another-station-apiv1stationsidshipssession). `POST /api/v1/inbox/viewed` on the opened station clears its `badge` for its own entries and every connected station's.
+
+Following the chat:
+
+- Each `chat` carries the same fields as `session`, complete each time: replace what you hold, don't append. A repeat is then harmless.
+- After the client's socket reconnects, send `fleet_open` again. When only the link between the stations drops, Admiral resends it and sends the client no error, so read `online` from the listing.
+- `messages` has no idempotency key. After a 502, a 504 or a dropped call, read `session` before sending again, or the chat may get the same message twice.
+- `interrupt` answering `{"interrupted": false}` means nothing was running.
+
+A message spoken on a voice call starts with the call marker `[Voice call]`, then a space. Both are part of `text`, and the relay passes them on unchanged.
+
+A client that signs in with its bearer token can't use the merge-guarded routes, here or on another station: it is never given the merge token. The [fleet](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [ship](#a-ships-routes-on-another-station-apiv1stationsidshipssession) route tables mark them. This doesn't limit what the token's holder can do, so protect the token as you would the paired page.
+
 ### Launching in another station's fleet: `POST /api/v1/stations/<id>/fleet-launch`
 
 Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) does. The body goes to it byte for byte, as `POST /api/v1/ships?fleet_launch=1`: `fleet` is its fleet, an order it names is its order, and no [fleet link](#linked-fleets) is checked or made. The query makes station `<id>` read that order from its own sources and ignore `order` and `order_station`, where without it a paired station's order is that station's. [Launching on another station](#launching-on-another-station-post-apiv1stationsidships) is the other case, a launch of this station's fleet that runs elsewhere.
