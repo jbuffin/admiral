@@ -66,6 +66,7 @@ const capabilityLabels: Record<string, string> = {
   'station-groups': 'Station groups',
   'fleet-links': 'Fleet links',
   'merge-method': 'Merge method',
+  'station-remove': 'Station removal',
   'fleet-chat-bridge': 'AdmiralBot terminal',
 };
 

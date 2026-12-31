@@ -771,6 +771,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .station.offline input, .station.offline .station-facts { opacity: 0.6; }
 .station-upd { flex: 1 0 100%; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; overflow-wrap: anywhere; }
 .station-upd:empty { display: none; }
+.station-removal-error { flex: 1 0 100%; margin: 0; overflow-wrap: anywhere; }
 .station-upd p { margin: 0; }
 .station-upd > .update-steps, .station-upd > .gh-cmd, .station-upd > .update-output { align-self: stretch; min-width: 0; margin-bottom: 0; }
 .station-upd > .update-steps { grid-template-columns: minmax(0, 1fr); margin-top: 0; }

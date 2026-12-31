@@ -6,6 +6,7 @@ import { usePollUntil } from './hooks/poll';
 import { useWatch } from './hooks/watch';
 import { LinkedFleets } from './LinkedFleets';
 import { expiryState, formatCode, signedOutLine } from './remoteAccess';
+import { RemoveStation } from './RemoveStation';
 import { go, remotePath } from './router';
 import { StationFigures } from './StationFigures';
 import { OwnStationUpdate, StationUpdate } from './StationUpdate';
@@ -38,9 +39,10 @@ interface RowProps {
   listed: number;
   onRenamed: (id: string, name: string) => void;
   onResult: OnResult;
+  reload: () => Promise<void>;
 }
 
-function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, onResult }: RowProps) {
+function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, onResult, reload }: RowProps) {
   const figures = useStationFigures(station, !!thisMac, listed, onResult);
   const [name, setName] = useState(station.name);
   const [error, setError] = useState<string | null>(null);
@@ -104,6 +106,7 @@ function StationRow({ station, thisMac, tailnetName, others, listed, onRenamed, 
         ) : null}
       </div>
       {home ? null : <Button label="Make home station" onClick={makeHome} />}
+      {thisMac && !others.length ? null : <RemoveStation station={station} leave={!!thisMac} onResult={onResult} reload={reload} />}
       <StationFigures figures={figures} />
       {thisMac ? (
         <OwnStationUpdate station={station} listed={listed} onResult={onResult} />
@@ -377,6 +380,11 @@ export function Stations() {
           {listError}
         </p>
       ) : null}
+      {view?.self.removed ? (
+        <p class="line">
+          Removed from the group by {view.self.removed.by} on {new Date(view.self.removed.at).toLocaleDateString([], { month: 'short', day: 'numeric' })}.
+        </p>
+      ) : null}
       {view ? <HomeStationRow view={view} onResult={onResult} /> : null}
       {view ? (
         <ul class="box devices" aria-label="Stations">
@@ -390,6 +398,7 @@ export function Stations() {
               listed={listed}
               onRenamed={renamed}
               onResult={onResult}
+              reload={() => reload()}
             />
           ))}
         </ul>
