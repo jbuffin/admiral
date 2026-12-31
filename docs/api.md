@@ -2057,11 +2057,11 @@ A [paired device](#devices-and-pairing) needs one token, from the station it pai
 1. [`GET /api/v1/stations`](#get-apiv1stations-and-delete-apiv1stationsid) lists the fleets of `self` and of each station in `stations`, with `online` and `missing`. A station whose `missing` holds `fleet-relay` can't be used this way, and may never answer `fleet_open`, so check before waiting for one.
 2. Open `/ws/v1` with the bearer token and send [`fleet_open`](#a-fleet-on-another-station) for the fleet. Its `chat` messages then arrive, tagged `station`.
 3. Read and write the chat on [the fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute): [`session`](#get-apichatfleetsession), [`messages`](#post-apichatfleetmessages), [`interrupt`](#post-apichatfleetinterrupt-also-apiv1chatfleetinterrupt), [question answers](#post-apichatfleetquestionsidanswer) and [need cards](#need-cards).
-4. [Inbox](#inbox) items of other stations arrive in the socket's `inbox` message with `station`. Answer or remove them, and mark a ship seen, on [the ship's routes](#a-ships-routes-on-another-station-apiv1stationsidshipssession). `POST /api/v1/inbox/viewed` on the opened station clears its `badge` for every station's entries.
+4. [Inbox](#inbox) items of other stations arrive in the socket's `inbox` message with `station`. Answer or remove them, and mark a ship seen, on [the ship's routes](#a-ships-routes-on-another-station-apiv1stationsidshipssession). `POST /api/v1/inbox/viewed` on the opened station clears its `badge` for its own entries and every connected station's.
 
 Following the chat:
 
-- Each `chat` is the whole session: replace what you hold, don't append. A repeat is then harmless.
+- Each `chat` carries the same fields as `session`, complete each time: replace what you hold, don't append. A repeat is then harmless.
 - After the client's socket reconnects, send `fleet_open` again. When only the link between the stations drops, Admiral resends it and sends the client no error, so read `online` from the listing.
 - `messages` has no idempotency key. After a 502, a 504 or a dropped call, read `session` before sending again, or the chat may get the same message twice.
 - `interrupt` answering `{"interrupted": false}` means nothing was running.
