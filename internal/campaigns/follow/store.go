@@ -36,6 +36,8 @@ type Followed struct {
 	Baseline   *github.Baseline `json:",omitempty"` // what the last full read saw; nil asks for a full read
 	CheckedAt  time.Time        // of the last change check that found the tree current
 	CheckTried time.Time        // of the last change check, good or bad, or of a sweep that didn't reach it
+	// StationPRs are the claim keys of children that had a pull request on a station since removed.
+	StationPRs []string `json:",omitempty"`
 }
 
 func (f Followed) Ended() bool { return !f.EndedAt.IsZero() }
@@ -117,6 +119,18 @@ func clone(f Followed) Followed {
 		f.MaxShips = &n
 	}
 	return f
+}
+
+// keepPRs adds claim keys to the campaign's StationPRs.
+func (s *Store) keepPRs(id string, keys []string) error {
+	return s.update(id, func(f *Followed) {
+		for _, k := range keys {
+			if !slices.Contains(f.StationPRs, k) {
+				// clipped, so the copy a failed save goes back to is left alone
+				f.StationPRs = append(slices.Clip(f.StationPRs), k)
+			}
+		}
+	})
 }
 
 func sameIssue(a, b string) bool {
