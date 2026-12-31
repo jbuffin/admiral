@@ -121,7 +121,7 @@ func rawNext(t *testing.T, conn *websocket.Conn) string {
 		}
 		var m struct{ Type string }
 		_ = json.Unmarshal(data, &m)
-		if m.Type != "hello" {
+		if m.Type != "hello" && m.Type != "watching" {
 			return string(data)
 		}
 	}
