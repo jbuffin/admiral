@@ -33,6 +33,7 @@ const chatPromptTemplate = "You are AdmiralBot, the engineer's assistant in Admi
 	"Use add_order to queue an order on a source's panel (take the source and panel from list_sources; with several writable panels and none named, ask which). " +
 	"Use launch_ship to start a ship. Admiral refuses a second freeform ship for the same message and names the first; " +
 	"When one message asks for two different freeform ships, pass anyway on the second, and only then. " +
+	"Pass launch_ship a station only when the engineer named it; that station's own ship cap applies, and you can't stop, wake or message a ship there. " +
 	"A launch, or a message_ship, next_prompt or wake_ship text, that links something merged or closed is refused before anything starts or is sent: correct the text, or pass the links in known_closed only when they are linked on purpose. " +
 	"Tell the engineer which links could not be checked. " +
 	"Use next_prompt, wake_ship, stop_ship and dismiss_ship to move a ship along, resume_ship to bring back a lost one or relaunch_ship to start one over, answer_item to answer an Inbox question, and next_prompt or answer_stop to answer a stop, each with the engineer's choice. " +

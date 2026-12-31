@@ -16,7 +16,6 @@ import (
 
 	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/savefile"
-	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
 // mcpLatest is the protocol revision the server speaks when the client asks for one it doesn't know.
@@ -299,18 +298,9 @@ func draftRoutine(c *mcpClient, raw json.RawMessage) (string, error) {
 		return "", errors.New("the draft came back unreadable")
 	}
 	d := r.Draft
-	oneLine := func(s string) string {
-		s = strings.Map(func(r rune) rune {
-			if textsafe.Hidden(r) {
-				return ' '
-			}
-			return r
-		}, s)
-		return strings.Join(strings.Fields(s), " ")
-	}
 	before := map[string]string{"report_only": "only report what it finds", "ask_first": "ask the engineer first", "act": "act without asking"}[d.Before]
 	if before == "" {
-		before = oneLine(d.Before)
+		before = cleanLine(d.Before)
 	}
 	notify, state := "no notification", "off"
 	if d.Notify {
@@ -319,18 +309,18 @@ func draftRoutine(c *mcpClient, raw json.RawMessage) (string, error) {
 	if d.Enabled {
 		state = "on"
 	}
-	does := oneLine(d.Do.Prompt)
+	does := cleanLine(d.Do.Prompt)
 	if d.Do.Digest != nil {
 		does = "post a fleet digest to the chat; it reads only and cannot act, except to ask the engineer with ask_question"
-		if extra := oneLine(string([]rune(d.Do.Digest.Extra)[:min(len([]rune(d.Do.Digest.Extra)), mcpMaxDigestExtra)])); extra != "" {
+		if extra := cleanLine(string([]rune(d.Do.Digest.Extra)[:min(len([]rune(d.Do.Digest.Extra)), mcpMaxDigestExtra)])); extra != "" {
 			does += ", with the extra words: " + extra
 		}
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Drafted a routine, unsaved: %q.\nWhen: %s\nWhat it does: %s\nBefore acting: %s\nNotify: %s\nOnce saved it will be %s.\n",
-		d.Name, oneLine(d.When), does, before, notify, state)
+		d.Name, cleanLine(d.When), does, before, notify, state)
 	for _, p := range r.Problems {
-		fmt.Fprintf(&b, "Problem with %s: %s\n", oneLine(p.Field), oneLine(p.Message))
+		fmt.Fprintf(&b, "Problem with %s: %s\n", cleanLine(p.Field), cleanLine(p.Message))
 	}
 	fmt.Fprintf(&b, "The engineer reviews and saves it at /app/routines/new?fleet=%s&draft=%s", url.QueryEscape(c.fleet), url.QueryEscape(r.ID))
 	return b.String(), nil
@@ -535,6 +525,7 @@ var mcpTools = []mcpTool{
 		obj([]string{"harness", "reason"}, map[string]any{
 			"harness":    str("the harness: claude, codex or copilot"),
 			"reason":     str("one line saying why the ship is launched, e.g. to read the AWS logs"),
+			"station":    str("Launch on this paired station. Only when the engineer named it. Give the station's name. On another station its own ship cap applies, and dir must exist there; use clone for an order's repo when unsure."),
 			"dir":        str("a checkout or search root of the fleet"),
 			"clone":      flag01("clone the order's repo instead of naming dir"),
 			"clone_repo": str("the host/owner/repo the clone is for"),
@@ -843,6 +834,7 @@ func launchShip(c *mcpClient, raw json.RawMessage) (string, error) {
 		Scout         bool
 		Drafting      bool
 		Reason        string
+		Station       string
 		AutoMerge     *bool    `json:"auto_merge"`
 		KnownClosed   []string `json:"known_closed"`
 	}
@@ -892,13 +884,31 @@ func launchShip(c *mcpClient, raw json.RawMessage) (string, error) {
 	if len(a.KnownClosed) > 0 {
 		body["known_closed"] = a.KnownClosed
 	}
-	out, err := c.do("POST", "/api/ships", body, 120*time.Second)
-	if err != nil {
-		var refused *httpError
-		if errors.As(err, &refused) && refused.HeldStation != "" {
-			return "", fmt.Errorf("%w. Another station holds this issue, so don't launch it again: use ask_question to ask the engineer whether to launch it anyway by hand or leave it", refused)
+	var crossed *stationRow
+	if name := strings.TrimSpace(a.Station); name != "" {
+		st, self, err := c.stationNamed(name)
+		if err != nil {
+			return "", err
 		}
-		return "", err
+		if !self {
+			crossed = &st
+		}
+	}
+	var launched any
+	if crossed != nil {
+		if launched, err = c.launchOnStation(*crossed, body); err != nil {
+			return "", err
+		}
+	} else {
+		out, err := c.do("POST", "/api/ships", body, 120*time.Second)
+		if err != nil {
+			var refused *httpError
+			if errors.As(err, &refused) && refused.HeldStation != "" {
+				return "", fmt.Errorf("%w. Another station holds this issue, so don't launch it again: use ask_question to ask the engineer whether to launch it anyway by hand or leave it", refused)
+			}
+			return "", err
+		}
+		launched = json.RawMessage(bytes.TrimSpace(out))
 	}
 	mode := "interactive"
 	if a.Scout {
@@ -906,7 +916,10 @@ func launchShip(c *mcpClient, raw json.RawMessage) (string, error) {
 	} else if autopilot {
 		mode = "autopilot"
 	}
-	res := map[string]any{"mode": mode, "launched": json.RawMessage(bytes.TrimSpace(out))}
+	res := map[string]any{"mode": mode, "launched": launched}
+	if crossed != nil {
+		res["station"] = cleanLine(crossed.Name)
+	}
 	if a.AutoMerge != nil && *a.AutoMerge {
 		res["auto_merge"] = autoMergeOnNote("the ship's own pull requests", "ship page")
 	}

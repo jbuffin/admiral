@@ -54,6 +54,8 @@ var allowed = []struct {
 	{"GET", []string{"campaigns", "*"}, campaign},
 	{"GET", []string{"update"}, plain},
 	{"POST", []string{"ships"}, launch},
+	{"GET", []string{"stations"}, plain},
+	{"POST", []string{"stations", "*", "ships"}, launch},
 	{"POST", []string{"sources", "*", "orders"}, source},
 	{"POST", []string{"inbox", "*", "*", "answer"}, item},
 	{"POST", []string{"ships", "*", "stop"}, ship},
@@ -214,8 +216,10 @@ func (g *Guard) fence(r *http.Request, fleet string, m matched) (int, string) {
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		var req struct {
-			Fleet  string `json:"fleet"`
-			Source string `json:"source"`
+			Fleet        string `json:"fleet"`
+			Source       string `json:"source"`
+			Link         bool   `json:"link"`
+			StationFleet string `json:"station_fleet"`
 		}
 		// read the first value as the handler does, and refuse what follows it, so both see one request
 		dec := json.NewDecoder(bytes.NewReader(body))
@@ -224,6 +228,9 @@ func (g *Guard) fence(r *http.Request, fleet string, m matched) (int, string) {
 		}
 		if req.Fleet != fleet {
 			return forbid("a launch from this chat must name fleet " + fleet + ", not " + quote(req.Fleet))
+		}
+		if req.Link || req.StationFleet != "" {
+			return forbid("AdmiralBot can't link fleets or choose another station's fleet")
 		}
 		if req.Source != "" {
 			return forbid(check("source", req.Source, fleet)(g.SourceFleet(req.Source)))
