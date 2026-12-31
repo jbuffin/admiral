@@ -61,6 +61,13 @@ func (r *Relay) Ships() []json.RawMessage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []json.RawMessage
+	// No feed yet: a removal interrupted by a restart still reads what each station carried.
+	if r.feeds == nil {
+		for _, id := range slices.Sorted(maps.Keys(r.stored)) {
+			out = append(out, r.stored[id].Ships...)
+		}
+		return out
+	}
 	// In a fixed order, so an unchanged list marshals the same and is not sent again.
 	for _, id := range slices.Sorted(maps.Keys(r.feeds)) {
 		out = append(out, r.feeds[id].ships...)

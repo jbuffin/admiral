@@ -1053,6 +1053,8 @@ func serve(args []string) error {
 			}
 		}
 	}()
+	// Before the spreader, which may finish a removal that reads the stored ships.
+	stationRelay.Load()
 	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, latestCommodore.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}

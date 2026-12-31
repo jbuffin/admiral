@@ -445,3 +445,18 @@ func TestAStoredShipOfAnotherStationIsLeftOutAtLoad(t *testing.T) {
 		t.Error("another station's ship takes its name")
 	}
 }
+
+func TestStationGroupStoredShipsAreListedBeforeTheRelayRuns(t *testing.T) {
+	path := storePath(t)
+	stored := `{"` + aID + `":{"seen":"2026-01-02T03:04:05Z","ships":[{"station":"` + aID + `","session":"ada","status":"moored"}]}}`
+	if err := os.WriteFile(path, []byte(stored), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := &relay.Relay{Store: &relay.FileStore{Path: path}}
+
+	r.Load()
+
+	if got := held(t, r); !slices.Equal(got, []string{aID + "/ada"}) {
+		t.Errorf("before Run the relay lists %v, want the stored ship", got)
+	}
+}

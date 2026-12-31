@@ -648,10 +648,11 @@ func TestAnAppliedRemovalStoppedAtAnyWriteEndsTheSameAfterARestart(t *testing.T)
 	}
 }
 
-func TestARemovedStationStoppedWhileClearingFinishesAtTheNextStart(t *testing.T) {
+func TestStationGroupARemovedStationStoppedWhileClearingFinishesAtTheNextStart(t *testing.T) {
 	for _, file := range removalFiles {
 		t.Run(file, func(t *testing.T) {
 			g := setUpToRemoveB(t)
+			c := g.hooks("b")
 			g.offlineDuring([]string{"b"}, func() {
 				g.remove("a", "b")
 				g.settle()
@@ -661,6 +662,8 @@ func TestARemovedStationStoppedWhileClearingFinishesAtTheNextStart(t *testing.T)
 			restore := failWrites(t, filepath.Join(g.members["b"].home, file))
 			g.later("b")
 			restore()
+			unfinished := len(g.listed("b")) > 0
+			c.before = nil
 			g.open("b")
 			// Still listing anyone means the first file the clear writes was the one that failed.
 			if len(g.listed("b")) > 0 {
@@ -669,6 +672,10 @@ func TestARemovedStationStoppedWhileClearingFinishesAtTheNextStart(t *testing.T)
 			g.settle()
 
 			g.wantBRemoved(t)
+			// Each cleanup that keeps pull requests reads a station that is still listed.
+			if unfinished && (len(c.before) != 2 || !c.before[0] || !c.before[1]) {
+				t.Errorf("after the restart, pull requests were kept for listed stations %v, want both", c.before)
+			}
 		})
 	}
 }
