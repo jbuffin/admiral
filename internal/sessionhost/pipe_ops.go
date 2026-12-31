@@ -22,10 +22,30 @@ func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (
 		return reply, err
 	}
 	err = c.call(limited, name, req, &reply)
+	// A read changes nothing, so one whose connection ended under it is asked again of the host there now.
+	if errors.Is(err, ErrHostUnavailable) && c.lost() && limited.Err() == nil && reads(name) {
+		if c, err = h.connection(ctx, limited); err != nil {
+			return reply, err
+		}
+		reply = pipeproto.Reply{}
+		err = c.call(limited, name, req, &reply)
+	}
 	if err != nil && limited.Err() != nil && ctx.Err() == nil {
 		return reply, pipeNoAnswer{}
 	}
 	return reply, err
+}
+
+// reads says name has no effect on the host; any other request may have reached it, so is never sent twice.
+func reads(name string) bool {
+	switch name {
+	case pipeproto.OpCapture, pipeproto.OpHasSession, pipeproto.OpReadLivePanes, pipeproto.OpReadOption,
+		pipeproto.OpReadOptions, pipeproto.OpReadOwnOption, pipeproto.OpReadPanePID, pipeproto.OpReadPaneSession,
+		pipeproto.OpReadPaneStartCommand, pipeproto.OpReadPaneStarted, pipeproto.OpReadSession,
+		pipeproto.OpReadSessionEnv, pipeproto.OpReadSessionOption, pipeproto.OpReadSessions:
+		return true
+	}
+	return false
 }
 
 func (h *pipeHost) do(ctx context.Context, name string, req pipeproto.Request) error {

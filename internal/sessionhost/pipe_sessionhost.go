@@ -603,11 +603,17 @@ func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error {
 	if err := h.AwaitRetired(ctx); err != nil {
 		return err
 	}
-	h.mu.Lock()
-	watched := h.watched != nil
-	h.mu.Unlock()
-	if watched || h.start == nil {
+	if h.start == nil {
 		return h.Sync(ctx)
+	}
+	h.mu.Lock()
+	c := h.watched
+	h.mu.Unlock()
+	// A host that exited leaves its client watched until Run notices, so one lost before or during the sync is replaced.
+	if c != nil && !c.lost() {
+		if err := h.sync(ctx, c); err == nil || !c.lost() {
+			return err
+		}
 	}
 	err := h.bounded(ctx, answerWithin, func(ctx context.Context) error {
 		conn, err := h.start(ctx)
@@ -620,7 +626,7 @@ func (h *pipeHost) EnsureFleet(ctx context.Context, _ string) error {
 			return old
 		}
 		h.redialNow()
-		return h.await(ctx, func() bool { return h.watched != nil })
+		return h.await(ctx, func() bool { return h.watched != nil && !h.watched.lost() })
 	})
 	if err != nil {
 		return err
@@ -638,6 +644,10 @@ func (h *pipeHost) Sync(ctx context.Context) error {
 	if c == nil {
 		return unavailable(errors.New("the host is not being watched"))
 	}
+	return h.sync(ctx, c)
+}
+
+func (h *pipeHost) sync(ctx context.Context, c *pipeClient) error {
 	return h.bounded(ctx, answerWithin, func(ctx context.Context) error { return c.call(ctx, pipeproto.OpSync, nil, nil) })
 }
 
