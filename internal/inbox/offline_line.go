@@ -95,6 +95,34 @@ func (s *Service) StationCameBack(station string, at time.Time) error {
 	return s.writeOfflineLine(dir, line)
 }
 
+// StationRemoved takes the station's offline lines out of the Inbox; an event from before now can't bring one back.
+func (s *Service) StationRemoved(station string) error {
+	if !validStationID(station) {
+		return errors.New("not a station id")
+	}
+	s.answerMu.Lock()
+	defer s.answerMu.Unlock()
+	s.offlineEvent(station, time.Now())
+	dir, err := openShipDir(s.Home, AdmiralSession)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	for {
+		line, ok := standingLine(dir, station)
+		if !ok {
+			return nil
+		}
+		if err := dir.Remove(line.id + ".json"); err != nil {
+			return err
+		}
+		s.Refresh()
+	}
+}
+
 // offlineEvent records an event for the station and says whether it is newer than the last; answerMu is held.
 func (s *Service) offlineEvent(station string, at time.Time) bool {
 	if last, ok := s.offlineAt[station]; ok && at.Before(last) {
