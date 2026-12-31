@@ -64,6 +64,7 @@ func (d *device) dial() *websocket.Conn {
 type deviceSession struct {
 	Running   bool
 	State     string
+	Error     string
 	Questions []struct{ ID string }
 	Messages  []struct {
 		needCardMsg
@@ -73,10 +74,30 @@ type deviceSession struct {
 
 type deviceAttention struct{ Count, Badge int }
 
+// deviceStartsChatOnB finds B's chat stopped, as after a restart of B, and starts it through station A.
+func deviceStartsChatOnB(d *device, idB string) {
+	d.t.Helper()
+	chat := "/api/v1/stations/" + idB + "/chat/w"
+	var s deviceSession
+	d.ok(http.MethodGet, chat+"/session", nil, &s)
+	if s.Running {
+		d.t.Fatalf("the device reads B's chat as running before anyone started it")
+	}
+	if code, body := d.send(http.MethodPost, chat+"/messages", map[string]any{"text": "too soon"}); code != http.StatusConflict {
+		d.t.Errorf("a message to B's stopped chat = %d %s, want 409", code, body)
+	}
+	d.ok(http.MethodPost, chat+"/start", nil, nil)
+	eventually(d.t, "B's chat being ready for the device", func() (bool, string) {
+		var s deviceSession
+		d.ok(http.MethodGet, chat+"/session", nil, &s)
+		return s.Running && s.Error == "", fmt.Sprintf("%+v", s)
+	})
+}
+
 // deviceUsesStationB does through station A what the engineer at station B could do with B's fleet w and its ship.
-func deviceUsesStationB(t *testing.T, a *station, wb *world, chat *chatDock, idB string) {
+func deviceUsesStationB(d *device, wb *world, chat *chatDock, idB string) {
+	t := d.t
 	t.Helper()
-	d := pairDevice(t, a)
 	onB := "/api/v1/stations/" + idB
 	if code, body := through(t, http.MethodGet, d.front+onB+"/chat/w/session", "", "", nil); code != http.StatusUnauthorized {
 		t.Errorf("B's chat through A with no token: %d %s, want 401", code, body)

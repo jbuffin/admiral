@@ -872,11 +872,8 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 		t.Errorf("station A lists B's fleet without its color: %s", list)
 	}
 
-	ok(http.MethodPost, through+"/chat/w/start", nil)
-	eventually(t, "B's chat being ready", func() (bool, string) {
-		s := fetchFleetChat(t, b.base(), "w")
-		return s.Running && s.Error == "", fmt.Sprintf("%+v", s)
-	})
+	d := pairDevice(t, a)
+	deviceStartsChatOnB(d, idB)
 	ok(http.MethodPost, through+"/chat/w/messages", map[string]any{"text": "ahoy station B"})
 	eventually(t, "B's chat receiving the message", func() (bool, string) {
 		in := chat.stdin()
@@ -942,7 +939,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 		return slices.ContainsFunc(p.Sources, func(s fleetPushSource) bool { return s.Key == added.Key })
 	})
 
-	deviceUsesStationB(t, a, wb, chat, idB)
+	deviceUsesStationB(d, wb, chat, idB)
 }
 
 type fleetPushMessage struct{ Kind, Text string }
