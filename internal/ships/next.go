@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/conversation"
@@ -147,7 +148,12 @@ func (s *Service) serveOutcomes(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case station != "":
-		recs = slices.DeleteFunc(recs, keepLaunchedFrom(station))
+		removals, err := readRemovals(s.Launcher.Home)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "the outcomes could not be read: "+err.Error())
+			return
+		}
+		recs = slices.DeleteFunc(recs, keepLaunchedFrom(station, removals[station]))
 	case acting:
 		recs = slices.DeleteFunc(recs, keepFleet(recs, fleet, s.FleetOf))
 	}
@@ -188,12 +194,13 @@ func keepFleet(recs []outcomeRec, fleet string, now func(string) (string, bool))
 }
 
 // keepLaunchedFrom returns the DeleteFunc test, in file order, that keeps the records of ships station launched across a
-// link: those after a `launched` record naming it, up to the next `launched` of the name.
-func keepLaunchedFrom(station string) func(outcomeRec) bool {
+// link: those after a `launched` record naming it, up to the next `launched` of the name. A launch from before since,
+// when the station was last removed, doesn't count.
+func keepLaunchedFrom(station string, since time.Time) func(outcomeRec) bool {
 	theirs := map[string]bool{}
 	return func(rec outcomeRec) bool {
 		if rec.event == "launched" {
-			theirs[rec.ship] = rec.launchingStation == station
+			theirs[rec.ship] = rec.launchingStation == station && !rec.ts.Before(since)
 		}
 		return !theirs[rec.ship]
 	}
@@ -201,6 +208,7 @@ func keepLaunchedFrom(station string) func(outcomeRec) bool {
 
 type outcomeRec struct {
 	ship, event, fleet, launchingStation string
+	ts                                   time.Time
 	line                                 json.RawMessage
 }
 
@@ -225,9 +233,11 @@ func readOutcomes(home, ship string) ([]outcomeRec, error) {
 					Event            string `json:"event"`
 					Fleet            string `json:"fleet"`
 					LaunchingStation string `json:"launching_station"`
+					TS               string `json:"ts"`
 				}
 				if json.Unmarshal(line, &rec) == nil && (ship == "" || rec.Ship == ship) {
-					out = append(out, outcomeRec{rec.Ship, rec.Event, rec.Fleet, rec.LaunchingStation, append(json.RawMessage(nil), line...)})
+					ts, _ := time.Parse(time.RFC3339, rec.TS)
+					out = append(out, outcomeRec{rec.Ship, rec.Event, rec.Fleet, rec.LaunchingStation, ts, append(json.RawMessage(nil), line...)})
 				}
 			}
 			if err != nil {
