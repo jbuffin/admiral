@@ -156,24 +156,24 @@ func (a *Auth) setHome(home string) (status int, reason string) {
 	return http.StatusOK, ""
 }
 
-// clearHomeOf unsets the home station when it is the one just removed. A failure is logged, never refused.
-func (a *Auth) clearHomeOf(removed string) {
+// clearHomeOf unsets the home station when it is the one being removed.
+func (a *Auth) clearHomeOf(removed string) error {
 	own := a.Self().ID
 	a.homeMu.Lock()
 	defer a.homeMu.Unlock()
 	set := a.currentHome()
 	if set.Home != removed {
-		return
+		return nil
 	}
 	next := homeSet{Version: set.Version + 1, Station: own}
 	if err := a.saveHome(next); err != nil {
-		logHome("save the clear", err)
-		return
+		return err
 	}
 	a.mirrorOrLog("")
 	if err := a.Spread(kindHome, next); err != nil {
 		logHome("queue the clear for the group", err)
 	}
+	return nil
 }
 
 // forgetHome drops the set of an earlier pairing, as forgetRecents does.

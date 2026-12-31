@@ -87,7 +87,7 @@ func Usage(command string) string {
 // stationsUsage is built per call: it names the platform, which a test or the
 // server sets after this package has loaded.
 func stationsUsage() string {
-	return "usage: admiral stations [--port <n>] [--json]   (lists " + computer.Here() + ", its paired stations and the linked fleets)\n       admiral stations add <name> [--port <n>]   (asks for the code the other " + computer.Local() + " shows with `admiral pair`)\n       admiral stations remove <name-or-id> [--port <n>]   (removes the record on " + computer.Here() + " only)\n       admiral stations home [<name-or-id> | --clear] [--port <n>]   (shows, sets or clears the home station the group shares)"
+	return "usage: admiral stations [--port <n>] [--json]   (lists " + computer.Here() + ", its paired stations and the linked fleets)\n       admiral stations add <name> [--port <n>]   (asks for the code the other " + computer.Local() + " shows with `admiral pair`)\n       admiral stations remove <name-or-id> [--yes] [--port <n>]   (removes it from the group, after saying what stops showing and asking)\n       admiral stations leave [--yes] [--port <n>]   (takes " + computer.Here() + " out of the group, asking the same way)\n       admiral stations home [<name-or-id> | --clear] [--port <n>]   (shows, sets or clears the home station the group shares)"
 }
 
 func usagef(format string, a ...any) error { return &UsageError{fmt.Sprintf(format, a...)} }

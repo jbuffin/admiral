@@ -121,7 +121,7 @@ func TestAClosedFollowerReadsOnForFiveMinutesThenStopped(t *testing.T) {
 	g.sockets.set(id, true)
 	g.a.Followed(id)
 	clk.advance(10 * time.Minute)
-	closed := clk.now
+	closed := clk.Now()
 	g.sockets.set(id, false)
 	g.a.FollowEnded(id, closed)
 
@@ -140,13 +140,13 @@ func TestTheFlagAndLastFollowedSurviveARestartAndARestartNeverFlashesStopped(t *
 	id := first.pairDevice("Phone")
 	first.a.Followed(id)
 	clk.advance(time.Minute)
-	closed := clk.now
+	closed := clk.Now()
 	first.a.FollowEnded(id, closed)
 	last := closed.Format(time.RFC3339)
 
 	// Admiral was down for an hour; the device has not had time to follow again.
 	clk.advance(time.Hour)
-	second := openForwarding(t, home, clk, clk.now, &openSockets{})
+	second := openForwarding(t, home, clk, clk.Now(), &openSockets{})
 	second.wantState(id, "on", last)
 	clk.advance(4*time.Minute + 59*time.Second)
 	second.wantState(id, "on", last)
@@ -162,7 +162,7 @@ func TestARecordWithNoLastFollowedCountsFromAdmiralsStart(t *testing.T) {
 	first.a.Followed(id) // Admiral died while the device still followed: no close was saved
 
 	clk.advance(time.Hour)
-	second := openForwarding(t, home, clk, clk.now, &openSockets{})
+	second := openForwarding(t, home, clk, clk.Now(), &openSockets{})
 	second.wantState(id, "on", "")
 	clk.advance(4*time.Minute + 59*time.Second)
 	second.wantState(id, "on", "")
@@ -174,8 +174,8 @@ func TestUnfollowClearsTheRecordAndALaterFollowRecordsItAgain(t *testing.T) {
 	g, clk := newForwarding(t)
 	id := g.pairDevice("Phone")
 	g.a.Followed(id)
-	g.a.FollowEnded(id, clk.now)
-	g.wantState(id, "on", clk.now.Format(time.RFC3339))
+	g.a.FollowEnded(id, clk.Now())
+	g.wantState(id, "on", clk.Now().Format(time.RFC3339))
 
 	g.a.Unfollowed(id)
 	clk.advance(time.Hour)
@@ -196,11 +196,11 @@ func TestASocketClosingAfterUnfollowDoesNotBringTheRecordBack(t *testing.T) {
 	g.wantState(id, "on", "")
 	g.sockets.set(id, false)
 	g.a.Unfollowed(id)
-	g.a.FollowEnded(id, clk.now)
+	g.a.FollowEnded(id, clk.Now())
 	g.wantState(id, "", "")
 
 	clk.advance(time.Hour)
-	openForwarding(t, home, clk, clk.now, &openSockets{}).wantState(id, "", "")
+	openForwarding(t, home, clk, clk.Now(), &openSockets{}).wantState(id, "", "")
 }
 
 func TestARevokedDeviceStaysGoneWhenItsSocketClosesAfterwards(t *testing.T) {
@@ -213,11 +213,11 @@ func TestARevokedDeviceStaysGoneWhenItsSocketClosesAfterwards(t *testing.T) {
 	if rec := g.local("DELETE", "/api/devices/"+id, ""); rec.Code != 200 && rec.Code != 204 {
 		t.Fatalf("revoke: %d %s", rec.Code, rec.Body)
 	}
-	g.a.FollowEnded(id, clk.now)
+	g.a.FollowEnded(id, clk.Now())
 	if _, listed := g.views()[id]; listed {
 		t.Fatal("the revoked device is listed again after its socket closed")
 	}
-	if _, listed := openForwarding(t, home, clk, clk.now, &openSockets{}).views()[id]; listed {
+	if _, listed := openForwarding(t, home, clk, clk.Now(), &openSockets{}).views()[id]; listed {
 		t.Fatal("the revoked device came back after a restart")
 	}
 }

@@ -144,16 +144,16 @@ const undecided = (ref: string | null): ref is string => {
 /** Whether the shown fleet waits on the station list. */
 export const fleetPending = computed(() => undecided(urlRef() ?? store.get()));
 
-// The other station's fleet last shown, kept so losing its station never swaps in this station's fleet.
+// The other station's fleet last shown, kept so a station that needs an update never swaps in this station's fleet.
 let shown: { ref: string; fleet: ShownFleet; name: string } | null = null;
 
 /** The shown fleet with nothing left to run, while the link still names it and its station cannot be opened. */
 function stranded(): ShownFleet | null {
   if (!shown || shown.ref !== (urlRef() ?? store.get())) return null;
   const id = shown.fleet.station!;
-  const stale = needsUpdate(id, 'openFleet');
-  if (!stale && pairedStations.value.some((s) => s.id === id)) return null;
-  const reason = stale ? needsUpdateReason(shown.name) : `${shown.name} isn't available`;
+  // A station removed from the group gives way to this station's fleet, as a reload would.
+  if (!needsUpdate(id, 'openFleet')) return null;
+  const reason = needsUpdateReason(shown.name);
   return { ...shown.fleet, unavailable: reason, can_launch: false, docks: [], chat: { ...shown.fleet.chat, on: false, off_reason: reason } };
 }
 

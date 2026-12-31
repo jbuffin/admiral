@@ -31,10 +31,23 @@ const (
 	chromeAnd = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 )
 
-type clock struct{ now time.Time }
+// A request a caller gave up on can still be reading the time as the test moves it.
+type clock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
-func (c *clock) Now() time.Time          { return c.now }
-func (c *clock) advance(d time.Duration) { c.now = c.now.Add(d) }
+func (c *clock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *clock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 // remoteCfg stands in for the live config: auth reads it on every request.
 type remoteCfg struct {
@@ -362,7 +375,7 @@ func TestMintedCode(t *testing.T) {
 	if out.URL != "http://192.168.1.10:7420/pair?code="+out.Code {
 		t.Errorf("url %q for code %q", out.URL, out.Code)
 	}
-	if want := g.clk.now.Add(5 * time.Minute); !out.Expires.Equal(want) {
+	if want := g.clk.Now().Add(5 * time.Minute); !out.Expires.Equal(want) {
 		t.Errorf("expires %v, want %v", out.Expires, want)
 	}
 	r := lanReq(nil)
@@ -559,7 +572,7 @@ func TestDeviceAPI(t *testing.T) {
 	for _, d := range list {
 		byID[d.ID] = d
 	}
-	if d := byID[a.Device.ID]; !d.Current || d.Name != "Safari on Mac" || d.Login != "" || !d.PairedAt.Equal(g.clk.now) || d.LastSeen.IsZero() {
+	if d := byID[a.Device.ID]; !d.Current || d.Name != "Safari on Mac" || d.Login != "" || !d.PairedAt.Equal(g.clk.Now()) || d.LastSeen.IsZero() {
 		t.Errorf("the requesting device: %+v", d)
 	}
 	if d := byID[b.Device.ID]; d.Current || d.Name != "Chrome on Android" {

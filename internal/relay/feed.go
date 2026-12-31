@@ -61,6 +61,13 @@ func (r *Relay) Ships() []json.RawMessage {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []json.RawMessage
+	// No feed yet: a removal interrupted by a restart still reads what each station carried.
+	if r.feeds == nil {
+		for _, id := range slices.Sorted(maps.Keys(r.stored)) {
+			out = append(out, r.stored[id].Ships...)
+		}
+		return out
+	}
 	// In a fixed order, so an unchanged list marshals the same and is not sent again.
 	for _, id := range slices.Sorted(maps.Keys(r.feeds)) {
 		out = append(out, r.feeds[id].ships...)
@@ -171,8 +178,10 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			delete(r.feeds, id)
 		}
 	}
-	for id := range r.stored {
+	for id, st := range r.stored {
 		if _, ok := paired[id]; !ok {
+			// Ships lists it until now, so whoever was told of those ships hears they are gone.
+			droppedShips = droppedShips || len(st.Ships) > 0
 			delete(r.stored, id)
 			r.storeChanged()
 		}

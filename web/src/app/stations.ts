@@ -2,7 +2,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { call, type StationStatus } from './api';
 import { relativeTime } from './prSections';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems, offlineStation, onShipsOpen, ships } from './shipsLink';
+import { inboxItems, offlineStation, onShipsOpen, paired, ships } from './shipsLink';
 
 interface Station {
   id: string;
@@ -66,6 +66,7 @@ const capabilityLabels: Record<string, string> = {
   'station-groups': 'Station groups',
   'fleet-links': 'Fleet links',
   'merge-method': 'Merge method',
+  'station-remove': 'Station removal',
   'fleet-chat-bridge': 'AdmiralBot terminal',
 };
 
@@ -111,7 +112,10 @@ export function watchStation(onOpen: (fn: () => void) => () => void = onShipsOpe
   });
 }
 
-/** Loads the list now, on each socket open, and when the ships or the Inbox items show a station it doesn't name. */
+/** The listed stations that are no longer paired, as one comparable string. */
+const leftStations = (ids: string[] | null): string => (ids ? known.value.others.flatMap((s) => (ids.includes(s.id) ? [] : [s.id])).sort().join(',') : '');
+
+/** Loads the list now, on each socket open, when a listed station stops being paired, and when the ships or the Inbox items show a station it doesn't name. */
 export function watchStations(): () => void {
   void loadStations();
   const offOpen = onShipsOpen(() => void loadStations());
@@ -123,8 +127,13 @@ export function watchStations(): () => void {
     if (next && next !== seen) void loadStations();
     seen = next;
   });
+  const left = computed(() => leftStations(paired.value));
+  const disposeLeft = effect(() => {
+    if (left.value) void loadStations();
+  });
   return () => {
     offOpen();
     dispose();
+    disposeLeft();
   };
 }

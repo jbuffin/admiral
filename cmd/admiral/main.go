@@ -567,7 +567,7 @@ func serve(args []string) error {
 	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
@@ -592,7 +592,9 @@ func serve(args []string) error {
 				return fmt.Errorf("%w: %w", auth.ErrMirrorConflict, err)
 			}
 			return err
-		}), auth.WithConfigView(func() any { return cfg.View() }))
+		}), auth.WithConfigView(func() any { return cfg.View() }),
+		auth.WithDefaultName(func() string { return station.ComputerDefault(stationLookup()) }),
+		auth.WithRemovalCleanup(stationCleanup(campaignService.KeepStationPRs, shipService.ClearLaunchingFleet, inboxService.StationRemoved)))
 	if err != nil {
 		return fmt.Errorf("devices: %w", err)
 	}
@@ -938,7 +940,7 @@ func serve(args []string) error {
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
-		Links: guard, Recents: guard, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
+		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips = stationRelay.Ships
 	shipService.StationListing, stationRelay.Orders = stationRelay.Listing, shipService
 	shipService.PairedStations = func() map[string]string {
@@ -949,6 +951,8 @@ func serve(args []string) error {
 		return names
 	}
 	guard.OnStationsChanged(shipService.StationShipsChanged)
+	isPaired := pairedCheck(guard.PairedStations)
+	shipService.IsPaired, commitmentRunner.IsPaired = isPaired, isPaired
 	shipService.StationOffline = stationRelay.Offline
 	shipService.StationUnlisted, shipService.OfflineWindow = stationRelay.Unlisted, stationRelay.OfflineWindow
 	shipService.Launcher.Elsewhere = stationRelay.ShipSessions
@@ -958,6 +962,10 @@ func serve(args []string) error {
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	stationRelay.WentOffline = func(id, name string, at time.Time) {
+		// A removed station's feed can report it down once more.
+		if !isPaired(id) {
+			return
+		}
 		if err := inboxService.StationWentOffline(id, name, at); err != nil {
 			log.Printf("admiral: offline line for station %s: %v", id, err)
 		}
@@ -1045,6 +1053,8 @@ func serve(args []string) error {
 			}
 		}
 	}()
+	// Before the spreader, which may finish a removal that reads the stored ships.
+	stationRelay.Load()
 	runs := []func(context.Context){stationRelay.Run, s.WatchConfig, updateChecker.Run, latestCommodore.Run, crewService.Run, sourceService.Run, campaignService.Run, bridgeService.Run, resourceSet.Run, inboxService.Run, chatService.Run, chatService.RunNeedCards, tails.Run, titler.Run, routineScheduler.Run, commitmentRunner.Run, shipCards.Run, guard.RunSpreader, func(ctx context.Context) {
 		wakeOn(ctx, resourceSet.Changed, routineScheduler.Changed, commitmentRunner.Changed)
 	}}

@@ -124,7 +124,7 @@ func (a *Auth) sendRecents(stationID string) error {
 // An unusable payload is dropped, since an error would hold up every later change from the sender.
 func (a *Auth) applyRecents(_ context.Context, _ string, payload json.RawMessage) error {
 	var got recentSet
-	if json.Unmarshal(payload, &got) != nil || !got.valid() {
+	if json.Unmarshal(payload, &got) != nil || !got.valid() || !sendable(got) {
 		return nil
 	}
 	a.recentsMu.Lock()

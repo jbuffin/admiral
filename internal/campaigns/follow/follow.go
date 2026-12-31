@@ -4,8 +4,10 @@ package follow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -452,6 +454,8 @@ func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Ca
 				if h.Ship.Name == "" {
 					claims[n.URL] = h.Ship.Session
 				}
+			} else if slices.Contains(f.StationPRs, k) {
+				claims[n.URL] = "" // underway, with no ship to name
 			}
 		}
 		for _, c := range n.Children {
@@ -462,6 +466,35 @@ func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Ca
 		walk(f.Tree)
 	}
 	return campaigns.Build(campaigns.Input{Tree: f.Tree, Claims: claims, Stations: stations, Lost: lost, Overrides: f.Overrides})
+}
+
+// KeepStationPRs remembers which children's ships on station have a pull request, so removing the station doesn't
+// offer them again. Run it while the station's ships are still listed.
+func (s *Service) KeepStationPRs(station string) error {
+	group := s.groupClaims()
+	var errs []error
+	for _, f := range s.Store.List() {
+		var keys []string
+		var walk func(n *github.TreeNode)
+		walk = func(n *github.TreeNode) {
+			if n == nil {
+				return
+			}
+			if k, ok := ships.ClaimKey(n.URL); ok {
+				if h := group[k]; h.StationID == station && len(h.Ship.PRs) > 0 {
+					keys = append(keys, k)
+				}
+			}
+			for _, c := range n.Children {
+				walk(c)
+			}
+		}
+		walk(f.Tree)
+		if len(keys) > 0 {
+			errs = append(errs, s.Store.keepPRs(f.ID, keys))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s *Service) groupClaims() map[string]ships.Holder {

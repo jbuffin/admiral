@@ -164,18 +164,17 @@ test("ignores the sources of the fleet just closed when another fleet on the sam
   expect(text('Far deploys')).toBeNull();
 });
 
-test("keeps the module's path, loading, when the other station leaves the list", async () => {
+test("shows this station's module at the same path when the other station leaves the list", async () => {
   const page = await remoteModule();
   await vi.waitFor(() => expect(text('Far release')).toBeTruthy());
 
   page.server.stations = [];
   socket().onopen?.();
-  await vi.waitFor(() => expect(page.fleets.activeFleet.value?.unavailable).toBeTruthy());
-  await vi.waitFor(() => expect(loading()).toBeTruthy());
+  await vi.waitFor(() => expect(text('Local release')).toBeTruthy());
   expect(text('Far release')).toBeNull();
-  expect(text('Local release')).toBeNull();
+  expect(page.fleets.activeFleet.value?.station).toBeUndefined();
+  await vi.waitFor(() => expect(urlRef()).not.toBe(AWAY));
   expect(page.router.loc.value.path).toBe('/app/deploys');
-  expect(urlRef()).toBe(AWAY);
 });
 
 // What a remote module page does

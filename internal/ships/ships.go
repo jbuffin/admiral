@@ -203,6 +203,8 @@ type FollowingCard struct {
 type Service struct {
 	// StationID is this Admiral's station ID; empty when it has no station identity.
 	StationID string
+	// IsPaired says whether a station is still paired; nil takes over no ship.
+	IsPaired func(station string) bool
 	// SeeShips, when set, gets this station's sessions on each observe pass.
 	SeeShips func([]sessionhost.Session)
 	// RiskAccepted says whether this station's acceptance counts for the fleet's harness, and on which platform; nil refuses Codex and Copilot.
@@ -440,6 +442,7 @@ type Service struct {
 	// killing counts, by session, the kills under way; recordsMu makes each change of a launch record whole.
 	killing   map[string]int
 	recordsMu sync.Mutex
+	removalMu sync.Mutex // one removed station's ships are taken over at a time
 	// saveFailed and forgetting are under recordsMu, by session: a record's write has failed, a ship is being removed.
 	saveFailed, forgetting map[string]bool
 	// relaunchingLost holds the lost record of each ship whose Resume or Relaunch is past the point a Dismiss can stop.
@@ -705,6 +708,10 @@ func (s *Service) messageFor(c *server.Client) any {
 		all = append(all, sh)
 	}
 	m := map[string]any{"type": "ships", "ships": all}
+	if s.PairedStations != nil {
+		// Never null: an empty list is how an open page learns this station left its group.
+		m["paired"] = append([]string{}, slices.Sorted(maps.Keys(s.PairedStations()))...)
+	}
 	if s.StationOffline != nil {
 		if offline := s.StationOffline(); len(offline) > 0 {
 			m["offline"] = offline
@@ -719,6 +726,7 @@ func (s *Service) messageFor(c *server.Client) any {
 
 // StationShipsChanged sends the sockets that list stations' ships the new list.
 func (s *Service) StationShipsChanged() {
+	s.takeOverUnpaired()
 	s.sweepSentOrders()
 	s.Hub.BroadcastOnceEach("ships", s.messageFor)
 	s.kickOnPeerChange()
@@ -827,6 +835,7 @@ func (s *Service) Run(ctx context.Context) {
 		}
 		_ = s.Host.Sync(ctx)
 		s.checkLaunches(ctx)
+		s.takeOverUnpaired()
 		s.keep()
 		seen = s.broadcastSeen()
 		s.markStarted.Do(func() { close(s.startedCh()) })
@@ -1486,6 +1495,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		}
 		s.setUnlistedLaunching(key, req.LaunchingStation, req.LaunchingFleet)
 		s.setUnlistedIssues(key, req.URL, req.Issues, chat, req.RoutineKey, req.CommitmentKey, req.Fleet)
+	}
+	// Its station may have been removed while it was launching.
+	s.takeOverUnpaired()
+	if now, ok := s.find(got.Session); ok {
+		sess = now
 	}
 	s.broadcast()
 	return s.ship(sess), nil

@@ -47,6 +47,7 @@ type member struct {
 	loseNext int // requests Admiral handles whose answer never arrives
 	received []request
 	applied  []string // "sender:payload"
+	extra    []auth.Option
 	allows   []string // the Tailscale logins this station lets in
 
 	mirror    string   // the home station in this station's config file
@@ -128,7 +129,7 @@ func (g *group) pair(k, other string) {
 func (g *group) open(k string) {
 	g.t.Helper()
 	m := g.members[k]
-	a, err := auth.New(m.home, "7420", auth.WithClock(g.clk.Now),
+	options := append([]auth.Option{auth.WithClock(g.clk.Now),
 		auth.WithRemote(func() (bool, []string) {
 			m.mu.Lock()
 			defer m.mu.Unlock()
@@ -159,7 +160,8 @@ func (g *group) open(k string) {
 			return map[string]string{"config_of": k, "home_station": m.mirror}
 		}),
 		auth.WithBackoff(firstWait, longestWait), auth.WithBaseURL(func() string { return "http://192.168.1.10:7420" }),
-		auth.WithPeerURL(func(dns string) string { return g.srv.URL + "/from/" + k + "/to/" + dns }))
+		auth.WithPeerURL(func(dns string) string { return g.srv.URL + "/from/" + k + "/to/" + dns })}, m.extra...)
+	a, err := auth.New(m.home, "7420", options...)
 	if err != nil {
 		g.t.Fatalf("auth.New: %v", err)
 	}
@@ -223,7 +225,8 @@ func (g *group) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
-	in := httptest.NewRequest(r.Method, "/"+parts[5], bytes.NewReader(body))
+	// With the caller's context, so a handler sees it hang up.
+	in := httptest.NewRequest(r.Method, "/"+parts[5], bytes.NewReader(body)).WithContext(r.Context())
 	in.Header = r.Header.Clone()
 	in.Header.Set("Tailscale-User-Login", from.node.Login)
 	in.Header.Set("X-Forwarded-For", from.ip)

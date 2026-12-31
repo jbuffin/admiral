@@ -35,6 +35,8 @@ type fakeStations struct {
 	configStatus int
 	homeStatus   int
 	homeBody     string
+	// What GET /api/stations/{id}/removal answers with.
+	removal string
 
 	mu   sync.Mutex
 	sent []seen
@@ -44,7 +46,8 @@ func startStationsFake(t *testing.T) *fakeStations {
 	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("ADMIRAL_HOME", dir)
-	f := &fakeStations{configStatus: http.StatusOK, homeStatus: http.StatusOK, homeBody: `{"type":"config"}`, addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`}
+	f := &fakeStations{configStatus: http.StatusOK, homeStatus: http.StatusOK, homeBody: `{"type":"config"}`, addStatus: http.StatusOK, addBody: `{"station":{"id":"` + studioID + `","name":"Mac Studio"}}`,
+		removal: `{"name":"Mac Studio","ships":12,"moored":3,"keeps_running_on":"MacBook Pro","known":"live"}`}
 	row := func(id, name, node string) map[string]string {
 		return map[string]string{"id": id, "name": name, "login": "alice@example.com", "node": node, "pairedAt": "2026-03-04T12:06:07Z", "lastSeen": "2026-03-04T12:36:07Z"}
 	}
@@ -69,6 +72,8 @@ func startStationsFake(t *testing.T) *fakeStations {
 		case path == "/api/stations" && r.Method == http.MethodPost:
 			w.WriteHeader(f.addStatus)
 			_, _ = w.Write([]byte(f.addBody))
+		case strings.HasSuffix(path, "/removal") && r.Method == http.MethodGet:
+			_, _ = w.Write([]byte(f.removal))
 		case path == "/api/config" && r.Method == http.MethodGet:
 			w.WriteHeader(f.configStatus)
 			if f.configStatus != http.StatusOK {
@@ -255,7 +260,7 @@ func TestStationsAddWithNoCodeAsksNothingOfTheServer(t *testing.T) {
 func TestStationsRemoveByNameAndById(t *testing.T) {
 	for target, id := range map[string]string{"Mac Studio": studioID, studioID: studioID, twinTwoID: twinTwoID} {
 		f := startStationsFake(t)
-		if _, err := runStations("", "remove", target, "--port", f.port); err != nil {
+		if _, err := runStations("", "remove", target, "--yes", "--port", f.port); err != nil {
 			t.Fatalf("remove %s: %v", target, err)
 		}
 		if m := f.changes(); len(m) != 1 || m[0].Method != http.MethodDelete || m[0].Path != "/api/stations/"+id {
@@ -298,12 +303,15 @@ func TestStationsRejectsWrongArguments(t *testing.T) {
 	}
 }
 
-func TestStationsUsageSaysRemoveIsOnlyOnThisMac(t *testing.T) {
+func TestStationsUsageListsRemoveAndLeave(t *testing.T) {
 	u := Usage("stations")
-	for _, want := range []string{"admiral stations add <name>", "admiral stations remove <name", "admiral stations home", "this Mac"} {
+	for _, want := range []string{"admiral stations add <name>", "admiral stations remove <name", "admiral stations leave", "--yes", "admiral stations home"} {
 		if !strings.Contains(u, want) {
 			t.Errorf("usage %q lacks %q", u, want)
 		}
+	}
+	if strings.Contains(u, "record on") {
+		t.Errorf("usage %q still says remove changes one record", u)
 	}
 }
 

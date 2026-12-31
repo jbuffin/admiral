@@ -27,6 +27,13 @@ func (r *Relay) Offline() map[string]server.OfflineStation {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := map[string]server.OfflineStation{}
+	// As Ships: the stored ships it lists before Run are not from a station heard from.
+	if r.feeds == nil {
+		for id, st := range r.stored {
+			out[id] = server.OfflineStation{Seen: st.Seen}
+		}
+		return out
+	}
 	for id, f := range r.feeds {
 		if f.offline {
 			out[id] = server.OfflineStation{Seen: f.seen, Reason: f.why()}
@@ -84,6 +91,12 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 		return "", err
 	}
 	defer res.Body.Close()
+	if res.StatusCode == http.StatusGone && r.Refused != nil {
+		body, err := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		if err == nil {
+			r.Refused(s.ID, s.Token, body)
+		}
+	}
 	if res.StatusCode != http.StatusOK {
 		return "", errors.New(res.Status)
 	}

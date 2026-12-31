@@ -21,7 +21,7 @@ The running build and the station it runs on. With Tailscale mode on, a `GET` fr
 
 `platform` is the Go `GOOS` of the machine the server runs on (`darwin`, `linux`, `windows`). The UI uses it to say "this Mac", "this PC" or "this computer".
 
-- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS, Linux or Windows build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-chat-bridge` means it serves `GET /ws/v1/chat/<fleet>/bridge` and relays `GET /ws/v1/stations/<id>/chat/<fleet>/bridge` (a fleet's AdmiralBot terminal); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary; `merge-method` means it serves `PUT /api/ships/<session>/merge-method` and the `merge_methods` and `merge_method_default` fields of a moored ship; `station-update` means a paired station may start its [upgrade and restart](#get-apiupdateupgrade-post-apiupdateupgrade-and-post-apiupdaterestart-also-under-apiv1), and that it [relays them to other stations](#another-stations-update-apiv1stationsidupdate).
+- `capabilities` names the server features this build serves (see `docs/agents/codebase/api-versions.md`). `stations` means the build pairs with other stations; `station-groups` means pairing with one station joins its whole group; `station-status` means the station answers `GET /api/v1/stations/summary`, lists each station's status and renames stations (`PATCH /api/v1/stations/<id>`, the `station-name` change); `station-load` means it serves its load figures (`GET /api/v1/station/load`) and relays other stations' (`GET /api/v1/stations/<id>/load`), and only a macOS, Linux or Windows build lists it; `fleet-links` means it keeps linked fleets (`links` in `GET /api/v1/stations`, the `/api/v1/stations/links` routes, the `station-links` change); `fleet-chat-bridge` means it serves `GET /ws/v1/chat/<fleet>/bridge` and relays `GET /ws/v1/stations/<id>/chat/<fleet>/bridge` (a fleet's AdmiralBot terminal); `fleet-relay` means it relays [a fleet's routes](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [launches](#launching-in-another-stations-fleet-post-apiv1stationsidfleet-launch) to the station that has the fleet, and gives its fleets' colors in its summary; `merge-method` means it serves `PUT /api/ships/<session>/merge-method` and the `merge_methods` and `merge_method_default` fields of a moored ship; `station-update` means a paired station may start its [upgrade and restart](#get-apiupdateupgrade-post-apiupdateupgrade-and-post-apiupdaterestart-also-under-apiv1), and that it [relays them to other stations](#another-stations-update-apiv1stationsidupdate); `station-remove` means removing a station here [removes it from the whole group](#get-apiv1stations-and-delete-apiv1stationsid), and that it serves [`POST /api/v1/stations/leave`](#post-apiv1stationsleave) and [the removal count](#get-apiv1stationsidremoval).
 - `station.id` is 32 lowercase hex characters, made on first start and kept across restarts.
 - `station.name` is the station's short name: the one stored in `$ADMIRAL_HOME/station.json`, if any. Otherwise it is worked out on every start and not stored: the computer's name without a leading owner ("Jason's Mac Studio" gives "Mac Studio"), else the hostname, else "Admiral". On a Mac the name is the computer name, and on Linux it is the pretty hostname, from `hostnamectl --pretty` or `/etc/machine-info`. On Windows it is the PC's DNS host name, and a name Windows generated (`DESKTOP-` or `LAPTOP-` followed by uppercase letters and digits, at least one a digit) gives "PC".
 - A test build (`-tags e2e`, so `make build` too) never reads the machine's names: it takes the computer name from `ADMIRAL_COMPUTER_NAME_TEST`, and unset the default name is "Admiral".
@@ -37,6 +37,8 @@ A ship's `status` is `underway`, `needs_you`, `standing_by`, `moored`, `anchored
 A ship carries `station`, the `station.id` of the Admiral that runs it (see [Version](#version)), on a live and on a moored ship alike. The response's `home` is a different id: it names the data of the Admiral that answered, so it is not the home of a ship another station runs. `station` names the Admiral to call.
 
 On a socket opened on `/ws/v1` by anything but a paired station, the `ships` message is merged: this Admiral's own ships, then the last ships of every paired station, sent again whenever any of those lists changes or a station goes offline or returns. A station's ship is the object its station sent, so its `position` and other fields are that station's, and its session name may equal a local ship's: `station` plus `session` identifies a ship. A disconnected station keeps the ships it last sent, until it sends a new list or is removed. Those ships and `seen` are also kept in `$ADMIRAL_HOME/station-ships.json`, so they survive a restart of this Admiral; a stored station is offline from that start until it sends a `ships` message. A station's stored fleets are not in that file: they are on its station record, as of the last stations listing (`GET /api/stations`).
+
+The merged message also has `paired`, the ids of the paired stations, `[]` when there are none. An open page reads its station list again when a station it lists is no longer among them.
 
 The merged message also has `offline`, listing only the paired stations that are offline, by station id; it is absent when none is:
 
@@ -74,7 +76,7 @@ A ship also carries `origin_repo`, the `owner/repo` of the `origin` remote of th
 
 A ship launched for [another station's order](#an-order-of-this-station) also carries `order_station`, that station's id, on a live, pending and moored ship alike; `source` and `order_id` then name an order of that station, not of this one. Other ships omit it.
 
-A ship launched across a [fleet link](#linked-fleets) also carries `launching_station`, the id of the station that launched it, and `launching_fleet`, that station's fleet key; `fleet` stays the fleet it runs under. The station takes them only from an authenticated paired station, never from the body; the relaying station names the fleet. Other ships omit both. A request with a fleet's actor token also lists that fleet's crossed ships from the paired stations' lists, and a `ship_sailed` or `ship_anchored` promise on one is judged from the outcome records the station it runs on answers to `GET /api/v1/outcomes`, asked every 30 seconds; while that station can't answer, its last answer stands. Its `launched` record carries `launching_station` and `launching_fleet` too.
+A ship launched across a [fleet link](#linked-fleets) also carries `launching_station`, the id of the station that launched it, and `launching_fleet`, that station's fleet key; `fleet` stays the fleet it runs under. The station takes them only from an authenticated paired station, never from the body; the relaying station names the fleet. Other ships omit both, and [removing the launching station](#get-apiv1stations-and-delete-apiv1stationsid) clears both. A request with a fleet's actor token also lists that fleet's crossed ships from the paired stations' lists, and a `ship_sailed` or `ship_anchored` promise on one is judged from the outcome records the station it runs on answers to `GET /api/v1/outcomes`, asked every 30 seconds; while that station can't answer, its last answer stands. Its `launched` record carries `launching_station` and `launching_fleet` too.
 
 A ship AdmiralBot launched also carries `via` (`"admiralbot"`); the engineer's ships omit it. A request that carries an actor token sees only its fleet's ships (see "AdmiralBot's requests").
 
@@ -632,7 +634,7 @@ While the fleet stays open, its `chat` and `sources` messages are sent as they c
 
 A request from this Mac or a paired device may call it, the device's Bearer on `/api/v1/home-station` included; AdmiralBot's actor token is refused at the guard.
 
-Removing the home station (`DELETE /api/stations/{id}`) clears the value here and for the stations that remain. The removal answers as for any station.
+[Removing the home station](#get-apiv1stations-and-delete-apiv1stationsid) clears the value here and for the stations that remain. The removal answers as for any station.
 
 ## A fleet's Limits
 
@@ -1595,10 +1597,14 @@ Body `{"code","name"?,"cookie"?}`. A code is case-insensitive, with or without t
 Another station redeems a pairing code. No token; only this versioned path is open. Stations pair only over Tailscale.
 
 ```json
-{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>", "members": [{"id": "…", "name": "Mac mini", "login": "alice@example.com", "nodeId": "…", "nodeName": "mini.tailnet.ts.net"}]}
+{"code": "ABCD-EFGH", "station": {"id": "0123456789abcdef0123456789abcdef", "name": "MacBook"}, "token": "<the token the caller made for this station>", "members": [{"id": "…", "name": "Mac mini", "login": "alice@example.com", "nodeId": "…", "nodeName": "mini.tailnet.ts.net", "joined": 1767139200000}], "joined": 1767225600000, "listed": false}
 ```
 
 `members` is the rest of the caller's group, as the caller recorded it: at most 64 stations, in a body of at most 64 KiB. This station skips its own ID and the caller's.
+
+`listed` says the caller already has a record of this station's computer. When it has, a station that is still in the group keeps its links, recent stations, home station and name, and takes the new pairing id. In every other case where `joined` is given and this station still has records, and whenever a removal is still marked, it clears its old group before it joins: `500` if that fails, and nothing is saved. `409` "this station is leaving its group" while it leaves, and the code is not spent; [adding a station](#post-apiv1stations) answers the same on the station that is leaving.
+
+A **pairing id** names one stay of a station in a group, so a removal ends that stay and no later one. The caller mints `joined` anew on every add, later than every id it knows, in Unix milliseconds; a member's `joined` is that member's. A station never stores the id another station gives for itself: the caller's ID here is 0, unknown, and `station-join` from a station about itself is dropped. A record from before pairing ids has 0 too. A removal naming 0 is ordered by its time.
 
 Answers `{"station":{"id","name"},"token","tokens":{"<member id>":"…"}}`: this station's identity, a token for the caller and one for each member, which the caller passes on (see `station-join`). Pairing a station ID again replaces its record. This station also records each member; the record has no token to call that member with until its `station-join-token` arrives. Errors are `{"error"}`:
 
@@ -1611,7 +1617,7 @@ Answers `{"station":{"id","name"},"token","tokens":{"<member id>":"…"}}`: this
 
 A 403, a 409, or a 400 for the body or the ID, spends no code.
 
-The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade.
+The token the caller gets works as `Authorization: Bearer`, only over Tailscale, under the same login and from the same untagged tailnet node. Anything else is 401, and so is a WebSocket upgrade, except [a token whose pairing has ended](#a-removed-stations-token-410).
 
 ### Reaching another station by name
 
@@ -1676,6 +1682,7 @@ A station sends another one change to the group. Only a station token may call i
 | 204 | Applied now, or `seq` was already applied in this `epoch` | Sends the next |
 | 400 | The body is incomplete or too large | Retries with backoff |
 | 401, 403 | The token is not (or not yet) a station's | Retries with backoff |
+| 410 | The [pairing has ended](#a-removed-stations-token-410) | Acts on the answer |
 | 422 | This station does not know the `kind`; it must update | Holds its queue until it hears from this station, then retries when the backoff wait ends |
 | 500 | Applying or saving failed | Retries with backoff |
 
@@ -1683,13 +1690,14 @@ No answer, or any other status, also retries with backoff.
 
 | `kind` | From, to | `payload` | The recipient |
 | --- | --- | --- | --- |
-| `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token"}`: the station that joined, its tailnet node, and the token it minted for the recipient | Records it, mints a token for it and queues a `station-join-token` back |
+| `station-join` | The station that added one, to each other member | `{"station":{"id","name"},"node":{"login","nodeId","nodeName"},"token","joined"}`: the station that joined, its tailnet node, the token it minted for the recipient, and its pairing id | Records it, mints a token for it and queues a `station-join-token` back. A join of a pairing already removed, or older than the one held, changes nothing |
+| `station-remove` | Each station that drops a record, to every other member it still lists, but the one that told it | `{"station":"<id>","joined","by":{"id","name"},"at":"<RFC 3339>","left"}`: the station removed, its pairing id, who removed it as a member reported it (the leaving station itself when `left`) and when | Removes it as [`DELETE`](#get-apiv1stations-and-delete-apiv1stationsid) does, passing it on. A `joined` older than the record changes nothing. With no record yet, keeps the removal so a late `station-join` is refused |
 | `station-join-token` | A member, to the station that joined | `{"token"}`: the token the sender minted for the recipient | Completes its record of the sender |
 | `station-name` | The station a rename was made on, to every other | `{"id","name"}`: the renamed station and its new name | Renames its record of that station, or itself when the ID is its own |
 | `station-links` | The station a link was made, changed or removed on, to every other; and a station that added one, to the one it added | `{"version","station","links":[{"id","fleets":[{"station","fleet"}]}]}`: the whole set, a version (each edit raises it; a station joining from no group starts again at 0) and the station that last edited it | Replaces its set when (`version`, `station`) is higher than its own |
 | `station-recents` | The station that recorded a launch, to every other; and a station that added one, to the one it added | `{"version","station","stations":["<station id>"]}`: the whole set of recent launch stations, newest first, a version (each launch raises it; a station joining from no group starts again at 0) and the station that last recorded one | Replaces its set when (`version`, `station`) is higher than its own |
 
-A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, above version 2^62, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. So does a `station-recents` that is unusable, no newer than the recipient's set, above version 2^62, or holds more than three stations, one twice or something that is no station id; it too keeps stations the recipient does not hold. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
+A change for a station whose token has not arrived waits in the queue. A `station-join` that names an ID the recipient holds from another tailnet node, or that is unusable, answers 204 and changes nothing. So does a `station-name` that is unusable or names an ID the recipient does not hold, and a `station-links` that is unusable, no newer than the recipient's set, above version 2^62, or has a link with fewer than two fleets, two fleets of one station or a fleet in two links. A received set keeps fleets of stations the recipient does not hold, since it may not have heard of them yet. So does a `station-recents` that is unusable, no newer than the recipient's set, above version 2^62, or holds more than three stations, one twice or something that is no station id; it too keeps stations the recipient does not hold. A `station-links` or `station-recents` too large to send on once encoded again is dropped the same way. A `station-remove` that is unusable, names the recipient, or says `left` with a `by` that is not the station removed changes nothing and answers 204. A failed save answers 500, so the sender tries again. The recipient does not check that the new name is unique.
 
 ### `GET /api/v1/stations` and `DELETE /api/v1/stations/<id>`
 
@@ -1703,6 +1711,8 @@ Behind the same auth as the other routes. `GET` answers this station and the pai
   "recent": ["<station id>"]
 }
 ```
+
+`self.removed` is `{"by","at"}` when another station removed this one: the name that did it and when. It is absent otherwise, after leaving, and once this station pairs again.
 
 `recent` is the group's recent launch stations, newest first, `[]` when there are none. A station is recorded when `POST /api/stations/<id>/ships` answers 201 for it; `POST /api/ships` called directly records nothing. Up to three are kept, and only this station and paired ones are listed.
 
@@ -1720,7 +1730,53 @@ Each `GET` asks every paired station it has a token for, all at once, within 2.5
 - Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
 - A fleet also has `color` and `ink` (`#RRGGBB`) and, for a color from the default sequence, `color_index` (that station's position in it), when the station gave them. A value that is not such a color, or an index outside 0 to 65536, drops that field alone.
 
-`DELETE` removes this Mac's record of one station and answers 204; its token stops working. An unknown ID is 404, a failed save 500, both `{"error"}`. Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
+`DELETE` removes one station from the whole group and answers 204. This station drops its record, its token and everything queued for it, and sends `station-remove` to every other member; one that is offline gets it when it returns. `DELETE` with this station's own ID [leaves the group](#post-apiv1stationsleave). A station token gets 403, an unknown ID is 404 and a failed removal 500, all `{"error"}`; a 500 means the record is still there, so it can be repeated.
+
+The record goes in one write. Before it, this station keeps a campaign child whose ship ran there off the board when that ship has a pull request. After it, retried until each succeeds, this station:
+
+- leaves each ship the removed station launched here to the fleet the ship is docked in: `launching_station` and `launching_fleet` are cleared, and the ship keeps running;
+- drops the station's offline line from the Inbox, its fleets from the links, its place in `recent` and, if it was the home station, the home station.
+
+A commitment waiting on a ship of the removed station is dropped.
+
+A removed station that learns of it leaves its whole group the same way: it forgets every station, the links, the recent stations, the home station and its queues, goes back to its computer's name and shows `self.removed`. An older Admiral does not read the 410 below, and shows the others as disconnected until they are removed there by hand.
+
+Station records are not devices: they are not listed by `GET /api/v1/devices`, signing out devices leaves them, and they do not expire.
+
+### `GET /api/v1/stations/<id>/removal`
+
+What removing station `<id>` would take off this station's screen, or what leaving would when `<id>` is this station's own. A station token gets 403; an unknown ID is 404.
+
+```json
+{"name": "MacBook", "ships": 3, "moored": 1, "keeps_running_on": "MacBook", "known": "live"}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | The station asked about |
+| `ships` | Its ships, moored ones included; when leaving, every other station's |
+| `moored` | How many of `ships` are moored |
+| `keeps_running_on` | Where the ships keep running; `""` when leaving, since each keeps running on its own station |
+| `known` | `live`: every list is current. `last_known`: at least one is the last the station sent. `none`: no list is held |
+
+### `POST /api/v1/stations/leave`
+
+A station takes itself out of the group. Only a station token may call it (403 otherwise). The station called removes the caller, sends `station-remove` with `left: true` to the rest, and answers 204.
+
+A person leaves with `DELETE /api/v1/stations/<own id>`: this station sends each member the changes it still has queued for it and then asks it through this route, all members at once within 10 seconds and until one answers, then forgets the group as a removed station does, without `self.removed`. With no member reachable it still leaves, and each member learns it from the 410 on its next call. A station that learns it was removed sends its other members their queued changes the same way before it clears. Changes still queued then are dropped and logged by kind and recipient: a removal only this station knew of does not reach a member that was offline, where Remove still works.
+
+### A removed station's token (410)
+
+A token whose pairing has ended, sent under the same login from the same tailnet node, gets `410 {"code","by","at","joined"}`:
+
+| Field | Meaning |
+| --- | --- |
+| `code` | `station_removed`: the caller was removed. `station_left`: this station left |
+| `by` | The name of the station that did it |
+| `at` | When, RFC 3339 |
+| `joined` | The pairing id that ended: the caller's for `station_removed`, this station's for `station_left` |
+
+A station that gets `station_removed` for its current pairing leaves its group; one that gets `station_left` drops the sender. This station keeps the last 256 ended pairings, so an old token is still answered after the same station pairs again.
 
 ### `GET /api/v1/stations/summary`
 

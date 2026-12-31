@@ -471,14 +471,14 @@ func TestRemovingAStationRefusesItsToken(t *testing.T) {
 	if rec := g.do(req{method: "DELETE", target: "/api/stations/" + stationBID, remote: lan, host: "192.168.1.10:7420"}); rec.Code != 401 {
 		t.Errorf("remove over the LAN with no token: %d, want 401", rec.Code)
 	}
-	if rec := g.local("DELETE", "/api/stations/"+stationAID, ""); rec.Code != 404 || errorText(t, rec) == "" {
+	if rec := g.local("DELETE", "/api/stations/"+strings.Repeat("e", 32), ""); rec.Code != 404 || errorText(t, rec) == "" {
 		t.Errorf("remove a station that is not paired: %d %s, want 404", rec.Code, rec.Body)
 	}
 	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("remove: %d %s, want 204", rec.Code, rec.Body)
 	}
-	if c := g.stationStatus(token); c != 401 {
-		t.Errorf("a removed station's token: %d, want 401", c)
+	if c := g.stationStatus(token); c != 410 {
+		t.Errorf("a removed station's token: %d, want 410", c)
 	}
 	if l, _ := g.stations(); len(l.Stations) != 0 {
 		t.Errorf("still listed: %+v", l.Stations)

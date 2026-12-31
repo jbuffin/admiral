@@ -63,25 +63,28 @@ type Auth struct {
 	pushKey func() string
 	start   time.Time
 	// following is whether a device has a follower socket open now; nil means none does.
-	following    func(device string) bool
-	self         station.Identity // guarded by selfMu
-	selfMu       sync.RWMutex
-	nameMu       sync.Mutex // one rename at a time; taken before mu
-	linksMu      sync.Mutex // one change of links at a time; taken before mu
-	recentsMu    sync.Mutex // one change of recent stations at a time; taken before mu
-	homeMu       sync.Mutex // one change of the home station at a time; taken before mu
-	readMirror   func() string
-	writeMirror  func(stationID string) error
-	configView   func() any
-	summary      func() Summary
-	capabilities []string
-	statusWait   time.Duration
-	whois        func(context.Context, string) (TailnetNode, error)
-	peers        func(context.Context) ([]TailnetPeer, error)
-	apiVersions  []int
-	peerURL      func(dnsName string) string
-	dial         func(ctx context.Context, network, addr string) (net.Conn, error)
-	client       *http.Client
+	following     func(device string) bool
+	self          station.Identity // guarded by selfMu
+	selfMu        sync.RWMutex
+	nameMu        sync.Mutex // one rename at a time; taken before mu
+	linksMu       sync.Mutex // one change of links at a time; taken before mu
+	recentsMu     sync.Mutex // one change of recent stations at a time; taken before mu
+	homeMu        sync.Mutex // one change of the home station at a time; taken before mu
+	removeMu      sync.Mutex // one removal at a time; taken before every other
+	defaultName   func() string
+	before, after func(stationID string) error
+	readMirror    func() string
+	writeMirror   func(stationID string) error
+	configView    func() any
+	summary       func() Summary
+	capabilities  []string
+	statusWait    time.Duration
+	whois         func(context.Context, string) (TailnetNode, error)
+	peers         func(context.Context) ([]TailnetPeer, error)
+	apiVersions   []int
+	peerURL       func(dnsName string) string
+	dial          func(ctx context.Context, network, addr string) (net.Conn, error)
+	client        *http.Client
 	// discoveryDeadline bounds the list of machines to add.
 	discoveryDeadline time.Duration
 	spread            spreader // guarded by mu
@@ -89,8 +92,14 @@ type Auth struct {
 	mu       sync.Mutex
 	devices  []*device
 	stations []*stationRecord
-	links    linkSet
-	recents  recentSet
+	joined   int64 // this station's own pairing id
+	gone     []tombstone
+	removed  *removalMark
+	leaving  bool
+	// lastDrain is set while the queues are sent ahead of clearing for a removal.
+	lastDrain bool
+	links     linkSet
+	recents   recentSet
 	// homeStation is the group's set, unlike home, the directory the stores live in.
 	homeStation homeSet
 	socks       map[*socket]struct{}
@@ -221,12 +230,16 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
+	if err := a.loadRemoval(); err != nil {
+		return nil, err
+	}
 	a.HandleChange(kindJoin, a.applyJoin)
 	a.HandleChange(kindJoinToken, a.applyJoinToken)
 	a.HandleChange(kindName, a.applyName)
 	a.HandleChange(kindLinks, a.applyLinks)
 	a.HandleChange(kindRecents, a.applyRecents)
 	a.HandleChange(kindHome, a.applyHome)
+	a.HandleChange(kindRemove, a.applyRemove)
 	a.syncMirror()
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -95,6 +95,10 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, `expected {"name": "…", "code": "…"}`)
 		return
 	}
+	if a.isLeaving() {
+		fail(http.StatusConflict, errLeaving.Error())
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), addStationBudget)
 	defer cancel()
 	peer, node, no := a.checkStation(ctx, name)
@@ -111,8 +115,17 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	deadline, _ := ctx.Deadline()
 	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer sendCancel()
+	a.removeMu.Lock()
+	err = a.finishClearing(false)
+	a.removeMu.Unlock()
+	if err != nil {
+		logRemoval("clear the previous group", err)
+		fail(http.StatusInternalServerError, "could not clear the previous group")
+		return
+	}
 	members := a.membersBesides(node.StableID)
-	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members)
+	joined, own := a.pairingsFor()
+	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined, a.listsNode(node.StableID))
 	if no != nil {
 		fail(no.status, no.reason)
 		return
@@ -120,18 +133,22 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	// The other station chooses its ID, so it must not take over a record held for another node.
 	if s, taken := a.stationOnAnotherNode(other.ID, node.StableID); taken {
 		fail(http.StatusConflict, fmt.Sprintf("%s gave the station id of %s, paired from another node (%s); if they are the same "+computer.Local()+", run `admiral stations remove %s` here and add it again%s",
-			peer.DNSName, s.Name, s.NodeName, s.ID, a.mayHavePaired()))
+			peer.DNSName, s.Name, s.NodeName, s.ID, mayHavePaired))
 		return
 	}
 	if slices.ContainsFunc(members, func(m groupMember) bool { return memberTokens[m.ID] == "" }) {
-		fail(http.StatusBadGateway, unusableAnswer(peer.DNSName)+a.mayHavePaired())
+		fail(http.StatusBadGateway, unusableAnswer(peer.DNSName)+mayHavePaired)
 		return
 	}
-	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
-		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on "+computer.Here()+"; run `admiral stations remove %q` on %s", other.Name, a.Self().Name, other.Name))
+	err = a.setOwnPairing(own)
+	if err == nil {
+		err = a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken, Joined: joined})
+	}
+	if err != nil {
+		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on "+computer.Here()+"%s", other.Name, mayHavePaired))
 		return
 	}
-	if err := a.spreadJoin(other, node, members, memberTokens); err != nil {
+	if err := a.spreadJoin(other, joined, node, members, memberTokens); err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the news for the rest of the group; add it again", other.Name))
 		return
 	}
@@ -150,6 +167,23 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
 }
 
+// pairingsFor is a new pairing id for the station being added, and this station's own.
+func (a *Auth) pairingsFor() (joined, own int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := a.newPairing()
+	if len(a.stations) == 0 {
+		return next, next
+	}
+	return next, a.joined
+}
+
+func (a *Auth) listsNode(nodeID string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.ContainsFunc(a.stations, func(s *stationRecord) bool { return s.NodeID == nodeID })
+}
+
 func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -161,9 +195,8 @@ func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
 	return stationRecord{}, false
 }
 
-func (a *Auth) mayHavePaired() string {
-	return fmt.Sprintf("; it may have paired: if `admiral stations` there lists "+computer.Here()+", run `admiral stations remove %q` there", a.Self().Name)
-}
+// Removing this station over there would tombstone it group-wide, so the advice is to pair again.
+const mayHavePaired = "; it may have paired: add it again, and if that fails run `admiral stations leave` there"
 
 // checkStation makes every check that needs no code, so a refusal never spends one.
 func (a *Auth) checkStation(ctx context.Context, name string) (TailnetPeer, TailnetNode, *addRefusal) {
@@ -290,12 +323,13 @@ func unusableAnswer(dns string) string {
 
 // redeemAt trades the code and the token made for the other station for its identity, its token
 // and the token it made for each member.
-func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember) (station.Identity, string, map[string]string, *addRefusal) {
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined int64, listed bool) (station.Identity, string, map[string]string, *addRefusal) {
 	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
 		return station.Identity{}, "", nil, &addRefusal{status: status, reason: reason}
 	}
-	unsure := a.mayHavePaired()
-	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members})
+	unsure := mayHavePaired
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members,
+		"joined": joined, "listed": listed})
 	if errors.As(err, new(*tailscale.LookupError)) {
 		return no(http.StatusBadGateway, err.Error())
 	}

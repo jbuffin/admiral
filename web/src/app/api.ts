@@ -1358,7 +1358,8 @@ export interface FleetLink {
 }
 
 export interface StationsView {
-  self: StationStatus;
+  /** `removed` is set on a computer another station took out of the group, until it pairs again. */
+  self: StationStatus & { removed?: { by: string; at: string } };
   stations: PairedStation[];
   links: FleetLink[];
   recent: string[];
@@ -1399,6 +1400,16 @@ export interface DiscoveredMac {
 // Station records, not ships, so these paths are not built by shipAddress.ts.
 const STATIONS = '/stations';
 export const fetchStations = () => call<StationsView>('GET', STATIONS);
+/** What removing a station, or leaving, takes off the screen. `keeps_running_on` is empty when leaving. */
+export interface StationRemoval {
+  ships: number;
+  moored: number;
+  keeps_running_on: string;
+  known: 'live' | 'last_known' | 'none';
+}
+export const fetchStationRemoval = (id: string) => call<StationRemoval>('GET', `${STATIONS}/${encodeURIComponent(id)}/removal`);
+/** This computer's own id leaves the group. */
+export const removeStation = (id: string) => call<null>('DELETE', `${STATIONS}/${encodeURIComponent(id)}`);
 /** A station's load figures; one that could not be read is left out. */
 export interface StationLoad {
   cpuPercent?: number;

@@ -27,6 +27,12 @@ const (
 	defaultLongestWait = 5 * time.Minute
 )
 
+// sendable reports whether a shared set still fits in a change once encoded again, which can grow it.
+func sendable(set any) bool {
+	b, err := json.Marshal(set)
+	return err == nil && len(b) <= maxChangeBytes-1024 // room for the change around it
+}
+
 // ApplyChange applies a change a station sent; an error leaves it to be sent again.
 // A restart between applying and recording applies it twice, so it must tolerate that.
 type ApplyChange func(ctx context.Context, from string, payload json.RawMessage) error
@@ -47,8 +53,9 @@ type outbox struct {
 	Changes []*change `json:"changes"`
 
 	busy    bool
-	held    bool // the station does not know the head's kind
-	refused bool // the station answered and did not take the head
+	idle    chan struct{} // closed when the drain that is under way ends, if anything waits for it
+	held    bool          // the station does not know the head's kind
+	refused bool          // the station answered and did not take the head
 	wait    time.Duration
 	retryAt time.Time
 	heard   uint64
@@ -263,8 +270,13 @@ func (a *Auth) waiting(id string, q *outbox) bool {
 // DeliverDue makes one pass over the queues that are due and returns when its attempts have ended.
 func (a *Auth) DeliverDue(ctx context.Context) {
 	var wg sync.WaitGroup
-	a.startDue(ctx, &wg)
+	a.pass(ctx, &wg)
 	wg.Wait()
+}
+
+func (a *Auth) pass(ctx context.Context, wg *sync.WaitGroup) {
+	a.finishRemoval()
+	a.startDue(ctx, wg)
 }
 
 // startDue sends each due queue on its own goroutine, so one station never holds up another.
@@ -285,12 +297,46 @@ func (a *Auth) startDue(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+// drainQueued sends one station's queue now, whatever its backoff. With wait it first sits out a drain already under way.
+func (a *Auth) drainQueued(ctx context.Context, id string, wait bool) {
+	for ctx.Err() == nil {
+		a.mu.Lock()
+		q := a.spread.out[id]
+		if q == nil || !q.busy && !a.waiting(id, q) {
+			a.mu.Unlock()
+			return
+		}
+		if !q.busy {
+			q.busy = true
+			a.mu.Unlock()
+			a.drain(ctx, id, q)
+			return
+		}
+		if q.idle == nil {
+			q.idle = make(chan struct{})
+		}
+		idle := q.idle
+		a.mu.Unlock()
+		if !wait {
+			return
+		}
+		select {
+		case <-idle:
+		case <-ctx.Done():
+		}
+	}
+}
+
 // drain sends a queue oldest first until it is empty or a change does not get through.
 func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 	defer func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		q.busy = false
+		if q.idle != nil {
+			close(q.idle)
+			q.idle = nil
+		}
 		// The spreader may have to time a retry, or send what arrived meanwhile.
 		a.wakeSpreader()
 	}()
@@ -305,10 +351,13 @@ func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 		a.mu.Unlock()
 
 		callCtx, cancel := context.WithTimeout(ctx, deliverBudget)
-		status, _, err := a.callStation(callCtx, http.MethodPost, dns, token, "/api/v1"+changesPath, head)
+		status, answer, err := a.callStation(callCtx, http.MethodPost, dns, token, "/api/v1"+changesPath, head)
 		cancel()
 		if ctx.Err() != nil && err != nil {
 			return // stopping says nothing about the station
+		}
+		if err == nil && status == http.StatusGone {
+			a.PeerRefused(id, token, answer)
 		}
 
 		a.mu.Lock()
@@ -356,7 +405,8 @@ func (a *Auth) RunSpreader(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	for {
-		a.startDue(ctx, &wg)
+		// No pass runs in New, whose caller has yet to wire what the cleanup reads.
+		a.pass(ctx, &wg)
 		var retry <-chan time.Time
 		var timer *time.Timer
 		if d, ok := a.nextRetry(); ok {

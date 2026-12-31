@@ -108,10 +108,8 @@ test.each([
   expect(module()).toBeNull();
 });
 
-test.each([
-  ['needs an update', [studio({ missing: ['fleet-relay'] })], 'Studio needs an update for this'],
-  ['leaves the list', [], "Studio isn't available"],
-])("keeps the open fleet, with Send and Launch off, when its station %s", async (_, later, reason) => {
+test('keeps the open fleet, with Send and Launch off, when its station needs an update', async () => {
+  const reason = 'Studio needs an update for this';
   const page = await show('/app/chat', (server) => {
     server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
   });
@@ -120,7 +118,7 @@ test.each([
   await vi.waitFor(() => expect(send()).toBeTruthy());
   await vi.waitFor(() => expect(page.fleets.activeFleet.value?.docks).toHaveLength(1));
 
-  page.server.stations = later;
+  page.server.stations = [studio({ missing: ['fleet-relay'] })];
   socket().onopen?.();
   await vi.waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
   expect(send()).toBeNull();
@@ -142,6 +140,20 @@ test.each([
   page.fleets.chooseFleet('alpha');
   await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
   expect(screen.queryByText(reason)).toBeNull();
+});
+
+test("falls back to this station's fleet when the open fleet's station is removed", async () => {
+  const page = await show('/app/chat', (server) => {
+    server.configs[STUDIO] = [fleet('zulu', 'Far harbor', { docks: [dock] })];
+  });
+  await opened(page.server);
+  await vi.waitFor(() => expect(switcher().textContent).toContain('Far harbor'));
+
+  page.server.stations = [];
+  socket().receive({ type: 'ships', ships: [], paired: [] });
+  await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
+  expect(switcher().textContent).not.toContain('Far harbor');
+  await vi.waitFor(() => expect(urlRef()).toBe('alpha'));
 });
 
 test("opens a ship launched in another station's fleet on that station", async () => {

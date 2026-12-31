@@ -101,6 +101,8 @@ type mac struct {
 	greet    []string
 	conns    []*websocket.Conn
 	read     bool // the relay has read the latest connection's greeting
+	status   int  // when set, every request gets this answer and body
+	body     string
 }
 
 func newMac(t *testing.T, greet ...string) *mac {
@@ -115,7 +117,13 @@ func newMac(t *testing.T, greet ...string) *mac {
 func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	refuse, silent, versions, greet := m.refuse, m.silent, m.versions, m.greet
+	status, body := m.status, m.body
 	m.mu.Unlock()
+	if status != 0 {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte(body))
+		return
+	}
 	switch r.URL.Path {
 	case "/api/version":
 		if silent {

@@ -50,6 +50,8 @@ type Orders interface {
 }
 
 type Relay struct {
+	// Refused is told of a station that answers 410 to the token held for it, with what it said.
+	Refused func(stationID, token string, body []byte)
 	// Self is this Admiral's station ID.
 	Self     string
 	Stations Stations
@@ -104,6 +106,7 @@ type Relay struct {
 	Deadline func(context.Context, time.Duration) (context.Context, context.CancelFunc)
 
 	dialing sync.Once
+	loading sync.Once
 	dialed  *http.Client
 
 	mu      sync.Mutex
@@ -135,6 +138,17 @@ func (r *Relay) client() *http.Client {
 	return r.dialed
 }
 
+// Load reads the stored ships, so Ships lists them before Run. Run calls it if nothing has.
+func (r *Relay) Load() {
+	r.loading.Do(func() {
+		if r.Store == nil {
+			return
+		}
+		r.unwritten = make(chan struct{}, 1)
+		r.loadStore()
+	})
+}
+
 // Run keeps a subscription to every paired station until ctx ends.
 func (r *Relay) Run(ctx context.Context) {
 	changed := make(chan struct{}, 1)
@@ -145,8 +159,7 @@ func (r *Relay) Run(ctx context.Context) {
 		}
 	})
 	if r.Store != nil {
-		r.unwritten = make(chan struct{}, 1)
-		r.loadStore()
+		r.Load()
 		quit, written := make(chan struct{}), make(chan struct{})
 		go func() { defer close(written); r.writeStore(quit) }()
 		// Deferred before running.Wait, so it runs once no feed can change the store or see another message.

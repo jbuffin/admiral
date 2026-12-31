@@ -11,16 +11,16 @@ Status: accepted
 **Removing a station takes it out of the group and changes nothing on it. Each side stops seeing and honoring the other. The removed Mac keeps running its own ships alone, and no ship is stopped, dismissed or moved.**
 
 - **Who removes.** Any station can remove any other with **Remove** on the Stations page or `admiral stations remove`. A station can also leave with **Leave group** on its own Stations page. Removal is never refused, even for the home station or an offline Mac, and there is no undo. The confirmation names what stops showing ("12 ships, 3 moored, stop showing here; they keep running on MacBook Pro").
-- **It spreads.** Removal is a change to the group's membership. A member that is unreachable at the time applies it when it comes back. A removed Mac that was offline learns of it when its station tokens are refused, and from then on it runs alone.
+- **It spreads.** Removal is a change to the group's membership. A member that is unreachable at the time applies it when it comes back. A removed Mac that was offline learns of it when its station tokens are refused, and from then on it runs alone. Each member that applies a removal passes it on, so a station that joined through a member who had not heard still learns of it.
 - **Its ships.** Every remaining station drops the removed station's ships from its dashboard and Inbox at once, moored, lost and offline ones included. On the removed Mac they run on untouched.
 - **Claims end with membership.** The removed station's issue claims and moored-PR claims stop counting for the group, so a launch no longer asks for **Launch anyway**. If the removed Mac is still running, its moored ships keep following their PRs. A ship in the group may then follow the same PR, and Admiral allows that across a group boundary.
-- **Links and crossed ships.** Every link that includes one of its fleets is deleted on both sides.
+- **Links and crossed ships.** Its fleets leave every link they are in. A link left with fewer than two fleets is deleted; one that still joins two or more remaining fleets stays.
   - A ship launched from a remaining fleet onto the removed station runs there, so it drops out with that station's other ships. The launching fleet treats it as dismissed. Commitments drop it, and a campaign child it held goes back to unclaimed unless it already has a PR.
   - A ship launched from the removed station's fleet onto a remaining station keeps running where it is. The fleet it is docked in on that station takes it over for automation.
 - **Tokens.** Each side deletes the station tokens it minted for the other and the ones it holds. When the removed Mac is offline, the group deletes its side alone.
 - **Devices.** A device paired with the removed Mac stays paired with it, and it sees and hears only that Mac from then on. Devices on remaining stations stop getting its pushes. No device is warned.
 - **On the removed Mac.** Its Stations page shows only This Mac and one line: "Removed from the group by Mac Studio on 3 Dec". Its home station clears, so its launches run on it ([#1084](https://github.com/jbuffin/admiral/issues/1084)).
-- **Pairing again** is a fresh join. Nothing is restored: links are offered again at the first launch across, and the station's name starts again as the Mac's computer name.
+- **Pairing again** is a fresh join. Nothing is restored: links are offered again at the first launch across, and the station's name starts again as the Mac's computer name. Adding a station its sponsor still lists refreshes the pairing and keeps its links; in every other case the station clears its old group before it joins.
 
 ## Considered options
 
