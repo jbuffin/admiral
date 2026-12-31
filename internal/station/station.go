@@ -155,12 +155,18 @@ func Load(home string, lookup Lookup) (Identity, error) {
 		return Identity{}, fmt.Errorf("%s: id is not 32 lowercase hex characters", path)
 	}
 	if file.Name == "" {
-		file.Name = DefaultName(ask(lookup.ComputerName), ask(lookup.Hostname))
-		if lookup.GOOS == "windows" && generatedPCName.MatchString(file.Name) {
-			file.Name = "PC"
-		}
+		file.Name = ComputerDefault(lookup)
 	}
 	return Identity(file), nil
+}
+
+// ComputerDefault is the name a station takes from the computer it runs on.
+func ComputerDefault(lookup Lookup) string {
+	name := DefaultName(ask(lookup.ComputerName), ask(lookup.Hostname))
+	if lookup.GOOS == "windows" && generatedPCName.MatchString(name) {
+		return "PC"
+	}
+	return name
 }
 
 func ask(look func() (string, error)) string {
