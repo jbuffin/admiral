@@ -2066,7 +2066,7 @@ Following the chat:
 - `messages` has no idempotency key. After a 502, a 504 or a dropped call, read `session` before sending again, or the chat may get the same message twice.
 - `interrupt` answering `{"interrupted": false}` means nothing was running.
 
-A message a voice call spoke starts with `[Voice call] `. It is part of `text`, and the relay passes it on unchanged.
+A message spoken on a voice call starts with `[Voice call]` and a space. Both are part of `text`, and the relay passes them on unchanged.
 
 A client that signs in with its bearer token can't use the merge-guarded routes, here or on another station: it is never given the merge token. The [fleet](#a-fleets-routes-on-another-station-apiv1stationsidroute) and [ship](#a-ships-routes-on-another-station-apiv1stationsidshipssession) route tables mark them.
 
