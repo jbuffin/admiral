@@ -101,3 +101,36 @@ func TestStationGroupNothingPairsWithAStationThatIsLeaving(t *testing.T) {
 	}
 	g.wantListed("c", "after leaving")
 }
+
+func TestStationGroupAFailedAddSaysToAddItAgain(t *testing.T) {
+	for name, fail := range map[string]func(t *testing.T, g *group){
+		"the answer is lost": func(_ *testing.T, g *group) {
+			g.set("b", func(m *member) {
+				h := m.h
+				m.h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					h.ServeHTTP(w, r)
+					if r.URL.Path == "/api/v1/stations/pair" {
+						panic(http.ErrAbortHandler)
+					}
+				})
+			})
+		},
+		"nothing is saved here": func(t *testing.T, g *group) {
+			t.Cleanup(failWrites(t, filepath.Join(g.members["a"].home, "stations.json")))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGroup(t, "a")
+			g.join("b", alice)
+			code := g.code("b")
+			fail(t, g)
+
+			rec := g.addStation("a", "b", code)
+
+			said := rec.Body.String()
+			if rec.Code/100 == 2 || !strings.Contains(said, "add it again, and if that fails run `admiral stations leave` there") || strings.Contains(said, "stations remove") {
+				t.Errorf("the failed add answered %d %s, want it to say to add again, then leave", rec.Code, said)
+			}
+		})
+	}
+}

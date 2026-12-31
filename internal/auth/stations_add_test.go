@@ -469,7 +469,7 @@ func TestAddStationFollowsNoRedirectToAnotherHost(t *testing.T) {
 	}
 }
 
-func TestAddStationSaysWhatToUndoWhenOnlyTheOtherSideSaved(t *testing.T) {
+func TestStationGroupAnAddOnlyTheOtherSideSavedSaysWhatToDo(t *testing.T) {
 	testexe.NeedFileModes(t)
 	b := newAdder(t)
 	if err := testexe.ChmodDir(b.home, 0o500); err != nil {
@@ -484,7 +484,7 @@ func TestAddStationSaysWhatToUndoWhenOnlyTheOtherSideSaved(t *testing.T) {
 		t.Fatalf("add with an unwritable store: %d %s, want an error", rec.Code, rec.Body)
 	}
 	got := errorText(t, rec)
-	for _, want := range []string{"Station A", "nothing", "admiral stations remove", "Station B"} {
+	for _, want := range []string{"Station A", "nothing", "add it again", "admiral stations leave"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("error %q does not say %q", got, want)
 		}
