@@ -58,7 +58,7 @@ args = ["box", "codex", "exec-server", "--listen", "stdio"]
 
 **Hooks.** `PreToolUse` fired here for the shell command and for the patch, before either ran, with the full command or patch text (tested). The payload also had `tool_target_is_remote: true`, which the [hooks page][cx-hooks] does not list. Codex's usual gaps remain: hosted tools such as web search fire no hook, and input typed into a running command does not fire it again (documented).
 
-**What to know before building on it**
+What to know before building on it:
 
 - **Status.** `codex --help` labels it `[EXPERIMENTAL]`. The product docs checked (app-server, configuration reference, CLI commands, hooks, remote connections) cover only `environment/info`, also marked experimental, and none mentions `environments.toml`. Related features (`deferred_executor`, `per_environment_context`, `multi_environment_mcp`, `subagent_thread_environments`) are "under development" and off in `codex features list`.
 - **Paths.** The working directory is one absolute path used on both sides. `codex exec -C <dir>` fails if the directory is missing here, while the app-server's `thread/start` accepted one that does not exist here (both tested). Whether the TUI over `--remote`, which is how Admiral runs Codex, accepts one is **unconfirmed**.
