@@ -31,6 +31,7 @@ afterEach(() => {
   completeShips.value = [];
   completeItems.value = [];
   paired.value = null;
+  vi.stubGlobal('navigator', {});
 });
 
 it('closes no notification of a ship it cannot yet tell is this station’s', () => {
@@ -63,7 +64,11 @@ it('closes another station’s notice when its empty lists are held whole', asyn
   shipsFresh.value = true;
   inboxFresh.value = true;
   paired.value = [there];
+  // The tapped push in the address belongs to the test above, whichever runs first.
+  const { search } = location;
+  location.search = '';
   const stop = watchPush();
+  location.search = search;
   completeShips.value = [there];
   completeItems.value = [there];
   inboxItems.value = [];
