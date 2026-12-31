@@ -118,7 +118,7 @@ func (s *Service) takeOverUnpaired() {
 		return
 	}
 	gone := map[string]bool{}
-	for _, sh := range s.List() {
+	for _, sh := range append(s.List(), s.Pending()...) {
 		if st := sh.LaunchingStation; st != "" && st != s.StationID && !s.IsPaired(st) {
 			gone[st] = true
 		}

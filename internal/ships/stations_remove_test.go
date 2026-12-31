@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/launcher"
+	"github.com/jbuffin/admiral/internal/sessionhost/tmuxtest"
 )
 
 func crossedRigShip(t *testing.T) *wakeRig {
@@ -120,11 +121,7 @@ func TestARemovalMissedWhileAdmiralWasDownAppliesAtStart(t *testing.T) {
 	r := crossedRigShip(t)
 	restarted := r.restarted()
 	restarted.StationID, restarted.IsPaired = hereID, func(string) bool { return false }
-	ctx, stop := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	t.Cleanup(func() { stop(); <-done })
-
-	go func() { defer close(done); restarted.Run(ctx) }()
+	tmuxtest.Go(t, restarted.Run)
 
 	waitUntil(t, "the ship to be taken over", func() bool {
 		listed := restarted.List()
@@ -182,5 +179,21 @@ func TestARePairedStationDoesNotReadTheShipsItHadBeforeItsRemoval(t *testing.T) 
 	}
 	if !strings.Contains(got, `"later"`) {
 		t.Errorf("paired again, the station reads %s, want the ship it launched since", got)
+	}
+}
+
+// Nothing tells the service the stations changed: the launch itself has to notice.
+func TestStationGroupALaunchThatEndsAfterItsStationIsRemovedIsTakenOver(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.StationID = hereID
+	r.s.IsPaired = func(string) bool { return false }
+
+	r.mustLaunch(t, func(q *launcher.Request) {
+		q.Name, q.Session, q.LaunchingStation, q.LaunchingFleet = "Saltpaw", "saltpaw", thereID, "alpha"
+	})
+
+	if got := launching(t, r.s.List()[0]); got != takenOver {
+		t.Errorf("the ship is launched from %v, want from nowhere else", got)
 	}
 }

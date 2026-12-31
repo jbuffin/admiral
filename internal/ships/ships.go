@@ -1492,6 +1492,11 @@ func (s *Service) launchOrder(req launcher.Request) (Ship, *launcher.Error) {
 		s.setUnlistedLaunching(key, req.LaunchingStation, req.LaunchingFleet)
 		s.setUnlistedIssues(key, req.URL, req.Issues, chat, req.RoutineKey, req.CommitmentKey, req.Fleet)
 	}
+	// Its station may have been removed while it was launching.
+	s.takeOverUnpaired()
+	if now, ok := s.find(got.Session); ok {
+		sess = now
+	}
 	s.broadcast()
 	return s.ship(sess), nil
 }
