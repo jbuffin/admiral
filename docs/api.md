@@ -1983,7 +1983,8 @@ The opened station holds the order from before the call, across restarts, until 
 | --- | --- |
 | 201 | Kept. The source's `orders.launched` is called (never for a stack). A session in the answer that isn't one Admiral gives a ship is dropped, and the hold then names `<id>` alone |
 | `<id>` answers 4xx or 5xx, 401 and 403 included | Released |
-| No answer: offline, timed out, or over the answer cap | Kept, since the ship may be running. The first time `<id>`'s ship list shows it, the source's `orders.launched` is called, once (never for a stack) |
+| Never sent: `<id>` could not be looked up or connected to | Released |
+| [`unanswered`](#launching-on-another-station-post-apiv1stationsidships): sent with no answer, such as a timeout or an answer over the cap | Kept, since the ship may be running. The first time `<id>`'s ship list shows it, the source's `orders.launched` is called, once (never for a stack) |
 | `<id>`'s ship list showed the ship and no longer does | Released |
 | `<id>`'s ship list never showed the ship within the time a new ship has to be listed | Released |
 | `<id>` is removed from the paired stations | Released |
@@ -1992,10 +1993,12 @@ While `<id>` is paired, only a list received on the current connection to it rel
 
 A name picked for a new ship, here or on the other station, also skips the names of the ships in the current feed of paired stations, which holds connected stations only.
 
-The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with two changes:
+The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with these changes:
 
-- On a 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields are kept.
+- On a 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields, save `unanswered`, are kept. So does a redirect's.
 - On a 201 whose new link could not be saved or spread, the body gains `link_error`. The ship is running.
+
+`unanswered: true` says the launch was sent and no answer says what became of it: the connection broke, the wait ran out, or the answer was over the cap or a redirect. The ship may be running, so an [order](#an-order-of-this-station) it names stays held. Only this station sets it. An answer without it that is not a 201 started no ship, whatever its status, and the order is released. A client that ignores the field reads the same status and body as before.
 
 A launch is made once, on the chosen station only. A 201, for this station's own `<id>` too, records `<id>` as the group's most recent launch station (`recent` in [`GET /api/stations`](#get-apiv1stations-and-delete-apiv1stationsid)).
 
@@ -2009,7 +2012,7 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or answered over 1 MiB. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
-| 504 | No answer within 3 minutes. The launch may still have run there, and the ship then appears in the ship list; no link is made |
+| 504 | No answer within 3 minutes. With `unanswered`, the launch may still have run there, and the ship then appears in the ship list; without it, the launch was never sent. No link is made |
 
 ### A fleet's routes on another station: `/api/v1/stations/<id>/<route>`
 
