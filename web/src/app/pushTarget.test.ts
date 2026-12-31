@@ -16,6 +16,11 @@ describe('the page reads back the target a tapped push opened it with', () => {
     expect(through(data)).toEqual(data);
   });
 
+  it('gets the station of a push that came from another one', () => {
+    const data = { target: 'peek', station: 'b'.repeat(32), fleet: 'zulu', session: 's1' };
+    expect(through(data)).toEqual(data);
+  });
+
   it('gets only the fields the payload had', () => {
     expect(through({ session: 's1' })).toEqual({ session: 's1' });
   });

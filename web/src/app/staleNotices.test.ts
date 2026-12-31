@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import type { InboxItem } from './inbox';
+import { thisStation } from './shipAddress';
 import { staleNotices } from './staleNotices';
 
 // router.ts reads the page's location when it loads.
@@ -50,5 +51,24 @@ describe('which shown notifications to close when the app opens', () => {
 
   it('closes none while nothing has been shown', () => {
     expect(staleNotices([], { ships: [], items: [] })).toEqual([]);
+  });
+});
+
+describe('a notification from another station', () => {
+  const HERE = 'a'.repeat(32);
+  const THERE = 'b'.repeat(32);
+  afterEach(() => { thisStation.value = ''; });
+  const theirs = note(`${THERE}:s1`, { target: 'peek', station: THERE, session: 's1' });
+  const mine = ship({ station: HERE, seen: true });
+
+  it('stays while only this station’s lists have arrived, though the same session here is seen', () => {
+    thisStation.value = HERE;
+    expect(staleNotices([theirs], { ships: [mine], items: [] })).toEqual([]);
+  });
+
+  it('closes once that station’s ships show its stop is over, and stays while it waits', () => {
+    thisStation.value = HERE;
+    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE })], items: [] })).toEqual([]);
+    expect(staleNotices([theirs], { ships: [mine, ship({ station: THERE, status: 'underway' })], items: [] })).toEqual([theirs]);
   });
 });

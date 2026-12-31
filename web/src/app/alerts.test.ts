@@ -1,7 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Ship } from './api';
 import type { InboxItem } from './inbox';
 import { alertDestination, alertSearch, createAlertHandler } from './alerts';
+import { thisStation } from './shipAddress';
 import { createToasts } from './toasts';
 
 // router.ts reads the page's location when it loads.
@@ -124,5 +125,44 @@ describe('where a tapped reply toast lands', () => {
   it('opens the Inbox for a chat target that names no fleet or message', () => {
     expect(alertDestination({ target: 'chat', fleet: 'work', message: 'm-7' }, none)).not.toBe('/app/inbox');
     expect(alertDestination({ target: 'chat' }, none)).toBe('/app/inbox');
+  });
+});
+
+describe('a tap on another station’s push', () => {
+  const HERE = 'a'.repeat(32);
+  const THERE = 'b'.repeat(32);
+  beforeEach(() => { thisStation.value = HERE; });
+  afterEach(() => { thisStation.value = ''; });
+
+  // The same session name here and there, with only the other station's waiting.
+  const both = [ship({ station: HERE, status: 'underway' }), ship({ station: THERE })];
+
+  it('opens Peek on that station’s waiting ship, not this station’s of the same name', () => {
+    expect(alertDestination({ target: 'peek', station: THERE, session: 's1' }, { ...none, ships: both })).toBe(`/app/stations/${THERE}/inbox/s1`);
+  });
+
+  it('opens that station’s anchored ship and terminal prompt', () => {
+    const anchored = [ship({ station: HERE, status: 'underway' }), ship({ station: THERE, status: 'anchored', terminal: { permission: true } })];
+    expect(alertDestination({ target: 'ship', station: THERE, session: 's1' }, { ...none, ships: anchored })).toBe(`/app/stations/${THERE}/ships/s1`);
+    expect(alertDestination({ target: 'terminal', station: THERE, session: 's1' }, { ...none, ships: anchored })).toBe(`/app/stations/${THERE}/ships/s1`);
+  });
+
+  it('opens that station’s Inbox item, never this station’s of the same name', () => {
+    const tap = { target: 'peek', station: THERE, session: 's1', item: 'q-1' };
+    const theirs = { ...item('q-1'), station: THERE } as InboxItem;
+    expect(alertDestination(tap, { ...none, items: [item('q-1'), theirs] })).toBe(`/app/stations/${THERE}/inbox/s1/item/q-1`);
+    expect(alertDestination(tap, { ...none, items: [item('q-1')] })).toBe('/app/inbox');
+  });
+
+  it('opens that station’s chat and fleet', () => {
+    const chat = { target: 'chat', station: THERE, fleet: 'work', message: 'm-7', session: '' };
+    expect(alertDestination(chat, none)).toBe(`/app/chat/${THERE}%3Awork/message/m-7`);
+    for (const target of ['chat', 'peek', 'routine']) {
+      expect(new URLSearchParams(alertSearch({ target, station: THERE, fleet: 'work' })).get('fleet')).toBe(`${THERE}:work`);
+    }
+  });
+
+  it('opens the Inbox alone for a station that is no station ID', () => {
+    expect(alertDestination({ target: 'peek', station: '..', session: 's1' }, { ...none, ships: [ship({})] })).toBe('/app/inbox');
   });
 });
