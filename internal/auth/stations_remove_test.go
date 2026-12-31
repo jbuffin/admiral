@@ -512,7 +512,8 @@ func TestARemovalChangeThatCannotBeUsedHoldsNothingUp(t *testing.T) {
 	by := func(k string) map[string]any { return map[string]any{"id": id(k), "name": "Station " + k} }
 	for _, payload := range []any{
 		"not an object",
-		map[string]any{"station": id("c"), "joined": 0, "by": by("a"), "at": "2026-01-01T12:00:00Z"},
+		map[string]any{"station": id("c"), "joined": 0, "by": by("a"), "at": "2026-01-01T12:00:00Z", "left": true},
+		map[string]any{"station": id("c"), "joined": 0, "by": map[string]any{"id": "nobody"}, "at": "2026-01-01T12:00:00Z"},
 		map[string]any{"station": id("a"), "joined": 0, "by": by("b"), "at": "2026-01-01T12:00:00Z"},
 	} {
 		if err := g.auth("b").SendChange(id("a"), removeKind, payload); err != nil {
@@ -523,7 +524,7 @@ func TestARemovalChangeThatCannotBeUsedHoldsNothingUp(t *testing.T) {
 
 	g.later("b")
 
-	g.wantApplied("a", "after three removals it cannot use", "b:next")
+	g.wantApplied("a", "after removals it cannot use", "b:next")
 	g.wantListed("a", "after them", "b", "c")
 }
 
@@ -553,36 +554,6 @@ func TestARemoversNameIsCleanedWhereItArrives(t *testing.T) {
 		if !strings.HasPrefix(by, "Studio x") || len([]rune(by)) > 100 ||
 			strings.ContainsFunc(by, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) {
 			t.Errorf("%s names %q, want it cleaned and capped", where, by)
-		}
-	}
-}
-
-func TestARemovalRunsTheCleanupWhileTheStationIsStillPaired(t *testing.T) {
-	g := joinedGroup(t, "a", "b", "c")
-	var fail error = errors.New("cannot write")
-	ran := map[string][]bool{}
-	for _, k := range []string{"a", "c"} {
-		g.members[k].extra = []auth.Option{auth.WithRemovalCleanup(func(station string) error {
-			paired := slices.ContainsFunc(g.auth(k).PairedStations(), func(s auth.PairedStation) bool { return s.ID == station })
-			ran[k] = append(ran[k], station == id("b") && paired)
-			return fail
-		})}
-		g.open(k)
-	}
-
-	rec := g.local("a", "DELETE", "/api/stations/"+id("b"))
-
-	if rec.Code/100 == 2 {
-		t.Errorf("removal with a failing cleanup: %d, want an error", rec.Code)
-	}
-	g.wantListed("a", "after the cleanup failed", "b", "c")
-	fail = nil
-	g.remove("a", "b")
-	g.settle()
-	g.wantSameGroup("once the cleanup works", []string{"a", "c"}, "a", "c")
-	for _, k := range []string{"a", "c"} {
-		if len(ran[k]) == 0 || slices.Contains(ran[k], false) {
-			t.Errorf("cleanup on %s ran with b still paired = %v, want every run true and at least one", k, ran[k])
 		}
 	}
 }

@@ -262,10 +262,14 @@ func (a *Auth) waiting(id string, q *outbox) bool {
 
 // DeliverDue makes one pass over the queues that are due and returns when its attempts have ended.
 func (a *Auth) DeliverDue(ctx context.Context) {
-	a.finishRemoval()
 	var wg sync.WaitGroup
-	a.startDue(ctx, &wg)
+	a.pass(ctx, &wg)
 	wg.Wait()
+}
+
+func (a *Auth) pass(ctx context.Context, wg *sync.WaitGroup) {
+	a.finishRemoval()
+	a.startDue(ctx, wg)
 }
 
 // startDue sends each due queue on its own goroutine, so one station never holds up another.
@@ -359,10 +363,9 @@ func (a *Auth) nextRetry() (time.Duration, bool) {
 func (a *Auth) RunSpreader(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
-	// Not in New, whose caller has yet to wire what the cleanup reads.
-	a.finishRemoval()
 	for {
-		a.startDue(ctx, &wg)
+		// No pass runs in New, whose caller has yet to wire what the cleanup reads.
+		a.pass(ctx, &wg)
 		var retry <-chan time.Time
 		var timer *time.Timer
 		if d, ok := a.nextRetry(); ok {

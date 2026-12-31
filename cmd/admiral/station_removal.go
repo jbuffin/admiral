@@ -1,21 +1,17 @@
 package main
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/jbuffin/admiral/internal/auth"
 )
 
-// stationCleanup settles what this station holds about another before it drops it.
-func stationCleanup(keepPRs, leaveShips, dropOffline func(station string) error) func(string) error {
-	return func(id string) error {
-		// The pull requests are read from the ships as the station still has them.
-		for _, clean := range []func(string) error{keepPRs, leaveShips, dropOffline} {
-			if err := clean(id); err != nil {
-				return err
-			}
-		}
-		return nil
+// stationCleanup is what settles this station's own state around the drop of another.
+func stationCleanup(keepPRs, leaveShips, dropOffline func(station string) error) (before, after func(string) error) {
+	// The pull requests are read from the ships as the station still has them.
+	return keepPRs, func(id string) error {
+		return errors.Join(leaveShips(id), dropOffline(id))
 	}
 }
 

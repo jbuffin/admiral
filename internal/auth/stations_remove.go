@@ -43,6 +43,14 @@ type tombstone struct {
 	Code      string    `json:"code"`
 	By        string    `json:"by"`
 	At        time.Time `json:"at"`
+	// Pending is a drop whose follow-up work is not all done; the fields below redo it.
+	Pending bool   `json:"pending,omitempty"`
+	ByID    string `json:"byId,omitempty"`
+	Left    bool   `json:"left,omitempty"`
+	From    string `json:"from,omitempty"`
+	Send    int64  `json:"send,omitempty"`
+	// Told keeps a redo from queueing the news again, which would wake the pass without end.
+	Told bool `json:"told,omitempty"`
 }
 
 // removalMark is on disk from before this station starts clearing its group, so a restart finishes it.
@@ -79,15 +87,15 @@ type removal struct {
 	at     time.Time
 	joined int64 // the pairing the remover named, 0 for the one held
 	left   bool
-	spread bool // queue the news for the members that stay
+	from   string // the station that told this one, which needs no telling back
 }
 
 // WithDefaultName gives the name this station goes back to when it is removed, leaves or pairs again.
 func WithDefaultName(name func() string) Option { return func(a *Auth) { a.defaultName = name } }
 
-// WithRemovalCleanup runs for a station about to be dropped, while it is still paired; an error keeps it.
-func WithRemovalCleanup(clean func(stationID string) error) Option {
-	return func(a *Auth) { a.cleanup = clean }
+// WithRemovalCleanup sets what runs just before a station is dropped and just after; neither can keep it.
+func WithRemovalCleanup(before, after func(stationID string) error) Option {
+	return func(a *Auth) { a.before, a.after = before, after }
 }
 
 // effective orders an unknown id by when it ended: ids are clock milliseconds or later.
@@ -119,7 +127,14 @@ func (a *Auth) removedSince(id string, joined int64) bool {
 
 func (a *Auth) withTombstones(add ...tombstone) []tombstone {
 	all := append(slices.Clone(a.gone), add...)
-	return all[max(0, len(all)-maxTombstones):]
+	over := len(all) - maxTombstones
+	return slices.DeleteFunc(all, func(t tombstone) bool {
+		if over <= 0 || t.Pending {
+			return false
+		}
+		over--
+		return true
+	})
 }
 
 // refuseGone answers 410 to the token of an ended pairing, sent from where that pairing was.
@@ -190,7 +205,7 @@ func (a *Auth) removalShown() *removalLine {
 	return &removalLine{a.removed.By, a.removed.At}
 }
 
-// dropStation removes one station. The record goes last, so a failure leaves a removal that can be repeated.
+// dropStation removes one station in one write; all that follows is redone until it succeeds.
 // Callers hold removeMu.
 func (a *Auth) dropStation(id string, r removal) error {
 	a.mu.Lock()
@@ -203,49 +218,93 @@ func (a *Auth) dropStation(id string, r removal) error {
 	if held == nil {
 		return nil
 	}
-	if a.cleanup != nil {
-		if err := a.cleanup(id); err != nil {
-			return fmt.Errorf("clean up after the station: %w", err)
+	if a.before != nil {
+		if err := a.before(id); err != nil {
+			logRemoval("keep what the station's ships had", err)
 		}
 	}
-	if err := a.unlinkStation(id); err != nil {
-		return err
-	}
-	a.clearHomeOf(id)
 	joined := max(rec.Joined, r.joined)
-	ended := a.effective(joined, r.at)
-	if r.spread {
-		c := removeChange{Station: id, Joined: joined, By: r.by, At: r.at.UTC().Format(time.RFC3339Nano), Left: r.left}
-		err := a.enqueue(kindRemove, c, func() ([]string, error) {
-			var ids []string
-			for _, s := range a.stations {
-				if s.ID != id {
-					ids = append(ids, s.ID)
-				}
-			}
-			return ids, nil
-		})
-		if err != nil {
-			return err
-		}
-	}
-	if err := a.unrecent(id); err != nil {
-		return err
-	}
+	t := tombstone{Station: id, Joined: a.effective(joined, r.at), TokenHash: rec.TokenHash, Login: rec.Login, NodeID: rec.NodeID,
+		Code: codeRemoved, By: r.by.Name, At: r.at, Pending: true, ByID: r.by.ID, Left: r.left, From: r.from, Send: joined}
 	a.mu.Lock()
-	err := a.forgetStation(id)
+	err := a.saveStations(a.stationsWithout(id), a.joined, a.withTombstones(t))
 	if err == nil {
-		err = a.saveStations(a.stationsWithout(id), a.joined, a.withTombstones(tombstone{Station: id, Joined: ended,
-			TokenHash: rec.TokenHash, Login: rec.Login, NodeID: rec.NodeID, Code: codeRemoved, By: r.by.Name, At: r.at}))
-		if err == nil {
-			a.closeStationSockets(map[string]bool{id: true})
+		// A queue that stays on disk is pruned at the next start.
+		if err := a.forgetStation(id); err != nil {
+			logRemoval("drop what was queued for the station", err)
 		}
+		a.closeStationSockets(map[string]bool{id: true})
 	}
 	a.mu.Unlock()
-	if err == nil {
-		a.stationsChanged()
+	if err != nil {
+		return err
 	}
-	return err
+	a.stationsChanged()
+	if !a.finishDrop(t) {
+		a.wakeSpreader()
+	}
+	return nil
+}
+
+// finishDrop does what follows a drop and reports whether all of it is done. Callers hold removeMu.
+func (a *Auth) finishDrop(t tombstone) bool {
+	done := true
+	try := func(what string, err error) bool {
+		if err != nil {
+			logRemoval(what, err)
+			done = false
+		}
+		return err == nil
+	}
+	if !t.Told && try("tell the group of the removal", a.tellRemoval(t)) {
+		// Kept in memory even unsaved, so this run queues it once.
+		try("note that the group was told", a.updateTombstone(t, func(t *tombstone) { t.Told = true }))
+	}
+	a.mu.Lock()
+	again := a.station(t.Station) != nil
+	a.mu.Unlock()
+	// Paired again since, so what is held under its id belongs to the new pairing.
+	if !again {
+		try("unlink the station's fleets", a.unlinkStation(t.Station))
+		try("unset it as the home station", a.clearHomeOf(t.Station))
+		try("drop it from the recent stations", a.unrecent(t.Station))
+		if a.after != nil {
+			try("clean up after the station", a.after(t.Station))
+		}
+	}
+	if done {
+		try("note the removal as finished", a.updateTombstone(t, func(t *tombstone) { t.Pending = false }))
+	}
+	return done
+}
+
+func (a *Auth) tellRemoval(t tombstone) error {
+	c := removeChange{Station: t.Station, Joined: t.Send, By: station.Identity{ID: t.ByID, Name: t.By},
+		At: t.At.UTC().Format(time.RFC3339Nano), Left: t.Left}
+	return a.enqueue(kindRemove, c, func() ([]string, error) {
+		var ids []string
+		for _, s := range a.stations {
+			if s.ID != t.Station && s.ID != t.From {
+				ids = append(ids, s.ID)
+			}
+		}
+		return ids, nil
+	})
+}
+
+func (a *Auth) updateTombstone(of tombstone, change func(*tombstone)) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	gone := slices.Clone(a.gone)
+	i := slices.IndexFunc(gone, func(t tombstone) bool {
+		return t.Pending && t.Station == of.Station && t.TokenHash == of.TokenHash
+	})
+	if i < 0 {
+		return nil
+	}
+	change(&gone[i])
+	a.gone = gone
+	return a.writeStore(stationsFile, stationsStore{a.stations, a.joined, a.gone})
 }
 
 func (a *Auth) unlinkStation(id string) error {
@@ -294,10 +353,13 @@ func (a *Auth) clearSelf(m removalMark) error {
 	a.mu.Lock()
 	records := slices.Clone(a.stations)
 	a.mu.Unlock()
-	if a.cleanup != nil {
-		for _, s := range records {
-			if err := a.cleanup(s.ID); err != nil {
-				return fmt.Errorf("clean up after %s: %w", s.Name, err)
+	for _, s := range records {
+		for _, clean := range []func(string) error{a.before, a.after} {
+			if clean == nil {
+				continue
+			}
+			if err := clean(s.ID); err != nil {
+				logRemoval("clean up after "+s.Name, err)
 			}
 		}
 	}
@@ -367,6 +429,14 @@ func (a *Auth) resetName() error {
 func (a *Auth) finishRemoval() {
 	a.removeMu.Lock()
 	defer a.removeMu.Unlock()
+	a.mu.Lock()
+	gone := slices.Clone(a.gone)
+	a.mu.Unlock()
+	for _, t := range gone {
+		if t.Pending {
+			a.finishDrop(t)
+		}
+	}
 	a.clearRemovedHome()
 	a.mu.Lock()
 	m, grouped, leaving := a.removed, len(a.stations) > 0, a.leaving
@@ -391,7 +461,9 @@ func (a *Auth) clearRemovedHome() {
 	})
 	a.mu.Unlock()
 	if gone {
-		a.clearHomeOf(home)
+		if err := a.clearHomeOf(home); err != nil {
+			logRemoval("unset a removed home station", err)
+		}
 	}
 }
 
@@ -425,7 +497,7 @@ func (a *Auth) PeerRefused(stationID, token string, body []byte) {
 	case !current:
 		return
 	case g.Code == codeLeft && theirs <= g.Joined:
-		err = a.dropStation(stationID, removal{by: station.Identity{ID: stationID, Name: by}, at: at})
+		err = a.dropStation(stationID, removal{by: station.Identity{ID: stationID, Name: by}, at: at, left: true})
 	// While leaving, the member that was asked refuses the token before this station has cleared.
 	case g.Code == codeRemoved && !leaving && ours <= g.Joined:
 		err = a.clearSelf(removalMark{By: by, At: at})
@@ -443,11 +515,8 @@ func (a *Auth) applyRemove(_ context.Context, from string, payload json.RawMessa
 	if json.Unmarshal(payload, &c) != nil || !station.ValidID(c.Station) || c.Station == a.Self().ID {
 		return nil
 	}
-	sender := from
-	if c.Left {
-		sender = c.Station
-	}
-	if c.By.ID != sender {
+	// By is what a member reports, since members pass a removal on.
+	if !station.ValidID(c.By.ID) || c.Left && c.By.ID != c.Station {
 		return nil
 	}
 	by := station.Identity{ID: c.By.ID, Name: cleanName(c.By.Name)}
@@ -473,7 +542,7 @@ func (a *Auth) applyRemove(_ context.Context, from string, payload json.RawMessa
 	if stale {
 		return nil
 	}
-	return a.dropStation(c.Station, removal{by: by, at: at, joined: c.Joined, left: c.Left})
+	return a.dropStation(c.Station, removal{by: by, at: at, joined: c.Joined, left: c.Left, from: from})
 }
 
 func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
@@ -502,7 +571,7 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, "no such station")
 		return
 	}
-	if err := a.dropStation(id, removal{by: a.Self(), at: a.now(), spread: true}); err != nil {
+	if err := a.dropStation(id, removal{by: a.Self(), at: a.now()}); err != nil {
 		logRemoval("remove a station", err)
 		fail(http.StatusInternalServerError, "could not remove the station; try again")
 		return
@@ -574,7 +643,7 @@ func (a *Auth) serveLeave(w http.ResponseWriter, r *http.Request) {
 		name = rec.Name
 	}
 	a.mu.Unlock()
-	if err := a.dropStation(id, removal{by: station.Identity{ID: id, Name: name}, at: a.now(), left: true, spread: true}); err != nil {
+	if err := a.dropStation(id, removal{by: station.Identity{ID: id, Name: name}, at: a.now(), left: true, from: id}); err != nil {
 		logRemoval("remove a station that is leaving", err)
 		fail(http.StatusInternalServerError, "could not remove the station; try again")
 		return
