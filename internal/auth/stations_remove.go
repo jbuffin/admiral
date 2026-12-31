@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/savefile"
@@ -423,11 +424,20 @@ func (a *Auth) forgetQueues() error {
 	defer a.mu.Unlock()
 	out, applied := a.spread.out, a.spread.applied
 	a.spread.out, a.spread.applied = map[string]*outbox{}, map[string]lastApplied{}
-	err := a.saveChanges()
-	if err != nil {
+	if err := a.saveChanges(); err != nil {
 		a.spread.out, a.spread.applied = out, applied
+		return err
 	}
-	return err
+	for id, q := range out {
+		for _, c := range q.Changes {
+			name := id
+			if s := a.station(id); s != nil {
+				name = s.Name
+			}
+			logRemoval("send a "+c.Kind+" change to "+name, errors.New("dropped on leaving the group"))
+		}
+	}
+	return nil
 }
 
 func (a *Auth) resetName() error {
@@ -504,6 +514,9 @@ func (a *Auth) PeerRefused(stationID, token string, body []byte) {
 		return
 	}
 	by := cleanName(g.By)
+	if g.Code == codeRemoved && !a.drainBeforeClearing(stationID, token, g.Joined) {
+		return
+	}
 	a.removeMu.Lock()
 	defer a.removeMu.Unlock()
 	at, err := time.Parse(time.RFC3339, g.At)
@@ -533,6 +546,46 @@ func (a *Auth) PeerRefused(stationID, token string, body []byte) {
 	if err != nil {
 		logRemoval("act on a removal", err)
 	}
+}
+
+// drainBeforeClearing sends the other members what is queued for them before a removal clears it. It is false
+// while another refusal is doing so, which then clears.
+func (a *Auth) drainBeforeClearing(remover, token string, ended int64) bool {
+	a.mu.Lock()
+	rec := a.station(remover)
+	if rec == nil || rec.PeerToken != token || a.joined > ended || a.removed != nil && a.removed.Left {
+		a.mu.Unlock()
+		return true // nothing to send first; the caller decides
+	}
+	if a.lastDrain {
+		a.mu.Unlock()
+		return false
+	}
+	a.lastDrain = true
+	var ids []string
+	for id := range a.spread.out {
+		if id != remover {
+			ids = append(ids, id)
+		}
+	}
+	a.mu.Unlock()
+	defer func() {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.lastDrain = false
+	}()
+	ctx, cancel := context.WithTimeout(context.Background(), deliverBudget)
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.drainQueued(ctx, id, false)
+		}()
+	}
+	wg.Wait()
+	return true
 }
 
 // An unusable payload is dropped, since an error would hold up every later change from the sender.
@@ -605,12 +658,15 @@ func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// leave has one member that answers spread the removal, since this station drops its own queue.
+// leave sends each member what is queued for it and asks it to drop this station, since clearing drops the queues.
 func (a *Auth) leave(ctx context.Context) error {
 	mark := removalMark{By: a.Self().Name, At: a.now(), Left: true}
 	a.removeMu.Lock()
 	a.mu.Lock()
-	records := slices.Clone(a.stations)
+	records := make([]stationRecord, len(a.stations))
+	for i, s := range a.stations {
+		records[i] = *s
+	}
 	a.mu.Unlock()
 	var err error
 	if len(records) > 0 {
@@ -624,11 +680,21 @@ func (a *Auth) leave(ctx context.Context) error {
 		return err
 	}
 	// Not under removeMu: two stations leaving through each other would wait on one another.
+	// All at once, so members that are down cost one budget together; the first to drop this station ends it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliverBudget)
+	defer cancel()
+	var wg sync.WaitGroup
 	for _, s := range records {
-		if s.PeerToken != "" && a.askToLeave(context.WithoutCancel(ctx), *s) {
-			break
-		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			a.drainQueued(ctx, s.ID, true)
+			if s.PeerToken != "" && a.askToLeave(ctx, s) {
+				cancel()
+			}
+		}()
 	}
+	wg.Wait()
 	a.removeMu.Lock()
 	defer a.removeMu.Unlock()
 	return a.clearSelf(mark)

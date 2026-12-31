@@ -96,8 +96,10 @@ type Auth struct {
 	gone     []tombstone
 	removed  *removalMark
 	leaving  bool
-	links    linkSet
-	recents  recentSet
+	// lastDrain is set while the queues are sent ahead of clearing for a removal.
+	lastDrain bool
+	links     linkSet
+	recents   recentSet
 	// homeStation is the group's set, unlike home, the directory the stores live in.
 	homeStation homeSet
 	socks       map[*socket]struct{}

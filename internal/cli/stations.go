@@ -324,8 +324,11 @@ func stationsLeave(args []string, std IO) error {
 	return nil
 }
 
+// Leaving asks the other stations, which takes longer than other calls when some are down.
+const leaveTimeout = 30 * time.Second
+
 func deleteStation(base, id string) error {
-	if _, err := sendJSON(http.MethodDelete, base, "/api/stations/"+url.PathEscape(id), nil); err != nil {
+	if _, err := sendJSONWithin(leaveTimeout, http.MethodDelete, base, "/api/stations/"+url.PathEscape(id), nil); err != nil {
 		// The reason goes to a terminal and can hold another station's text.
 		return errors.New(printable(err.Error()))
 	}

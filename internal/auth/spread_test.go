@@ -225,7 +225,8 @@ func (g *group) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body, _ := io.ReadAll(r.Body)
-	in := httptest.NewRequest(r.Method, "/"+parts[5], bytes.NewReader(body))
+	// With the caller's context, so a handler sees it hang up.
+	in := httptest.NewRequest(r.Method, "/"+parts[5], bytes.NewReader(body)).WithContext(r.Context())
 	in.Header = r.Header.Clone()
 	in.Header.Set("Tailscale-User-Login", from.node.Login)
 	in.Header.Set("X-Forwarded-For", from.ip)

@@ -53,8 +53,9 @@ type outbox struct {
 	Changes []*change `json:"changes"`
 
 	busy    bool
-	held    bool // the station does not know the head's kind
-	refused bool // the station answered and did not take the head
+	idle    chan struct{} // closed when the drain that is under way ends, if anything waits for it
+	held    bool          // the station does not know the head's kind
+	refused bool          // the station answered and did not take the head
 	wait    time.Duration
 	retryAt time.Time
 	heard   uint64
@@ -296,12 +297,46 @@ func (a *Auth) startDue(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+// drainQueued sends one station's queue now, whatever its backoff. With wait it first sits out a drain already under way.
+func (a *Auth) drainQueued(ctx context.Context, id string, wait bool) {
+	for ctx.Err() == nil {
+		a.mu.Lock()
+		q := a.spread.out[id]
+		if q == nil || !q.busy && !a.waiting(id, q) {
+			a.mu.Unlock()
+			return
+		}
+		if !q.busy {
+			q.busy = true
+			a.mu.Unlock()
+			a.drain(ctx, id, q)
+			return
+		}
+		if q.idle == nil {
+			q.idle = make(chan struct{})
+		}
+		idle := q.idle
+		a.mu.Unlock()
+		if !wait {
+			return
+		}
+		select {
+		case <-idle:
+		case <-ctx.Done():
+		}
+	}
+}
+
 // drain sends a queue oldest first until it is empty or a change does not get through.
 func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 	defer func() {
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		q.busy = false
+		if q.idle != nil {
+			close(q.idle)
+			q.idle = nil
+		}
 		// The spreader may have to time a retry, or send what arrived meanwhile.
 		a.wakeSpreader()
 	}()

@@ -1761,7 +1761,7 @@ What removing station `<id>` would take off this station's screen, or what leavi
 
 A station takes itself out of the group. Only a station token may call it (403 otherwise). The station called removes the caller, sends `station-remove` with `left: true` to the rest, and answers 204.
 
-A person leaves with `DELETE /api/v1/stations/<own id>`: this station asks one reachable member through this route, then forgets the group as a removed station does, without `self.removed`. With no member reachable it still leaves, and each member learns it from the 410 on its next call.
+A person leaves with `DELETE /api/v1/stations/<own id>`: this station sends each member the changes it still has queued for it and then asks it through this route, all members at once within 10 seconds and until one answers, then forgets the group as a removed station does, without `self.removed`. With no member reachable it still leaves, and each member learns it from the 410 on its next call. A station that learns it was removed sends its other members their queued changes the same way before it clears. Changes still queued then are dropped and logged by kind and recipient: a removal only this station knew of does not reach a member that was offline, where Remove still works.
 
 ### A removed station's token (410)
 
