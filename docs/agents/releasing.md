@@ -125,10 +125,10 @@ Each step is the maintainer's: it needs their GitHub account, or changes the rep
 
 1. **Maintainer:** pick the GitHub account that will open winget-pkgs pull requests. An account that holds nothing but the fork is safest, because the token below can write to every public repository of its account.
 2. **Maintainer:** signed in as that account, fork `microsoft/winget-pkgs`.
-3. **Maintainer:** name that account, also when it is `jbuffin`: `gh variable set WINGET_FORK_USER -R jbuffin/admiral --body <account>`. This is what tells the run to open a pull request.
-4. **Maintainer:** as that account, create a classic personal access token with the `public_repo` scope and an expiry date. Add `workflow` too, unless you sync the fork by hand before each release.
-5. **Maintainer:** in the repository's **Settings > Environments**, create the environment `winget`. Under **Deployment branches and tags** choose **Selected branches and tags** and allow only `main`.
-6. **Maintainer:** `gh secret set WINGET_TOKEN --env winget -R jbuffin/admiral`, and paste the token at the prompt. Don't also set it as a repository secret, which every branch's workflows can read.
+3. **Maintainer:** as that account, create a classic personal access token with the `public_repo` scope and an expiry date. Add `workflow` too, unless you sync the fork by hand before each release.
+4. **Maintainer:** in the repository's **Settings > Environments**, create the environment `winget`. Under **Deployment branches and tags** choose **Selected branches and tags** and allow only `main`.
+5. **Maintainer:** `gh secret set WINGET_TOKEN --env winget -R jbuffin/admiral`, and paste the token at the prompt. Don't also set it as a repository secret, which every branch's workflows can read.
+6. **Maintainer:** last, name the account you picked in step 1, also when it is `jbuffin`: `gh variable set WINGET_FORK_USER -R jbuffin/admiral --body <account>`. This is what tells the run to open a pull request. It comes last because, once `jbuffin.Admiral` is in winget-pkgs, it makes the next publish start the `winget` job, and a publish before the environment exists would create it without the limit to `main`.
 
 The token reaches only the `winget` job, which has a read-only repository token and no Actions cache. Its action still downloads an unpinned `cargo-binstall` and the newest Komac and runs them beside the token. A bad release of either could use the token on every public repository of its account. The job's `cache-mode: none` keeps it from leaving files in a cache that a later release build would restore. To do without a stored token, skip these steps and submit every version by hand.
 
