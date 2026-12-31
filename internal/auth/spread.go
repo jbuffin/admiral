@@ -27,6 +27,12 @@ const (
 	defaultLongestWait = 5 * time.Minute
 )
 
+// sendable reports whether a shared set still fits in a change once encoded again, which can grow it.
+func sendable(set any) bool {
+	b, err := json.Marshal(set)
+	return err == nil && len(b) <= maxChangeBytes-1024 // room for the change around it
+}
+
 // ApplyChange applies a change a station sent; an error leaves it to be sent again.
 // A restart between applying and recording applies it twice, so it must tolerate that.
 type ApplyChange func(ctx context.Context, from string, payload json.RawMessage) error
