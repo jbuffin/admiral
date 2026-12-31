@@ -34,3 +34,5 @@ A device, the AdmiralBot app included, pairs with one station ([ADR 0032](0032-d
 - A station keeps its link to every other station open while no browser is open, so pushes reach its devices.
 - The engineer pairs a phone with the station that stays on; a sleeping station silences its devices.
 - The same account on two stations shows two quotas, each from its own sessions, and one station's quota hold does not see the other's use.
+
+Amended 2026-12-31 ([Pushes reach every station's devices](https://github.com/jbuffin/admiral/issues/1133)): a station sends its decision on the socket each other station holds to it, so two limits narrow the above. A window on another station holds a push only while that station is connected both ways, and a received push carries no attention or badge count, since each station counts the group itself. A paired station can hold or flood another's pushes; removing it ends that.
