@@ -73,8 +73,8 @@ func TestAStationTokenOpensTheShipsAndBridgeSocketsAndNoOther(t *testing.T) {
 		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
 	}
 	for _, path := range []string{"/ws", "/ws/v1/bridge/saltpaw"} {
-		if rec := upgrade(path, token, stationBIP); rec.Code != 401 {
-			t.Errorf("%s with a removed station's token: %d, want 401", path, rec.Code)
+		if rec := upgrade(path, token, stationBIP); rec.Code != 410 {
+			t.Errorf("%s with a removed station's token: %d, want 410", path, rec.Code)
 		}
 	}
 }
@@ -107,8 +107,8 @@ func TestAStationTokenOpensAFleetsChatBridgeSocketAndNoOtherStandIn(t *testing.T
 	if rec := g.local("DELETE", "/api/stations/"+stationBID, ""); rec.Code != 204 {
 		t.Fatalf("remove: %d %s", rec.Code, rec.Body)
 	}
-	if rec := stationUpgrade(t, g, "/ws/v1/chat/w/bridge", token, stationBIP); rec.Code != 401 {
-		t.Errorf("a removed station's token: %d, want 401", rec.Code)
+	if rec := stationUpgrade(t, g, "/ws/v1/chat/w/bridge", token, stationBIP); rec.Code != 410 {
+		t.Errorf("a removed station's token: %d, want 410", rec.Code)
 	}
 }
 

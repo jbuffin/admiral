@@ -40,7 +40,9 @@ type stationRecord struct {
 	TokenHash string    `json:"tokenHash"`
 	PeerToken string    `json:"peerToken"`
 	PairedAt  time.Time `json:"pairedAt"`
-	LastSeen  time.Time `json:"lastSeen"`
+	// Joined is the station's pairing id, which a removal names; 0 for a record made before pairings had one.
+	Joined   int64     `json:"joined,omitempty"`
+	LastSeen time.Time `json:"lastSeen"`
 	// The last of what the station said about itself, shown while it is offline.
 	Version string         `json:"version,omitempty"`
 	Ships   int            `json:"ships,omitempty"`
@@ -53,6 +55,7 @@ type NewStation struct {
 	Node      TailnetNode
 	Token     string
 	PeerToken string
+	Joined    int64
 }
 
 type stationKey struct{}
@@ -79,21 +82,39 @@ func (a *Auth) loadStations() error {
 	if err != nil {
 		return err
 	}
-	var f struct{ Stations []*stationRecord }
+	var f stationsStore
 	if err := json.Unmarshal(b, &f); err != nil {
 		return err
 	}
-	a.stations = f.Stations
+	a.stations, a.joined, a.gone = f.Stations, f.Joined, f.Gone
 	return nil
+}
+
+type stationsStore struct {
+	Stations []*stationRecord `json:"stations"`
+	// Joined is this station's own pairing id.
+	Joined int64       `json:"joined,omitempty"`
+	Gone   []tombstone `json:"gone,omitempty"`
 }
 
 // setStations keeps the new list only when it reached the disk. Callers hold mu.
 func (a *Auth) setStations(list []*stationRecord) error {
-	if err := a.writeStore(stationsFile, map[string]any{"stations": list}); err != nil {
+	return a.saveStations(list, a.joined, a.gone)
+}
+
+// saveStations writes all three at once, so a record never goes without its tombstone. Callers hold mu.
+func (a *Auth) saveStations(list []*stationRecord, joined int64, gone []tombstone) error {
+	if err := a.writeStore(stationsFile, stationsStore{list, joined, gone}); err != nil {
 		return err
 	}
-	a.stations = list
+	a.stations, a.joined, a.gone = list, joined, gone
 	return nil
+}
+
+func (a *Auth) setOwnPairing(joined int64) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.saveStations(a.stations, joined, a.gone)
 }
 
 // Callers hold mu.
@@ -109,7 +130,11 @@ func (a *Auth) AddStation(n NewStation) error {
 	now := a.now()
 	rec := &stationRecord{
 		ID: n.Station.ID, Name: n.Station.Name, Login: n.Node.Login, NodeID: n.Node.StableID, NodeName: n.Node.Name,
-		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now,
+		TokenHash: hashToken(n.Token), PeerToken: n.PeerToken, PairedAt: now, LastSeen: now, Joined: n.Joined,
+	}
+	// Pairing again ends the notice of a removal, and any clearing still to finish.
+	if err := a.unmarkRemoved(); err != nil {
+		return err
 	}
 	a.mu.Lock()
 	err := a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), rec))
@@ -231,6 +256,9 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		Code, Token string
 		Station     station.Identity
 		Members     []groupMember
+		// Joined is the pairing id the sponsor gave this station, and SponsorJoined its own.
+		Joined        int64
+		SponsorJoined int64 `json:"sponsor_joined"`
 	}
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body)
 	peer := station.Identity{ID: body.Station.ID, Name: cleanName(body.Station.Name)}
@@ -268,8 +296,19 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 	if err == nil && alone {
 		err = a.forgetHome()
 	}
+	if err == nil && body.Joined != 0 {
+		a.mu.Lock()
+		held := a.joined
+		a.mu.Unlock()
+		if held != 0 && held != body.Joined {
+			err = a.resetName()
+		}
+		if err == nil {
+			err = a.setOwnPairing(body.Joined)
+		}
+	}
 	if err == nil {
-		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token})
+		err = a.AddStation(NewStation{Station: peer, Node: node, Token: token, PeerToken: body.Token, Joined: body.SponsorJoined})
 	}
 	var tokens map[string]string
 	if err == nil {
@@ -295,6 +334,7 @@ type stationView struct {
 type selfView struct {
 	station.Identity
 	stationStatus
+	Removed *removalLine `json:"removed,omitempty"`
 }
 
 func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
@@ -320,32 +360,6 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 	links := append([]fleetLink{}, a.links.Links...)
 	recent := a.listedRecents(own)
 	a.mu.Unlock()
-	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}}
+	self := selfView{a.Self(), stationStatus{Online: true, Summary: a.ownSummary(), Missing: []string{}}, a.removalShown()}
 	writeJSON(w, http.StatusOK, map[string]any{"self": self, "stations": out, "links": links, "recent": recent})
-}
-
-func (a *Auth) serveRemoveStation(w http.ResponseWriter, r *http.Request) {
-	a.mu.Lock()
-	left := a.stationsWithout(r.PathValue("id"))
-	found := len(left) != len(a.stations)
-	var err error
-	if found {
-		// The queue first, so a secret never outlasts its station's record.
-		if err = a.forgetStation(r.PathValue("id")); err == nil {
-			err = a.replaceStation(r.PathValue("id"), left)
-		}
-	}
-	a.mu.Unlock()
-	if found && err == nil {
-		a.clearHomeOf(r.PathValue("id"))
-		a.stationsChanged()
-	}
-	switch {
-	case !found:
-		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no such station"})
-	case err != nil:
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the station list"})
-	default:
-		w.WriteHeader(http.StatusNoContent)
-	}
 }

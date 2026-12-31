@@ -262,6 +262,7 @@ func (a *Auth) waiting(id string, q *outbox) bool {
 
 // DeliverDue makes one pass over the queues that are due and returns when its attempts have ended.
 func (a *Auth) DeliverDue(ctx context.Context) {
+	a.finishRemoval()
 	var wg sync.WaitGroup
 	a.startDue(ctx, &wg)
 	wg.Wait()
@@ -305,10 +306,13 @@ func (a *Auth) drain(ctx context.Context, id string, q *outbox) {
 		a.mu.Unlock()
 
 		callCtx, cancel := context.WithTimeout(ctx, deliverBudget)
-		status, _, err := a.callStation(callCtx, http.MethodPost, dns, token, "/api/v1"+changesPath, head)
+		status, answer, err := a.callStation(callCtx, http.MethodPost, dns, token, "/api/v1"+changesPath, head)
 		cancel()
 		if ctx.Err() != nil && err != nil {
 			return // stopping says nothing about the station
+		}
+		if err == nil && status == http.StatusGone {
+			a.PeerRefused(id, token, answer)
 		}
 
 		a.mu.Lock()
@@ -355,6 +359,8 @@ func (a *Auth) nextRetry() (time.Duration, bool) {
 func (a *Auth) RunSpreader(ctx context.Context) {
 	var wg sync.WaitGroup
 	defer wg.Wait()
+	// Not in New, whose caller has yet to wire what the cleanup reads.
+	a.finishRemoval()
 	for {
 		a.startDue(ctx, &wg)
 		var retry <-chan time.Time

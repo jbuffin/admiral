@@ -156,7 +156,7 @@ func (a *Auth) setHome(home string) (status int, reason string) {
 	return http.StatusOK, ""
 }
 
-// clearHomeOf unsets the home station when it is the one just removed. A failure is logged, never refused.
+// clearHomeOf unsets the home station when it is the one being removed.
 func (a *Auth) clearHomeOf(removed string) {
 	own := a.Self().ID
 	a.homeMu.Lock()
@@ -167,7 +167,7 @@ func (a *Auth) clearHomeOf(removed string) {
 	}
 	next := homeSet{Version: set.Version + 1, Station: own}
 	if err := a.saveHome(next); err != nil {
-		logHome("save the clear", err)
+		logHome("clear", err)
 		return
 	}
 	a.mirrorOrLog("")

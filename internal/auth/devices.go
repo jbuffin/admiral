@@ -70,6 +70,9 @@ type Auth struct {
 	linksMu      sync.Mutex // one change of links at a time; taken before mu
 	recentsMu    sync.Mutex // one change of recent stations at a time; taken before mu
 	homeMu       sync.Mutex // one change of the home station at a time; taken before mu
+	removeMu     sync.Mutex // one removal at a time; taken before every other
+	defaultName  func() string
+	cleanup      func(stationID string) error
 	readMirror   func() string
 	writeMirror  func(stationID string) error
 	configView   func() any
@@ -89,6 +92,10 @@ type Auth struct {
 	mu       sync.Mutex
 	devices  []*device
 	stations []*stationRecord
+	joined   int64 // this station's own pairing id
+	gone     []tombstone
+	removed  *removalMark
+	leaving  bool
 	links    linkSet
 	recents  recentSet
 	// homeStation is the group's set, unlike home, the directory the stores live in.
@@ -221,12 +228,16 @@ func New(home, port string, opts ...Option) (*Auth, error) {
 	if err := a.loadChanges(); err != nil {
 		return nil, err
 	}
+	if err := a.loadRemoval(); err != nil {
+		return nil, err
+	}
 	a.HandleChange(kindJoin, a.applyJoin)
 	a.HandleChange(kindJoinToken, a.applyJoinToken)
 	a.HandleChange(kindName, a.applyName)
 	a.HandleChange(kindLinks, a.applyLinks)
 	a.HandleChange(kindRecents, a.applyRecents)
 	a.HandleChange(kindHome, a.applyHome)
+	a.HandleChange(kindRemove, a.applyRemove)
 	a.syncMirror()
 	a.mu.Lock()
 	defer a.mu.Unlock()

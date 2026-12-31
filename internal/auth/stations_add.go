@@ -112,7 +112,8 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 	sendCtx, sendCancel := context.WithDeadline(context.WithoutCancel(ctx), deadline)
 	defer sendCancel()
 	members := a.membersBesides(node.StableID)
-	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members)
+	joined, own := a.pairingsFor(node.StableID)
+	other, peerToken, memberTokens, no := a.redeemAt(sendCtx, peer.DNSName, code, token, members, joined, own)
 	if no != nil {
 		fail(no.status, no.reason)
 		return
@@ -127,11 +128,15 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadGateway, unusableAnswer(peer.DNSName)+a.mayHavePaired())
 		return
 	}
-	if err := a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken}); err != nil {
+	err = a.setOwnPairing(own)
+	if err == nil {
+		err = a.AddStation(NewStation{Station: other, Node: node, Token: token, PeerToken: peerToken, Joined: joined})
+	}
+	if err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired on %s, but saved nothing on "+computer.Here()+"; run `admiral stations remove %q` on %s", other.Name, a.Self().Name, other.Name))
 		return
 	}
-	if err := a.spreadJoin(other, node, members, memberTokens); err != nil {
+	if err := a.spreadJoin(other, joined, node, members, memberTokens); err != nil {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the news for the rest of the group; add it again", other.Name))
 		return
 	}
@@ -148,6 +153,23 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"station": other})
+}
+
+// pairingsFor is the pairing id to give the station on nodeID, the one held if it is still listed, and this station's own.
+func (a *Auth) pairingsFor(nodeID string) (joined, own int64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	next := a.newPairing()
+	own = a.joined
+	if len(a.stations) == 0 {
+		own = next
+	}
+	for _, s := range a.stations {
+		if s.NodeID == nodeID {
+			return s.Joined, own
+		}
+	}
+	return next, own
 }
 
 func (a *Auth) stationOnAnotherNode(id, nodeID string) (stationRecord, bool) {
@@ -290,12 +312,13 @@ func unusableAnswer(dns string) string {
 
 // redeemAt trades the code and the token made for the other station for its identity, its token
 // and the token it made for each member.
-func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember) (station.Identity, string, map[string]string, *addRefusal) {
+func (a *Auth) redeemAt(ctx context.Context, dns, code, token string, members []groupMember, joined, own int64) (station.Identity, string, map[string]string, *addRefusal) {
 	no := func(status int, reason string) (station.Identity, string, map[string]string, *addRefusal) {
 		return station.Identity{}, "", nil, &addRefusal{status: status, reason: reason}
 	}
 	unsure := a.mayHavePaired()
-	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members})
+	status, raw, err := a.callStation(ctx, http.MethodPost, dns, "", "/api/v1/stations/pair", map[string]any{"code": code, "station": a.Self(), "token": token, "members": members,
+		"joined": joined, "sponsor_joined": own})
 	if errors.As(err, new(*tailscale.LookupError)) {
 		return no(http.StatusBadGateway, err.Error())
 	}

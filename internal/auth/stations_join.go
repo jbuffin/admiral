@@ -25,6 +25,7 @@ type groupMember struct {
 	Login    string `json:"login"`
 	NodeID   string `json:"nodeId"`
 	NodeName string `json:"nodeName"`
+	Joined   int64  `json:"joined,omitempty"`
 }
 
 // joinChange tells a member who joined and gives it the token that station minted for it.
@@ -35,7 +36,8 @@ type joinChange struct {
 		NodeID   string `json:"nodeId"`
 		NodeName string `json:"nodeName"`
 	} `json:"node"`
-	Token string `json:"token"`
+	Token  string `json:"token"`
+	Joined int64  `json:"joined,omitempty"`
 }
 
 type joinTokenChange struct {
@@ -49,7 +51,7 @@ func (a *Auth) membersBesides(nodeID string) []groupMember {
 	out := []groupMember{}
 	for _, s := range a.stations {
 		if s.NodeID != nodeID {
-			out = append(out, groupMember{s.ID, s.Name, s.Login, s.NodeID, s.NodeName})
+			out = append(out, groupMember{s.ID, s.Name, s.Login, s.NodeID, s.NodeName, s.Joined})
 		}
 	}
 	return out
@@ -126,6 +128,7 @@ func (a *Auth) saveMembers(members []groupMember, tokens map[string]string) erro
 			rec = *list[i]
 		}
 		rec.TokenHash = hashToken(token)
+		rec.Joined = max(rec.Joined, m.Joined)
 		if i >= 0 {
 			list[i] = &rec
 			retokened[m.ID] = true
@@ -141,9 +144,9 @@ func (a *Auth) saveMembers(members []groupMember, tokens map[string]string) erro
 }
 
 // spreadJoin queues, for each member, the news of the station just added.
-func (a *Auth) spreadJoin(joined station.Identity, node TailnetNode, members []groupMember, tokens map[string]string) error {
+func (a *Auth) spreadJoin(joined station.Identity, pairing int64, node TailnetNode, members []groupMember, tokens map[string]string) error {
 	for _, m := range members {
-		c := joinChange{Station: joined, Token: tokens[m.ID]}
+		c := joinChange{Station: joined, Token: tokens[m.ID], Joined: pairing}
 		c.Node.Login, c.Node.NodeID, c.Node.NodeName = node.Login, node.StableID, node.Name
 		if err := a.SendChange(m.ID, kindJoin, c); err != nil {
 			return err
@@ -168,7 +171,7 @@ func (a *Auth) applyJoin(_ context.Context, _ string, payload json.RawMessage) e
 		return err
 	}
 	saved, err := a.recordJoined(stationRecord{ID: id, Name: name, Login: c.Node.Login, NodeID: c.Node.NodeID,
-		NodeName: c.Node.NodeName, TokenHash: hashToken(token), PeerToken: c.Token})
+		NodeName: c.Node.NodeName, TokenHash: hashToken(token), PeerToken: c.Token, Joined: c.Joined})
 	if err != nil || !saved {
 		return err
 	}
@@ -182,12 +185,19 @@ func (a *Auth) recordJoined(rec stationRecord) (bool, error) {
 	defer a.mu.Unlock()
 	rec.PairedAt = a.now()
 	rec.LastSeen = rec.PairedAt
+	if a.removedSince(rec.ID, rec.Joined) {
+		return false, nil
+	}
 	if old := a.station(rec.ID); old != nil {
-		if old.NodeID != rec.NodeID {
+		if old.NodeID != rec.NodeID || old.Joined > rec.Joined && rec.Joined != 0 {
 			return false, nil
 		}
-		rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
-		rec.Version, rec.Ships, rec.Fleets = old.Version, old.Ships, old.Fleets
+		// A later pairing starts afresh.
+		if samePairing(old.Joined, rec.Joined) {
+			rec.PairedAt, rec.LastSeen = old.PairedAt, old.LastSeen
+			rec.Version, rec.Ships, rec.Fleets = old.Version, old.Ships, old.Fleets
+			rec.Joined = max(old.Joined, rec.Joined)
+		}
 	}
 	if err := a.replaceStation(rec.ID, append(a.stationsWithout(rec.ID), &rec)); err != nil {
 		return false, err

@@ -307,6 +307,9 @@ func (a *Auth) Middleware(next http.Handler) http.Handler {
 					next.ServeHTTP(w, r)
 					return
 				}
+				if a.refuseGone(w, r, token, rt) {
+					return
+				}
 				unauthorized(w, r)
 				return
 			}
