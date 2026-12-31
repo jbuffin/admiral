@@ -121,6 +121,8 @@ type Runner struct {
 	// CrossedLog is the outcome records of a ship a fleet launched on another station, as that station keeps them; nil
 	// judges no trigger on such a ship.
 	CrossedLog func(ctx context.Context, station, ship string) ([]json.RawMessage, error)
+	// IsPaired says whether a station is still paired; nil drops nothing for that.
+	IsPaired func(station string) bool
 	// Ready closes once the host has listed the ships, so a restart finds the ship a launch already made.
 	Ready <-chan struct{}
 	// GitHubFor is the client of a fleet's GitHub host, nil when the fleet has none.
@@ -249,6 +251,10 @@ func (r *Runner) tick(ctx context.Context) time.Time {
 				}
 				from := log
 				if c.Trigger.Station != "" {
+					if r.IsPaired != nil && !r.IsPaired(c.Trigger.Station) {
+						r.drop(fleet, c, "its ship's station was removed")
+						continue
+					}
 					// The ship runs on another station, so only the records that station gave judge it.
 					if from = r.crossedLog(c); from == nil {
 						continue
