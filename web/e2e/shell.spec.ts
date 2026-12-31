@@ -733,7 +733,7 @@ twoStations("Stop ship on another station's ship ends it on that station", async
   expectCleanTraffic(watch);
 });
 
-twoStations("the Stations view updates another station's Admiral, which restarts onto the new version with its ship still running", async ({ page, admiral, stations }) => {
+twoStations("the Stations view updates another station's Admiral, which restarts with its ship still running, then removes the station and its ship", async ({ page, admiral, stations }) => {
   const { b } = stations;
   const keg = b.fakeKeg('0.9.1', '99.0.0');
   await withReleases(async (releases) => {
@@ -757,6 +757,33 @@ twoStations("the Stations view updates another station's Admiral, which restarts
     await expect(station).toContainText('Updated to 99.0.0');
     expect(await runningVersion(b)).toBe('99.0.0');
     expect(tmuxHas(b, ship.session)).toBe(true);
+
+    const nav = page.getByRole('navigation', { name: 'Main' });
+    const switcher = page.locator('button.switcher-trigger');
+    const fleets = page.getByRole('menu', { name: 'Switch fleet' }).getByRole('menuitemradio');
+    const far = fleets.filter({ hasText: STATION_B });
+    const near = fleets.filter({ hasText: WORK, hasNotText: STATION_B });
+    await nav.getByRole('link', { name: 'Ships' }).tap();
+    await switcher.tap();
+    await far.tap();
+    await expect(row(page, ship)).toBeVisible();
+    const farShips = page.url();
+    await switcher.tap();
+    await near.tap();
+    await nav.getByRole('link', { name: 'Preferences' }).tap();
+    await page.getByRole('main').getByRole('link', { name: 'Stations' }).tap();
+    await station.getByRole('button', { name: 'Remove', exact: true }).tap();
+    await expect(dialog).toContainText('1 ship stops showing here');
+    await dialog.getByRole('button').filter({ hasNotText: 'Cancel' }).tap();
+    await expect(station).toHaveCount(0);
+    await nav.getByRole('link', { name: 'Ships' }).tap();
+    await switcher.tap();
+    await expect(near).toBeVisible();
+    await expect(far).toHaveCount(0);
+    await page.goto(farShips);
+    // The other station's fleet is gone, so its address falls back to this station's.
+    await expect(page).toHaveURL(/\/app\/ships\?fleet=zulu$/);
+    await expect(row(page, ship)).toHaveCount(0);
   });
 });
 

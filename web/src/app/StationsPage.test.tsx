@@ -75,8 +75,14 @@ beforeEach(() => {
   // The load helpers stay real, so a test sees which route each row asked.
   loads = {};
   asked = [];
-  vi.stubGlobal('fetch', async (url: string) => {
+  deleted = [];
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
     const path = new URL(url, 'http://admiral.test').pathname.replace('/api/v1', '').replace(/^\/api/, '');
+    if (init?.method === 'DELETE') {
+      deleted.push(`DELETE ${path}`);
+      const [status, body] = loads[`DELETE ${path}`] ?? [204, null];
+      return new Response(status === 204 ? null : JSON.stringify(body), { status });
+    }
     asked.push(path);
     // Every station is up to date here; StationUpdate.test.tsx covers the update part of a row.
     const quiet = path.endsWith('/upgrade') ? { state: 'idle' } : path.endsWith('/update') ? { current_version: '0.42.0', latest_version: '0.42.0', update_available: false, enabled: true, install_method: 'homebrew', upgrade_commands: [] } : figures(1);
@@ -95,6 +101,7 @@ const OWN = '/station/load';
 const DOCK = '/stations/s-dock/load';
 let loads: Record<string, [number, unknown]>;
 let asked: string[];
+let deleted: string[];
 const times = (path: string) => asked.filter((p) => p === path).length;
 const figures = (cpu: number) => ({ cpuPercent: cpu, ramPercent: 50, memoryPressure: 1, ssdPercent: 40, load: [1, 1, 1], cores: 8 });
 
@@ -1164,4 +1171,171 @@ test('on a Mac the add panel keeps its Mac words', async () => {
   const panel = await openAdd();
   await waitFor(() => expect(panel.getByText(/No Macs were found/)).toBeTruthy());
   expect(input(panel, 'Code').getAttribute('placeholder')).toBe('Code from that Mac');
+});
+
+const counts = (over: { name?: string; ships?: number; moored?: number; keeps_running_on?: string; known?: 'live' | 'last_known' | 'none' } = {}) => ({
+  name: 'Dock',
+  ships: 12,
+  moored: 3,
+  keeps_running_on: 'MacBook Pro',
+  known: 'live',
+  ...over,
+});
+const tapIn = (el: HTMLElement, name: string) => fireEvent.click(within(el).getByRole('button', { name }));
+const confirmation = () => screen.getByRole('dialog');
+// The one button beside Cancel, whatever it is called.
+const confirm = () => {
+  const others = within(confirmation())
+    .getAllByRole('button')
+    .filter((b) => text(b) !== 'Cancel');
+  expect(others).toHaveLength(1);
+  fireEvent.click(others[0]!);
+};
+const asks = (words: string) => waitFor(() => expect(text(confirmation())).toContain(words));
+
+test('every other station has Remove, offline and home ones included, and this computer has Leave group instead', async () => {
+  setFleetsView(config('s-mini'));
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ online: false }), station({ id: 's-mini', name: 'Mini' })]));
+  render(<Stations />);
+  await findRow('Dock');
+  expect(within(row('Dock')).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  expect(within(row('Mini')).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  expect(within(row('Studio')).getByRole('button', { name: 'Leave group' })).toBeTruthy();
+  expect(within(row('Studio')).queryByRole('button', { name: 'Remove' })).toBeNull();
+  expect(within(row('Dock')).queryByRole('button', { name: 'Leave group' })).toBeNull();
+  expect(screen.queryByText(/Removed from the group/)).toBeNull();
+});
+
+test('Leave group shows only while another station is paired', async () => {
+  render(<Stations />);
+  expect(within(await findRow('Studio')).getByRole('button', { name: 'Leave group' })).toBeTruthy();
+  cleanup();
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  render(<Stations />);
+  expect(within(await findRow('Studio')).queryByRole('button', { name: 'Leave group' })).toBeNull();
+});
+
+test.each([
+  [counts(), '12 ships, 3 moored, stop showing here; they keep running on MacBook Pro.'],
+  [counts({ moored: 0, known: 'last_known' }), '12 ships stop showing here; they keep running on MacBook Pro.'],
+  [counts({ ships: 1, moored: 0 }), '1 ship stops showing here; it keeps running on MacBook Pro.'],
+  [counts({ ships: 1, moored: 1 }), '1 ship, 1 moored, stops showing here; it keeps running on MacBook Pro.'],
+])('the Remove confirmation says what stops showing (%#)', async (removal, sentence) => {
+  loads['/stations/s-dock/removal'] = [200, removal];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  await asks(sentence);
+  expect(text(confirmation())).toContain('Remove Dock from the group?');
+  expect(deleted).toEqual([]);
+});
+
+test('the Remove confirmation gives no number for a station never heard from', async () => {
+  loads['/stations/s-dock/removal'] = [200, counts({ ships: 0, moored: 0, known: 'none' })];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  await asks('Its ships stop showing here; they keep running on MacBook Pro.');
+  expect(text(confirmation())).not.toMatch(/\d/);
+});
+
+test.each([
+  [counts({ keeps_running_on: '' }), '12 ships, 3 moored, stop showing here; they keep running on their own stations.'],
+  [counts({ ships: 1, moored: 0, keeps_running_on: '' }), '1 ship stops showing here; it keeps running on its own station.'],
+])('the Leave group confirmation says what stops showing (%#)', async (removal, sentence) => {
+  loads['/stations/s-self/removal'] = [200, removal];
+  render(<Stations />);
+  tapIn(await findRow('Studio'), 'Leave group');
+  await asks(sentence);
+  expect(text(confirmation())).toContain('Leave the group?');
+});
+
+test('confirming Remove removes that station and its row goes', async () => {
+  loads['/stations/s-dock/removal'] = [200, counts()];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  await asks('12 ships');
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  confirm();
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Dock' })).toBeNull());
+  expect(deleted).toEqual(['DELETE /stations/s-dock']);
+  expect(row('Studio')).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('confirming Leave group removes this computer from the group and the other rows go', async () => {
+  loads['/stations/s-self/removal'] = [200, counts({ keeps_running_on: '' })];
+  render(<Stations />);
+  tapIn(await findRow('Studio'), 'Leave group');
+  await asks('12 ships');
+  vi.mocked(api.fetchStations).mockResolvedValue(view([]));
+  confirm();
+  await waitFor(() => expect(screen.queryByRole('listitem', { name: 'Dock' })).toBeNull());
+  expect(deleted).toEqual(['DELETE /stations/s-self']);
+});
+
+test('Cancel closes the confirmation and removes nothing', async () => {
+  loads['/stations/s-dock/removal'] = [200, counts()];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  await asks('12 ships');
+  tapIn(confirmation(), 'Cancel');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  expect(deleted).toEqual([]);
+  expect(row('Dock')).toBeTruthy();
+});
+
+test('a removal that cannot be counted shows why and leaves the row', async () => {
+  loads['/stations/s-dock/removal'] = [500, { error: 'the ships could not be counted' }];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  expect(await screen.findByText(/the ships could not be counted/)).toBeTruthy();
+  expect(row('Dock')).toBeTruthy();
+  expect(deleted).toEqual([]);
+});
+
+test('a refused removal shows why and leaves the row', async () => {
+  loads['/stations/s-dock/removal'] = [200, counts()];
+  loads['DELETE /stations/s-dock'] = [500, { error: 'the station record could not be saved' }];
+  render(<Stations />);
+  tapIn(await findRow('Dock'), 'Remove');
+  await asks('12 ships');
+  confirm();
+  expect(await screen.findByText(/the station record could not be saved/)).toBeTruthy();
+  expect(row('Dock')).toBeTruthy();
+});
+
+const removedBy = (by: string) => ({ ...self, removed: { by, at: NOW.toISOString() } });
+const removedDay = NOW.toLocaleDateString([], { month: 'short', day: 'numeric' });
+
+test('a removed computer says who removed it and when, with nothing to dismiss it', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([], removedBy('Mac Studio')));
+  render(<Stations />);
+  const line = await screen.findByText(new RegExp(`^Removed from the group by Mac Studio on ${removedDay}\\.?$`));
+  expect(within(line).queryByRole('button')).toBeNull();
+  expect(screen.queryByRole('button', { name: /dismiss|close|got it|^ok$/i })).toBeNull();
+});
+
+test('a hostile station name shows as plain text in the confirmation', async () => {
+  const name = '<img src=x> Dock';
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ name })]));
+  loads['/stations/s-dock/removal'] = [200, counts({ name, keeps_running_on: '<img src=y> Mac' })];
+  render(<Stations />);
+  tapIn(await findRow(name), 'Remove');
+  await asks('they keep running on <img src=y> Mac.');
+  expect(text(confirmation())).toContain(`Remove ${name} from the group?`);
+  expect(document.querySelector('img[src="x"], img[src="y"]')).toBeNull();
+});
+
+test('a hostile station name shows as plain text in the removal line', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([], removedBy('<img src=x> Studio')));
+  render(<Stations />);
+  expect(await screen.findByText(/Removed from the group by <img src=x> Studio on/)).toBeTruthy();
+  expect(document.querySelector('img[src="x"]')).toBeNull();
+});
+
+test('the Needs update badge names a station that cannot take a removal', async () => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['station-remove'] })]));
+  render(<Stations />);
+  const dock = await findRow('Dock');
+  expect(dock.querySelector('.station-update')?.textContent ?? '').toMatch(/^Needs update: \S/);
+  expect(text(dock)).not.toContain('station-remove');
 });
