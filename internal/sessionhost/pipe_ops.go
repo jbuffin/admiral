@@ -22,10 +22,29 @@ func (h *pipeHost) op(ctx context.Context, name string, req pipeproto.Request) (
 		return reply, err
 	}
 	err = c.call(limited, name, req, &reply)
+	// A read changes nothing, so one whose connection ended under it is asked again of the host there now.
+	if errors.Is(err, ErrHostUnavailable) && c.lost() && limited.Err() == nil && repeatable(name, req) {
+		if c, err = h.connection(ctx, limited); err != nil {
+			return reply, err
+		}
+		reply = pipeproto.Reply{}
+		err = c.call(limited, name, req, &reply)
+	}
 	if err != nil && limited.Err() != nil && ctx.Err() == nil {
 		return reply, pipeNoAnswer{}
 	}
 	return reply, err
+}
+
+// repeatable says req is a read a replaced host can answer: one with an effect may have reached the old one, and
+// the new one numbers its panes afresh, so a pane id there names another pane.
+func repeatable(name string, req pipeproto.Request) bool {
+	switch name {
+	case pipeproto.OpHasSession, pipeproto.OpReadLivePanes, pipeproto.OpReadOption, pipeproto.OpReadOptions,
+		pipeproto.OpReadSession, pipeproto.OpReadSessionEnv, pipeproto.OpReadSessionOption, pipeproto.OpReadSessions:
+		return req.Pane == ""
+	}
+	return false
 }
 
 func (h *pipeHost) do(ctx context.Context, name string, req pipeproto.Request) error {
