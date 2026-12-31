@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -45,15 +46,25 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	_ = json.Unmarshal(body, &fields)
 	route := launchRoute
 	route.merges = anyTrue(fields, "auto_merge")
+	// AdmiralBot turns auto-merge on for its fleet's launch with no merge token, as on this station.
+	botFleet, isBot := actor.FleetOf(req.Context())
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		r.launchOn(w, req, station, route, body)
+		var bot *botLaunch
+		if isBot {
+			asked, ok := r.botAsks(w, req.Context(), botFleet, body)
+			if !ok {
+				return
+			}
+			bot = asked
+		}
+		r.launchOn(w, req, station, route, body, bot)
 	})
 	// Checked before launchFor claims an order, so a refusal leaves it launchable.
-	r.guardedIf(route.merges, launch).ServeHTTP(w, req)
+	r.guardedIf(route.merges && !isBot, launch).ServeHTTP(w, req)
 }
 
-func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte) {
-	body, link, claim, ok := r.launchFor(w, station, body)
+func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte, bot *botLaunch) {
+	body, link, claim, ok := r.launchFor(w, station, body, bot)
 	if !ok {
 		return
 	}
@@ -72,6 +83,9 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 	}
 	if status == http.StatusCreated {
 		r.recordLaunch(station.ID)
+	}
+	if bot != nil {
+		answer = r.botAnswer(bot, status, answer)
 	}
 	switch {
 	case status >= http.StatusBadRequest:
@@ -133,7 +147,7 @@ func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // launchFor is the body to send station, the link to make once it has started the ship and the claim on the order it
 // names, or the refusal it writes.
-func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
+func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
 	var asked struct {
 		Fleet        string   `json:"fleet"`
 		StationFleet string   `json:"station_fleet"`
@@ -171,19 +185,38 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	if ordered {
 		drop = append(drop, "text")
 	}
+	byFleet := ""
+	if bot != nil {
+		// AdmiralBot's never opens a second ship on a held order.
+		drop = append(drop, "anyway")
+		asked.Anyway, byFleet = false, bot.req.Fleet
+	}
 	dropKeys(fields, drop...)
+	if bot != nil && !ordered {
+		if text := launcher.ForwardedClosingSteps(bot.req, bot.req.Text); text != bot.req.Text {
+			dropKeys(fields, "text")
+			fields["text"], _ = json.Marshal(text)
+		}
+	}
 	fields["fleet"], _ = json.Marshal(fleet)
 	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.
 	fields["launching_fleet"], _ = json.Marshal(asked.Fleet)
 	// Claimed last, so a refusal above leaves no order held.
 	if ordered {
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
-			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name})
+			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name, ByFleet: byFleet})
 		if lerr != nil {
-			writeJSON(w, lerr.Status, lerr.Body())
+			refusal := lerr.Body()
+			if bot != nil {
+				delete(refusal, "held_by")
+			}
+			writeJSON(w, lerr.Status, refusal)
 			return nil, nil, nil, false
 		}
 		claim = &got
+		if bot != nil {
+			got.Order.Text = launcher.ForwardedClosingSteps(bot.req, got.Order.Text)
+		}
 		fields["source"], _ = json.Marshal(asked.Source)
 		fields["order_id"], _ = json.Marshal(got.OrderID)
 		fields["order"], _ = json.Marshal(got.Order)
@@ -270,7 +303,7 @@ func namedRefusal(name string, status int, answer []byte) []byte {
 }
 
 // withField is the JSON object answer with key set; an answer that is no object is replaced.
-func withField(answer []byte, key, value string) []byte {
+func withField(answer []byte, key string, value any) []byte {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(answer, &fields) != nil || fields == nil {
 		fields = map[string]json.RawMessage{}

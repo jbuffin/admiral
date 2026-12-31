@@ -341,3 +341,46 @@ func TestTheChatLineIsPostedThoughAdmiralBotsCallIsGone(t *testing.T) {
 		t.Errorf("chat lines = %+v, want one", lines)
 	}
 }
+
+func TestAdmiralBotsOrderLaunchWithNoSkillCarriesTheClosingStepsInTheOrder(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		extra map[string]any
+		steps bool
+	}{
+		"no skill":    {nil, true},
+		"a Commodore": {map[string]any{"skill": map[string]string{"kind": "commodore"}}, false},
+		"a scout":     {map[string]any{"scout": true}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := botStation(t)
+			chat := &ownChat{}
+			botBoard(t, b, &ownOrders{order: sentOrder}, chat, linkedToBarnacle()).botLaunch(t, testCtx(t), anOrder(c.extra))
+			order, _ := sentBody(t, b)["order"].(map[string]any)
+			text, _ := order["text"].(string)
+			if got := strings.HasPrefix(text, "Mend the mainsail\n\n## Closing steps\n\n"); got != c.steps || !c.steps && text != "Mend the mainsail" {
+				t.Errorf("the station got order text %q, want closing steps %v", text, c.steps)
+			}
+		})
+	}
+}
+
+func TestAFreeformLaunchesChatLineHasNoTitle(t *testing.T) {
+	t.Parallel()
+	c := &ownChat{}
+	botBoard(t, botStation(t), &ownOrders{}, c, linkedToBarnacle()).botLaunch(t, testCtx(t), nil)
+	if _, lines := c.got(); len(lines) != 1 || lines[0].ship.Title != "" {
+		t.Errorf("chat lines = %+v, want one with no title", lines)
+	}
+}
+
+func TestAdmiralBotsLaunchIsRefusedByAStationThatCannotCheckOrShowIt(t *testing.T) {
+	t.Parallel()
+	b := botStation(t)
+	bd := botBoard(t, b, &ownOrders{}, &ownChat{}, linkedToBarnacle(), func(r *relay.Relay) { r.Chat = nil })
+	if rec := bd.botLaunch(t, testCtx(t), nil); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("answered %d %.200s, want 503", rec.Code, rec.Body)
+	}
+	b.none(t)
+}
