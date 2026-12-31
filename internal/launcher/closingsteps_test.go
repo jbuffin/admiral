@@ -3,6 +3,8 @@ package launcher
 import (
 	"strings"
 	"testing"
+
+	"github.com/jbuffin/admiral/internal/repofinder"
 )
 
 func (p *pinRig) chatLaunch() Request {
@@ -90,5 +92,13 @@ func TestAQuickShipWithTheEngineerStillGetsClosingStepsWithoutABanOnQuestions(t 
 	}
 	if strings.Contains(got, "ask the engineer") {
 		t.Errorf("prompt = %q, want no ban on asking the engineer", got)
+	}
+}
+
+func TestForwardedClosingStepsNameNoRepositoryToClone(t *testing.T) {
+	t.Parallel()
+	got := ForwardedClosingSteps(Request{Skill: Skill{Kind: "none"}}, "fix it")
+	if repo, ok := repofinder.Hint("", got); ok || !strings.Contains(got, "## Closing steps") {
+		t.Errorf("the forwarded text %q hints at repository %q", got, repo)
 	}
 }
