@@ -81,6 +81,10 @@ func TestAStationIsToldHowMuchLongerTheWindowsHereCountAsWatched(t *testing.T) {
 	clock.advance(10 * time.Second)
 	say(window, true, 0)
 	told(a, 120000, "the window used again")
+	// A window in steady use gives the same length from a later moment, which has to be said again.
+	clock.advance(10 * time.Second)
+	say(window, true, 0)
+	told(a, 120000, "used again later")
 
 	b := dial(stationB)
 	told(b, 120000, "on connect while a window is watched")

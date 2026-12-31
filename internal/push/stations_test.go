@@ -200,7 +200,7 @@ func TestAnotherStationsBadMessageReachesNoSink(t *testing.T) {
 func TestAnotherStationsTextIsCleanedAndCappedOnArrival(t *testing.T) {
 	got := &push.Recorder{}
 	r := push.NewReceiver(got)
-	r.Received(otherStationID, frame("push", map[string]any{"name": "Do\u202ery", "fleet_name": "Fl\u202eet",
+	r.Received(otherStationID, frame("push", map[string]any{"name": "Do\u202ery", "fleet_name": "Fle\u202eet",
 		"line": "ap\u202eprove " + strings.Repeat("x", 500) + "\nsecond line"}))
 	huge := strings.Repeat("y", 10<<10)
 	for _, field := range []string{"fleet", "fleet_name", "name", "line", "tag", "session", "item", "crew", "routine", "message"} {

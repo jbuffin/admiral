@@ -51,6 +51,10 @@ func TestANeedsYouOnOneStationPushesToADeviceSubscribedOnlyAtTheOther(t *testing
 	ships := []shipJSON{wa.launchIn("w", "claude", "one"), wa.launchIn("w", "claude", "two")}
 	// Pushes are not queued, so B has to be listening to A before anything needs you.
 	socketShips(t, ws, "B listing A's ships", []string{idA + "/" + ships[0].Session, idA + "/" + ships[1].Session}, nil)
+	// No page stays open while the pushes are made.
+	if err := ws.CloseNow(); err != nil {
+		t.Fatal(err)
+	}
 
 	want := map[string]bool{}
 	for _, s := range ships {
