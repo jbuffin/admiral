@@ -78,7 +78,7 @@ const page = (search = '', phone = false) => {
 };
 const toggle = () => screen.findByRole('button', { name: /^dropped/i });
 
-test('the Dropped group is last, closed and counted, and each row names the mission, its ship and the run date', async () => {
+test('the Dropped group is last, closed and counted, and each row names the mission, its ship and the date it was dropped', async () => {
   server([entry('mission-1', 'docs-sweep'), entry('mission-2', 'tidy')]);
   page();
   const head = await toggle();
@@ -90,7 +90,8 @@ test('the Dropped group is last, closed and counted, and each row names the miss
   fireEvent.click(head);
   const row = await screen.findByRole('link', { name: /docs-sweep/ });
   expect(row.textContent).toContain('Saltpaw');
-  expect(row.textContent).toContain('2026-11-10');
+  expect(row.textContent).toContain('2026-11-12');
+  expect(row.textContent).not.toContain('2026-11-10');
   // A query, so that a saved mission named dropped keeps its own page.
   expect(row.getAttribute('href')).toBe('/app/missions?dropped=mission-1');
 });
@@ -112,7 +113,10 @@ test('with nothing dropped there is no Dropped group', async () => {
 test('a dropped mission shows its text with hidden characters marked, in place of the list on the phone', async () => {
   server([entry('mission-1', 'docs-sweep')]);
   page('?dropped=mission-1', true);
-  expect(await screen.findByText(/Sweep⟨U\+200B⟩ the docs\./)).toBeTruthy();
+  const detail = (await screen.findByText(/Sweep⟨U\+200B⟩ the docs\./)).closest('main')!;
+  expect(detail.textContent).toContain('Saltpaw');
+  expect(detail.textContent).toContain('2026-11-12');
+  expect(detail.textContent).not.toContain('2026-11-10');
   expect(screen.getByRole('button', { name: 'Restore' })).toBeTruthy();
   expect(screen.getByRole('link', { name: /back to missions/i }).getAttribute('href')).toBe('/app/missions');
   expect(screen.queryByRole('region', { name: /^built-in\b/i })).toBeNull();
