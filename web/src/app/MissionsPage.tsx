@@ -229,7 +229,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
             </>
           )}
           <Button variant={builtIn ? 'primary' : undefined} label="Duplicate" onClick={onDuplicate} />
-          {canShare && sharing.view?.connected ? <Button label="Share" disabled={sharingOpen || !!editing} onClick={() => setSharingOpen(true)} /> : null}
+          {canShare && sharing.view?.connected ? <Button label="Share" disabled={!!editing} onClick={() => setSharingOpen(true)} /> : null}
           {mission.published ? <Button label="Unpublish" disabled={unpublishing} onClick={() => setUnpublishing(true)} /> : null}
           {imported ? <Button label="Make mine" disabled={makingMine} onClick={() => setMakingMine(true)} /> : null}
           {builtIn ? null : <Button variant="danger" label="Delete" disabled={confirming} onClick={() => setConfirming(true)} />}

@@ -231,3 +231,10 @@ test('Share waits while the mission editor is open', async () => {
   await click('Edit');
   expect((screen.getByRole('button', { name: 'Share' }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+test('Share stays usable once its panel is open, so the keyboard focus stays on it', async () => {
+  page({ missions: [mission('sweep')], reply: (c) => (c.path === '/sweep/share/preview' ? json(preview()) : undefined) });
+  await click('Share');
+  await screen.findByRole('button', { name: 'Publish' });
+  expect((screen.getByRole('button', { name: 'Share' }) as HTMLButtonElement).disabled).toBe(false);
+});
