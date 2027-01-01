@@ -983,6 +983,7 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 .mission-roles legend { padding: 0; font-size: var(--font-size-meta); color: var(--color-text2); }
 .mission-roles .note { flex-basis: 100%; margin: 4px 0 0; color: var(--color-err); }
 .mission-broken { margin: 8px 0 0; padding-left: 18px; }
+.mission-form .field, .mission-form fieldset, .mission-form [role='alert'] { scroll-margin-top: 72px; }
 .mission-notice { margin-bottom: 12px; }
 .panel.crew.split .mission-notice { flex-shrink: 0; max-height: 30vh; overflow: auto; }
 .panel.crew.split { display: flex; flex-direction: column; overflow: hidden; }

@@ -50,7 +50,7 @@ export function useReleaseFocusWhen(unusable: boolean, onFocusChange: ((focused:
   }, [unusable]);
 }
 
-/** Each time `count` rises, focuses the target and centers it with its message, so a sticky header or a keyboard can't cover it. */
+/** Each time `count` rises, focuses the target and brings it with its message to the top, above where an iPad keyboard sits. */
 export function useShowRefusal(count: number, target: FocusTarget): void {
   const latest = useRef(target);
   latest.current = target;
@@ -58,6 +58,6 @@ export function useShowRefusal(count: number, target: FocusTarget): void {
     const el = count > 0 ? resolve(latest.current) : null;
     if (!el) return;
     el.focus({ preventScroll: true });
-    (el.closest('.field, fieldset') ?? el).scrollIntoView?.({ block: 'center' });
+    (el.closest('.field, fieldset') ?? el).scrollIntoView?.({ block: 'start' });
   }, [count]);
 }
