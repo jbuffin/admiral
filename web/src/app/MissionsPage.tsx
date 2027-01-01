@@ -84,7 +84,7 @@ function RenameSheet({ mission, at, drops, reload, onClose, onRenamed }: { missi
   };
   return (
     <Sheet label={`Rename ${mission.name}`} onClose={onClose}>
-      <form class="crew-form" onSubmit={submit}>
+      <form class="crew-form mission-form" onSubmit={submit}>
         <Field label="New name">{(a) => <input {...a} type="text" value={to} autocapitalize="none" autocomplete="off" onInput={(e) => setTo((e.currentTarget as HTMLInputElement).value)} />}</Field>
         {drops ? <p class="note">{DROPS_UNKNOWN}</p> : null}
         {error ? (
@@ -172,7 +172,9 @@ function Detail({ mission, builtIn, at, drops, reload, onDuplicate, onRenamed, o
           drops={drops}
           save={(d, revision) => send('PUT', api(at, one(mission.name)), { ...(d as { fields: MissionFields }).fields, revision }, at)}
           current={async () => {
-            const now = (await reload())?.missions.find((m) => m.name === mission.name);
+            const data = await reload();
+            if (!data) return undefined;
+            const now = data.missions.find((m) => m.name === mission.name);
             return now ? { fields: now, revision: now.revision ?? null } : null;
           }}
           onSaved={async () => {
@@ -374,7 +376,9 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                 named
                 save={(d, revision) => send('PUT', api(at, brokenTail(fixed!.file)), 'fields' in d ? { ...d.fields, revision } : { text: d.text, revision }, at)}
                 current={async () => {
-                  const now = (await load())?.broken.find((b) => b.file === fixed!.file);
+                  const loaded = await load();
+                  if (!loaded) return undefined;
+                  const now = loaded.broken.find((b) => b.file === fixed!.file);
                   return now ? draftOf(now) : null;
                 }}
                 onSaved={async (to) => {

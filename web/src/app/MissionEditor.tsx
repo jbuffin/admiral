@@ -33,8 +33,8 @@ export function MissionEditor({
   named: boolean;
   drops?: boolean;
   save: (d: Draft, revision: string | null | undefined) => Promise<Result<{ name: string }>>;
-  /** The file as it is now, for the engineer who asks for it after a stale save. */
-  current?: () => Promise<(Draft & { revision: string | null }) | null>;
+  /** The file as it is now, null when it is gone and undefined when it couldn't be loaded. */
+  current?: () => Promise<(Draft & { revision: string | null }) | null | undefined>;
   onSaved: (name: string) => Promise<void> | void;
   onCancel: () => void;
 }) {
@@ -71,7 +71,9 @@ export function MissionEditor({
   };
 
   const load = async () => {
+    setError('');
     const now = await current!();
+    if (now === undefined) return setError("Couldn't load the current file.");
     setStale(false);
     if (!now) return setError('The file is gone.');
     setDraft('fields' in now ? { fields: editable(now.fields) } : { text: now.text });
@@ -80,7 +82,7 @@ export function MissionEditor({
   };
 
   return (
-    <form class="crew-form" aria-label={label} onSubmit={submit}>
+    <form class="crew-form mission-form" aria-label={label} onSubmit={submit}>
       {error ? (
         <p class="alert" role="alert">
           {error}
