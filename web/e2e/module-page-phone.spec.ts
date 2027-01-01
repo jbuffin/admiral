@@ -1,14 +1,14 @@
 import { expect, test } from './fixtures';
 import { entry, expectLongSheetFitsAndScrolls, expectRowsDrawn, seedLongForm, seedModule } from './modulePage';
 
-test('on the phone a module sits under More after Crew, and a row opens as its own screen with a way back', async ({ page, admiral }) => {
+test('on the phone a module sits under More after Missions, and a row opens as its own screen with a way back', async ({ page, admiral }) => {
   seedModule(admiral);
   await admiral.start();
   await page.goto(admiral.url + 'app/ships?fleet=zulu');
 
   await page.getByRole('button', { name: 'More', exact: true }).tap();
   const more = page.getByRole('dialog', { name: 'More' });
-  await expect(more.getByRole('link')).toHaveText([/^Campaigns/, /^Routines/, /^Crew/, /^Deploys\s*2$/, /^Preferences/]);
+  await expect(more.getByRole('link')).toHaveText([/^Campaigns/, /^Routines/, /^Crew/, /^Missions/, /^Deploys\s*2$/, /^Preferences/]);
   await entry(more).tap();
   await expect(more).toBeHidden();
   await expect(page).toHaveURL(/\/app\/deploys(\?|$)/);
