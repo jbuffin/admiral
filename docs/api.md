@@ -1114,6 +1114,8 @@ A file written from fields is canonical: the known fields in the format's order,
 - `PUT /api/fleets/{key}/missions/{name}` with the fields and `revision` saves it: 200 `{name, revision}`. The name stays; rename changes it.
 - `POST /api/fleets/{key}/missions/{name}/rename` with `{to, revision}`: 200 `{name, revision}`. A `to` that is no mission name, or is the mission's own, is 400. A file that breaks the format is 409.
 - `DELETE /api/fleets/{key}/missions/{name}` with `{revision}`: 200 `{name}`.
+- `PUT /api/fleets/{key}/missions/broken/{file}` fixes the file `{file}`, named exactly as `broken` lists it, with `revision` and either the fields or `text`, which is written byte for byte. The name in the body becomes the file's name; under a new one the new file is written and the old one removed (409, and nothing changed, if it can't be). 200 `{name, revision}`. A link is 409.
+- `DELETE /api/fleets/{key}/missions/broken/{file}` with `{revision}` removes the file, or the link and never its target: 200 `{name}`. `revision` is null for a file that can't be read.
 
 ## Campaigns
 

@@ -654,3 +654,41 @@ func TestABrokenFileNameReachesNothingOutsideTheFolder(t *testing.T) {
 		t.Errorf("outside or folder %v changed", r.names())
 	}
 }
+
+func TestListMissionsWithACommodoreThatShipsNoMissionsSaysToUpdateIt(t *testing.T) {
+	r := newMissions(t)
+	if err := os.RemoveAll(r.builtIn); err != nil {
+		t.Fatal(err)
+	}
+	got := r.list()
+	if len(got.BuiltIn) != 0 || got.BuiltInReason == nil || *got.BuiltInReason != "This Commodore has no built-in missions. Update it." {
+		t.Errorf("built_in = %+v, reason %v", got.BuiltIn, got.BuiltInReason)
+	}
+}
+
+// The form is checked field by field and a raw file by Commodore's rules; both must blame the same field.
+func TestTheFormAndTheFileCheckBlameTheSameField(t *testing.T) {
+	r := newMissions(t)
+	r.put("prose.md", "Read every file.\n")
+	revision := r.broken("prose.md").Revision
+	for _, c := range []struct {
+		field, line, with string
+		value             any
+	}{
+		{"pick-me-when", "pick-me-when: Pick sweep.", `pick-me-when: ""`, ""},
+		{"source-of-truth", "source-of-truth: The issue.", `source-of-truth: ""`, ""},
+		{"task-force", "task-force: [implementer, reviewer]", "task-force: [implementer, implementer]", []string{"implementer", "implementer"}},
+		{"builder", "builder: implementer", "builder: scribe", "scribe"},
+		{"checker", "checker: reviewer", "checker: implementer", "implementer"},
+		{"stop-rule", "stop-rule: CI is green.", `stop-rule: ""`, ""},
+		{"delivery", "delivery: A pull request.", `delivery: ""`, ""},
+		{"procedure", "Read the task.", "", ""},
+	} {
+		text := strings.Replace(validMission("sweep"), c.line, c.with, 1)
+		if c.field == "procedure" {
+			text = strings.Replace(validMission("sweep"), "Read the task.\n", "", 1)
+		}
+		r.refused("POST", missionsURL, fields("sweep", c.field, c.value), 400, c.field, "")
+		r.refused("PUT", missionsURL+"/broken/prose.md", map[string]any{"text": text, "revision": revision}, 400, c.field, "")
+	}
+}

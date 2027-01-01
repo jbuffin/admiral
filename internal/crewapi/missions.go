@@ -67,6 +67,7 @@ type missionFile struct {
 	raw      []byte  // nil when the file is a link or can't be read as text within the size limit
 	revision *string // nil when there are no bytes and no link target to hash
 	link     bool
+	other    bool // neither a regular file nor a link
 }
 
 func revisionOf(sum []byte) *string {
@@ -90,7 +91,7 @@ func readMissionFile(path string) (f missionFile, found bool, err error) {
 		sum := sha256.Sum256([]byte("link\x00" + target))
 		return missionFile{revision: revisionOf(sum[:]), link: true}, true, nil
 	case !fi.Mode().IsRegular():
-		return f, true, nil
+		return missionFile{other: true}, true, nil
 	}
 	file, err := fsguard.OpenNoFollow(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {

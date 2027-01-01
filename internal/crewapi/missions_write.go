@@ -105,20 +105,24 @@ func (m missionFields) render() ([]byte, *problem) {
 	data := m.file()
 	got, _, d := crew.CheckMission(data, m.Name)
 	if d != nil {
-		p := &problem{Message: d.Message}
-		if d.Field != nil {
-			p.Field = *d.Field
-		}
-		// The check names the text after the frontmatter, which the page calls the procedure.
-		if p.Field == "body" {
-			p.Field = "procedure"
-		}
-		return nil, p
+		return nil, problemOf(d)
 	}
 	if field := m.differs(fieldsOf(got)); field != "" {
 		return nil, &problem{field, "would be read back differently from what was sent"}
 	}
 	return data, nil
+}
+
+func problemOf(d *crew.Diagnostic) *problem {
+	p := &problem{Message: d.Message}
+	if d.Field != nil {
+		p.Field = *d.Field
+	}
+	// The check names the text after the frontmatter, which the page calls the procedure.
+	if p.Field == "body" {
+		p.Field = "procedure"
+	}
+	return p
 }
 
 // differs names the first field read back differently from what was sent.
