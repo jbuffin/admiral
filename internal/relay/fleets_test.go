@@ -49,6 +49,8 @@ func fleetCalls() []fleetCall {
 		get("fleets/their-work/standing-orders"), put("fleets/their-work/standing-orders"),
 		post("fleets/their-work/standing-orders/draft"), post("fleets/their-work/standing-orders/copy"),
 
+		get("fleets/their-work/missions/dropped"), post("fleets/their-work/missions/dropped/mission-0123456789abcdef/restore"),
+
 		get("campaigns"), get("campaigns/k1"), post("campaigns"), post("campaigns/create"),
 		post("campaigns/k1/launch"), act("campaigns/k1/unfollow"),
 		put("campaigns/k1/max-ships"), put("campaigns/k1/override"), put("campaigns/k1/work-repo"), put("campaigns/order"),
@@ -319,6 +321,7 @@ func TestAFleetRouteTakesAnAnswerAsLargeAsTheStationGives(t *testing.T) {
 		"a long chat session":             {"chat/w/session", 4 << 20, http.StatusOK},
 		"a crew past the list cap":        {"fleets/w/crew", 4 << 20, http.StatusOK},
 		"a full missions folder":          {"fleets/w/missions", 4 << 20, http.StatusOK},
+		"a full dropped missions list":    {"fleets/w/missions/dropped", 4 << 20, http.StatusOK},
 		"a list past its cap":             {"sources", 2 << 20, http.StatusBadGateway},
 		"a crew skills list past its cap": {"fleets/w/crew/skills", 2 << 20, http.StatusBadGateway},
 	} {
