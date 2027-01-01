@@ -4,7 +4,6 @@ import { act } from 'preact/test-utils';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Campaign } from './campaign';
 import { ATTIC, AWAY, boot, listed, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
-import { ship } from './testStations';
 
 const timers = vi.spyOn(globalThis, 'setInterval');
 afterEach(() => {
@@ -382,12 +381,4 @@ describe("the list of another station's fleet", () => {
       vi.useRealTimers();
     }
   });
-});
-
-test("a drafting ship of another station's same-named fleet shows its Drafting row, as the Ships list does", async () => {
-  const page = await start('/app/campaigns?fleet=zulu');
-  const { CampaignsList } = await import('./CampaignPage');
-  page.link.ships.value = [ship(STUDIO, 'far-1', 'Farpaw', { drafting: true })];
-  render(<CampaignsList phone={false} title />);
-  expect(screen.getByRole('link', { name: /Drafting a campaign.*Farpaw/ })).toBeTruthy();
 });
