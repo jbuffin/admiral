@@ -1102,6 +1102,19 @@ A mission's fields are `{name, pick-me-when, source-of-truth, task-force, builde
 
 `revision` names the bytes of a file (a link's is of where it points); it is null for a file that can't be read at all.
 
+### Fleet missions
+
+Edits touch only `$ADMIRAL_HOME/fleets/<key>/missions/`, and no write follows a link (409). A route finds `<name>.md` by its exact name: 404 when there is none, 400 for a name that is no mission name.
+
+Every write checks the bytes it is about to write as Commodore would. A broken rule is 400 `{error, field, problems: [{field, message}]}`, with every field's problem in `problems` and the first repeated in `error` and `field`. A name that is a built-in mission's, a Windows device name, or already a file of the folder (compared without case) is 409 `{error, field: "name"}`. A PUT, rename or DELETE carries the `revision` it read; one that no longer matches the file is 409 with `code: "stale"`. A refusal changes nothing.
+
+A file written from fields is canonical: the known fields in the format's order, quoted, then the procedure. Fields Commodore doesn't know are dropped.
+
+- `POST /api/fleets/{key}/missions` with the fields creates a mission: 201 `{name, revision}`.
+- `PUT /api/fleets/{key}/missions/{name}` with the fields and `revision` saves it: 200 `{name, revision}`. The name stays; rename changes it.
+- `POST /api/fleets/{key}/missions/{name}/rename` with `{to, revision}`: 200 `{name, revision}`. A `to` that is no mission name, or is the mission's own, is 400. A file that breaks the format is 409.
+- `DELETE /api/fleets/{key}/missions/{name}` with `{revision}`: 200 `{name}`.
+
 ## Campaigns
 
 A campaign is a GitHub issue with sub-issues, followed. Admiral reads the tree through the fleet's GitHub source and never edits it; the one write is creating a campaign's parent on the engineer's confirm (ADR 0027). All routes are also served under `/api/v1/`. Errors are `{"error": "..."}`.
