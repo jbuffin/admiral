@@ -172,3 +172,13 @@ test('one station shows no pill', async () => {
   expect(state(el)).toMatch(/^Underway · Nearby · \d+h \d+m$/);
   expect(pills(el)).toHaveLength(0);
 });
+
+test('a child underway only by another station’s PR shows no pill', async () => {
+  await open([child()], [own('orders-9', '', { source: 'orders' })]);
+  const el = await row();
+  expect(state(el)).toMatch(/^Underway ·\s*$/);
+  expect(pills(el)).toHaveLength(0);
+  const { line, bridge } = await sheet();
+  expect(pills(line)).toHaveLength(0);
+  expect(bridge()).toBeNull();
+});
