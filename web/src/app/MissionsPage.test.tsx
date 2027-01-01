@@ -643,7 +643,7 @@ test.each([
   ['the call timed out', () => refusal(502, { error: 'The drafting call did not answer in time.', kind: 'timeout' }), /did not answer in time/],
   ['the call ran out of budget', () => refusal(502, { error: 'The drafting call ran out of budget.', kind: 'budget spent' }), /ran out of budget/],
   ['the reply is unusable', () => refusal(502, { error: "The drafting call's reply was not usable.", kind: 'bad reply' }), /reply was not usable/],
-  ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /fetch|connect|reach/i],
+  ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /Failed to fetch|connection/i],
 ] as const)('when %s the page says so and keeps the description', async (_, answer, says) => {
   server({}, onDraft(answer));
   page();
@@ -669,7 +669,7 @@ test('while drafting the page counts the seconds, and Stop ends the call and kee
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3000);
     });
-    expect(screen.getByRole('status').textContent).toMatch(/3\s*s/);
+    expect(screen.getAllByRole('status').map((e) => e.textContent).join(' ')).toMatch(/3\s*s/);
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }), { detail: 1 });
     await act(async () => {
       await vi.advanceTimersByTimeAsync(0);

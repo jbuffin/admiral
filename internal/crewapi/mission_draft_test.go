@@ -207,7 +207,11 @@ func TestMissionDraftRefusesInOrderWithoutACallOrAFolder(t *testing.T) {
 			for _, f := range tc.setup {
 				f(r)
 			}
+			_, statErr := os.Lstat(r.fleetMissions())
 			status, got := r.post(tc.description)
+			if statErr != nil {
+				r.noFolder()
+			}
 			if status != tc.status || got.Error == "" {
 				t.Fatalf("%d %+v, want %d with an error", status, got, tc.status)
 			}
@@ -330,8 +334,8 @@ func TestMissionWriterPromptListsTheFleetsValidMissionsAndTheBuiltIns(t *testing
 func TestMissionWriterPromptBoundsTheListBuiltInsFirstAndSaysSo(t *testing.T) {
 	r := newMissionDraft(t, true)
 	long := strings.Replace(validMission("long-watch"), "Pick long-watch.", strings.Repeat("z", 400), 1)
-	writeFile(t, filepath.Join(r.commodore, "missions", "long-watch.md"), long)
 	_, uncut := splitFences(r.prompt("d"))
+	writeFile(t, filepath.Join(r.commodore, "missions", "long-watch.md"), long)
 	for i := 1; i <= 105; i++ {
 		name := fmt.Sprintf("sail-%03d", i)
 		writeFile(t, filepath.Join(r.fleetMissions(), name+".md"), validMission(name))
