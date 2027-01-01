@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { AnswerReviewSheet } from './AnswerReview';
 import type { MooredPR, PRDetail, Ship } from './api';
 import { FixSheet } from './Fix';
 import { ReReviewSheet } from './ReReview';
@@ -485,10 +486,11 @@ test.each(['offline', 'needs an update'] as const)("the PR tab's Auto-merge swit
   expect(puts(sent)).toEqual([]);
 });
 
-// Orders opens these two sheets with no PR tab around them, so each has to gate itself.
+// Orders opens these sheets with no PR tab around them, so each has to gate itself.
 test.each([
   ['Fix PR', (s: Ship) => <FixSheet ship={s} onClose={() => undefined} onBusy={() => undefined} />],
   ['Re-review', (s: Ship) => <ReReviewSheet ship={s} sendUrl={URL7} onClose={() => undefined} />],
+  ['Answer review', (s: Ship) => <AnswerReviewSheet ship={s} pr={s.prs![0]} onClose={() => undefined} onBusy={() => undefined} />],
 ] as const)('the %s sheet opened from Orders cannot be confirmed while the station is offline', async (label, sheet) => {
   await stationIs('reachable');
   const sent = serve(detail());

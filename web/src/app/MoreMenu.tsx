@@ -1,6 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { createContext } from 'preact';
 import { useContext, useId, useRef, useState } from 'preact/hooks';
+import { ReasonContext } from './Button';
 import { useListKeys } from './Sheet';
 import { useOutsidePress } from './useOutsidePress';
 
@@ -48,6 +49,12 @@ export function MoreMenu({ busy = false, disabled = false, small, children }: { 
 /** A menu item that acts, links or, when disabled, says why on a tap and leaves the menu open. A link keeps its element while it is disabled, so a loading answer does not swap the node under a tap. */
 export function MenuItem({ label, onSelect, href, link = href !== undefined, disabled = false, reason, icon }: { icon?: ComponentChildren; label: string; onSelect?: () => void; href?: string; link?: boolean; disabled?: boolean; reason?: string }) {
   const close = useContext(CloseMenu);
+  const shared = useContext(ReasonContext);
+  // A link sends nothing to the ship's station, so a shared reason leaves it on.
+  if (!link && shared) {
+    disabled = true;
+    reason = shared;
+  }
   const [tipShown, setTipShown] = useState(false);
   const tip = useId();
   const showTip = disabled && tipShown && !!reason;

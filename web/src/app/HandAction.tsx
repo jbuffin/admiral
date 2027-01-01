@@ -66,7 +66,7 @@ export function useHandToCommodore(ship: Ship) {
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" onClick={() => setAsking(false)} />
+        <Button local label="Cancel" onClick={() => setAsking(false)} />
         <Button label={HAND_LABEL} variant="primary" pending={key} disabled={kind === 'other' && text.trim() === ''} onClick={submit} />
       </Actions>
     </Sheet>

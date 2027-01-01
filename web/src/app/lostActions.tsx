@@ -103,7 +103,7 @@ export function useLostActions(ship: Ship, dismissed?: () => void) {
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" onClick={() => setAsking(null)} />
+        <Button local label="Cancel" onClick={() => setAsking(null)} />
         {asking === 'dismiss' ? <Button label="Dismiss" variant="danger" pending={dismissKey} onClick={dismiss} /> : <Button label="Relaunch fresh" variant="primary" pending={key} onClick={relaunch} />}
       </Actions>
     </Sheet>

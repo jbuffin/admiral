@@ -6,6 +6,7 @@ import { Failure } from './PeekItem';
 import { Sheet } from './Sheet';
 import { prNumber } from './prTab';
 import { shipApi } from './shipAddress';
+import { relayReason } from './stations';
 import { riskStation, useRiskGate } from './RiskSheet';
 
 const who = (author: string | undefined) => (author ? `@${author}` : 'The author');
@@ -67,7 +68,7 @@ export function ReReviewSheet({ ship, prUrl, sendUrl, onClose }: { ship: Ship; p
       ) : null}
       <Actions class="launch-foot">
         <Button local label="Cancel" onClick={onClose} />
-        <Button label={label} variant="primary" busy={rr.busy} reason={ship.commodore_reason} onClick={() => void rr.send()} />
+        <Button label={label} variant="primary" busy={rr.busy} reason={relayReason(ship.station) ?? ship.commodore_reason} onClick={() => void rr.send()} />
       </Actions>
     </Sheet>
     {rr.sheet}

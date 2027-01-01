@@ -1,7 +1,7 @@
 import { Fragment } from 'preact';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { call, fetchPRDetail, fetchStackShape, linkStack, setAutoMerge, SLOW_TIMEOUT_MS, type MooredPR, type PRDetail, type Ship, type StackShape } from './api';
-import { Actions, Button } from './Button';
+import { Actions, Button, ReasonContext } from './Button';
 import { MergeControl, UpdateBranchControl } from './PeekMerge';
 import { MooredActions } from './MooredActions';
 import { Icon } from './Icon';
@@ -17,6 +17,7 @@ import { ReReviewSheet } from './ReReview';
 import { PRSections } from './PRDetailSections';
 import { MarkReadyButton, MarkReadySheet, type ReadyLine } from './ReadyForReview';
 import { onStation } from './fleetAddress';
+import { relayReason } from './stations';
 import { shipApi, shipKey, type ShipAddress } from './shipAddress';
 import { riskStation, useRiskGate } from './RiskSheet';
 
@@ -227,7 +228,7 @@ export function AnswerAll({ ship, stackUrl, command, locked, onBusy }: { ship: S
             </p>
           ) : null}
           <Actions class="launch-foot">
-            <Button label="Cancel" onClick={() => setAsking(false)} />
+            <Button local label="Cancel" onClick={() => setAsking(false)} />
             <Button label="Answer all reviews" variant="primary" pending={['ship', shipKey(ship), 'answer-review', stackUrl]} reason={ship.commodore_reason} onClick={run} />
           </Actions>
         </Sheet>
@@ -277,7 +278,7 @@ function MoorRow({ ship, locked, onError, onBusy }: { ship: Ship; locked: boolea
           <OpenPRs name={ship.name} urls={parts.urls} />
           <p class="line">{parts.explain}</p>
           <Actions class="launch-foot">
-            <Button label="Cancel" onClick={() => setAsking(false)} />
+            <Button local label="Cancel" onClick={() => setAsking(false)} />
             <Button label="Moor" variant="primary" onClick={run} />
           </Actions>
         </Sheet>
@@ -332,7 +333,7 @@ export function AutoMergeRow({ ship, locked = false, onBusy, reason, say, compac
       {reason && say ? <p class="note">{reason}</p> : null}
       {error ? (
         <div class="peek-form">
-          {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+          {stale ? <Button local label="Reload" onClick={() => location.reload()} /> : null}
           <Failure message={error} />
         </div>
       ) : null}
@@ -416,147 +417,149 @@ export function PRTab({ ship }: { ship: Ship }) {
     if (carried.length > 1) void read();
   };
   return (
-    <div class="pr-tab">
-      {line ? (
-        <div class="stack-bar">
-          <span class="stack-text">
-            <strong>{line.lead}</strong>
-            {line.rest}
-          </span>
-          {reviewBar && place?.place === 'stack' ? (
-            <Button label="Re-review stack" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview('')} />
-          ) : fixInBar ? (
-            <>
-              <span class="fix-line">{fixText}</span>
-              <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
-            </>
-          ) : moored && chosen && showAnswerAll(carried, stack, chosen.answerAll, ship.fix) ? (
-            <AnswerAll ship={ship} stackUrl={stack!.url} command={chosen.answerAll!} locked={acting} onBusy={setActing} />
-          ) : null}
-          {action !== 'stack' ? null : <Button label="Stack on GitHub" onClick={() => setStacking(true)} />}
-          {action === 'after-moor' ? <span class="merge-hint">Stack after the ship moors</span> : null}
-          {unseen && shape?.shape === 'chained' ? <span>GitHub hasn't shown the stack yet. It shows on the next refresh.</span> : null}
-          {canMarkAll ? markAll : null}
-        </div>
-      ) : canMarkAll ? (
-        <div class="fix-bar">
-          <span class="fb-text">Some of these PRs are drafts.</span>
-          {markAll}
-        </div>
-      ) : null}
-      {fixStack && !fixInBar ? (
-        <div class="fix-bar">
-          <span class="fb-text">{fixText}</span>
-          <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
-        </div>
-      ) : null}
-      {marking ? <MarkReadySheet ship={ship} all={marking.all} lines={marking.lines} onBusy={setActing} onDone={reread} onClose={() => setMarking(null)} /> : null}
-      {fixing && fixOn ? <FixSheet ship={ship} onClose={() => setFixing(false)} onBusy={setActing} /> : null}
-      {stacking ? (
-        <StackSheet
-          lines={prs.map((p) => ({ url: p.url, head: details[p.url]?.head, base: details[p.url]?.base }))}
-          pending={['ship', shipKey(ship), 'stack-link']}
-          link={() => linkStack(ship)}
-          onClose={() => setStacking(false)}
-          onShape={(s) => {
-            setShape(s);
-            setUnseen(s.shape === 'chained');
-          }}
-          failed={async () => (await read())?.shape === 'stacked'}
-        />
-      ) : null}
-      {prs.length > 1 ? (
-        <div class="pr-subtabs" role="tablist" aria-label="Pull requests, bottom of the stack first">
-          {prs.map((p, i) => (
-            <Fragment key={p.url}>
-              {i > 0 ? (
-                <span class="stack-arrow" aria-hidden="true">
-                  ›
-                </span>
-              ) : null}
-              <button type="button" role="tab" aria-selected={p.url === current.url} class={`pr-subtab${p.state === 'MERGED' ? ' merged' : ''}`} onClick={() => {
-                  setMergeError('');
-                  setMergeStale(false);
-                  setPicked(p.url);
-                }}>
-                <span class={`dot ${prDot(p)}`} />
-                <span class="num">#{prNumber(p.url)}</span>
-                {details[p.url] ? <span class="ttl">{details[p.url].title}</span> : null}
-                {reviewState(p, details[p.url]) === 'draft' ? <span class="tag-draft">Draft</span> : null}
-                {reviewState(p, details[p.url]) === 'ready_for_review' ? <span class="visually-hidden">ready for review</span> : null}
-              </button>
-            </Fragment>
-          ))}
-        </div>
-      ) : null}
-      <div class="pr-detail">
-        <PRHeader ship={ship} url={current.url} detail={details[current.url]} failed={failed.has(current.url)} refresh={() => refresh(current.url)} />
-        {autoMergeInTab(ship, false) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} /> : null}
-        {markOne ? (
-          <div class="fix-bar">
-            <span class="fb-text">This PR is a draft.</span>
-            <MarkReadyButton ship={ship} all={false} lines={markOneLines} locked={acting} onAsk={() => setMarking({ all: false, lines: markOneLines })} />
-          </div>
-        ) : null}
-        {respondedHere ? (
-          <div class="feedback-bar">
-            <span class="fb-text">{current.author ? `@${current.author}` : 'The author'} responded since your review.</span>
-            {place?.place === 'stack' ? null : (
-              <Button label="Re-review" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview(current.url)} />
-            )}
-          </div>
-        ) : null}
-        {moored && !reviews(ship) && !justMerged && current.state === 'OPEN' && reasonLines.length > 0 ? (
-          <div class="fix-bar">
-            <span class="fb-text">
-              {reasonLines.map((l) => (
-                <div key={l}>{l}</div>
-              ))}
+    <ReasonContext.Provider value={relayReason(ship.station)}>
+      <div class="pr-tab">
+        {line ? (
+          <div class="stack-bar">
+            <span class="stack-text">
+              <strong>{line.lead}</strong>
+              {line.rest}
             </span>
-            {canUpdate ? <UpdateBranchControl key={current.url} ship={ship} pr={current.url} onError={failMerge} locked={acting} onBusy={setActing} /> : null}
+            {reviewBar && place?.place === 'stack' ? (
+              <Button label="Re-review stack" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview('')} />
+            ) : fixInBar ? (
+              <>
+                <span class="fix-line">{fixText}</span>
+                <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
+              </>
+            ) : moored && chosen && showAnswerAll(carried, stack, chosen.answerAll, ship.fix) ? (
+              <AnswerAll ship={ship} stackUrl={stack!.url} command={chosen.answerAll!} locked={acting} onBusy={setActing} />
+            ) : null}
+            {action !== 'stack' ? null : <Button label="Stack on GitHub" onClick={() => setStacking(true)} />}
+            {action === 'after-moor' ? <span class="merge-hint">Stack after the ship moors</span> : null}
+            {unseen && shape?.shape === 'chained' ? <span>GitHub hasn't shown the stack yet. It shows on the next refresh.</span> : null}
+            {canMarkAll ? markAll : null}
+          </div>
+        ) : canMarkAll ? (
+          <div class="fix-bar">
+            <span class="fb-text">Some of these PRs are drafts.</span>
+            {markAll}
           </div>
         ) : null}
-        {fixOn && !fixStack && current.state === 'OPEN' && !current.reviewing ? (
+        {fixStack && !fixInBar ? (
           <div class="fix-bar">
             <span class="fb-text">{fixText}</span>
             <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
           </div>
         ) : null}
-        {moored && !current.reviewing && showAnswerReview(current, ship.fix) ? <FeedbackBar key={current.url} ship={ship} pr={current} locked={acting} onBusy={setActing} /> : null}
-        {moored && (mergeError || (!noMerge && (justMerged || choice.kind !== 'none' || choice.note))) ? (
-          <div class="peek-form">
-            {noMerge ? null : justMerged ? (
-              current.state === 'MERGED' ? null : <p class="line">Merged</p>
-            ) : choice.kind === 'none' ? (
-              <div class="peek-merge">
-                <span class="merge-hint">{choice.note}</span>
-              </div>
-            ) : (
-              <MergeControl key={current.url} ship={ship} pr={choice.kind === 'pr' ? current.url : undefined} stack={choice.kind === 'stack'} onMerged={onMerged} onError={failMerge} stale={mergeStale} onStale={setMergeStale} locked={acting} onBusy={setActing} />
-            )}
-            {mergeStale && (noMerge || justMerged || choice.kind === 'none') ? (
-              <div class="peek-merge">
-                <Button label="Reload" onClick={() => location.reload()} />
-              </div>
-            ) : null}
-            <Failure message={mergeError} />
+        {marking ? <MarkReadySheet ship={ship} all={marking.all} lines={marking.lines} onBusy={setActing} onDone={reread} onClose={() => setMarking(null)} /> : null}
+        {fixing && fixOn ? <FixSheet ship={ship} onClose={() => setFixing(false)} onBusy={setActing} /> : null}
+        {stacking ? (
+          <StackSheet
+            lines={prs.map((p) => ({ url: p.url, head: details[p.url]?.head, base: details[p.url]?.base }))}
+            pending={['ship', shipKey(ship), 'stack-link']}
+            link={() => linkStack(ship)}
+            onClose={() => setStacking(false)}
+            onShape={(s) => {
+              setShape(s);
+              setUnseen(s.shape === 'chained');
+            }}
+            failed={async () => (await read())?.shape === 'stacked'}
+          />
+        ) : null}
+        {prs.length > 1 ? (
+          <div class="pr-subtabs" role="tablist" aria-label="Pull requests, bottom of the stack first">
+            {prs.map((p, i) => (
+              <Fragment key={p.url}>
+                {i > 0 ? (
+                  <span class="stack-arrow" aria-hidden="true">
+                    ›
+                  </span>
+                ) : null}
+                <button type="button" role="tab" aria-selected={p.url === current.url} class={`pr-subtab${p.state === 'MERGED' ? ' merged' : ''}`} onClick={() => {
+                    setMergeError('');
+                    setMergeStale(false);
+                    setPicked(p.url);
+                  }}>
+                  <span class={`dot ${prDot(p)}`} />
+                  <span class="num">#{prNumber(p.url)}</span>
+                  {details[p.url] ? <span class="ttl">{details[p.url].title}</span> : null}
+                  {reviewState(p, details[p.url]) === 'draft' ? <span class="tag-draft">Draft</span> : null}
+                  {reviewState(p, details[p.url]) === 'ready_for_review' ? <span class="visually-hidden">ready for review</span> : null}
+                </button>
+              </Fragment>
+            ))}
           </div>
         ) : null}
-        {offersMoor(ship) ? <MoorRow ship={ship} locked={acting} onError={setError} onBusy={setActing} /> : null}
-        {!moored && error ? (
-          <div class="peek-form">
-            <Failure message={error} />
-          </div>
-        ) : null}
-        {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} ship={ship} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
-        {moored && (!mergedAll || error) ? (
-          <div class="peek-form">
-            {mergedAll || reviews(ship) ? null : <MooredActions ship={ship} tab onError={failAction} locked={acting} onBusy={setActing} />}
-            <Failure message={error} />
-          </div>
-        ) : null}
+        <div class="pr-detail">
+          <PRHeader ship={ship} url={current.url} detail={details[current.url]} failed={failed.has(current.url)} refresh={() => refresh(current.url)} />
+          {autoMergeInTab(ship, false) ? <AutoMergeRow key={shipKey(ship)} ship={ship} locked={acting} onBusy={setActing} reason={relayReason(ship.station)} /> : null}
+          {markOne ? (
+            <div class="fix-bar">
+              <span class="fb-text">This PR is a draft.</span>
+              <MarkReadyButton ship={ship} all={false} lines={markOneLines} locked={acting} onAsk={() => setMarking({ all: false, lines: markOneLines })} />
+            </div>
+          ) : null}
+          {respondedHere ? (
+            <div class="feedback-bar">
+              <span class="fb-text">{current.author ? `@${current.author}` : 'The author'} responded since your review.</span>
+              {place?.place === 'stack' ? null : (
+                <Button label="Re-review" variant="primary" reason={ship.commodore_reason} onClick={() => setReReview(current.url)} />
+              )}
+            </div>
+          ) : null}
+          {moored && !reviews(ship) && !justMerged && current.state === 'OPEN' && reasonLines.length > 0 ? (
+            <div class="fix-bar">
+              <span class="fb-text">
+                {reasonLines.map((l) => (
+                  <div key={l}>{l}</div>
+                ))}
+              </span>
+              {canUpdate ? <UpdateBranchControl key={current.url} ship={ship} pr={current.url} onError={failMerge} locked={acting} onBusy={setActing} /> : null}
+            </div>
+          ) : null}
+          {fixOn && !fixStack && current.state === 'OPEN' && !current.reviewing ? (
+            <div class="fix-bar">
+              <span class="fb-text">{fixText}</span>
+              <FixButton ship={ship} locked={acting} onAsk={() => setFixing(true)} />
+            </div>
+          ) : null}
+          {moored && !current.reviewing && showAnswerReview(current, ship.fix) ? <FeedbackBar key={current.url} ship={ship} pr={current} locked={acting} onBusy={setActing} /> : null}
+          {moored && (mergeError || (!noMerge && (justMerged || choice.kind !== 'none' || choice.note))) ? (
+            <div class="peek-form">
+              {noMerge ? null : justMerged ? (
+                current.state === 'MERGED' ? null : <p class="line">Merged</p>
+              ) : choice.kind === 'none' ? (
+                <div class="peek-merge">
+                  <span class="merge-hint">{choice.note}</span>
+                </div>
+              ) : (
+                <MergeControl key={current.url} ship={ship} pr={choice.kind === 'pr' ? current.url : undefined} stack={choice.kind === 'stack'} onMerged={onMerged} onError={failMerge} stale={mergeStale} onStale={setMergeStale} locked={acting} onBusy={setActing} />
+              )}
+              {mergeStale && (noMerge || justMerged || choice.kind === 'none') ? (
+                <div class="peek-merge">
+                  <Button local label="Reload" onClick={() => location.reload()} />
+                </div>
+              ) : null}
+              <Failure message={mergeError} />
+            </div>
+          ) : null}
+          {offersMoor(ship) ? <MoorRow ship={ship} locked={acting} onError={setError} onBusy={setActing} /> : null}
+          {!moored && error ? (
+            <div class="peek-form">
+              <Failure message={error} />
+            </div>
+          ) : null}
+          {details[current.url] ? <PRSections key={current.url} detail={details[current.url]} ship={ship} reread={reread} /> : <PRLoading failed={failed.has(current.url)} />}
+          {moored && (!mergedAll || error) ? (
+            <div class="peek-form">
+              {mergedAll || reviews(ship) ? null : <MooredActions ship={ship} tab onError={failAction} locked={acting} onBusy={setActing} />}
+              <Failure message={error} />
+            </div>
+          ) : null}
+        </div>
+        {reReview !== null ? <ReReviewSheet ship={ship} prUrl={reReview || undefined} onClose={() => setReReview(null)} /> : null}
       </div>
-      {reReview !== null ? <ReReviewSheet ship={ship} prUrl={reReview || undefined} onClose={() => setReReview(null)} /> : null}
-    </div>
+    </ReasonContext.Provider>
   );
 }
