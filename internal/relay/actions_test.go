@@ -373,6 +373,17 @@ func TestADraftingEndedConversationPageArrivesWholeAndOtherAnswersAreCapped(t *t
 	}
 }
 
+// A refused mission comes back with the fields read from it, which the editor opens on.
+func TestARefusedMissionsFieldsArriveWhole(t *testing.T) {
+	t.Parallel()
+	answer := `{"error":"not kept","fields":{"procedure":"` + strings.Repeat("a", 200<<10) + `"}}`
+	p := newPeer(t, http.StatusConflict, answer)
+	got := act(t, p.url, sent{method: http.MethodPost, path: under(aID, "inbox/_admiral/n-1/mission")})
+	if got.code != http.StatusConflict || got.body != answer {
+		t.Errorf("answered %d with %d bytes, want 409 with all %d", got.code, len(got.body), len(answer))
+	}
+}
+
 func TestAnAnswerOverTheCapFailsInsteadOfBeingCut(t *testing.T) {
 	t.Parallel()
 	p := newPeer(t, http.StatusOK, strings.Repeat("a", 32<<20))
