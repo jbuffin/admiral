@@ -1,6 +1,5 @@
 import { computed, effect, signal } from '@preact/signals';
 import { call, type StationStatus } from './api';
-import { relativeTime } from './prSections';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, offlineStation, onShipsOpen, paired, ships } from './shipsLink';
 
@@ -70,6 +69,7 @@ const capabilityLabels: Record<string, string> = {
   'station-remove': 'Station removal',
   'fleet-chat-bridge': 'AdmiralBot terminal',
   missions: 'Missions',
+  'station-update': 'Station update',
 };
 
 /** What a station lacks, as readable labels: names without a label, and station-load (a build that reads no load lacks it for good), are left out. */
@@ -99,7 +99,17 @@ export const LAUNCH_NEEDS_UPDATE = 'Update Admiral to launch here';
 export function offlineDetail({ seen, reason }: { seen?: string; reason?: string }): string {
   if (reason) return reason;
   // Go's zero time parses to before 1970.
-  return seen && Date.parse(seen) > 0 ? `seen ${relativeTime(seen, Date.now())}` : 'never seen';
+  const at = seen ? Date.parse(seen) : 0;
+  return at > 0 ? `seen ${ago(Date.now() - at)}` : 'never seen';
+}
+
+/** How long ago, in the words offline copy uses; the app's other times stay compact. */
+function ago(ms: number): string {
+  const min = Math.floor(ms / 60_000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const hours = Math.floor(min / 60);
+  return hours < 24 ? `${hours} h ago` : `${Math.floor(hours / 24)} d ago`;
 }
 
 /** The other stations of these ships or items that the loaded list does not name, as one comparable string. */
