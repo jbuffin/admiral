@@ -314,7 +314,7 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
       <Actions class="detail">
         <p class="mono">
           {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {node.ship_lost ? 'Lost' : statusLabel(status)}
-          {node.ship ? ` · ${node.ship}` : ''}
+          {node.ship || ship?.name ? ` · ${node.ship || ship?.name}` : ''}
           {where}
         </p>
         <IssueLabels labels={node.labels} />
