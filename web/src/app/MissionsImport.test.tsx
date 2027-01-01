@@ -1,0 +1,250 @@
+// Importing a fleet mission from a source repo, and the source list, with the server stubbed.
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { afterEach, expect, test, vi } from 'vitest';
+import type { Fleet } from './api';
+import { MissionsPage } from './MissionsPage';
+import { fleets } from './fleets';
+import { go, loc, missionOf, missionPath } from './router';
+
+const start = { value: loc.value, url: location.href };
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  fleets.value = [];
+  loc.value = start.value;
+  history.replaceState({}, '', start.url);
+});
+
+const mission = (name: string, over: Record<string, unknown> = {}) => ({
+  name,
+  'pick-me-when': `Pick ${name}.`,
+  'source-of-truth': 'The issue.',
+  'task-force': ['implementer', 'reviewer'],
+  builder: 'implementer',
+  checker: 'reviewer',
+  'stop-rule': 'CI is green.',
+  delivery: 'A pull request.',
+  procedure: 'Read the task.',
+  revision: `rev-${name}`,
+  ...over,
+});
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+interface Call {
+  method: string;
+  path: string;
+  body?: Record<string, unknown>;
+}
+
+const LIST = '/api/v1/fleets/zulu/missions';
+const CREW_SOURCES = '/api/v1/fleets/zulu/crew/sources';
+const commit = '0123456789abcdef0123456789abcdef01234567';
+const raw = '---\nname: sweep\npick-me-when: Pick **sweep** <b>now</b>.\n---\n\nRead the <b>task</b> **twice**.\n';
+
+const pv = {
+  bytes: raw,
+  card: { ...mission('sweep', { 'pick-me-when': 'Pick **sweep** <b>now</b>.', delivery: 'A draft pull request.', procedure: 'Read the task **twice**.' }), revision: undefined },
+  warnings: ['unknown field cadence, ignored'],
+  owner: 'hubot',
+  repo: 'plans',
+  path: 'missions/sweep.md',
+  commit,
+  tag: 'v1',
+  blob: 'b'.repeat(40),
+  sha256: 'abc',
+  clash: null,
+  scan: { state: 'clean', findings: [] },
+};
+
+interface World {
+  missions?: unknown[];
+  sources?: string[];
+  connected?: boolean;
+  reply?: (c: Call, world: World) => Response | undefined;
+}
+
+function page(world: World = {}) {
+  const calls: Call[] = [];
+  world.missions ??= [mission('audit')];
+  const crew_sharing = { enabled: true, share_repo: 'octocat/admiral-crew', sources: world.sources ?? [] };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? 'GET';
+      const path = url.split('?')[0]!;
+      const c: Call = { method, path: path.replace(LIST, ''), body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined };
+      calls.push(c);
+      const own = world.reply?.(c, world);
+      if (own) return own;
+      if (method === 'GET' && path === LIST) return json({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: world.missions, built_in: [], broken: [], warnings: [] });
+      if (method === 'GET' && path === `${LIST}/dropped`) return json({ dropped: [] });
+      if (method === 'GET' && path === `${LIST}/sharing`) return json({ crew_sharing: { ...crew_sharing, sources: world.sources ?? [] }, connected: world.connected ?? true, login: 'octocat', login_error: '', published: [], published_error: '' });
+      return json({}, method === 'GET' ? 404 : 200);
+    }),
+  );
+  const fleet = { key: 'zulu', name: 'Zulu', docks: [{ harness: 'claude', models: ['opus'], models_source: 'listed' }], crew_sharing } as unknown as Fleet;
+  go(missionPath('audit'), '');
+  const Routed = () => <MissionsPage fleet={fleet} name={missionOf(loc.value.path)} title phone={false} />;
+  render(<Routed />);
+  return calls;
+}
+
+const click = async (name: string | RegExp) => fireEvent.click(await screen.findByRole('button', { name }), { detail: 1 });
+const sent = (calls: Call[], method: string, path: string) => calls.filter((c) => c.method === method && c.path === path);
+
+async function openImport() {
+  await click('Add mission');
+  await click('Import');
+  return screen.findByRole('region', { name: 'Import' });
+}
+
+async function previewOf(ref = 'hubot/plans/missions/sweep') {
+  const panel = await openImport();
+  fireEvent.input(await within(panel).findByLabelText(/ref or url/i), { target: { value: ref } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Preview' }), { detail: 1 });
+  return panel;
+}
+
+const previews = (c: Call, over: Record<string, unknown> = {}) => (c.path === '/imports/preview' ? json({ ...pv, ...over }) : undefined);
+const importButton = (panel: HTMLElement) => within(panel).findByRole('button', { name: 'Import' });
+
+test('the preview shows who shared it, the mission card, the warnings and the whole file before Import', async () => {
+  const calls = page({ reply: (c) => previews(c) });
+  const panel = await previewOf();
+
+  const card = await within(panel).findByRole('group', { name: 'Mission card' });
+  expect(sent(calls, 'POST', '/imports/preview')[0]!.body).toEqual({ ref: 'hubot/plans/missions/sweep' });
+  expect(within(panel).getByText(/shared by hubot\/plans/i)).toBeTruthy();
+  expect(panel.textContent).toContain('0123456');
+  expect(panel.textContent).not.toContain(commit);
+  expect(panel.textContent).toContain('v1');
+  for (const value of ['Pick **sweep** <b>now</b>.', 'The issue.', 'implementer', 'reviewer', 'CI is green.', 'A draft pull request.']) expect(card.textContent).toContain(value);
+  expect(card.querySelector('b')).toBeNull();
+  expect([...card.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['twice']);
+  expect(within(panel).getByText('unknown field cadence, ignored')).toBeTruthy();
+  const file = within(panel).getByLabelText('File to import');
+  expect(file.textContent).toBe(raw);
+  expect(file.querySelector('b')).toBeNull();
+  expect(await importButton(panel)).toBeTruthy();
+  expect(sent(calls, 'POST', '/imports')).toEqual([]);
+});
+
+test('Import sends the preview back, reloads the list and opens the mission with who shared it', async () => {
+  const blob = `https://github.com/hubot/plans/blob/${commit}/missions/sweep.md`;
+  const calls = page({
+    reply: (c, world) => {
+      if (c.path === '/imports') {
+        world.missions = [mission('audit'), mission('sweep', { shared: { owner: 'hubot', repo: 'plans', commit, tag: 'v1', detached: false }, shared_url: blob })];
+        return json({ name: 'sweep' });
+      }
+      return previews(c);
+    },
+  });
+  const panel = await previewOf();
+  fireEvent.click(await importButton(panel), { detail: 1 });
+
+  const link = await screen.findByRole('link', { name: /shared by hubot\/plans/i });
+  expect(link.getAttribute('href')).toBe(blob);
+  expect(missionOf(loc.value.path)).toBe('sweep');
+  expect(sent(calls, 'POST', '/imports')[0]!.body).toMatchObject({ repo: 'hubot/plans', path: 'missions/sweep.md', commit, sha256: 'abc' });
+});
+
+test('a taken name offers the suggestion and Import sends the chosen name', async () => {
+  const calls = page({ reply: (c) => previews(c, { clash: { name: 'sweep', suggested: 'sweep-hubot' } }) });
+  const panel = await previewOf();
+
+  const box = (await within(panel).findByLabelText('Name in this fleet')) as HTMLInputElement;
+  expect(box.value).toBe('sweep-hubot');
+  fireEvent.input(box, { target: { value: 'tidy' } });
+  fireEvent.click(await importButton(panel), { detail: 1 });
+
+  await waitFor(() => expect(sent(calls, 'POST', '/imports')[0]?.body).toMatchObject({ name: 'tidy' }));
+});
+
+test('a refused preview says why, takes focus and offers no Import', async () => {
+  const error = '"hubot/crew/scout" is a crew member. Import it from the Crew page.';
+  page({ reply: (c) => (c.path === '/imports/preview' ? json({ error }, 400) : undefined) });
+  const panel = await previewOf('hubot/crew/scout');
+
+  const alert = await within(panel).findByRole('alert');
+  expect(alert.textContent).toContain(error);
+  await waitFor(() => expect(document.activeElement).toBe(alert));
+  expect(within(panel).queryByRole('button', { name: 'Import' })).toBeNull();
+});
+
+test('a refused import says why and takes focus', async () => {
+  const error = 'The file changed since the preview. Preview it again.';
+  page({ reply: (c) => (c.path === '/imports' ? json({ error, kind: 'changed' }, 409) : previews(c)) });
+  const panel = await previewOf();
+  fireEvent.click(await importButton(panel), { detail: 1 });
+
+  const alert = await within(panel).findByRole('alert');
+  expect(alert.textContent).toContain(error);
+  await waitFor(() => expect(document.activeElement).toBe(alert));
+});
+
+test('an import whose sidecar could not be saved says so and reloads the list', async () => {
+  const error = "Imported sweep, but Admiral couldn't save who shared it: the disk is full. It is a plain fleet mission now.";
+  const calls = page({
+    reply: (c, world) => {
+      if (c.path === '/imports') {
+        world.missions = [mission('audit'), mission('sweep')];
+        return json({ error }, 500);
+      }
+      return previews(c);
+    },
+  });
+  const panel = await previewOf();
+  const button = await importButton(panel);
+  const lists = sent(calls, 'GET', '').length;
+  fireEvent.click(button, { detail: 1 });
+
+  expect(await screen.findByText(error, { exact: false })).toBeTruthy();
+  await waitFor(() => expect(sent(calls, 'GET', '').length).toBeGreaterThan(lists));
+});
+
+test('with GitHub not connected the Import panel says to connect it and shows no box', async () => {
+  page({ connected: false });
+  const panel = await openImport();
+
+  expect(await within(panel).findByText(/Connect GitHub \(github.com\) for this fleet first/)).toBeTruthy();
+  expect(within(panel).queryByLabelText(/ref or url/i)).toBeNull();
+});
+
+const rows = [{ name: 'sweep', path: 'missions/sweep.md', blob: 'c'.repeat(40), imported: false, update: null, published: false }];
+
+test('Browse lists a source and a row previews it as a mission without importing', async () => {
+  const calls = page({ sources: ['hubot/plans'], reply: (c) => (c.path === '/sources/hubot/plans' ? json({ missions: rows }) : previews(c)) });
+  const panel = await openImport();
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Browse' }), { detail: 1 });
+  const list = await within(panel).findByRole('list', { name: 'hubot/plans' });
+  fireEvent.click(within(list).getByRole('button', { name: 'Import' }), { detail: 1 });
+
+  await within(panel).findByRole('group', { name: 'Mission card' });
+  expect(sent(calls, 'POST', '/imports/preview')[0]!.body).toEqual({ ref: 'hubot/plans/missions/sweep' });
+  expect(sent(calls, 'POST', '/imports')).toEqual([]);
+});
+
+test('browsing a source with no missions says so', async () => {
+  page({ sources: ['hubot/plans'], reply: (c) => (c.path === '/sources/hubot/plans' ? json({ missions: [] }) : undefined) });
+  const panel = await openImport();
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Browse' }), { detail: 1 });
+
+  expect(await within(panel).findByText('hubot/plans has no missions.')).toBeTruthy();
+});
+
+test('adding and removing a source save the one list both pages share', async () => {
+  const calls = page({ sources: ['hubot/plans'], reply: (c, world) => {
+    if (c.path !== CREW_SOURCES) return undefined;
+    world.sources = c.body!.sources as string[];
+    return json({ sources: world.sources });
+  } });
+  const panel = await openImport();
+  fireEvent.input(await within(panel).findByLabelText('Source repo'), { target: { value: 'acme/more' } });
+  fireEvent.click(within(panel).getByRole('button', { name: 'Add source' }), { detail: 1 });
+  await waitFor(() => expect(sent(calls, 'PUT', CREW_SOURCES)[0]?.body).toEqual({ sources: ['hubot/plans', 'acme/more'] }));
+
+  fireEvent.click((await within(panel).findAllByRole('button', { name: 'Remove' }))[0]!, { detail: 1 });
+  await waitFor(() => expect(sent(calls, 'PUT', CREW_SOURCES)[1]?.body).toEqual({ sources: ['acme/more'] }));
+});

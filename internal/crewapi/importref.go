@@ -17,6 +17,7 @@ type ImportRef struct {
 	Owner, Repo string
 	Name, Ref   string // Name is empty for a source; Ref is empty for the default branch
 	Source      bool
+	Mission     bool
 }
 
 const githubPrefix = "https://github.com/"

@@ -473,3 +473,12 @@ test('Unpublish on a share repo row shows the no access text when the file canno
   fireEvent.click(await screen.findByRole('button', { name: 'Confirm unpublish' }));
   expect((await screen.findByRole('alert')).textContent).toBe(NO_ACCESS);
 });
+
+test('browsing a source with no crew members says so', async () => {
+  server([member('bosun')], (c) => (to(c, '/sources/hubot/crew') ? json({ members: [] }) : undefined), view(['hubot/crew']));
+  page(null, fleetOf(['hubot/crew']));
+  await openImport();
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Browse' }))[1]!, { detail: 1 });
+
+  expect(await screen.findByText('hubot/crew has no crew members.')).toBeTruthy();
+});

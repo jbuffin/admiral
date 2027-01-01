@@ -397,6 +397,8 @@ func TestAnActorCannotReadOrWriteMissions(t *testing.T) {
 		{"POST", "/fleets/personal/missions/sweep/make-mine"},
 		{"GET", "/fleets/personal/missions/published/sweep"},
 		{"DELETE", "/fleets/personal/missions/published/sweep"},
+		{"POST", "/fleets/personal/missions/imports/preview"}, {"POST", "/fleets/personal/missions/imports"},
+		{"GET", "/fleets/personal/missions/sources/acme/plans"},
 	}
 	for _, prefix := range []string{"/api", "/api/v1"} {
 		for _, rt := range routes {

@@ -537,15 +537,16 @@ func TestSourcesThatDifferOnlyInCaseAreDroppedKeepingTheFirstSpelling(t *testing
 	}
 }
 
-func TestASourceWithNoRepoOrNoCrewFolderIs404NamingWhichAndSavesNothing(t *testing.T) {
+func TestASourceWithNoRepoOrNeitherFolderIs404NamingWhichAndSavesNothing(t *testing.T) {
 	cases := map[string]struct {
 		can   func(g *ghFake)
 		parts []string
 	}{
-		"no crew folder": {func(g *ghFake) {
+		"neither folder": {func(g *ghFake) {
 			g.ok("GET", "repos/a/b", repoAs("a/b", "main"))
 			g.answer("GET", "repos/a/b/contents/crew", 404, nil, "")
-		}, []string{"crew/"}},
+			g.answer("GET", "repos/a/b/contents/missions", 404, nil, "")
+		}, []string{"a/b", "crew/", "missions/"}},
 	}
 	for name, c := range cases {
 		t.Run(name, func(t *testing.T) {
