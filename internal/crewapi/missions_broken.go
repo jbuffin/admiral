@@ -87,12 +87,13 @@ func (s *Service) serveFixMission(w http.ResponseWriter, r *http.Request) {
 	if body.Text != nil {
 		data = []byte(*body.Text)
 		name, ok = checkedText(w, data)
+		ok = ok && c.freeName(w, dir, name, file)
 	} else {
 		var m missionFields
-		m, data, ok = checked(w, body.missionFields)
+		m, data, ok = c.checkedNamed(w, dir, file, body.missionFields)
 		name = m.Name
 	}
-	if !ok || !c.freeName(w, dir, name, file) {
+	if !ok {
 		return
 	}
 	target := name + ".md"

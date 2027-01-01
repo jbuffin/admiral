@@ -292,6 +292,17 @@ func TestMissionDraftMakesOneStrongCallWithTheCapTimeoutAndClosedSchema(t *testi
 	}
 }
 
+func TestMissionDraftTurnsLineBreaksInAOneLineFieldIntoSingleSpaces(t *testing.T) {
+	r := newMissionDraft(t, true)
+	r.answers(with(validMissionDraft(), draftFields{"name": "sweep\n", "pick-me-when": "Pick for  a\r\n\r\n deck sweep.",
+		"source-of-truth": "The\nissue.", "stop-rule": "CI is\rgreen.\n", "delivery": "\nA pull \n request."}))
+	status, got := r.post("Anything.")
+	want := with(validMissionDraft(), draftFields{"pick-me-when": "Pick for  a deck sweep."})
+	if status != 200 || !jsonEqual(got.Draft, want) || len(got.Problems) != 0 {
+		t.Errorf("%d draft = %v, problems %+v, want %v and no problems", status, got.Draft, got.Problems, want)
+	}
+}
+
 func TestMissionWriterPromptHoldsCommodoresTwoFilesReadAtEachCallAndTheRoles(t *testing.T) {
 	r := newMissionDraft(t, true)
 	prompt := r.prompt("Keep the deck swept.")
@@ -302,6 +313,11 @@ func TestMissionWriterPromptHoldsCommodoresTwoFilesReadAtEachCallAndTheRoles(t *
 	blockHolding(t, prompt, exampleMarker)
 	blockHolding(t, prompt, "Keep the deck swept.")
 	_, prose := splitFences(prompt)
+	for field, limit := range map[string]string{"source-of-truth": "500", "stop-rule": "500", "delivery": "500", "procedure": "12,000"} {
+		if !regexp.MustCompile(`(?m)^- ` + field + `: .*\b` + limit + ` characters`).MatchString(prose) {
+			t.Errorf("the writer's words never cap %s at %s characters", field, limit)
+		}
+	}
 	for _, role := range append(crew.Roles(), "engineer") {
 		if !regexp.MustCompile(`(^|[^a-z-])` + role + `($|[^a-z-])`).MatchString(prose) {
 			t.Errorf("the writer's own words never name %s", role)
@@ -388,8 +404,9 @@ func TestMissionDraftReturnsWhatBreaksARuleAsProblemsBesideTheirFields(t *testin
 		over   draftFields
 		fields []string
 	}{
-		{"every field that breaks a rule at once", draftFields{"stop-rule": "", "delivery": "a\nb", "checker": "implementer"}, []string{"checker", "stop-rule", "delivery"}},
+		{"every field that breaks a rule at once", draftFields{"stop-rule": "", "delivery": "\n \n", "checker": "implementer"}, []string{"checker", "stop-rule", "delivery"}},
 		{"a role outside the nine", draftFields{"task-force": []any{"implementer", "reviewer", "cook"}}, []string{"task-force"}},
+		{"an unknown role that also checks", draftFields{"task-force": []any{"implementer", "qa"}, "checker": "qa"}, []string{"task-force", "checker"}},
 		{"a name that is no slug", draftFields{"name": "../Evil Name"}, []string{"name"}},
 		{"a built-in's name", draftFields{"name": "build"}, []string{"name"}},
 		{"a reserved name", draftFields{"name": "con"}, []string{"name"}},

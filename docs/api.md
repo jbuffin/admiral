@@ -1112,13 +1112,13 @@ The prompt is built from the dock's Commodore, read on each call: `references/mi
 
 409 with no call made: `{error}` alone when a Windows station can't run the dock's Commodore, Commodore isn't installed, has no built-in missions, lacks the rules file or has a file that can't be read, or the missions folder is a link or a non-directory; `{error, reason}` when no harness is proven to run the judge call.
 
-A 200 is `{draft, problems}`. `draft` is a mission's fields, normalized as a save would write them. `problems` is `[{field, message}]`, `[]` when a create would accept the draft: every field's problem; only when there is none, the format check's first, whose `field` may be empty; then the name's, when the name is a built-in's, a device name or taken. A reply that isn't the nine fields with their types is a `bad reply`.
+A 200 is `{draft, problems}`. `draft` is a mission's fields, normalized as a save would write them, and with each run of line breaks in a one-line field turned into a single space. `problems` is `[{field, message}]`, `[]` when a create would accept the draft: every field's problem; only when there is none, the format check's first, whose `field` may be empty; then the name's, when the name is a built-in's, a device name or taken. A reply that isn't the nine fields with their types is a `bad reply`.
 
 ### Fleet missions
 
 Edits touch only `$ADMIRAL_HOME/fleets/<key>/missions/`, and no write follows a link (409). A route finds `<name>.md` by its exact name: 404 when there is none, 400 for a name that is no mission name.
 
-Every write checks the bytes it is about to write as Commodore would. A broken rule is 400 `{error, field, problems: [{field, message}]}`, with every field's problem in `problems` and the first repeated in `error` and `field`. A name that is a built-in mission's, a Windows device name, or already a file of the folder (compared without case) is 409 `{error, field: "name"}`. A PUT, rename or DELETE carries the `revision` it read; one that no longer matches the file is 409 with `code: "stale"`. A refusal changes nothing, except when a file being renamed can't be removed and the new one can't be taken back: the 409 then says both files are there.
+Every write checks the bytes it is about to write as Commodore would. A broken rule is 400 `{error, field, problems: [{field, message}]}`, with every field's problem in `problems` and the first repeated in `error` and `field`. A create, or a fix with the fields, that has such a problem and a name it can't take lists the name's problem last. A name that is a built-in mission's, a Windows device name, or already a file of the folder (compared without case) is 409 `{error, field: "name"}`. A PUT, rename or DELETE carries the `revision` it read; one that no longer matches the file is 409 with `code: "stale"`. A refusal changes nothing, except when a file being renamed can't be removed and the new one can't be taken back: the 409 then says both files are there.
 
 A file written from fields is canonical: the known fields in the format's order, quoted, then the procedure. Fields Commodore doesn't know are dropped.
 

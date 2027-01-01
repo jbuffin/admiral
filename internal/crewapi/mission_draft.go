@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -99,6 +100,8 @@ func missionPrompt(description, list string, cut bool, rules, example string) st
 		"\nThe engineer's description:\n\n" + fenced(description)
 }
 
+var lineBreaks = regexp.MustCompile(`\s*[\r\n]\s*`)
+
 // readMissionDraft takes the judge's fields as the editor holds them; ok is false for a reply of the wrong shape.
 func readMissionDraft(fields map[string]any) (m missionFields, ok bool) {
 	ok = true
@@ -107,8 +110,12 @@ func readMissionDraft(fields map[string]any) (m missionFields, ok bool) {
 		ok = ok && is
 		return s
 	}
-	m = missionFields{Name: str("name"), PickMeWhen: str("pick-me-when"), SourceOfTruth: str("source-of-truth"),
-		Builder: str("builder"), Checker: str("checker"), StopRule: str("stop-rule"), Delivery: str("delivery"),
+	// A text input drops a line break the engineer then can't see or remove.
+	line := func(k string) string {
+		return strings.TrimSpace(lineBreaks.ReplaceAllString(str(k), " "))
+	}
+	m = missionFields{Name: line("name"), PickMeWhen: line("pick-me-when"), SourceOfTruth: line("source-of-truth"),
+		Builder: str("builder"), Checker: str("checker"), StopRule: line("stop-rule"), Delivery: line("delivery"),
 		Procedure: str("procedure"), TaskForce: []string{}}
 	force, isList := fields["task-force"].([]any)
 	for _, v := range force {
@@ -158,17 +165,13 @@ func (s *Service) serveMissionDraft(w http.ResponseWriter, r *http.Request) {
 		draftFailed(w, judge.KindBadReply)
 		return
 	}
-	m, _, problems := checkFields(m)
-	// A name that is no slug already has its problem, and must not be looked up as a file.
-	if crew.ValidName(m.Name) {
-		message, err := takenName(dir, m.Name, "", builtInMissionsIn(c.builtInMissionDir()))
-		if err != nil {
-			refuse(w, err)
-			return
-		}
-		if message != "" {
-			problems = append(problems, problem{"name", message})
-		}
+	m, _, problems, taken, err := c.checkNamed(dir, "", m)
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	if taken != "" {
+		problems = append(problems, problem{"name", taken})
 	}
 	if problems == nil {
 		problems = []problem{}

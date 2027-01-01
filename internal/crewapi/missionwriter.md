@@ -14,13 +14,13 @@ Fields:
 
 - name: a lowercase slug of letters, digits and hyphens, at most 64 characters: a short name for the work.
 - pick-me-when: one line of at most 300 characters that a resolver reads to choose this mission. Say what request it fits, with the trigger first.
-- source-of-truth: one line: what decides whether the work is right.
+- source-of-truth: one line of at most 500 characters: what decides whether the work is right.
 - task-force: only the roles the work needs, each once, from the list below.
 - builder: the role in the task force that makes the change.
 - checker: a role in the task force other than the builder, or engineer when the engineer checks it themselves.
-- stop-rule: one line: when the run is done.
-- delivery: one line: what the run hands back.
-- procedure: short. The body of the mission file, without frontmatter. Build on Commodore's own missions the way the example does: run the phases it shares (such as `missions/build.md` Phase 2) and state only what differs. Name Commodore's files in words, not as relative links.
+- stop-rule: one line of at most 500 characters: when the run is done.
+- delivery: one line of at most 500 characters: what the run hands back.
+- procedure: short, at most 12,000 characters. The body of the mission file, without frontmatter. Build on Commodore's own missions the way the example does: run the phases it shares (such as `missions/build.md` Phase 2) and state only what differs. Name Commodore's files in words, not as relative links.
 
 Roles: {{roles}}
 

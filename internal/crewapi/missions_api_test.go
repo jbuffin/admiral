@@ -353,7 +353,6 @@ func TestCreateMissionNamesEveryFieldThatBreaksARuleAndWritesNothing(t *testing.
 		"a path":                {[]any{"name", "../sweep"}, "name"},
 		"no pick-me-when":       {[]any{"pick-me-when", " "}, "pick-me-when"},
 		"two lines":             {[]any{"source-of-truth", "a\nb"}, "source-of-truth"},
-		"no task force":         {[]any{"task-force", []string{}}, "task-force"},
 		"an unknown role":       {[]any{"task-force", []string{"implementer", "reviewer", "pilot"}}, "task-force"},
 		"a role twice":          {[]any{"task-force", []string{"implementer", "reviewer", "reviewer"}}, "task-force"},
 		"a builder not aboard":  {[]any{"builder", "scribe"}, "builder"},
@@ -391,6 +390,52 @@ func TestCreateMissionNamesEveryFieldThatBreaksARuleAndWritesNothing(t *testing.
 	}
 	// The engineer may check without being in the task force.
 	r.wrote("POST", missionsURL, fields("sweep", "checker", "engineer"), 201, "sweep")
+}
+
+func TestASaveNamesARefusedNameAlongsideTheOtherProblems(t *testing.T) {
+	r := newMissions(t)
+	r.put("sweep.md", validMission("sweep"))
+	r.put("prose.md", "Read every file.\n")
+	fix := fields("sweep", "stop-rule", "", "revision", r.broken("prose.md").Revision)
+	for _, got := range []refusal{
+		r.refused("POST", missionsURL, fields("sweep", "stop-rule", ""), 400, "stop-rule", ""),
+		r.refused("POST", missionsURL, fields("build", "stop-rule", ""), 400, "stop-rule", ""),
+		r.refused("PUT", missionsURL+"/broken/prose.md", fix, 400, "stop-rule", ""),
+	} {
+		if len(got.Problems) != 2 || got.Problems[1].Field != "name" || got.Problems[1].Message == "" {
+			t.Errorf("problems = %+v, want stop-rule and then name", got.Problems)
+		}
+	}
+}
+
+func TestARoleProblemNamesTheRole(t *testing.T) {
+	r := newMissions(t)
+	for _, c := range []struct {
+		changes []any
+		fields  []string
+		names   []string // what each field's message holds
+	}{
+		{[]any{"task-force", []string{"implementer", "qa"}, "checker", "qa"}, []string{"task-force", "checker"}, []string{`"qa"`, `"qa"`}},
+		{[]any{"task-force", []string{"qa", "reviewer"}, "builder", "qa"}, []string{"task-force", "builder"}, []string{`"qa"`, `"qa"`}},
+		{[]any{"task-force", []string{"implementer", "qa"}}, []string{"task-force", "checker"}, []string{`"qa"`, `"reviewer"`}},
+		{[]any{"checker", "scribe"}, []string{"checker"}, []string{`"scribe"`}},
+		{[]any{"task-force", []string{}}, []string{"task-force", "builder", "checker"}, []string{"at least one", `"implementer"`, `"reviewer"`}},
+	} {
+		got := r.refused("POST", missionsURL, fields("sweep", c.changes...), 400, c.fields[0], "")
+		var all []string
+		for _, p := range got.Problems {
+			all = append(all, p.Field)
+		}
+		if !slices.Equal(all, c.fields) {
+			t.Errorf("%v: problems on %v, want %v", c.changes, all, c.fields)
+			continue
+		}
+		for i, p := range got.Problems {
+			if !strings.Contains(p.Message, c.names[i]) {
+				t.Errorf("%v: %s says %q, want it to hold %s", c.changes, p.Field, p.Message, c.names[i])
+			}
+		}
+	}
 }
 
 func TestCreateMissionRefusesAReservedBuiltInOrTakenName(t *testing.T) {
