@@ -74,7 +74,7 @@ func unreadableText(lines []string) string {
 
 // importedFile is what a kind's rules read from a file.
 type importedFile struct {
-	card     map[string]any
+	card     any
 	skills   []string
 	warnings []string
 }
@@ -506,7 +506,7 @@ func (s *Service) servePutSources(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// checkSource answers for a repo that is missing or has no crew/ folder.
+// checkSource answers for a repo that is missing or holds neither shared folder.
 func (s *Service) checkSource(w http.ResponseWriter, ctx context.Context, gh *github.Client, repo string) bool {
 	owner, name, _ := strings.Cut(repo, "/")
 	if _, err := gh.Repo(ctx, owner, name); github.HTTPStatus(err) == http.StatusNotFound {
@@ -516,15 +516,18 @@ func (s *Service) checkSource(w http.ResponseWriter, ctx context.Context, gh *gi
 		ghFailed(w, "Checking "+repo, repo, err)
 		return false
 	}
-	if _, err := gh.ListDir(ctx, owner, name, crewDir); err != nil {
-		if github.HTTPStatus(err) == http.StatusNotFound {
-			writeError(w, http.StatusNotFound, repo+" has no "+crewDir+"/ folder.")
-		} else {
-			ghFailed(w, "Reading "+repo, repo, err)
+	for _, folder := range []string{crewDir, missionsFolder} {
+		_, err := gh.ListDir(ctx, owner, name, folder)
+		if err == nil {
+			return true
 		}
-		return false
+		if github.HTTPStatus(err) != http.StatusNotFound {
+			ghFailed(w, "Reading "+repo, repo, err)
+			return false
+		}
 	}
-	return true
+	writeError(w, http.StatusNotFound, repo+" has no "+crewDir+"/ or "+missionsFolder+"/ folder.")
+	return false
 }
 
 type browseRow struct {

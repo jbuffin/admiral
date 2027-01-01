@@ -148,8 +148,17 @@ func TestAMissionImportsFromAShortRefATagAndABlobURL(t *testing.T) {
 			if tag := c.tag; (side.Tag == nil) != (tag == nil) || (side.Tag != nil && *side.Tag != tag) {
 				t.Errorf("sidecar tag = %v, want %v", side.Tag, tag)
 			}
-			status, got := m.call("GET", "/sweep", nil)
-			wantStatus(t, "the mission", status, 200, got)
+			status, got := m.call("GET", "", nil)
+			wantStatus(t, "the missions", status, 200, got)
+			var listed map[string]any
+			for _, r := range missionRows(got) {
+				if row, _ := r.(map[string]any); row["name"] == "sweep" {
+					listed = row
+				}
+			}
+			if listed == nil || listed["shared"] == nil || listed["shared_url"] == nil {
+				t.Errorf("listed mission = %v, want sweep with its shared mark and link", listed)
+			}
 		})
 	}
 }
@@ -428,8 +437,8 @@ func TestBrowsingASourcesMissionsListsTheValidFilesWithWhatIsImported(t *testing
 
 	wantStatus(t, "browse", status, 200, out)
 	want := []any{
-		map[string]any{"name": "audit", "path": "missions/audit.md", "imported": false},
-		map[string]any{"name": "sweep", "path": "missions/sweep.md", "imported": true},
+		map[string]any{"name": "audit", "path": "missions/audit.md", "imported": nil},
+		map[string]any{"name": "sweep", "path": "missions/sweep.md", "imported": "tidy"},
 	}
 	rows := missionRows(out)
 	if len(rows) != len(want) {
@@ -469,7 +478,7 @@ func TestBrowsingMissionsOfARepoGitHubWontShowIsNoAccess(t *testing.T) {
 	status, out := m.call("GET", "/sources/hubot/plans", nil)
 
 	wantStatus(t, "browse", status, 403, out)
-	if str(out, "kind") != "no_access" {
+	if str(out, "code") != "no_access" {
 		t.Errorf("answer = %v", out)
 	}
 }

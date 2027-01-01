@@ -24,6 +24,38 @@ var missions = &sharedKind{
 	folder: missionsFolder, noun: "mission", short: "mission", listed: "the published missions",
 	changed: "The mission changed since the preview. Preview it again.",
 	name:    missionName, canonical: canonicalMission, own: (*Service).missionOwn, mentions: missionMentions,
+	badRef: badMissionRef, check: checkImportedMission, taken: fleetCrew.missionTaken,
+	sidecarFailed: missionSidecarFailed, browseKey: "missions", emptyBrowse: true,
+}
+
+// checkImportedMission keeps the file as its author wrote it, so a field Admiral doesn't know only warns.
+func checkImportedMission(data []byte, stem string) (importedFile, string) {
+	if problem := unreadableText(strings.Split(string(data), "\n")); problem != "" {
+		return importedFile{}, problem
+	}
+	m, unknown, problem := crew.CheckMission(data, stem)
+	if problem != nil {
+		p := problemOf(problem)
+		return importedFile{}, fieldMessage(p.Field, p.Message)
+	}
+	warnings := []string{}
+	for _, w := range unknown {
+		warnings = append(warnings, w.Message)
+	}
+	return importedFile{card: fieldsOf(m), warnings: warnings}, ""
+}
+
+func (c fleetCrew) missionTaken(name string) (bool, error) {
+	dir, _, err := c.missionsDir(false)
+	if err != nil {
+		return false, err
+	}
+	taken, err := takenName(dir, name, "", builtInMissionsIn(c.builtInMissionDir()))
+	return taken != "", err
+}
+
+func missionSidecarFailed(w http.ResponseWriter, name string, err error) {
+	writeError(w, http.StatusInternalServerError, "Imported "+name+", but Admiral couldn't save who shared it: "+err.Error()+". It is a plain fleet mission now.")
 }
 
 func (s *Service) missionOwn(w http.ResponseWriter, _ *http.Request, c fleetCrew, name string) (string, bool) {
