@@ -1338,7 +1338,7 @@ export interface StationStatus {
   reason?: string;
   version: string;
   ships: number;
-  fleets: { key: string; name: string; color?: string; ink?: string; color_index?: number }[];
+  fleets: { key: string; name: string; color?: string; ink?: string; color_index?: number; can_launch?: boolean }[];
   missing: string[];
 }
 
@@ -1369,10 +1369,11 @@ export interface StationsView {
 
 export interface StationDock {
   harness: string;
-  executable_found: boolean;
+  /** This and `autopilot_ready` are absent from a station that doesn't say. */
+  executable_found?: boolean;
   models: string[];
   models_source: Dock['models_source'];
-  autopilot_ready: boolean;
+  autopilot_ready?: boolean;
   autopilot_reason?: string;
 }
 
@@ -1429,7 +1430,8 @@ export const fetchStationUpgrade = (id: string) => call<UpgradeStatus>('GET', `$
 /** Sends this page's merge token, which the opened station checks before it asks the other one. */
 export const startStationUpgrade = (id: string) => withMergeToken((token) => call<UpgradeStatus>('POST', `${stationUpdatePath(id)}/upgrade`, undefined, token));
 export const restartStation = (id: string) => withMergeToken((token) => call<unknown>('POST', `${stationUpdatePath(id)}/restart`, undefined, token));
-export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${STATIONS}/${encodeURIComponent(id)}/launch-orders/station`);
+/** An empty `id` is this station. */
+export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${id ? `${STATIONS}/${encodeURIComponent(id)}` : ''}/launch-orders/station`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
 const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;
