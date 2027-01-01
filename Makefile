@@ -61,7 +61,8 @@ lint-web:
 
 # Every tracked Markdown file: markdownlint, then relative links and anchors.
 # External URLs are never fetched.
-DOCS = $(shell git ls-files '*.md')
+# The vendored mission cases hold broken Markdown on purpose, and must stay byte for byte.
+DOCS = $(shell git ls-files '*.md' ':!internal/crew/testdata/mission-files/cases')
 lint-docs:
 	web/node_modules/.bin/markdownlint-cli2 $(DOCS)
 	cd web && node_modules/.bin/remark --frail --quiet --no-stdout --use remark-validate-links $(addprefix ../,$(DOCS))
