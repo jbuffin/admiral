@@ -3,7 +3,7 @@ import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
 import { CrewNotesChange } from './CrewNotesChange';
-import { ConnectGitHubLink, CREW_FILES, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
+import { ConnectGitHubNote, CREW_FILES, DetachedNote, DetachQuestion, MakeMineQuestion, PublishedError, SharePanel, SharingMarks, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { DescribeBox, DRAFTED } from './DescribeBox';
 import { Flag } from './Flag';
@@ -567,35 +567,12 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         <Avatar name={member.name} />
         <h2>{member.name}</h2>
         {member.customized ? <span class="pill">customized</span> : null}
-        {member.published ? (
-          shareRepo ? (
-            <a class="pill" href={`https://github.com/${shareRepo}/blob/HEAD/crew/${encodeURIComponent(member.name)}.md`} target="_blank" rel="noopener noreferrer">
-              Published
-            </a>
-          ) : (
-            <span class="pill">Published</span>
-          )
-        ) : null}
-        {member.shared ? (
-          <>
-            {member.shared_url ? (
-              <a class="pill" href={member.shared_url} target="_blank" rel="noopener noreferrer">
-                Shared by {member.shared.owner}
-              </a>
-            ) : (
-              <span class="pill">Shared by {member.shared.owner}</span>
-            )}
-            <span class="muted">
-              {member.shared.commit.slice(0, 7)}
-              {member.shared.tag ? ` ${member.shared.tag}` : ''}
-            </span>
-          </>
-        ) : null}
+        <SharingMarks kind={CREW_FILES} item={member} repo={shareRepo} />
         {words ? <span class="pill">{words}</span> : null}
         {member.harness ? <Flag harness={member.harness} size="header" label={`runs on ${member.harness}`} /> : null}
       </header>
       <p class="crew-sub">{roleLine(member)}</p>
-      {member.shared?.detached ? <p class="note">Edited here, so it no longer gets updates from {member.shared.owner}/{member.shared.repo}.</p> : null}
+      <DetachedNote shared={member.shared} />
       {error ? (
         <p class="alert" role="alert">
           {error}
@@ -617,10 +594,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         )}
       </Actions>
       {sharing?.enabled && view && !view.connected && !builtIn ? (
-        <p class="note">
-          Sharing needs GitHub.{' '}
-          <ConnectGitHubLink fleet={fleet} />
-        </p>
+        <ConnectGitHubNote fleet={fleet} />
       ) : null}
       {unpublishing ? (
         <UnpublishConfirm
@@ -640,13 +614,15 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         />
       ) : null}
       {detaching && member.shared ? (
-        <Confirm question={`Editing detaches this member from ${member.shared.owner}/${member.shared.repo}. It won't get updates.`} answer={{ variant: 'primary', label: 'Continue', onClick: () => { setDetaching(false); setEditing(true); } }} onCancel={() => setDetaching(false)} />
+        <DetachQuestion kind={CREW_FILES} shared={member.shared} onContinue={() => { setDetaching(false); setEditing(true); }} onCancel={() => setDetaching(false)} />
       ) : null}
       {updating && follows ? <CrewUpdate name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? (
-        <Confirm
-          question={member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}
-          answer={{ variant: 'primary', label: 'Confirm', pending: ['member', fleetRef(fleet), harness, member.name, 'make-mine'], onClick: () => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); }) }}
+        <MakeMineQuestion
+          kind={CREW_FILES}
+          shared={member.shared}
+          pending={['member', fleetRef(fleet), harness, member.name, 'make-mine']}
+          onConfirm={() => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })}
           onCancel={() => setMakingMine(false)}
         />
       ) : null}
@@ -880,11 +856,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
           {failed}
         </p>
       ) : null}
-      {view?.published_error ? (
-        <p class="alert" role="alert">
-          Admiral could not read what is published, so Published marks are missing: {view.published_error}
-        </p>
-      ) : null}
+      <PublishedError view={view} />
       {data.errors.length > 0 ? (
         <div class="alert" role="alert">
           <p>Admiral can't read some crew files. Fix the file on disk, then reload.</p>

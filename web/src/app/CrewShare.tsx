@@ -1,9 +1,11 @@
 import { useId, useRef, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
-import { crewApi } from './crew';
+import { crewApi, type CrewMember } from './crew';
 import { fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
+import { Confirm } from './ListPage';
+import type { PendingKey } from './busy';
 import { missionsApi } from './missions';
 import { usePollUntil } from './hooks/poll';
 import { useShowRefusal } from './hooks/focus';
@@ -23,12 +25,13 @@ export interface Scan {
 /** Which kind of file is shared: its folder in the share repo and the routes that serve it. */
 export interface ShareKind {
   folder: 'crew' | 'missions';
+  noun: 'member' | 'mission';
   api: (fleet: FleetAddress, harness: string, tail: string) => string;
   item: (name: string) => string;
 }
 
-export const CREW_FILES: ShareKind = { folder: 'crew', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
-export const MISSION_FILES: ShareKind = { folder: 'missions', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
+export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
+export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
 
 interface Preview {
   /** A mission's only: the fleet's own members and skills its text names. */
@@ -407,4 +410,74 @@ export function UnpublishConfirm({ kind, name, fleet, harness, onDone, onGone, o
       </Actions>
     </div>
   );
+}
+
+type SharedFrom = CrewMember['shared'];
+
+/** Whether the share repo holds the file, and who it came from. */
+export function SharingMarks({ kind, item, repo }: { kind: ShareKind; item: { name: string; published?: boolean; shared?: SharedFrom; shared_url?: string | null }; repo: string }) {
+  const { shared } = item;
+  return (
+    <>
+      {item.published ? (
+        repo ? (
+          <a class="pill" href={`https://github.com/${repo}/blob/HEAD/${kind.folder}/${encodeURIComponent(item.name)}.md`} target="_blank" rel="noopener noreferrer">
+            Published
+          </a>
+        ) : (
+          <span class="pill">Published</span>
+        )
+      ) : null}
+      {shared ? (
+        <>
+          {item.shared_url ? (
+            <a class="pill" href={item.shared_url} target="_blank" rel="noopener noreferrer">
+              Shared by {shared.owner}
+            </a>
+          ) : (
+            <span class="pill">Shared by {shared.owner}</span>
+          )}
+          <span class="muted">
+            {shared.commit.slice(0, 7)}
+            {shared.tag ? ` ${shared.tag}` : ''}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+export function DetachedNote({ shared }: { shared?: SharedFrom }) {
+  if (!shared?.detached) return null;
+  return (
+    <p class="note">
+      Edited here, so it no longer gets updates from {shared.owner}/{shared.repo}.
+    </p>
+  );
+}
+
+export function ConnectGitHubNote({ fleet }: { fleet: FleetAddress }) {
+  return (
+    <p class="note">
+      Sharing needs GitHub. <ConnectGitHubLink fleet={fleet} />
+    </p>
+  );
+}
+
+export function PublishedError({ view }: { view?: SharingView | null }) {
+  if (!view?.published_error) return null;
+  return (
+    <p class="alert" role="alert">
+      Admiral could not read what is published, so Published marks are missing: {view.published_error}
+    </p>
+  );
+}
+
+export function DetachQuestion({ kind, shared, onContinue, onCancel }: { kind: ShareKind; shared: NonNullable<SharedFrom>; onContinue: () => void; onCancel: () => void }) {
+  return <Confirm question={`Editing detaches this ${kind.noun} from ${shared.owner}/${shared.repo}. It won't get updates.`} answer={{ variant: 'primary', label: 'Continue', onClick: onContinue }} onCancel={onCancel} />;
+}
+
+export function MakeMineQuestion({ kind, shared, pending, onConfirm, onCancel }: { kind: ShareKind; shared?: SharedFrom; pending: PendingKey; onConfirm: () => unknown; onCancel: () => void }) {
+  const from = shared ? `Stop tracking ${shared.owner}/${shared.repo}?` : `Stop tracking where this ${kind.noun} came from?`;
+  return <Confirm question={`${from} This ${kind.noun} will no longer get updates or show who shared it.`} answer={{ variant: 'primary', label: 'Confirm', pending, onClick: onConfirm }} onCancel={onCancel} />;
 }
