@@ -1,4 +1,4 @@
 {
-  "description": "A tab in indentation.",
+  "description": "A tab in indentation, before a list item or a comment.",
   "admiral": true
 }

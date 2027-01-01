@@ -59,9 +59,9 @@ checks-history:
 lint-web:
 	cd web && node_modules/.bin/eslint --max-warnings 0 src e2e
 
-# Every tracked Markdown file but the vendored mission cases, which are broken on purpose:
-# markdownlint, then relative links and anchors. External URLs are never fetched.
-DOCS = $(shell git ls-files '*.md' ':!internal/crew/testdata/mission-files/cases')
+# Every tracked Markdown file: markdownlint, then relative links and anchors.
+# External URLs are never fetched.
+DOCS = $(shell git ls-files '*.md')
 lint-docs:
 	web/node_modules/.bin/markdownlint-cli2 $(DOCS)
 	cd web && node_modules/.bin/remark --frail --quiet --no-stdout --use remark-validate-links $(addprefix ../,$(DOCS))

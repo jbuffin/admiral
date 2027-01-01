@@ -1,4 +1,4 @@
 {
-  "description": "Each unknown key warns once and is dropped; warnings sort by file, then field.",
+  "description": "Each unknown key warns once and is dropped; warnings sort by file, then field. A key with no value warns too.",
   "admiral": true
 }

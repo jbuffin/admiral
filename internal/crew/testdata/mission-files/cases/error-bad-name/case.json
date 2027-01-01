@@ -1,4 +1,4 @@
 {
-  "description": "A name that is not a lowercase slug of at most 64 characters: upper case, 65 characters, or a boolean.",
+  "description": "A name that is not a lowercase slug of at most 64 characters: upper case, 65 characters, a boolean, '_' or '.', or a leading or trailing hyphen. It is reported before a name mismatch.",
   "admiral": true
 }

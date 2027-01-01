@@ -9,9 +9,51 @@
     },
     {
       "layer": "fleet",
+      "file": "builder-before-checker.md",
+      "code": "missing-field",
+      "field": "builder"
+    },
+    {
+      "layer": "fleet",
+      "file": "checker-before-stop-rule.md",
+      "code": "bad-field",
+      "field": "checker"
+    },
+    {
+      "layer": "fleet",
+      "file": "force-before-builder.md",
+      "code": "missing-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "name-before-pick.md",
+      "code": "name-mismatch",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
       "file": "name-first.md",
       "code": "name-mismatch",
       "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "pick-before-source.md",
+      "code": "missing-field",
+      "field": "pick-me-when"
+    },
+    {
+      "layer": "fleet",
+      "file": "source-before-force.md",
+      "code": "missing-field",
+      "field": "source-of-truth"
+    },
+    {
+      "layer": "fleet",
+      "file": "stop-before-delivery.md",
+      "code": "missing-field",
+      "field": "stop-rule"
     },
     {
       "layer": "fleet",

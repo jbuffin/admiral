@@ -206,6 +206,17 @@ func TestARefusedMissionStillHoldsEveryFieldThatCouldBeRead(t *testing.T) {
 	}
 }
 
+func TestAMissionRefusedForAnEmptyProcedureStillHoldsItsFields(t *testing.T) {
+	text := strings.Replace(missionText("sweep"), "Read the task.\n\nDo it.", "", 1)
+	m, _, problem := CheckMission([]byte(text), "sweep")
+	want := Mission{Name: "sweep", PickMeWhen: "Pick sweep.", SourceOfTruth: "The issue.",
+		TaskForce: []string{"implementer", "reviewer"}, Builder: "implementer", Checker: "reviewer",
+		StopRule: "CI is green.", Delivery: "A pull request."}
+	if problem == nil || problem.Code != "missing-field" || !reflect.DeepEqual(m, want) {
+		t.Errorf("mission = %+v, problem %s, want %+v refused as missing-field", m, pretty(problem), want)
+	}
+}
+
 func TestAMissionWhoseFrontmatterCannotBeParsedIsEmpty(t *testing.T) {
 	m, _, problem := CheckMission([]byte("---\nname: sweep\nname: sweep\n---\n\nDo it.\n"), "sweep")
 	if problem == nil || problem.Code != "bad-frontmatter" || !reflect.DeepEqual(m, Mission{}) {

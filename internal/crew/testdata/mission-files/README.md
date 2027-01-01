@@ -37,7 +37,7 @@ Parse both JSON objects. Drop `message` from each error and warning and `path` f
 
 ## Symlinks
 
-`error-outside-layer` and `file-selection` hold committed git symlinks. Check out or copy a case with symlinks kept, or those cases give the wrong result. A case may hold extra directories beside `layers/` as symlink targets.
+`error-outside-layer` and `file-selection` hold committed git symlinks. Check out or copy a case with symlinks kept, or those cases give the wrong result. A case may hold extra directories, beside `layers/` or inside it, as symlink targets. Only the four labels are layers.
 
 ## Inputs to test yourself
 

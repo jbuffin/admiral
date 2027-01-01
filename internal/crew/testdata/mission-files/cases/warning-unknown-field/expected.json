@@ -55,6 +55,12 @@
       "layer": "fleet",
       "file": "alpha.md",
       "code": "unknown-field",
+      "field": "empty"
+    },
+    {
+      "layer": "fleet",
+      "file": "alpha.md",
+      "code": "unknown-field",
       "field": "owner"
     },
     {

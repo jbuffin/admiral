@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "indented-key.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "no-indent.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "upper-key.md",
+      "code": "bad-frontmatter",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

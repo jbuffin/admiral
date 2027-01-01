@@ -9,6 +9,7 @@ stop-rule: CI is green.
 delivery: A pull request.
 zeta: 1
 owner: nobody
+empty:
 ---
 
 Read the task.
