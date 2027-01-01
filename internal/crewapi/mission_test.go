@@ -229,6 +229,7 @@ func TestKeepMissionSaysBuiltInOrDeviceNameBeforeItChecksTheFormat(t *testing.T)
 			home := t.TempDir()
 			written, err := crewapi.KeepMission(home, "work", name, "Read every file.\n")
 			wantRefusedNaming(t, written, err, says)
+			wantNothingIn(t, home)
 		})
 	}
 }
