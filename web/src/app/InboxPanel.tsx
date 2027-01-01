@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { refIn } from './fleetAddress';
-import { fleets, fleetSearch } from './fleets';
+import { fleetSearch, listedFleets } from './fleets';
 import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
@@ -50,7 +50,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
     if (r.ok) return fold(REMOVED_FOLD);
     setError(r.error);
   };
-  const fleet = fleetLabel(e, fleets.value);
+  const fleet = fleetLabel(e, listedFleets.value);
   const notice = e.item?.kind === 'notice';
   const ship = e.ship ?? shipAt(ships.value, e);
   // An item whose ship is gone still says which station it is on.

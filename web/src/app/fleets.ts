@@ -2,7 +2,7 @@ import { computed, effect, signal, untracked } from '@preact/signals';
 import { fetchFleetsView, type Fleet, type FleetsView } from './api';
 import { chatTerminalOf, go, loc, pathAfterFleetSwitch, provideFleets } from './router';
 import { closeRemoteFleet, lastSources, offlineStation, onShipsMessage, onShipsOpen, openRemoteFleet, remoteSources, sources, sourcesLoaded } from './shipsLink';
-import { fleetPaint } from './fleetPaint';
+import { fleetPaint, HEX } from './fleetPaint';
 import { fleetAddress, fleetAddressOf, fleetRef, type FleetAddress, refIn, refOf } from './fleetAddress';
 import { isLocal, thisStation } from './shipAddress';
 import { needsUpdate, needsUpdateReason, offlineReason, onlyOn, pairedStations, stationName, stationsSettled, type ListedStation } from './stations';
@@ -60,8 +60,6 @@ const NO_LIMITS: Limits = {
   quota_hold_percent: 0,
   skip: { labels: [], senders: [], dedupe_keys: [] },
 };
-
-const HEX = /^#[0-9a-f]{6}$/i;
 
 // Another station's colors reach this page's styles, so only plain hex passes; anything else paints by position.
 function safePaint(f: { color?: string; ink?: string; color_index?: number }, place: number) {

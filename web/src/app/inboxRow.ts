@@ -1,9 +1,11 @@
 import type { Fleet, TerminalWait } from './api';
 import { readCrewMember, readCrewNotes, readMission } from './crewItems';
-import { fleetPaint } from './fleetPaint';
+import { refIn, refOf } from './fleetAddress';
+import { fleetPaint, HEX } from './fleetPaint';
 import type { Entry } from './inbox';
 import { respondedPRs } from './moored';
 import { prNumber } from './prTab';
+import { isLocal } from './shipAddress';
 import { shipAge } from './shipList';
 
 export function reasonWords(code: string): string {
@@ -107,8 +109,10 @@ export function rowVerb(e: Entry): string {
 
 export function fleetLabel(e: Entry, fleets: Fleet[]): { name: string; fill: string } | null {
   if (!e.fleet) return null;
-  const found = fleets.find((f) => f.key === e.fleet!.key);
-  return { name: e.fleet.name || found?.name || e.fleet.key, fill: found ? fleetPaint(found).fill : e.fleet.color };
+  const ref = refIn({ station: e.station, fleet: e.fleet.key });
+  const found = fleets.find((f) => refOf(f) === ref);
+  const carried = isLocal(e) || HEX.test(e.fleet.color) ? e.fleet.color : '';
+  return { name: e.fleet.name || found?.name || e.fleet.key, fill: found ? fleetPaint(found).fill : carried };
 }
 
 export const entryAge = (e: Entry, now: number): string => (e.since ? shipAge(new Date(e.since).toISOString(), now) : '');
