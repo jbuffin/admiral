@@ -1,9 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, FleetCapabilities } from './api';
 import { capabilities, capabilitiesFailed, capabilitiesLoaded } from './capabilities';
 import { fleets } from './fleets';
 import { StandingOrdersPage } from './StandingOrdersPage';
+import { AWAY, boot, fleet, GONE, OFFLINE_LINE, stopAll, STUDIO, stubServer } from './testRemoteFleets';
 
 const zulu = { key: 'zulu', name: 'Zulu', docks: [{ harness: 'claude' }], limits: {}, sentences: [] } as unknown as Fleet;
 const alpha = { key: 'alpha', name: 'Home', docks: [{ harness: 'claude' }], limits: {}, sentences: [] } as unknown as Fleet;
@@ -72,7 +74,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
+  stopAll();
 });
 
 const render_ = () => render(<StandingOrdersPage fleet={zulu} title />);
@@ -228,4 +230,111 @@ test('with no proven judge the tab says so, lists what stays off, re-runs the pr
   expect((screen.getByRole('textbox', { name: 'Check 1' }) as HTMLInputElement).value).toBe('Never touch the payments-api folder.');
   fireEvent.click(screen.getByRole('button', { name: 'Save Checks' }));
   await waitFor(() => expect(puts('/standing-orders')[1]?.body).toEqual({ checks: ['Never touch the payments-api folder.', 'Ask before changing CI.'] }));
+});
+
+const FAR = `/api/v1/stations/${STUDIO}/fleets/zulu/standing-orders`;
+const HELD = 'Studio is offline';
+
+/** Studio's Zulu standing orders, opened as the shown fleet's, with the server stubbed. */
+async function far(gone = false, before: (server: ReturnType<typeof stubServer>) => void = () => {}) {
+  const server = stubServer();
+  server.configs[STUDIO] = [fleet('zulu', 'Far harbor'), fleet('yankee', 'Far reef')];
+  server.answers[FAR] = { checks: ['Run the tests'], guidance: 'Keep it small.' };
+  const page = await boot(`/app/routines/standing-orders?fleet=${AWAY}`, { offline: gone ? GONE : undefined });
+  await vi.waitFor(() => expect(page.fleets.activeFleetAddress.value?.station).toBe(STUDIO));
+  await vi.waitFor(() => expect(page.fleets.loaded.value).toBe(true));
+  before(server);
+  const { StandingOrdersPage: Page } = await import('./StandingOrdersPage');
+  await act(async () => {
+    render(<Page fleet={{ ...fleet('zulu', 'Far harbor'), station: STUDIO } as never} title />);
+  });
+  const lose = () => act(async () => void (page.link.offline.value = GONE));
+  const find = () => act(async () => void (page.link.offline.value = {}));
+  const asked = () => server.sent.filter((r) => r.includes(STUDIO) && /standing-orders|capabilit/.test(r));
+  return { server, lose, find, asked };
+}
+
+const box = (name: string) => screen.findByRole<HTMLInputElement>('textbox', { name });
+const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
+const off = (el: HTMLButtonElement) => el.disabled || el.getAttribute('aria-disabled') === 'true';
+
+test("an offline station's standing orders say it is offline and ask it for nothing, then load once it returns", async () => {
+  const page = await far(true);
+  expect(screen.getByRole('heading', { name: 'Routines' })).toBeTruthy();
+  expect(document.body.textContent).toContain(OFFLINE_LINE);
+  expect(screen.queryByText('Loading…')).toBeNull();
+  expect(page.asked()).toEqual([]);
+
+  await page.find();
+  expect((await box('Check 1')).value).toBe('Run the tests');
+  expect(document.body.textContent).not.toContain(OFFLINE_LINE);
+  expect(page.server.count(`GET ${FAR}`)).toBe(1);
+  expect(page.asked().some((r) => r.includes('capabilit'))).toBe(true);
+});
+
+test('an edit stays on screen and typeable while the station is offline, nothing can be sent, and it saves on return', async () => {
+  const page = await far();
+  fireEvent.input(await box('Check 1'), { target: { value: 'Run every test' } });
+  fireEvent.input(await box('Guidance'), { target: { value: 'Prefer small PRs.' } });
+  fireEvent.input(await box('New Check'), { target: { value: 'Ask before changing CI.' } });
+  fireEvent.input(await box('New standing order'), { target: { value: 'Stop after a day.' } });
+  fireEvent.click(button('Copy to another fleet'));
+  fireEvent.click(button('Copy'));
+
+  await page.lose();
+
+  expect(document.body.textContent).toContain(OFFLINE_LINE);
+  for (const name of ['Save Checks', 'Remove Check 1', 'Add', 'Save', 'Draft', 'Replace Far reef’s']) {
+    expect(off(button(name)), name).toBe(true);
+    fireEvent.click(button(name));
+  }
+  expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toContain(HELD);
+  expect(off(button('Cancel'))).toBe(false);
+  for (const [name, value] of [['Check 1', 'Run every test'], ['Guidance', 'Prefer small PRs.']] as const) {
+    const field = await box(name);
+    expect(field.disabled, name).toBe(false);
+    expect(field.value).toBe(value);
+    fireEvent.input(field, { target: { value: `${value} Still.` } });
+    expect((await box(name)).value).toBe(`${value} Still.`);
+  }
+  expect(page.server.sent.filter((r) => r.startsWith('PUT ') || r.startsWith('POST '))).toEqual([]);
+
+  await page.find();
+
+  expect((await box('Guidance')).value).toBe('Prefer small PRs. Still.');
+  expect(off(button('Save'))).toBe(false);
+  fireEvent.click(button('Save'));
+  await vi.waitFor(() => expect(page.server.count(`PUT ${FAR}`)).toBe(1));
+  expect(page.server.count(`GET ${FAR}`)).toBe(1);
+});
+
+test('an answer to a load sent before the station dropped leaves the newer load and the draft alone', async () => {
+  let release = () => {};
+  let first: Promise<Response> | undefined;
+  const page = await far(false, (server) => {
+    release = server.hold(FAR);
+    const inner = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      const answer = inner(input, init);
+      // Copied before the page reads it, so the test can tell when the late body has been read.
+      if (String(input).endsWith('/standing-orders')) first ??= answer.then((r) => r.clone());
+      return answer;
+    });
+  });
+  await vi.waitFor(() => expect(page.server.count(`GET ${FAR}`)).toBe(1));
+  await page.lose();
+  delete page.server.holds[FAR];
+  page.server.answers[FAR] = { checks: ['The newer check'], guidance: 'Newer.' };
+  await page.find();
+  await vi.waitFor(async () => expect((await box('Guidance')).value).toBe('Newer.'));
+  fireEvent.input(await box('Guidance'), { target: { value: 'My draft.' } });
+
+  page.server.answers[FAR] = { checks: ['The older check'], guidance: 'Older.' };
+  await act(async () => {
+    release();
+    await (await first)!.json();
+  });
+
+  expect((await box('Check 1')).value).toBe('The newer check');
+  expect((await box('Guidance')).value).toBe('My draft.');
 });

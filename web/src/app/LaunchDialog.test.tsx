@@ -1596,7 +1596,7 @@ test.each([
 });
 
 test.each([
-  ['when it was seen', { seen: '2026-12-05T11:46:00Z' }, 'Offline · seen 14m ago'],
+  ['when it was seen', { seen: '2026-12-05T11:46:00Z' }, 'Offline · seen 14 min ago'],
   ['the reason in place of that', { seen: '2026-12-05T11:46:00Z', reason: 'on a different API version · update **Studio**' }, 'Offline · on a different API version · update **Studio**'],
 ])('an offline station’s card gains %s once the ships list says so', async (_, entry, said) => {
   vi.useFakeTimers({ toFake: ['Date'] });

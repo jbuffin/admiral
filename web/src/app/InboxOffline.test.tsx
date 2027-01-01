@@ -258,3 +258,39 @@ test('leaving an offline station’s Ready to merge Peek sends no ready-seen mar
   await waitFor(() => expect(screen.queryByRole('region', { name: 'Peek' })).toBeNull());
   expect(server.sent.filter((s) => s.endsWith('/ready-seen'))).toEqual([]);
 });
+
+const notice = (session: string, id: string, station = STUDIO): InboxItem => ({ version: 1, station, session, id, kind: 'notice', created: '2026-11-01T10:00:00Z', title: 'Report saved', notice: { body: 'The report is in the repo.' } });
+const openNotice = async () => {
+  fireEvent.click(await screen.findByRole('button', { name: /Report saved/ }));
+  return screen.getByRole('button', { name: 'Dismiss' });
+};
+
+test.each([
+  ['offline', REASON],
+  ['needs an update', 'Studio needs an update for this'],
+] as const)('the notice of a station that %s keeps Dismiss off, and a tap says why', async (state, said) => {
+  if (state === 'offline') offline.value = gone;
+  const server = await open('/app/inbox', [], [notice('s-note', 'n-off')], { paired: state === 'offline' ? undefined : stale });
+  const dismiss = await openNotice();
+
+  expect(dismiss.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(dismiss);
+  expect(screen.getByRole('tooltip').textContent).toBe(said);
+  expect(posts(server)).toEqual([]);
+});
+
+test.each([
+  ['this station', SELF],
+  ['a reachable, current station', STUDIO],
+] as const)('the notice of %s keeps Dismiss on', async (state, station) => {
+  if (state === 'this station') offline.value = gone;
+  await open('/app/inbox', [], [notice('s-note', 'n-on', station)]);
+  expect((await openNotice()).getAttribute('aria-disabled')).not.toBe('true');
+});
+
+test('the offline line about a station stays clearable while that station is offline', async () => {
+  offline.value = gone;
+  const line: InboxItem = { version: 1, station: SELF, session: '_admiral', id: 'offline-s-9', kind: 'notice', created: '2026-11-01T10:00:00Z', title: 'Studio went offline', notice: { body: 'Went offline at 10:00 UTC', offline: { station: STUDIO, since: '2026-11-01T10:00:00Z', drops: 1 } } };
+  await open('/app/inbox', [], [line]);
+  expect((await screen.findByRole('button', { name: /^Clear:/ })).getAttribute('aria-disabled')).not.toBe('true');
+});

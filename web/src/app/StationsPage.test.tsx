@@ -172,7 +172,7 @@ test('an offline station is a dimmed row with when it was seen and what it last 
   render(<Stations />);
   const dock = await findRow('Dock');
   expect(dock.classList.contains('offline')).toBe(true);
-  expect(within(dock).getByText('Offline · seen 3m ago')).toBeTruthy();
+  expect(within(dock).getByText('Offline · seen 3 min ago')).toBeTruthy();
   expect(text(dock)).toContain('0.42.0');
   expect(text(dock)).toMatch(/3 ships/);
   expect(text(dock)).toContain('Work Fleet');
@@ -184,7 +184,7 @@ test('a station on another API version shows the reason as written in place of w
   render(<Stations />);
   const dock = await findRow('Dock');
   expect(within(dock).getByText(`Offline · ${reason}`)).toBeTruthy();
-  expect(text(dock)).not.toContain('seen 3m ago');
+  expect(text(dock)).not.toContain('seen 3 min ago');
 });
 
 test.each(['', '0001-01-01T00:00:00Z'])('an offline station with the last-seen time "%s" shows never seen', async (lastSeen) => {
@@ -202,10 +202,13 @@ test('a station missing a capability keeps its row and shows Needs update with w
   expect(text(row('Studio'))).not.toContain('Needs update');
 });
 
-test('the Needs update badge names a station missing the AdmiralBot terminal', async () => {
-  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['fleet-chat-bridge'] })]));
+test.each([
+  ['fleet-chat-bridge', 'Needs update: AdmiralBot terminal'],
+  ['station-update', 'Needs update: Station update'],
+])('the Needs update badge names what a station missing %s lacks', async (capability, badge) => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: [capability] })]));
   render(<Stations />);
-  expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe('Needs update: AdmiralBot terminal');
+  expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe(badge);
 });
 
 test('the Needs update badge leaves out station-load, which a build that reads no load lacks for good', async () => {
