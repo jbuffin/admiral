@@ -74,6 +74,15 @@ test('a child just launched here shows its station before the campaign is read a
   expect(pills(el)).toHaveLength(1);
 });
 
+test('the row and the sheet name the ship that holds a child whose named ship left', async () => {
+  await open([child({ ship: 'Heron' })], [own('s-2', 'Wren', { source: 'campaign', url: issue(21) })]);
+  const el = await row();
+  await waitFor(() => expect(state(el)).toMatch(/^Underway · Wren\s*MacBook Pro\s*· \d+h \d+m$/));
+  const { line, bridge } = await sheet();
+  expect(line.textContent).toMatch(/· Underway · Wren\s*MacBook Pro$/);
+  expect(bridge()).toBe('/app/ships/s-2?fleet=zulu');
+});
+
 // The same name on both stations: only the station says which ship holds the child.
 const namesakes = () => [own('local-heron', 'Heron'), studio('s-7', 'Heron')];
 const held = (extra: object = {}) => child({ ship: 'Heron', ship_station: 'Studio', ship_station_id: STUDIO, ...extra });

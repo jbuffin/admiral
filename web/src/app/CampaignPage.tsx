@@ -273,7 +273,7 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
   );
 }
 
-// The ship holding a child, and how its station reads: the pill where this station lists it, else the wire's words.
+// The ship holding a child, the name to print, and how its station reads: the pill where this station lists it, else the wire's words.
 function holderOf(n: CampaignNode, list: Ship[], campaignStation: string | undefined) {
   // A station sent by name alone can't be matched to a ship, and a namesake elsewhere must not be picked.
   const placed = !n.ship_station || !!n.ship_station_id;
@@ -290,7 +290,7 @@ function holderOf(n: CampaignNode, list: Ship[], campaignStation: string | undef
   ) : n.ship_station ? (
     ` on ${n.ship_station}`
   ) : null;
-  return { ship, where };
+  return { ship, where, name: ship?.name || n.ship };
 }
 
 // The root's mode and skill come from its labels and change nothing a hand launch does, so its sheet only reads them.
@@ -307,14 +307,14 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  const { ship, where } = status === 'underway' ? holderOf(node, ships.value, campaign.station) : { ship: undefined, where: null };
+  const { ship, where, name } = status === 'underway' ? holderOf(node, ships.value, campaign.station) : { ship: undefined, where: null, name: node.ship };
   const canLaunchAnother = (!!ship || (status === 'underway' && !!node.ship_station)) && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
       <Actions class="detail">
         <p class="mono">
           {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {node.ship_lost ? 'Lost' : statusLabel(status)}
-          {node.ship || ship?.name ? ` · ${node.ship || ship?.name}` : ''}
+          {name ? ` · ${name}` : ''}
           {where}
         </p>
         <IssueLabels labels={node.labels} />
@@ -394,12 +394,12 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   );
 }
 
-function stateOf(r: Row, { ship, where }: ReturnType<typeof holderOf>, ended: boolean, clock: string): ComponentChildren {
+function stateOf(r: Row, { ship, where, name }: ReturnType<typeof holderOf>, ended: boolean, clock: string): ComponentChildren {
   const n = r.node;
   const running = clock && !n.ship_lost ? ` · ${clock}` : '';
   const who = (
     <>
-      {ship?.name || n.ship}
+      {name}
       {where}
     </>
   );
