@@ -944,6 +944,13 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	})
 
 	deviceUsesStationB(d, wb, chat, idB)
+
+	ok(http.MethodPut, b.base()+"/api/fleets/w", map[string]any{"search_roots": []string{}})
+	list = ok(http.MethodGet, a.base()+"/api/v1/stations", nil)
+	if err := json.Unmarshal([]byte(list), &listed); err != nil || len(listed.Stations) != 1 || len(listed.Stations[0].Fleets) != 1 ||
+		listed.Stations[0].Fleets[0].CanLaunch == nil || *listed.Stations[0].Fleets[0].CanLaunch {
+		t.Errorf("station A does not list that B's fleet without search roots cannot launch (%v): %s", err, list)
+	}
 }
 
 type fleetPushMessage struct{ Kind, Text string }

@@ -277,7 +277,7 @@ This station's own launch view, which another station reads through [its relay](
 ```
 
 - `key`, `name`, `color`, `ink`, `color_index` (absent for a custom color), `owners`, `models` and `models_source` are as in `GET /api/config`. `owners` and `docks` are `[]` when empty.
-- `can_launch` is stricter than the config view's, which needs only search roots: here it also needs a dock whose executable was found. When it is `false`, `reason` says why in words to show.
+- `can_launch` is stricter than the config view's, which needs only search roots: here it also needs a dock whose executable was found. Each dock's executable is looked up on every read, as a launch looks it up, so one installed or removed since the config loaded shows. When it is `false`, `reason` says why in words to show.
 - `autopilot_ready` says whether `POST /api/ships` with `autopilot: true` would pass the gate for that fleet and dock now (the guard probe and the fleet's advisor). `autopilot_reason` says why not and is absent when ready. Reading posts no Inbox notice.
 - `resources` is the list `GET /api/resources` answers.
 
@@ -1823,6 +1823,7 @@ Each `GET` asks every paired station it has a token for, all at once, within 2.5
 - `missing` names the capabilities the online station's own list lacks, in this order: `station-status`, `station-load`, then the others this station advertises in `GET /api/version` in its order, then `fleet-relay` when this station does not advertise it. `station-status`, `station-load` and `fleet-relay` count even when this station does not advertise them. A page can disable what needs them; a name the page has no label for is left out of what it shows. A station without `station-status` has a current `version`, and its `ships` and `fleets` are the last known.
 - Fleet keys, fleet names and the version a station sends are cut to 64 characters, with control and invisible format characters dropped, and its fleets to 100.
 - A fleet also has `color` and `ink` (`#RRGGBB`) and, for a color from the default sequence, `color_index` (that station's position in it), when the station gave them. A value that is not such a color, or an index outside 0 to 65536, drops that field alone.
+- A fleet's `can_launch` is whether that station can launch a ship in it now, by the same rule as [its launch view](#get-apilaunch-ordersstation-alias-get-apiv1launch-ordersstation). It is absent, meaning unknown, when the station has not said: an older station, a value that is not a boolean, or an online station whose summary failed. Treat only `false` as unable to launch.
 
 `DELETE` removes one station from the whole group and answers 204. This station drops its record, its token and everything queued for it, and sends `station-remove` to every other member; one that is offline gets it when it returns. `DELETE` with this station's own ID [leaves the group](#post-apiv1stationsleave). A station token gets 403, an unknown ID is 404 and a failed removal 500, all `{"error"}`; a 500 means the record is still there, so it can be repeated.
 
@@ -1874,7 +1875,7 @@ A station that gets `station_removed` for its current pairing leaves its group; 
 
 ### `GET /api/v1/stations/summary`
 
-What one station tells the others about itself: `{"version","ships","fleets":[{"key","name","color","ink","color_index"}]}` (`color_index` is absent for a custom color). Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
+What one station tells the others about itself: `{"version","ships","fleets":[{"key","name","color","ink","color_index","can_launch"}]}` (`color_index` is absent for a custom color; [`can_launch`](#get-apiv1stations-and-delete-apiv1stationsid) is looked up on each request). Only a station token may call it: a device token or a request from this Mac gets 403 `{"error"}`.
 
 ### `GET /api/v1/station/load`
 

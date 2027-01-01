@@ -31,23 +31,41 @@ type stationDock struct {
 	AutopilotReason string   `json:"autopilot_reason,omitempty"`
 }
 
+// executablesFound looks each dock's executable up now, as a launch does, not as the config loaded.
+func executablesFound(f config.Fleet) []bool {
+	found := make([]bool, len(f.Harnesses))
+	for i, h := range f.Harnesses {
+		_, found[i] = h.Resolve()
+	}
+	return found
+}
+
+// launchRefusal is why f cannot launch a ship, and empty when it can.
+func launchRefusal(f config.Fleet, found []bool) string {
+	switch {
+	case !f.CanLaunch():
+		return "This fleet has no search roots"
+	case !slices.Contains(found, true):
+		return "No dock in this fleet has its executable"
+	}
+	return ""
+}
+
+// ReadyToLaunch is whether f has search roots and, right now, a dock with its executable.
+func ReadyToLaunch(f config.Fleet) bool { return launchRefusal(f, executablesFound(f)) == "" }
+
 func (s *Service) serveStation(w http.ResponseWriter, _ *http.Request) {
 	cfg := s.Config.Current()
 	fleets := []stationFleet{}
 	for _, f := range cfg.Fleets {
 		out := stationFleet{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex,
 			Owners: append([]string{}, f.Owners...), Docks: []stationDock{}}
-		switch {
-		case !f.CanLaunch():
-			out.Reason = "This fleet has no search roots"
-		case !slices.ContainsFunc(f.Harnesses, func(h config.Harness) bool { return h.Found }):
-			out.Reason = "No dock in this fleet has its executable"
-		default:
-			out.CanLaunch = true
-		}
-		for _, h := range f.Harnesses {
+		found := executablesFound(f)
+		out.Reason = launchRefusal(f, found)
+		out.CanLaunch = out.Reason == ""
+		for i, h := range f.Harnesses {
 			models, listed := cfg.ModelsFor(f.Key, h.Name)
-			dock := stationDock{Harness: h.Name, ExecutableFound: h.Found, Models: models, ModelsSource: "built_in"}
+			dock := stationDock{Harness: h.Name, ExecutableFound: found[i], Models: models, ModelsSource: "built_in"}
 			if listed {
 				dock.ModelsSource = "listed"
 			}
