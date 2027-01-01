@@ -59,12 +59,11 @@ func commitURL(repo, sha string) string {
 
 // sharedKind is a kind of file a share repo holds, one per folder.
 type sharedKind struct {
-	folder string // in the share repo and in the fleet's directory
-	noun   string // in commit messages: "Share <noun> <name>"
-	short  string // in refusals: "The <short> changed since the preview"
-	listed string // in a listing failure: "Listing <listed>"
-
-	imported, changed string
+	folder  string // in the share repo and in the fleet's directory
+	noun    string // in commit messages: "Share <noun> <name>"
+	short   string // in Make mine's 404: "a shared <short>"
+	listed  string // in a listing failure: "Listing <listed>"
+	changed string
 
 	name func(http.ResponseWriter, *http.Request) (string, bool)
 	// canonical is the bytes Share would commit, checked for format; it answers for itself when name can't be shared.
@@ -77,8 +76,8 @@ type sharedKind struct {
 
 var members = &sharedKind{
 	folder: crewDir, noun: "crew member", short: "member", listed: "the published crew",
-	imported: importText, changed: changedText,
-	name: memberName, canonical: canonicalMember, own: (*Service).fleetFile,
+	changed: changedText,
+	name:    memberName, canonical: canonicalMember, own: (*Service).fleetFile,
 }
 
 // publishRoutes registers a kind's sharing routes: root holds the repo and its published files, item one of the fleet's files.

@@ -22,9 +22,8 @@ const (
 
 var missions = &sharedKind{
 	folder: missionsFolder, noun: "mission", short: "mission", listed: "the published missions",
-	imported: importedMission,
-	changed:  "The mission changed since the preview. Preview it again.",
-	name:     missionName, canonical: canonicalMission, own: (*Service).missionOwn, mentions: missionMentions,
+	changed: "The mission changed since the preview. Preview it again.",
+	name:    missionName, canonical: canonicalMission, own: (*Service).missionOwn, mentions: missionMentions,
 }
 
 func (s *Service) missionOwn(w http.ResponseWriter, _ *http.Request, c fleetCrew, name string) (string, bool) {
