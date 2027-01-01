@@ -116,8 +116,8 @@ func TestAMissionImportsFromAShortRefATagAndABlobURL(t *testing.T) {
 					t.Errorf("preview %s = %#v, want %#v", field, pv[field], want)
 				}
 			}
-			if blob := str(pv, "blob"); !strings.Contains(blob, "hubot/plans") {
-				t.Errorf("preview blob = %q", blob)
+			if blob := str(pv, "blob"); blob != u.blob() {
+				t.Errorf("preview blob = %q, want %q", blob, u.blob())
 			}
 			if _, ok := pv["missing_skills"]; ok {
 				t.Error("a mission preview carries missing_skills")

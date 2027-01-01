@@ -110,7 +110,7 @@ const previews = (c: Call, over: Record<string, unknown> = {}) => (c.path === '/
 const importButton = (panel: HTMLElement) => within(panel).findByRole('button', { name: 'Import' });
 
 test('the preview shows who shared it, the mission card, the warnings and the whole file before Import', async () => {
-  const calls = page({ reply: (c) => previews(c) });
+  const calls = page({ reply: (c) => previews(c, { scan: { state: 'hit', findings: [{ line: 3, rule: 'generic-api-key' }] } }) });
   const panel = await previewOf();
 
   const card = await within(panel).findByRole('group', { name: 'Mission card' });
@@ -123,6 +123,7 @@ test('the preview shows who shared it, the mission card, the warnings and the wh
   expect(card.querySelector('b')).toBeNull();
   expect([...card.querySelectorAll('strong')].map((s) => s.textContent)).toEqual(['twice']);
   expect(within(panel).getByText('unknown field cadence, ignored')).toBeTruthy();
+  expect(within(panel).getByText(/Possible secret on line 3/)).toBeTruthy();
   const file = within(panel).getByLabelText('File to import');
   expect(file.textContent).toBe(raw);
   expect(file.querySelector('b')).toBeNull();
@@ -217,7 +218,7 @@ const rows = [{ name: 'sweep', path: 'missions/sweep.md', blob: 'c'.repeat(40), 
 test('Browse lists a source and a row previews it as a mission without importing', async () => {
   const calls = page({ sources: ['hubot/plans'], reply: (c) => (c.path === '/sources/hubot/plans' ? json({ missions: rows }) : previews(c)) });
   const panel = await openImport();
-  fireEvent.click(await within(panel).findByRole('button', { name: 'Browse' }), { detail: 1 });
+  fireEvent.click((await within(panel).findAllByRole('button', { name: 'Browse' }))[1]!, { detail: 1 });
   const list = await within(panel).findByRole('list', { name: 'hubot/plans' });
   fireEvent.click(within(list).getByRole('button', { name: 'Import' }), { detail: 1 });
 
@@ -229,7 +230,7 @@ test('Browse lists a source and a row previews it as a mission without importing
 test('browsing a source with no missions says so', async () => {
   page({ sources: ['hubot/plans'], reply: (c) => (c.path === '/sources/hubot/plans' ? json({ missions: [] }) : undefined) });
   const panel = await openImport();
-  fireEvent.click(await within(panel).findByRole('button', { name: 'Browse' }), { detail: 1 });
+  fireEvent.click((await within(panel).findAllByRole('button', { name: 'Browse' }))[1]!, { detail: 1 });
 
   expect(await within(panel).findByText('hubot/plans has no missions.')).toBeTruthy();
 });
@@ -245,6 +246,7 @@ test('adding and removing a source save the one list both pages share', async ()
   fireEvent.click(within(panel).getByRole('button', { name: 'Add source' }), { detail: 1 });
   await waitFor(() => expect(sent(calls, 'PUT', CREW_SOURCES)[0]?.body).toEqual({ sources: ['hubot/plans', 'acme/more'] }));
 
-  fireEvent.click((await within(panel).findAllByRole('button', { name: 'Remove' }))[0]!, { detail: 1 });
+  await waitFor(() => expect(within(panel).getAllByRole('button', { name: 'Remove' })).toHaveLength(2));
+  fireEvent.click(within(panel).getAllByRole('button', { name: 'Remove' })[0]!, { detail: 1 });
   await waitFor(() => expect(sent(calls, 'PUT', CREW_SOURCES)[1]?.body).toEqual({ sources: ['acme/more'] }));
 });
