@@ -44,24 +44,26 @@ export interface Acting {
   /** The note a refusal names, else ''. */
   note: string;
   locked: boolean;
+  /** The last refused answer, for what it says can be done next. */
+  refusal?: Extract<Result<unknown>, { ok: false }> | null;
   run: (verb: string, body: unknown, fold: (data: never) => string) => Promise<void>;
   clear: () => void;
 }
 
 export function useActing(entry: Entry, fold: (text: string) => void, lockedBy: (status: number | undefined, message: string) => boolean): Acting {
-  const [state, setState] = useState<Pick<Acting, 'busy' | 'error' | 'note' | 'locked'>>({ busy: false, error: '', note: '', locked: false });
+  const [state, setState] = useState<Pick<Acting, 'busy' | 'error' | 'note' | 'locked' | 'refusal'>>({ busy: false, error: '', note: '', locked: false, refusal: null });
   const busy = useRef(false);
   return {
     ...state,
-    clear: () => setState((s) => ({ ...s, error: '', note: '' })),
+    clear: () => setState((s) => ({ ...s, error: '', note: '', refusal: null })),
     async run(verb, body, text) {
       if (busy.current) return;
       busy.current = true;
-      setState((s) => ({ ...s, busy: true, error: '', note: '' }));
+      setState((s) => ({ ...s, busy: true, error: '', note: '', refusal: null }));
       const r = await call<Record<string, unknown>>('POST', itemApi(entry, entry.id!, `/${verb}`), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
       busy.current = false;
       if (r.ok) return fold(text((r.data ?? {}) as never));
-      setState({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error) });
+      setState({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error), refusal: r });
     },
   };
 }

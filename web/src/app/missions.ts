@@ -64,6 +64,15 @@ export function withForce(f: MissionFields, force: string[]): MissionFields {
   return { ...f, 'task-force': aboard, builder, checker };
 }
 
+/** A mission's fields as an answer gave them, else null; another station wrote them, so no type is trusted. */
+export function readFields(raw: unknown): MissionFields | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const str = (v: unknown) => (typeof v === 'string' ? v : '');
+  const force = Array.isArray(o['task-force']) ? o['task-force'].map(str) : [];
+  return { ...(Object.fromEntries(FIELD_KEYS.map((k) => [k, str(o[k])])) as unknown as MissionFields), 'task-force': force };
+}
+
 /** What the editor starts from: only the keys of a mission, and only choices its controls can show. */
 export function editable(m: MissionFields): MissionFields {
   const f = Object.fromEntries(FIELD_KEYS.map((k) => [k, m[k]])) as unknown as MissionFields;

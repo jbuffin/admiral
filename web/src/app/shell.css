@@ -986,6 +986,7 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 .mission-form .field, .mission-form fieldset, .mission-form [role='alert'] { scroll-margin-top: 72px; }
 .mission-notice { margin-bottom: 12px; }
 .panel.crew.split .mission-notice { flex-shrink: 0; max-height: 30vh; overflow: auto; }
+.sheet .mission-form { margin: 0 10px 12px; }
 .panel.crew.split { display: flex; flex-direction: column; overflow: hidden; }
 .panel.crew.split .crew-grid { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
 .panel.crew.split .crew-list, .panel.crew.split .crew-pane { overflow: auto; min-height: 0; }

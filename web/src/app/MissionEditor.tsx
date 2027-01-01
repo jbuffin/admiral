@@ -30,6 +30,7 @@ export function MissionEditor({
   current,
   onSaved,
   onCancel,
+  refused,
 }: {
   label: string;
   initial: Draft;
@@ -46,14 +47,16 @@ export function MissionEditor({
   current?: () => Promise<Loaded | string | undefined>;
   onSaved: (name: string) => Promise<void> | void;
   onCancel: () => void;
+  /** Why a save was already refused, shown from the start. */
+  refused?: { problems: Problem[]; error: string };
 }) {
   const [draft, setDraft] = useState<Draft>(() => ('fields' in initial ? { fields: editable(initial.fields) } : initial));
   const [opened, setOpened] = useState(revision);
-  const [problems, setProblems] = useState<Problem[]>(found ?? []);
-  const [refused, setRefused] = useState(0);
+  const [problems, setProblems] = useState<Problem[]>(refused?.problems ?? found ?? []);
+  const [refusals, setRefusals] = useState(0);
   const form = useRef<HTMLFormElement>(null);
-  useShowRefusal(refused, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
-  const [error, setError] = useState('');
+  useShowRefusal(refusals, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
+  const [error, setError] = useState(refused?.error ?? '');
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -76,7 +79,7 @@ export function MissionEditor({
     const r = await save(draft, opened);
     if (r.ok) return onSaved(r.data.name);
     setBusy(false);
-    setRefused((n) => n + 1);
+    setRefusals((n) => n + 1);
     if (r.code === 'stale') setStale(true);
     else if (r.problems) setProblems(r.problems);
     else if (r.field) setProblems([{ field: r.field, message: r.error }]);
@@ -87,7 +90,7 @@ export function MissionEditor({
     setError('');
     const now = await current!();
     if (now === undefined || typeof now === 'string') {
-      setRefused((n) => n + 1);
+      setRefusals((n) => n + 1);
       if (now !== undefined) setStale(false);
       return setError(now ?? "Couldn't load the current file.");
     }
@@ -131,7 +134,7 @@ export function MissionEditor({
       )}
       <Actions class="crew-actions">
         <Button type="submit" variant="primary" label="Save" busy={busy} />
-        <Button label="Cancel" onClick={onCancel} />
+        <Button local label="Cancel" onClick={onCancel} />
       </Actions>
     </form>
   );
