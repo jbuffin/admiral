@@ -40,6 +40,8 @@ On a socket opened on `/ws/v1` by anything but a paired station, the `ships` mes
 
 The merged message also has `paired`, the ids of the paired stations, `[]` when there are none. An open page reads its station list again when a station it lists is no longer among them.
 
+The merged `ships` message also has `stations_rev`, a number that changes whenever `GET /api/stations` may answer differently: a station's record was added, changed or removed, any station, this one included, was renamed, or a new connection to a station gave its first list. A page reads its station list again when the number differs from the last one it saw, and forgets that one when its socket opens, since a restarted Admiral counts from the start. Only a browser or device on `/ws/v1` is sent it, not a paired station; an older Admiral sends none.
+
 The merged `ships` and `inbox` messages also have `complete_stations`, `[]` when there are none: the ids of the paired stations whose list of that kind this Admiral holds whole, over the current connection. A ship or item of such a station that is not listed is gone; an empty list alone does not say that, since it may not have arrived. A page closes another station's notification once its item is missing from an Inbox held whole (a ship's needs-you stop also waits for the ships), or once the station is no longer in `paired`. A station that is disconnected, or not heard from since a restart, is not held whole, so its notifications stay.
 
 A paired station is sent its own ships with `complete` (boolean): whether this Admiral has read every terminal server, so the list is whole. Its `inbox` message's `complete` is true once the Inbox has been scanned and no item is left out.
@@ -1920,6 +1922,7 @@ Limits of renaming:
 - Two renames of one station made at the same time on different stations can leave members with different names: each keeps the one it applied last. Renaming again settles it.
 - A station too old to know `station-name` answers 422, and the sender's queue for it, later changes included, waits until it updates.
 - A rename of a station that is offline reaches it when it returns.
+- A station's version-mismatch reason can show its old name until the next probe, up to about a minute, and an offline notification already sent keeps it.
 
 ### Linked fleets
 

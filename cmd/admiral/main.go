@@ -947,7 +947,7 @@ func serve(args []string) error {
 	hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
 	hostReport.StationOf = s.StationOf
 	s.Modules = append(s.Modules, hostReport)
-	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged, Listed: shipService.BumpStationsRev,
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
@@ -962,7 +962,10 @@ func serve(args []string) error {
 		}
 		return names
 	}
-	guard.OnStationsChanged(shipService.StationShipsChanged)
+	guard.OnStationsChanged(func() {
+		shipService.BumpStationsRev()
+		shipService.StationShipsChanged()
+	})
 	isPaired := pairedCheck(guard.PairedStations)
 	shipService.IsPaired, commitmentRunner.IsPaired = isPaired, isPaired
 	shipService.StationOffline = stationRelay.Offline

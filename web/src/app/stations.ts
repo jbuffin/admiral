@@ -1,7 +1,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import { call, type StationStatus } from './api';
 import { loadStation, thisStation } from './shipAddress';
-import { inboxItems, offlineStation, onShipsOpen, paired, ships } from './shipsLink';
+import { inboxItems, offlineStation, onShipsMessage, onShipsOpen, paired, ships } from './shipsLink';
 
 interface Station {
   id: string;
@@ -127,10 +127,20 @@ export function watchStation(onOpen: (fn: () => void) => () => void = onShipsOpe
 /** The listed stations that are no longer paired, as one comparable string. */
 const leftStations = (ids: string[] | null): string => (ids ? known.value.others.flatMap((s) => (ids.includes(s.id) ? [] : [s.id])).sort().join(',') : '');
 
-/** Loads the list now, on each socket open, when a listed station stops being paired, and when the ships or the Inbox items show a station it doesn't name. */
+/** Loads the list now, on each socket open, when the server says it changed, when a listed station stops being paired, and when the ships or the Inbox items show a station it doesn't name. */
 export function watchStations(): () => void {
   void loadStations();
-  const offOpen = onShipsOpen(() => void loadStations());
+  // A restarted server counts from the start again, so the revision is forgotten with the socket.
+  let rev: number | undefined;
+  const offOpen = onShipsOpen(() => {
+    rev = undefined;
+    void loadStations();
+  });
+  const offMessage = onShipsMessage((msg) => {
+    if (msg.type !== 'ships' || msg.stations_rev === undefined || msg.stations_rev === rev) return;
+    rev = msg.stations_rev;
+    void loadStations();
+  });
   const unlisted = computed(() => unlistedStations([...ships.value, ...inboxItems.value]));
   // A computed notifies only on a new value, so a station that stays unlisted is asked for once.
   let seen = unlisted.peek();
@@ -145,6 +155,7 @@ export function watchStations(): () => void {
   });
   return () => {
     offOpen();
+    offMessage();
     dispose();
     disposeLeft();
   };

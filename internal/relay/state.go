@@ -144,7 +144,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	if ctx.Err() != nil {
 		return
 	}
-	_, err := r.probe(ctx, f.station)
+	_, err := r.probe(ctx, r.stationOf(f))
 	r.mu.Lock()
 	at := r.clock()
 	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
@@ -171,8 +171,16 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 // wentOffline tells the offline hook once per outage; the caller holds no lock.
 func (r *Relay) wentOffline(f *stationFeed, at time.Time) {
 	if r.WentOffline != nil {
-		r.WentOffline(f.station.ID, f.station.Name, at)
+		s := r.stationOf(f)
+		r.WentOffline(s.ID, s.Name, at)
 	}
+}
+
+// stationOf copies the feed's station under the lock, since a rename writes it.
+func (r *Relay) stationOf(f *stationFeed) auth.PairedStation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f.station
 }
 
 // stopOutage is called with Relay.mu held.

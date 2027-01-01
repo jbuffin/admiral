@@ -87,6 +87,8 @@ type Relay struct {
 	OfflineAfter time.Duration
 	// Changed is called, with no lock held, when any station's ships change.
 	Changed func()
+	// Listed is called, with no lock held, before Changed when a new connection gives its first list.
+	Listed func()
 	// ItemsChanged and AttentionChanged are Changed for the items and the attention entries.
 	ItemsChanged     func()
 	AttentionChanged func()

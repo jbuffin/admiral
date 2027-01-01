@@ -25,28 +25,41 @@ func (a *Auth) Self() station.Identity {
 	return a.self
 }
 
-// saveName saves a station's new name; an id this Mac doesn't hold changes nothing. Callers hold nameMu.
-func (a *Auth) saveName(id, name string) error {
-	if id == a.Self().ID {
+// saveName saves a station's new name and reports whether that changed it; an id this Mac doesn't hold changes nothing.
+// Callers hold nameMu.
+func (a *Auth) saveName(id, name string) (changed bool, err error) {
+	if self := a.Self(); id == self.ID {
 		if err := station.SetName(a.home, name); err != nil {
-			return err
+			return false, err
 		}
 		a.selfMu.Lock()
 		defer a.selfMu.Unlock()
 		a.self.Name = name
-		return nil
+		return self.Name != name, nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	old := a.station(id)
 	if old == nil {
-		return nil
+		return false, nil
 	}
 	rec := *old
 	rec.Name = name
 	list := slices.Clone(a.stations)
 	list[slices.Index(list, old)] = &rec
-	return a.setStations(list)
+	if err := a.setStations(list); err != nil {
+		return false, err
+	}
+	return old.Name != name, nil
+}
+
+// rename is saveName, telling what lists the stations when a name changed.
+func (a *Auth) rename(id, name string) error {
+	changed, err := a.saveName(id, name)
+	if changed {
+		a.stationsChanged()
+	}
+	return err
 }
 
 // nameClash reports whether the group holds the station, and whether another of it has the name.
@@ -88,7 +101,7 @@ func (a *Auth) serveRenameStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, "no such station")
 	case taken:
 		fail(http.StatusConflict, "another station is already named "+c.Name)
-	case a.saveName(c.ID, c.Name) != nil:
+	case a.rename(c.ID, c.Name) != nil:
 		fail(http.StatusInternalServerError, "could not save the name")
 	case a.Spread(kindName, c) != nil:
 		fail(http.StatusInternalServerError, "renamed here, but could not queue the news for the group; rename it again")
@@ -108,5 +121,5 @@ func (a *Auth) applyName(_ context.Context, _ string, payload json.RawMessage) e
 	}
 	a.nameMu.Lock()
 	defer a.nameMu.Unlock()
-	return a.saveName(c.ID, c.Name)
+	return a.rename(c.ID, c.Name)
 }
