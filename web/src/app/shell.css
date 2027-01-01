@@ -886,6 +886,9 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 .key-hint { display: none; margin: 12px 0 0; font-size: var(--font-size-meta); color: var(--color-muted); }
 @media (pointer: fine) { .key-hint { display: block; } }
 .inbox-ask { display: flex; flex-direction: column; gap: 8px; }
+/* A confirm button names what it acts on, so a long name wraps inside it. */
+.inbox-ask.confirm .btn { max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; padding-block: 8px; }
+.inbox-ask.confirm .btn .label { display: inline; min-width: 0; }
 .inbox-finding { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--color-line2); border-radius: var(--shape-radius-md); }
 .inbox-quote { margin: 0; padding-left: 10px; border-left: 3px solid var(--color-line2); overflow-wrap: anywhere; }
 .inbox-why, .inbox-summary-text, .inbox-reply { margin: 0; overflow-wrap: anywhere; }
