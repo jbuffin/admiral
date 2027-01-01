@@ -239,6 +239,19 @@ func TestReceivedRenameIsAppliedEvenWhenTheNameIsTaken(t *testing.T) {
 	wantName(t, g, "b", "c", "Station a")
 }
 
+func TestAGroupThatAlreadyHasTwoOfOneNameLoadsAndCanRenameOneOut(t *testing.T) {
+	g := namedGroup(t)
+	if err := g.auth("a").SendChange(g.members["b"].id, nameChange, map[string]string{"id": g.members["c"].id, "name": "Station a"}); err != nil {
+		t.Fatalf("SendChange: %v", err)
+	}
+	g.deliver("a")
+	g.open("b")
+	wantName(t, g, "b", "a", "Station a")
+	wantName(t, g, "b", "c", "Station a")
+	wantRenamed(t, g.rename("b", "c", "Shed"), g.members["c"].id, "Shed")
+	wantName(t, g, "b", "c", "Shed")
+}
+
 // Bites under -race: readers of this station's identity run while renames replace it.
 func TestRenamingThisStationWhileItIsRead(t *testing.T) {
 	g := namedGroup(t)

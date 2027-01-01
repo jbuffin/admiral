@@ -124,7 +124,7 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 				peers = append(peers, n.dns+"="+m.fronts[i][j])
 			}
 		}
-		// A group refuses two stations of one name, and every rig would otherwise report this computer's.
+		// Unset, every station is named Admiral, and a group refuses two of one name.
 		r.env = []string{"ADMIRAL_STATION_TEST_PEERS=" + strings.Join(peers, ","), "ADMIRAL_COMPUTER_NAME_TEST=Station " + string(rune('A'+i))}
 		if spec.env != nil {
 			var first *station

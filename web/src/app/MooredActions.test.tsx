@@ -2,8 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import { MooredActions } from './MooredActions';
-import { loadStations } from './stations';
-import { STUDIO, stubStations } from './testStations';
+import { watchShips } from './shipsLink';
+import { loadStations, watchStations } from './stations';
+import { FakeSocket, STUDIO, stubStations } from './testStations';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -94,6 +95,35 @@ test.each([
   await studioWith(missing, online);
   render(<MooredActions ship={remoteShip('relay-on')} onError={() => undefined} />);
   for (const b of screen.getAllByRole('button')) expect(b.getAttribute('aria-disabled')).toBeNull();
+});
+
+test.each([
+  ['has been updated', { missing: ['fleet-relay'] }, { missing: [] }, 'true', null],
+  ['was offline and returns without the relay', { online: false }, { missing: ['fleet-relay'] }, null, 'true'],
+])("a ship's actions follow when the server says its station %s", async (_, before, after, was, becomes) => {
+  vi.stubGlobal('WebSocket', FakeSocket);
+  const server = stubStations({ [STUDIO]: { name: 'Studio', ...before } });
+  const reads = () => server.sent.filter((s) => s === 'GET /api/v1/stations').length;
+  const stops = [watchShips(), watchStations()];
+  const wake = () => screen.getByRole('button', { name: 'Wake' }).getAttribute('aria-disabled');
+  try {
+    render(<MooredActions ship={remoteShip(`changed-${becomes}`)} onError={() => undefined} />);
+    await waitFor(() => expect(wake()).toBe(was));
+    const tell = (stations_rev: number) => FakeSocket.ships()[0]!.receive({ type: 'ships', ships: [], stations_rev });
+    // The stub answers with the list as it was asked, so this read cannot show what changes next.
+    tell(1);
+    await waitFor(() => expect(reads()).toBeGreaterThan(1));
+    server.paired = { [STUDIO]: { name: 'Studio', ...after } };
+    tell(2);
+    await waitFor(() => expect(wake()).toBe(becomes));
+    if (becomes) {
+      fireEvent.click(screen.getByRole('button', { name: 'Wake' }));
+      expect(screen.getByRole('tooltip').textContent).toBe(REASON);
+    }
+  } finally {
+    stops.forEach((stop) => stop());
+    FakeSocket.all = [];
+  }
 });
 
 const NO_WINDOWS = "This Commodore doesn't run on Windows yet";

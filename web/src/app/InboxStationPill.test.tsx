@@ -86,14 +86,17 @@ test('a station pill takes the new name when the server says the stations change
   try {
     const socket = FakeSocket.ships()[0]!;
     const tell = (stations_rev: number) => socket.receive({ type: 'ships', ships: [ship(STUDIO, 's-1', 'Faraway')], stations_rev });
-    tell(1);
     inboxItems.value = [item(STUDIO, 'q-far')];
     inboxLoaded.value = true;
     render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
-    await vi.waitFor(() => expect(screen.getByRole('link', { name: /Which host/ }).textContent).toContain('Studio'));
+    const pill = (name: string) => vi.waitFor(() => expect(screen.getByRole('link', { name: /Which host/ }).textContent).toContain(name));
+    await pill('Studio');
+    server.paired = { [STUDIO]: 'Shed' };
+    tell(1);
+    await pill('Shed');
     server.paired = { [STUDIO]: 'Atelier' };
     tell(2);
-    await vi.waitFor(() => expect(screen.getByRole('link', { name: /Which host/ }).textContent).toContain('Atelier'));
+    await pill('Atelier');
   } finally {
     stops.forEach((stop) => stop());
     FakeSocket.all = [];

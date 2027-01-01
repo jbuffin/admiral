@@ -203,8 +203,11 @@ describe('when the server says the stations changed', () => {
     });
     await listedRows(4);
     expect(isDisabled(row('Far harbor'))).toBe(true);
+    // The new name shows the first read has landed, so only the next one can enable the row.
+    server.stations = [studio({ name: 'Atelier', missing: ['fleet-relay'] })];
     tell(1);
-    server.stations = [studio()];
+    await chip('On Atelier');
+    server.stations = [studio({ name: 'Atelier' })];
     tell(2);
     await vi.waitFor(() => expect(isDisabled(row('Far harbor'))).toBe(false));
   });
@@ -214,9 +217,11 @@ describe('when the server says the stations changed', () => {
       s.stations = [studio({ online: false })];
     });
     await listedRows(4);
+    server.stations = [studio({ name: 'Atelier', online: false })];
     tell(1, GONE);
+    await chip('Atelier is offline');
     expect(isDisabled(row('Far harbor'))).toBe(false);
-    server.stations = [studio({ missing: ['fleet-relay'] })];
+    server.stations = [studio({ name: 'Atelier', missing: ['fleet-relay'] })];
     tell(2);
     await vi.waitFor(() => expect(isDisabled(row('Far harbor'))).toBe(true));
   });
