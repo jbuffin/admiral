@@ -35,7 +35,8 @@ const entry = (id: string, name: string, over: Record<string, unknown> = {}) => 
   name,
   ship: 'Saltpaw',
   run_date: '2026-11-10',
-  dropped: '2026-11-12T10:00:00Z',
+  // Built from local time, so the day shown is the same in every zone.
+  dropped: new Date(2026, 10, 12, 10).toISOString(),
   scope: 'fleet',
   repo: null,
   text: `---\nname: ${name}\n---\nSweep\u200B the docs.\n`,
