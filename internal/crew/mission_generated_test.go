@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -159,6 +160,9 @@ func TestEntriesThatAreNotMissionFilesAreSkippedWithNoError(t *testing.T) {
 }
 
 func TestAMissionFileWhoseNameIsNotUTF8IsSkippedWithNoError(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows file names are UTF-16, so none is invalid UTF-8")
+	}
 	dir := layerDir(t, "fleet", map[string]any{"good.md": missionText("good")})
 	if err := os.WriteFile(filepath.Join(dir, "caf\xe9.md"), []byte("not a mission"), 0o600); err != nil {
 		t.Skipf("the file system refuses a non-UTF-8 name: %v", err)
