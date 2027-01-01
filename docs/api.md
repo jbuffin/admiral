@@ -1097,7 +1097,7 @@ A mission's fields are `{name, pick-me-when, source-of-truth, task-force, builde
 
 `{harness, missions, built_in, built_in_reason, broken, warnings}`, plus `commodore_reason` as on the crew route. `harness` picks the Commodore whose missions are the built-ins, as for [Crew](#get-apifleetskeycrewharnessdock). A missing missions folder reads as empty and a GET never creates it; a link or a file where the folder belongs is 409.
 
-- `missions`: the fleet's valid missions, each its fields and a `revision`, sorted by name.
+- `missions`: the fleet's valid missions, each its fields, a `revision` and the [sharing marks](#sharing-missions), sorted by name.
 - `built_in`: Commodore's, the fields alone. `built_in_reason` says why it is empty (`commodore_reason`, Commodore not installed, or a Commodore with no missions), and is null otherwise.
 - `broken`: the files of the fleet's folder that make Commodore's mission list fail, and those it ignores (`ignored: true`): a file with a built-in mission's name, and a link that leads to no file. Each is `{file, code, field, message, ignored, revision, text, fields}`. `text` is null for a link or a file that isn't UTF-8 text of at most 65536 bytes. `fields` holds what could be read, and is null when the frontmatter can't be or `text` is null.
 - `warnings`: the diagnostics about valid files, such as an unknown field.
@@ -1118,7 +1118,7 @@ A 200 is `{draft, problems}`. `draft` is a mission's fields, normalized as a sav
 
 Edits touch only `$ADMIRAL_HOME/fleets/<key>/missions/`, and no write follows a link (409). A route finds `<name>.md` by its exact name: 404 when there is none, 400 for a name that is no mission name.
 
-Every write checks the bytes it is about to write as Commodore would. A broken rule is 400 `{error, field, problems: [{field, message}]}`, with every field's problem in `problems` and the first repeated in `error` and `field`. A create, or a fix with the fields, that has such a problem and a name it can't take lists the name's problem last. A name that is a built-in mission's, a Windows device name, or already a file of the folder (compared without case) is 409 `{error, field: "name"}`. A PUT, rename or DELETE carries the `revision` it read; one that no longer matches the file is 409 with `code: "stale"`. A refusal changes nothing, except when a file being renamed can't be removed and the new one can't be taken back: the 409 then says both files are there.
+Every write checks the bytes it is about to write as Commodore would. A broken rule is 400 `{error, field, problems: [{field, message}]}`, with every field's problem in `problems` and the first repeated in `error` and `field`. A create, or a fix with the fields, that has such a problem and a name it can't take lists the name's problem last. A name that is a built-in mission's, a Windows device name, or already a file of the folder (compared without case), or has a sidecar left behind, is 409 `{error, field: "name"}`. A PUT, rename or DELETE carries the `revision` it read; one that no longer matches the file is 409 with `code: "stale"`. A refusal changes nothing, except when a file being renamed can't be removed and the new one can't be taken back: the 409 then says both files are there.
 
 A file written from fields is canonical: the known fields in the format's order, quoted, then the procedure. Fields Commodore doesn't know are dropped.
 
@@ -1128,6 +1128,21 @@ A file written from fields is canonical: the known fields in the format's order,
 - `DELETE /api/fleets/{key}/missions/{name}` with `{revision}`: 200 `{name}`.
 - `PUT /api/fleets/{key}/missions/broken/{file}` fixes the file `{file}`, named exactly as `broken` lists it, with `revision` and either the fields or `text`, which is written byte for byte. The name in the body becomes the file's name; under a new one the new file is written and the old one removed (409 if it can't be, with nothing changed unless the new file can't be taken back). 200 `{name, revision}`. A link is 409.
 - `DELETE /api/fleets/{key}/missions/broken/{file}` with `{revision}` removes the file, or the link and never its target: 200 `{name}`. `revision` is null for a file that can't be read.
+
+### Sharing missions
+
+What the shapes mean is in [crew sharing](crew-sharing.md#missions). The routes mirror [crew's](crew-sharing.md#api), with `missions` for `crew` and `/missions/{name}` for `/crew/members/{name}`: same bodies, answers and refusals.
+
+| Route | Difference from crew's |
+| --- | --- |
+| `GET /api/fleets/{key}/missions/sharing` | `published` lists mission names |
+| `POST /api/fleets/{key}/missions/sharing/repo` | none; the share repo is one per fleet |
+| `POST /api/fleets/{key}/missions/{name}/share/preview` | `path` is `missions/<name>.md`, and `mentions` is `[{"name", "kind": "member"\|"skill"}]` |
+| `POST /api/fleets/{key}/missions/{name}/share` | `path` is `missions/<name>.md`; a built-in or imported mission is 409 |
+| `POST /api/fleets/{key}/missions/{name}/make-mine` | none |
+| `GET`, `DELETE /api/fleets/{key}/missions/published/{name}` | the file is `missions/<name>.md` |
+
+Each entry of `missions` in the list carries `published` (bool), `shared` (`{owner, repo, commit, tag, detached}` or null), `shared_url` (or null) and `sidecar_unreadable` (bool). Rename moves a mission's sidecar and Delete removes it.
 
 ### Dropped missions
 
@@ -2073,7 +2088,7 @@ A client uses a fleet of a paired station through the station it opened. `<id>` 
 | Under | `GET` | Other methods |
 | --- | --- | --- |
 | `chat/<fleet>/` | `session`, `commitments`, `notes`, `instructions` | `POST` `messages`, `interrupt`, `new`, `restart`, `start`, `questions/<id>/answer`, `need-cards/<card>/answer`, `notes/<id>/promote`; `DELETE` `commitments/<id>`, `notes/<id>`; `PUT` `instructions`, `commitments/<id>/auto-merge` (merge-guarded) |
-| `fleets/<key>/` | `allow-rules`, `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `drafting`, `repos`, `crew`, `crew/skills`, `crew/sharing`, `crew/updates`, `crew/sources/<owner>/<repo>`, `crew/published/<name>`, `missions`, `missions/dropped` | `POST` `allow-rules/{remove,skipped/remove}`, `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `worker-ships/stop`, `standing-orders/{draft,copy}`, `campaigns/draft`, `crew/{draft,members,notes,notes/consolidate,imports,imports/preview,sharing/repo}`, `crew/members/<name>/{customize,rename,make-mine,update,update/preview,share,share/preview}`, `missions`, `missions/draft`, `missions/<name>/rename`, `missions/dropped/<id>/restore`; `PUT` `routines/<id>`, `standing-orders`, `drafting`, `crew/members/<name>`, `crew/sources`, `missions/<name>`, `missions/broken/<file>`; `DELETE` `routines/<id>`, `crew/members/<name>`, `crew/published/<name>`, `missions/<name>`, `missions/broken/<file>` (with a body) |
+| `fleets/<key>/` | `allow-rules`, `routines`, `routines/<id>/runs`, `routines/<id>/runs/<trigger>`, `routine-drafts/<id>`, `hold-fire`, `standing-orders`, `campaigns/search`, `drafting`, `repos`, `crew`, `crew/skills`, `crew/sharing`, `crew/updates`, `crew/sources/<owner>/<repo>`, `crew/published/<name>`, `missions`, `missions/dropped`, `missions/sharing`, `missions/published/<name>` | `POST` `allow-rules/{remove,skipped/remove}`, `routines`, `routines/draft`, `routines/<id>/{on,off,mute}`, `routines/<id>/runs/<trigger>/{promote,undo}`, `hold-fire/{on,off}`, `worker-ships/stop`, `standing-orders/{draft,copy}`, `campaigns/draft`, `crew/{draft,members,notes,notes/consolidate,imports,imports/preview,sharing/repo}`, `crew/members/<name>/{customize,rename,make-mine,update,update/preview,share,share/preview}`, `missions`, `missions/draft`, `missions/<name>/{rename,make-mine,share,share/preview}`, `missions/sharing/repo`, `missions/dropped/<id>/restore`; `PUT` `routines/<id>`, `standing-orders`, `drafting`, `crew/members/<name>`, `crew/sources`, `missions/<name>`, `missions/broken/<file>`; `DELETE` `routines/<id>`, `crew/members/<name>`, `crew/published/<name>`, `missions/published/<name>`, `missions/<name>`, `missions/broken/<file>` (with a body) |
 | all fleets of the station | none | `POST` `hold-fire/{on,off}` (the all-fleets switch), `worker-ships/stop` (stops every worker-launched ship there) |
 | `campaigns` | `campaigns`, `campaigns/<id>` | `POST` `campaigns`, `campaigns/create`, `campaigns/<id>/{launch,unfollow}`; `PUT` `campaigns/order`, `campaigns/<id>/{max-ships,override,work-repo}` |
 | `sources` | `sources`, `sources/<key>/{page,schema,settings,repos,pr}`, `sources/<key>/rows/<id>`, `.../rows/<id>/actions/<action>/{launch,message}` | `POST` `.../rows/<id>/actions/<action>/{form,run,message}`, `sources/<key>/notices/<id>/actions/<action>/{form,run}`, `sources/<key>/{orders,refresh,page/refresh,search-count,connection/check}`, `sources/<key>/stack` (merge-guarded); `POST` `sources` (add a plugin source), `sources/<key>/restart`; `PUT` `sources/<key>` (settings and fleet; a masked secret is passed on as the station sent it), `sources/<key>/default-tab`; `DELETE` `sources/<key>`; `PUT` and `DELETE` `sources/<key>/orders/<id>` |
@@ -2089,7 +2104,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | --- | --- |
 | Request body cap | 1 MiB; `GET` sends no body |
 | Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for `fleets/<key>/crew`, `GET fleets/<key>/missions`, `GET fleets/<key>/missions/dropped`, the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
-| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), the mission sharing routes (all but `make-mine`), `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
 
 | Status | When |
 | --- | --- |

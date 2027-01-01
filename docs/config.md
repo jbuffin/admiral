@@ -103,7 +103,7 @@ Each row is under `fleets.<key>`. A path must be absolute or start with `~/`.
 | `merge_methods` | object of `"owner/repo"` to `merge`, `squash` or `rebase`; empty | The merge method for a repo. A repo without an entry uses its GitHub default. | the **Merge method** picker where you merge a PR |
 | `drafting.skill` | string; no skill | The skill used to draft a campaign's plan. | the new-campaign flow |
 | `crew_sharing.enabled` | `true` or `false`; `false` | Turns on publishing for [crew sharing](crew-sharing.md). Import and updates work without it. | Preferences, Fleet page |
-| `crew_sharing.share_repo` | `owner/name` or empty; empty | The repo the fleet publishes crew members to. | Preferences, Fleet page |
+| `crew_sharing.share_repo` | `owner/name` or empty; empty | The repo the fleet publishes crew members and missions to. | Preferences, Fleet page |
 | `crew_sharing.sources` | list of `owner/name`; empty | The share repos the fleet imports from. | the crew import screen |
 | `claude`, `copilot`, `codex` | object; no dock | The fleet's [docks](#docks). | `admiral setup`, `admiral fleet` |
 | `chat` | object | The fleet's [AdmiralBot chat](#chat). | Preferences, AdmiralBot page |

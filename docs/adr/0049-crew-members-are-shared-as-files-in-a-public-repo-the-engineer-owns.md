@@ -4,6 +4,8 @@ Status: accepted, edited in place on 2026-11-24 to allow private share repos
 
 Amended 2026-11-24: the share repo may be public or private, so a publisher can keep a crew private to the people they add. The decision first said public; the file name still does, so links stay valid.
 
+Amended 2027-01-01: a fleet's own missions are published the same way, as `missions/<name>.md` in the same share repo, behind the same switch, checks and confirms. Importing a mission is not decided here.
+
 ## Context
 
 A crew member is one Markdown file in a fleet's crew directory, `$ADMIRAL_HOME/fleets/<fleet key>/crew/<name>.md`. Engineers want to give a good one to someone else, and to take one from someone else, without copying files by hand. The file format belongs to Commodore (`jbuffin/skills`, `references/crew-members.md`), not Admiral: Admiral reads it through `internal/crew` and the shared resolver fixtures. Beside the member file the crew directory holds `memory/` (notes, often naming private repos) and `ad-hoc/` (members for one run), and a fleet can be a work fleet whose members must never leave the Mac by accident. A member file is also a prompt: whatever it says, a ship's teammate will follow.
@@ -51,4 +53,4 @@ The [crew sharing design](../crew-sharing.md) has the full detail.
 - Publishing without a secret scan is possible only when gitleaks is missing or too old, never silent, and never remembered. A broken gitleaks blocks publishing until it's fixed.
 - A private share repo is read only by people who can see it, so only they can import from it or get its updates. The privacy checks and the secret scan are the same for both. A repo the engineer can't see shows the same "You need access" message as one that doesn't exist.
 - A fleet on GitHub Enterprise only can't share, for now.
-- Sharing missions is not part of this decision.
+- The share repo holds two kinds of file, `crew/` and `missions/`; only members can be imported.
