@@ -4,7 +4,7 @@ import { expect, test } from './fixtures';
 import { seedFleets, watchPage } from './shell';
 
 test('a mission is written by hand, edited, and shown again as saved', async ({ page, admiral }) => {
-  seedFleets(admiral);
+  seedFleets(admiral, { userHome: join(admiral.home, 'userhome') });
   await admiral.start();
   const watch = watchPage(page, admiral.url);
   const main = page.getByRole('main');
