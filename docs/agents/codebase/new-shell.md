@@ -117,6 +117,7 @@ The Ships page groups the active fleet's ships as Needs you, Lost, Standing by, 
   - A migration notice's `notice.entries` stay on disk, but the Inbox shows its body as plain text.
 - The Routines screen has two tabs (`RoutineTabs.tsx`): Routines and Standing orders at `/app/routines/standing-orders` (`standingOrdersTab` in `router.ts`; `routineOf` and `routineCreating` skip it).
   - `StandingOrdersPage.tsx` shows the active fleet's `GET /api/v1/fleets/<key>/standing-orders`: the Limits as the server's sentences, each linking to `/app/preferences/<ref>/limits?field=<field>` (`<station>%3A<key>` on another station's fleet, live when `canOpenSettings` holds, else disabled with the offline or needs-update reason, or `Only on <Station> itself` when the station isn't paired), the Checks (20, 300 characters each) and the Guidance (2000), counted in runes, plus Copy to another fleet and the judge line from `JudgeLine`.
+  - An offline fleet station is asked nothing. Loaded Checks and Guidance stay typeable, sending off; if none loaded, `OfflineLine` shows until return.
   - With no judge it lists the features that need one and a `MissingCapability` row per dock.
   - The pure part is `standingOrders.ts` (counters, the changed-key body, where a 400 shows).
   - The Limits page, `LimitsPage.tsx` at `/app/preferences/<key>/limits` and last in each fleet's Preferences nav, edits the preset and every Limit with one control per sentence field (the control's `id` is the field, and `?field=` scrolls to it and focuses it).
