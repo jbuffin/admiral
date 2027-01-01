@@ -241,7 +241,10 @@ func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet
 	if err != nil {
 		l.err = err.Error()
 	}
-	s.listings.put(s.now(), fleet, repo, folder, l)
+	// A canceled request's failure says nothing about the repo, so the next request reads it again.
+	if ctx.Err() == nil {
+		s.listings.put(s.now(), fleet, repo, folder, l)
+	}
 	return l, err
 }
 

@@ -215,6 +215,8 @@
 #     A canned answer lives in $FAKEGH_DIR/rest/ as <key>.endpoint (exactly the
 #     endpoint, no leading slash), optional <key>.method (default GET) and
 #     optional <key>.host (the --hostname that must be given; default any).
+#     While $FAKEGH_DIR/rest.gate is a FIFO, a GET of a contents endpoint blocks
+#     until a test opens it for writing and writes or closes it.
 #     The first key (in name order) that matches answers:
 #       <key>.status   the HTTP status (default 200)
 #       <key>.json     the body, printed on stdout (default {})
@@ -528,6 +530,9 @@ api)
 		elif [ -n "$input" ]; then
 			cp "$input" "$call_dir/stdin"
 		fi
+		case "$method $endpoint" in
+		"GET "*/contents/*) [ -p "$FAKEGH_DIR/rest.gate" ] && read -r _ < "$FAKEGH_DIR/rest.gate" ;;
+		esac
 		for e in "$FAKEGH_DIR"/rest/*.endpoint; do
 			[ -e "$e" ] || continue
 			key=${e%.endpoint}

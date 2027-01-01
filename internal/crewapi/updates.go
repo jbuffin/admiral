@@ -203,6 +203,10 @@ func (s *Service) runCheck(ctx context.Context, sh *sharing, withShare bool) map
 			}
 		}
 	}
+	// A canceled check's states are its failures, not the repos', so they are not kept.
+	if ctx.Err() != nil {
+		return states
+	}
 	return s.updates.put(sh.c.key, s.now(), states, began)
 }
 
