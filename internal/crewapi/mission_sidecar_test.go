@@ -104,6 +104,18 @@ func TestDeletingOrFixingAMissionFileTakesItsSidecarWithIt(t *testing.T) {
 			t.Error("sweep.shared.json is still there")
 		}
 	})
+	t.Run("delete with a sidecar that can't be cleared", func(t *testing.T) {
+		r := newMissions(t)
+		r.put("sweep.md", validMission("sweep"))
+		// A directory with something in it moves aside and then can't be removed.
+		writeFile(t, filepath.Join(r.sidecar("sweep"), "held"), "")
+		if status, text := r.do("DELETE", missionsURL+"/sweep", map[string]any{"revision": r.revision("sweep")}); status != 200 {
+			t.Fatalf("delete = %d %s", status, text)
+		}
+		if exists(filepath.Join(r.dir, "sweep.md")) || exists(r.sidecar("sweep")) {
+			t.Errorf("folder = %v, want the mission and its sidecar gone", r.folder())
+		}
+	})
 	t.Run("delete broken", func(t *testing.T) {
 		r := newMissions(t)
 		r.put("Foo.md", noStopRule("sweep"))

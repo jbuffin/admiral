@@ -215,7 +215,8 @@ func removeWithSidecar(dir, file string, remove func(string) error) error {
 		return err
 	}
 	if present {
-		return os.Remove(aside)
+		// The file is gone, so a leftover here must not count as a failure that callers roll back.
+		_ = os.Remove(aside)
 	}
 	return nil
 }
