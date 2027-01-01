@@ -99,6 +99,7 @@ test('a refused Keep offers the editor, filled from the proposal with each probl
   expect(input(form, /pick me when/i).value).toBe('Pick for stale docs.');
   expect(input(form, /procedure/i).value).toBe('Sweep the docs.');
   expect(errorOf(input(form, /stop rule/i))).toBe('stop-rule is required');
+  expect(document.activeElement).toBe(input(form, /stop rule/i));
   expect(within(dialog).getAllByText(/stop-rule is required/)).toHaveLength(1);
   expect(posts.map((p) => p.body)).toEqual([{ decision: 'keep' }]);
 });
@@ -114,6 +115,7 @@ test('saving keeps the edited mission under its new name, and a refused save kee
   save(form);
   await waitFor(() => expect(errorOf(input(form, /^name/i))).toBe('this fleet already has a file night-sweep.md'));
   expect(input(form, /stop rule/i).value).toBe('CI is green.');
+  expect(document.activeElement).toBe(input(form, /^name/i));
   expect(fold).not.toHaveBeenCalled();
 
   save(form);
@@ -136,7 +138,7 @@ test('a proposal whose frontmatter cannot be read is edited as text', async () =
   const { dialog, form } = await openEditor();
 
   expect(input(form, /file text/i).value).toBe(TEXT);
-  expect(within(dialog).getByText('line 1 is not ---')).toBeTruthy();
+  expect(document.activeElement).toBe(within(dialog).getByText('line 1 is not ---').closest('[role="alert"]'));
   type(input(form, /file text/i), 'fixed\n');
   save(form);
   await waitFor(() => expect(posts.at(-1)!.body).toEqual({ decision: 'edit', text: 'fixed\n' }));

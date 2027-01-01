@@ -53,7 +53,8 @@ export function MissionEditor({
   const [draft, setDraft] = useState<Draft>(() => ('fields' in initial ? { fields: editable(initial.fields) } : initial));
   const [opened, setOpened] = useState(revision);
   const [problems, setProblems] = useState<Problem[]>(refused?.problems ?? found ?? []);
-  const [refusals, setRefusals] = useState(0);
+  // A refusal the editor opens with is shown like a refused save.
+  const [refusals, setRefusals] = useState(refused ? 1 : 0);
   const form = useRef<HTMLFormElement>(null);
   useShowRefusal(refusals, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
   const [error, setError] = useState(refused?.error ?? '');

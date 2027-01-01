@@ -284,6 +284,8 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
   // Null until asked; a station that can't answer leaves it empty.
   const [dropped, setDropped] = useState<Dropped[] | null>(null);
+  // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
+  const [restoring, setRestoring] = useState<Dropped | null>(null);
   const seq = useRef(0);
   const droppedSeq = useRef(0);
   const search = fleetSearch.value;
@@ -328,6 +330,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   // What the pane shows; picking something else leaves a broken file's editor.
   const on = name ?? (droppedId && `?${droppedId}`);
   useExpire(!!fixing && fixing.on !== on, () => setFixing(null));
+  useExpire(!!restoring && restoring.id !== droppedId, () => setRestoring(null));
   const toList = (replace = false) => go('/app/missions', search, replace);
   const openAdd = (from: MissionFields | null) => {
     setSeed(from);
@@ -362,7 +365,8 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const own = data.missions.find((m) => m.name === name);
   const selected = own ?? data.built_in.find((m) => m.name === name);
   const showDetail = name !== null || adding || !!droppedId || !!fixed;
-  const gone = dropped?.find((d) => d.id === droppedId);
+  const held = restoring && restoring.id === droppedId ? restoring : null;
+  const entry = held ?? dropped?.find((d) => d.id === droppedId);
   const showList = !phone || !showDetail;
   const dock = fleet.docks.length > 1 ? <DockPicker docks={fleet.docks} value={harness || data.harness || fleet.docks[0].harness} onPick={setHarness} /> : null;
 
@@ -431,12 +435,14 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
               />
             ) : droppedId ? (
               <>
-                {phone || !gone ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}
-                {gone ? (
+                {phone || !entry ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}
+                {entry ? (
                   <DroppedDetail
-                    key={gone.id}
-                    dropped={gone}
+                    key={entry.id}
+                    dropped={entry}
                     at={address}
+                    restoring={!!held}
+                    setRestoring={(open) => setRestoring(open ? entry : null)}
                     onRestored={async (to) => {
                       await Promise.all([load(), reloadDropped()]);
                       go(missionPath(to), search);

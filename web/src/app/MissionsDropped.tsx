@@ -97,9 +97,7 @@ export function DroppedGroup({ dropped, selected }: { dropped: Dropped[]; select
   );
 }
 
-export function DroppedDetail({ dropped, at, onRestored }: { dropped: Dropped; at: FleetAddress; onRestored: (name: string) => Promise<void> }) {
-  // The entry as it was when Restore was pressed, so a poll never changes what is being edited.
-  const [restoring, setRestoring] = useState<Dropped | null>(null);
+export function DroppedDetail({ dropped, at, restoring, setRestoring, onRestored }: { dropped: Dropped; at: FleetAddress; restoring: boolean; setRestoring: (open: boolean) => void; onRestored: (name: string) => Promise<void> }) {
   const text = markHidden(dropped.text);
   const save = (d: Draft) => call<{ name: string }>('POST', missionsApi(at, '', `/dropped/${encodeURIComponent(dropped.id)}/restore`), 'fields' in d ? d.fields : d, undefined, relayBudget(at));
   return (
@@ -112,17 +110,17 @@ export function DroppedDetail({ dropped, at, onRestored }: { dropped: Dropped; a
         From {shown(dropped.ship)}, dropped {day(dropped.dropped)}. {dropped.scope === 'repo' ? `Repo ${shown(dropped.repo)}` : 'Fleet'}.
       </p>
       <div class="crew-actions">
-        <Button variant="primary" label="Restore" disabled={!!restoring} onClick={() => setRestoring(dropped)} />
+        <Button variant="primary" label="Restore" disabled={restoring} onClick={() => setRestoring(true)} />
       </div>
       {restoring ? (
         <MissionEditor
-          label={`Restore ${shown(restoring.name)}`}
-          initial={restoring.fields ? { fields: restoring.fields } : { text: restoring.text }}
+          label={`Restore ${shown(dropped.name)}`}
+          initial={dropped.fields ? { fields: dropped.fields } : { text: dropped.text }}
           named
-          refused={restoring.problem ? { problems: [{ field: restoring.problem.field, message: shown(restoring.problem.message) }], error: '' } : undefined}
+          refused={dropped.problem ? { problems: [{ field: dropped.problem.field, message: shown(dropped.problem.message) }], error: '' } : undefined}
           save={save}
           onSaved={onRestored}
-          onCancel={() => setRestoring(null)}
+          onCancel={() => setRestoring(false)}
         />
       ) : (
         <>

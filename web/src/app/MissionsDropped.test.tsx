@@ -46,27 +46,38 @@ const entry = (id: string, name: string, over: Record<string, unknown> = {}) => 
 });
 
 // A fake missions API: a restore takes the entry off the dropped list and adds the mission.
-function server(dropped: ReturnType<typeof entry>[]) {
+function server(dropped: ReturnType<typeof entry>[], refusals: Response[] = []) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   let listed = dropped;
+  let failed = false;
   const missions: unknown[] = [];
   vi.stubGlobal(
     'fetch',
     vi.fn(async (path: string, init: RequestInit = {}) => {
       const at = path.split('?')[0];
       if ((init.method ?? 'GET') === 'GET') {
+        if (at === DROPPED && failed) return new Response('{}', { status: 500 });
         if (at === DROPPED) return new Response(JSON.stringify({ dropped: listed }));
         if (at === LIST) return new Response(JSON.stringify({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions, built_in: [], broken: [], warnings: [] }));
         return new Response('{}', { status: 404 });
       }
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       calls.push({ path: at, body });
+      const refused = refusals.shift();
+      if (refused) return refused;
       listed = listed.filter((d) => !at.includes(d.id));
       missions.push({ ...body, revision: 'r1' });
       return new Response(JSON.stringify({ name: body.name, file_written: true }));
     }),
   );
-  return calls;
+  // Not enumerable, so that `calls` still compares as the array of requests.
+  return Object.defineProperty(calls as typeof calls & { lists: (next: ReturnType<typeof entry>[] | undefined) => void }, 'lists', {
+    // The list as a later load finds it; undefined fails that load.
+    value: (next: ReturnType<typeof entry>[] | undefined) => {
+      if (next) listed = next;
+      else failed = true;
+    },
+  });
 }
 
 function Routed({ phone }: { phone: boolean }) {
@@ -150,4 +161,37 @@ test('a dropped mission whose fields cannot be read is restored from its text', 
   fireEvent.input(box, { target: { value: 'fixed\n' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save' }), { detail: 1 });
   await waitFor(() => expect(calls).toEqual([{ path: `${DROPPED}/mission-1/restore`, body: { text: 'fixed\n' } }]));
+});
+
+test('a problem with a dropped mission is focused, as is each refused save', async () => {
+  const problem = { code: 'editable', field: 'stop-rule', message: 'stop-rule is required' };
+  server([entry('mission-1', 'docs-sweep', { problem })], [new Response(JSON.stringify({ error: 'this fleet already has a file docs-sweep.md', field: 'name' }), { status: 409 })]);
+  page('?dropped=mission-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore' }), { detail: 1 });
+  expect(document.activeElement).toBe(await screen.findByLabelText(/stop rule/i));
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }), { detail: 1 });
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText(/^name/i)));
+});
+
+const twoDocks = { ...fleet, docks: [...fleet.docks, { harness: 'codex', models: [], models_source: 'built_in' }] } as unknown as Fleet;
+
+test.each([
+  ['no longer holds it', [] as ReturnType<typeof entry>[]],
+  ['cannot be loaded', undefined],
+])('the restore editor keeps what was typed when the dropped list %s', async (_, next) => {
+  const calls = server([entry('mission-1', 'docs-sweep')]);
+  go('/app/missions', '?dropped=mission-1');
+  render(<MissionsPage fleet={twoDocks} name={null} title phone={false} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore' }), { detail: 1 });
+  fireEvent.input(await screen.findByLabelText(/^name/i), { target: { value: 'night-sweep' } });
+
+  calls.lists(next);
+  const dock = screen.getByLabelText('Dock') as HTMLSelectElement;
+  fireEvent.change(dock, { target: { value: 'codex' } });
+  // The group leaving shows that the new list has arrived.
+  await waitFor(() => expect(screen.queryByRole('button', { name: /^dropped/i })).toBeNull());
+
+  expect((screen.getByLabelText(/^name/i) as HTMLInputElement).value).toBe('night-sweep');
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }), { detail: 1 });
+  await waitFor(() => expect(calls.map((c) => c.path)).toEqual([`${DROPPED}/mission-1/restore`]));
 });

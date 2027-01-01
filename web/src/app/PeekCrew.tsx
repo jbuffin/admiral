@@ -12,7 +12,7 @@ import { splitNote } from './crew';
 import { type Acting, itemKey } from './PeekItem';
 import { listedStationName, needsUpdate } from './stations';
 import { itemApi, otherStation } from './shipAddress';
-import { useFocusOnClose, useFocusOnOpen } from './hooks/focus';
+import { useFocusOnClose } from './hooks/focus';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -150,9 +150,6 @@ const MISSION_CONFIRM: Record<'keep' | 'drop', string> = {
 /** The editor over a refused Keep; saving there keeps the mission as edited. */
 function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; item: MissionItem; refusal: NonNullable<Acting['refusal']>; onKept: (text: string) => void; onClose: () => void }) {
   const saving = useRef(false);
-  const body = useRef<HTMLDivElement>(null);
-  // Sheet focuses only links and menu items.
-  useFocusOnOpen(true, () => body.current?.querySelector<HTMLElement>('input, textarea'), { layout: true });
   const fields = readFields(refusal.fields);
   const problems = refusal.problems ?? (refusal.field ? [{ field: refusal.field, message: refusal.error }] : []);
   const kept = useRef<{ file_written?: boolean }>({});
@@ -165,17 +162,15 @@ function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; ite
   };
   return (
     <Sheet label={`Fix ${shown(item.name)}`} kind="launch-backdrop stop-backdrop" wide onClose={() => !saving.current && onClose()}>
-      <div ref={body}>
-        <MissionEditor
-          label={`Fix ${shown(item.name)}`}
-          initial={fields ? { fields } : { text: item.text }}
-          named
-          refused={{ problems: problems.map((p) => ({ field: p.field, message: shown(p.message) })), error: problems.length ? '' : shown(refusal.error) }}
-          save={save}
-          onSaved={(name) => onKept(missionFold('keep', item.name, { ...kept.current, name }))}
-          onCancel={onClose}
-        />
-      </div>
+      <MissionEditor
+        label={`Fix ${shown(item.name)}`}
+        initial={fields ? { fields } : { text: item.text }}
+        named
+        refused={{ problems: problems.map((p) => ({ field: p.field, message: shown(p.message) })), error: problems.length ? '' : shown(refusal.error) }}
+        save={save}
+        onSaved={(name) => onKept(missionFold('keep', item.name, { ...kept.current, name }))}
+        onCancel={onClose}
+      />
     </Sheet>
   );
 }
