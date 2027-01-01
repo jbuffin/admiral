@@ -19,7 +19,11 @@ import (
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
-const maxDroppedListed = 100
+const (
+	maxDroppedListed = 100
+	// Under the 8 MiB a paired station's relay takes in one answer.
+	maxDroppedBytes = 6 << 20
+)
 
 type droppedMission struct {
 	ID      string           `json:"id"`
@@ -104,7 +108,22 @@ func (s *Service) droppedMissions(fleetKey string) ([]droppedMission, error) {
 	slices.SortFunc(out, func(a, b droppedMission) int {
 		return cmp.Or(answeredAt(b.Dropped).Compare(answeredAt(a.Dropped)), strings.Compare(a.ID, b.ID))
 	})
-	return out[:min(len(out), maxDroppedListed)], nil
+	return sized(out[:min(len(out), maxDroppedListed)])
+}
+
+// sized cuts the list where its JSON would pass maxDroppedBytes.
+func sized(list []droppedMission) ([]droppedMission, error) {
+	size := 0
+	for i, m := range list {
+		b, err := json.Marshal(m)
+		if err != nil {
+			return nil, err
+		}
+		if size += len(b) + 1; size > maxDroppedBytes {
+			return list[:i], nil
+		}
+	}
+	return list, nil
 }
 
 // answeredAt reads an answer's time, which another writer may have given an offset.

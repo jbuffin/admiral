@@ -294,3 +294,31 @@ func TestAFleetWithNoInboxYetHasAnEmptyDroppedList(t *testing.T) {
 		t.Fatalf("dropped = %v, want none", got)
 	}
 }
+
+func TestTheDroppedListStaysSmallEnoughToBeRelayed(t *testing.T) {
+	r := newCrewRig(t)
+	// The list carries a long procedure twice: in the text and in the fields.
+	long := missionText + strings.Repeat("Sweep the deck again.\n", 2500)
+	for i := range 100 {
+		r.answered(missionItemID(i), "work", "sweep", long, "drop", droppedAt.Add(time.Duration(i)*time.Second))
+	}
+	res, err := http.Get(r.srv.URL + droppedRoute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	// A paired station's relay answers 502 past 8 MiB.
+	if res.StatusCode != 200 || len(body) >= 8<<20 {
+		t.Fatalf("GET = %d with %d bytes, want 200 under 8 MiB", res.StatusCode, len(body))
+	}
+	got := r.droppedIDs()
+	if len(got) < 20 || len(got) >= 100 {
+		t.Fatalf("dropped holds %d, want a cut list", len(got))
+	}
+	for i, id := range got {
+		if id != missionItemID(99-i) {
+			t.Fatalf("entry %d is %s, want the newest without gaps", i, id)
+		}
+	}
+}

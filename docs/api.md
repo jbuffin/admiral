@@ -1123,7 +1123,7 @@ A file written from fields is canonical: the known fields in the format's order,
 
 A proposed mission answered Drop, or removed from the Inbox, stays readable until it is restored.
 
-- `GET /api/fleets/{key}/missions/dropped`: `{"dropped": [{"id", "name", "ship", "run_date", "dropped", "scope", "repo", "text", "fields", "problem"}]}`, newest first, at most 100. `dropped` is when it was dropped. `fields` is what an editor opens on, null when the frontmatter can't be read; `problem` is null, or `{"code", "field", "message"}`, the first mission format rule `text` breaks.
+- `GET /api/fleets/{key}/missions/dropped`: `{"dropped": [{"id", "name", "ship", "run_date", "dropped", "scope", "repo", "text", "fields", "problem"}]}`, newest first, at most 100 and at most 6 MiB of entries as JSON, so that another station can relay it. `dropped` is when it was dropped. `fields` is what an editor opens on, null when the frontmatter can't be read; `problem` is null, or `{"code", "field", "message"}`, the first mission format rule `text` breaks.
 - `POST /api/fleets/{key}/missions/dropped/{id}/restore` with the fields, or `{"text": "..."}`, saves a mission as `edit` does on the Inbox item: 200 `{name, file_written}`, and records a `mission_restored` outcome with that name. `409` `this dropped mission was already restored`, `404` when the fleet has no such dropped mission. A refusal changes nothing. The item and its answer file stay as they are; `<id>.restored.json` beside them marks it restored.
 
 ## Campaigns
