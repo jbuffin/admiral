@@ -46,7 +46,7 @@ func sidecarStems(dir string) []string {
 }
 
 // readSidecar reads the member and its sidecar through the resolver, then holds the sidecar to what updates need: a blob and a path whose stem is the upstream name.
-func readSidecar(dir, name string) sidecarRead {
+func readSidecar(folder, dir, name string) sidecarRead {
 	member, found, err := readRegular(filepath.Join(dir, name+".md"))
 	if err != nil || !found {
 		return sidecarRead{}
@@ -55,7 +55,7 @@ func readSidecar(dir, name string) sidecarRead {
 	if rerr != nil {
 		layerReal = filepath.Clean(dir)
 	}
-	shared, raw, perr := crew.LoadSidecar(dir, layerReal, name, member)
+	shared, raw, perr := crew.LoadSidecarIn(folder, dir, layerReal, name, member)
 	bad := func(why string) sidecarRead {
 		return sidecarRead{kind: unusableSide, problem: why, member: member}
 	}
@@ -81,11 +81,11 @@ func readSidecar(dir, name string) sidecarRead {
 		repo: shared.Owner + "/" + shared.Repo, path: text("path"), stem: text("upstream_name"),
 		blob: text("upstream_blob"), at: text("imported_at"),
 	}
-	file, ok := strings.CutPrefix(out.path, crewDir+"/")
+	file, ok := strings.CutPrefix(out.path, folder+"/")
 	upstream, isMd := strings.CutSuffix(file, ".md")
 	switch {
 	case !ok || !isMd || !crew.ValidName(upstream):
-		return bad("its path is not a file in " + crewDir + "/")
+		return bad("its path is not a file in " + folder + "/")
 	case out.stem != upstream:
 		return bad("its upstream name does not match its path")
 	case !blobPattern.MatchString(out.blob):

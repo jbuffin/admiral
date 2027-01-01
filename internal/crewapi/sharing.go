@@ -100,18 +100,18 @@ func CanonicalMemberBytes(m crew.Member) []byte {
 		PickMeWhen: m.PickMeWhen, Instructions: m.Instructions}.file(m.Name)
 }
 
-func (s *Service) serveMakeMine(w http.ResponseWriter, r *http.Request) {
+func (s *Service) serveMakeMine(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	c, ok := s.fleetCrew(w, r)
 	if !ok {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
-	dir, ok := s.fleetFile(w, r, c, name)
+	dir, ok := k.own(s, w, r, c, name)
 	if !ok {
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Service) serveMakeMine(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	case !present:
-		writeError(w, http.StatusNotFound, name+" has no "+sidecarFile(name)+": it isn't tracking a shared member")
+		writeError(w, http.StatusNotFound, name+" has no "+sidecarFile(name)+": it isn't tracking a shared "+k.short)
 		return
 	}
 	// A non-recursive remove takes a file, a link (never its target) or an empty directory.
@@ -145,7 +145,7 @@ type sidecarMove struct {
 
 // prepareSidecarMove decides, before anything moves, how the member's sidecar follows a rename. Only an attached one,
 // read through the resolver's guarded reader, is rewritten; everything else is moved as the entry it is.
-func prepareSidecarMove(dir, name string, oldMember, newMember []byte) (sidecarMove, error) {
+func prepareSidecarMove(folder, dir, name string, oldMember, newMember []byte) (sidecarMove, error) {
 	present, err := SidecarPresent(dir, name)
 	if err != nil || !present {
 		return sidecarMove{}, err
@@ -154,7 +154,7 @@ func prepareSidecarMove(dir, name string, oldMember, newMember []byte) (sidecarM
 	if rerr != nil {
 		layerReal = filepath.Clean(dir)
 	}
-	shared, raw, perr := crew.LoadSidecar(dir, layerReal, name, oldMember)
+	shared, raw, perr := crew.LoadSidecarIn(folder, dir, layerReal, name, oldMember)
 	if perr != nil || shared == nil || shared.Detached {
 		return sidecarMove{present: true}, nil
 	}

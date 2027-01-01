@@ -41,7 +41,7 @@ type Service struct {
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
-	s.publishRoutes(mux)
+	s.publishRoutes(mux, "/api/fleets/{key}/crew", "/api/fleets/{key}/crew/members/{name}", members)
 	s.importRoutes(mux)
 	s.updateRoutes(mux)
 	mux.HandleFunc("GET /api/fleets/{key}/missions", s.serveMissions)
@@ -60,7 +60,6 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/fleets/{key}/crew/members/{name}", s.serveDelete)
 	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/customize", s.serveCustomize)
 	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/rename", s.serveRename)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/make-mine", s.serveMakeMine)
 	mux.HandleFunc("POST /api/fleets/{key}/crew/notes", s.serveNotes)
 }
 
@@ -196,12 +195,12 @@ func (s *Service) serveCrew(w http.ResponseWriter, r *http.Request) {
 	memory := filepath.Join(c.crewDir(), "memory")
 	memoryOK := memoryDir(memory, &out.Warnings)
 	listed := map[string]bool{}
-	published := s.publishedNames(r, c)
+	published := s.publishedNames(r, c, crewDir)
 	for _, m := range res.Members {
 		listed[m.Name] = true
 		v := memberView{m.Name, m.Role, m.BasedOn, m.Skills, m.Model, m.Harness, m.PickMeWhen, m.Instructions, m.Layer,
 			m.Layer == crew.LayerFleet && builtIns[m.Name].Name != "", notesView{[]string{}, map[string][]string{}},
-			m.Shared, unreadableSidecar(warns, m), published[m.Name], sharedURL(c.crewDir(), m), s.updateStateOf(c, m)}
+			m.Shared, unreadableSidecar(warns, m), published[m.Name], c.memberURL(m), s.updateStateOf(c, m)}
 		if memoryOK && m.Role != crew.FixChecker {
 			v.Notes.Fleet, v.Notes.Repos = crew.MemberNotes(memory, m.Name, &out.Warnings)
 		}
@@ -211,6 +210,14 @@ func (s *Service) serveCrew(w http.ResponseWriter, r *http.Request) {
 		out.Unclaimed = unclaimed(memory, listed, &out.Warnings)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// memberURL is sharedURL for a member the fleet owns.
+func (c fleetCrew) memberURL(m crew.Member) *string {
+	if m.Layer != crew.LayerFleet {
+		return nil
+	}
+	return sharedURL(crewDir, c.crewDir(), m.Name, m.Shared)
 }
 
 func unreadableSidecar(warns []crew.Diagnostic, m crew.Member) bool {

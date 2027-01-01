@@ -523,7 +523,7 @@ func (s *Service) serveBrowse(w http.ResponseWriter, r *http.Request) {
 func importedFrom(dir, repo string) map[string]importedMember {
 	out := map[string]importedMember{}
 	for _, name := range sidecarStems(dir) {
-		side := readSidecar(dir, name)
+		side := readSidecar(crewDir, dir, name)
 		if side.kind != usableSidecar || !strings.EqualFold(side.repo, repo) {
 			continue
 		}
@@ -539,17 +539,17 @@ type importedMember struct {
 	side sidecarRead
 }
 
-// sharedURL is the page of the member's upstream file at the commit it came from; nil when it has no usable sidecar.
-func sharedURL(dir string, m crew.Member) *string {
-	if m.Shared == nil || m.Layer != crew.LayerFleet {
+// sharedURL is the page of the upstream file at the commit name came from; nil when it has no usable sidecar.
+func sharedURL(folder, dir, name string, shared *crew.Shared) *string {
+	if shared == nil {
 		return nil
 	}
-	side := readSidecar(dir, m.Name)
+	side := readSidecar(folder, dir, name)
 	if side.kind != usableSidecar {
 		return nil
 	}
-	file := strings.TrimPrefix(side.path, crewDir+"/")
-	u := "https://github.com/" + url.PathEscape(m.Shared.Owner) + "/" + url.PathEscape(m.Shared.Repo) +
-		"/blob/" + url.PathEscape(m.Shared.Commit) + "/" + crewDir + "/" + url.PathEscape(file)
+	file := strings.TrimPrefix(side.path, folder+"/")
+	u := "https://github.com/" + url.PathEscape(shared.Owner) + "/" + url.PathEscape(shared.Repo) +
+		"/blob/" + url.PathEscape(shared.Commit) + "/" + folder + "/" + url.PathEscape(file)
 	return &u
 }

@@ -138,7 +138,7 @@ func (s *Service) updateStateOf(c fleetCrew, m crew.Member) string {
 	if m.Layer != crew.LayerFleet || m.Shared == nil || m.Shared.Detached {
 		return updateNone
 	}
-	if readSidecar(c.crewDir(), m.Name).kind != usableSidecar {
+	if readSidecar(crewDir, c.crewDir(), m.Name).kind != usableSidecar {
 		return updateNone
 	}
 	return s.updates.state(c.key, m.Name)
@@ -153,7 +153,7 @@ type attachedMember struct {
 func attachedMembers(dir string) []attachedMember {
 	var out []attachedMember
 	for _, name := range sidecarStems(dir) {
-		if side := readSidecar(dir, name); side.kind == usableSidecar && !side.shared.Detached {
+		if side := readSidecar(crewDir, dir, name); side.kind == usableSidecar && !side.shared.Detached {
 			out = append(out, attachedMember{name, side})
 		}
 	}
@@ -183,7 +183,7 @@ func (s *Service) runCheck(ctx context.Context, sh *sharing, withShare bool) map
 	}
 	states := map[string]string{}
 	for _, repo := range repos {
-		l := s.repoListing(ctx, sh.gh, sh.c.key, repo)
+		l := s.repoListing(ctx, sh.gh, sh.c.key, repo, crewDir)
 		if l.err != "" {
 			log.Printf("crew updates: reading %s failed: %s", repo, l.err)
 		}
@@ -286,7 +286,7 @@ func (s *Service) reusableResult(fleet string, members []attachedMember) map[str
 
 // attachedFor answers for a member that has no usable upstream to update from or whose fleet has no github.com client.
 func (s *Service) attachedFor(w http.ResponseWriter, sh *sharing, name string) (sidecarRead, bool) {
-	side := readSidecar(sh.c.crewDir(), name)
+	side := readSidecar(crewDir, sh.c.crewDir(), name)
 	switch {
 	case side.kind == noSidecar:
 		writeError(w, http.StatusNotFound, name+" is not an imported member, so it has no updates.")
@@ -425,7 +425,7 @@ func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, name+" is not an imported member, so it has no updates.")
 		return
 	}
-	now := readSidecar(dir, name)
+	now := readSidecar(crewDir, dir, name)
 	switch {
 	case now.kind != usableSidecar:
 		writeError(w, http.StatusConflict, "The sidecar of "+name+" changed since the preview. Preview it again.")
