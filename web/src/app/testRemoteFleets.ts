@@ -75,7 +75,7 @@ export function stubServer() {
     defaults: {} as Record<string, string>,
     /** The body of every PUT, by "PUT /path". */
     puts: {} as Record<string, unknown[]>,
-    /** A PUT path the stub refuses, with its status and error. */
+    /** A path the stub refuses, with its status and error. */
     refuse: {} as Record<string, { status: number; error: string }>,
     holds: {} as Record<string, Promise<void>>,
     /** Bodies for paths the stub does not answer itself. */
@@ -105,6 +105,8 @@ export function stubServer() {
       else server.configs[id] = server.configs[id].map((f) => ((f as { key: string }).key === route.slice('fleets/'.length) ? merge(f as Record<string, unknown>, body) : f));
       return json(view(id));
     }
+    const refused = server.refuse[path];
+    if (refused) return json({ error: refused.error }, refused.status);
     if (path in server.answers) return json(server.answers[path]);
     if (path === '/api/v1/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
     if (path === '/api/v1/stations') return server.stationsFail ? json({}, 500) : json({ self: { id: SELF, name: 'MacBook Pro' }, stations: server.stations });

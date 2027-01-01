@@ -52,7 +52,10 @@ test('a station that answers the mission list with 404 says it needs an update',
 });
 
 test('a station too old to draft says it needs an update, and a mission can still be written', async () => {
-  const { server } = await show(null, (s) => (s.answers[MISSIONS] = listing));
+  const { server } = await show(null, (s) => {
+    s.answers[MISSIONS] = listing;
+    s.refuse[`${MISSIONS}/draft`] = { status: 404, error: 'not found' };
+  });
   fireEvent.click(await screen.findByRole('button', { name: 'Add mission' }), { detail: 1 });
   fireEvent.input(await screen.findByLabelText(/describe the mission/i), { target: { value: 'Sweep the far harbor.' } });
   fireEvent.click(screen.getByRole('button', { name: 'Draft' }), { detail: 1 });
@@ -73,3 +76,16 @@ test('a typed description is still there after the station drops out and returns
   offline.value = {};
   expect(await screen.findByRole('textbox', { name: 'Describe the mission' })).toHaveProperty('value', 'Sweep the far harbor.');
 });
+
+for (const error of ['fleet zulu not found', 'no such station']) {
+  test(`a draft refused with "${error}" shows that, and asks for no update`, async () => {
+    await show(null, (s) => {
+      s.answers[MISSIONS] = listing;
+      s.refuse[`${MISSIONS}/draft`] = { status: 404, error };
+    });
+    fireEvent.click(await screen.findByRole('button', { name: 'Add mission' }), { detail: 1 });
+    fireEvent.input(screen.getByRole('textbox', { name: 'Describe the mission' }), { target: { value: 'Sweep the far harbor.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Draft' }), { detail: 1 });
+    expect((await screen.findByRole('alert')).textContent).toBe(error);
+  });
+}

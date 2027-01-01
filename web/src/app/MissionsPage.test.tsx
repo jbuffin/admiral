@@ -712,3 +712,91 @@ test('picking another dock keeps the description and drafts through that dock', 
   await click('Draft');
   await waitFor(() => expect(calls.map((c) => c.path)).toEqual([`${DRAFT}?harness=codex`]));
 });
+
+const listAdd = () => click('Add mission');
+
+test('Add mission leaves an open blank form as it is', async () => {
+  server({});
+  page();
+  const form = await blankForm();
+  type(input(form, /delivery/i), 'Typed and kept.');
+  await listAdd();
+  expect(input(screen.getByRole('form', { name: /new mission/i }), /delivery/i).value).toBe('Typed and kept.');
+});
+
+test('Add mission after a Duplicate leaves it for the description', async () => {
+  server({ built_in: [builtIn('build')] });
+  page('build');
+  await click('Duplicate');
+  await newForm();
+  await listAdd();
+  await describeBox();
+  expect(screen.queryByRole('form', { name: /new mission/i })).toBeNull();
+});
+
+test('the description is used up by a saved draft and by a saved blank form', async () => {
+  const calls = server({}, onDraft(drafted()));
+  page();
+  await draftIt('Sweep the deck.');
+  save(await newForm());
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  await listAdd();
+  expect((await describeBox()).value).toBe('');
+
+  type(await describeBox(), 'Scrub the hull.');
+  await click('Write it yourself');
+  save(await newForm());
+  await waitFor(() => expect(calls).toHaveLength(3));
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  await listAdd();
+  expect((await describeBox()).value).toBe('');
+});
+
+test('a saved Duplicate leaves the description for Add mission', async () => {
+  const calls = server({ built_in: [builtIn('build')] });
+  page('build');
+  await describeIt('Sweep the deck.');
+  await click('Cancel');
+  go(missionPath('build'), '');
+  await click('Duplicate');
+  type(input(await newForm(), /^name/i), 'our-build');
+  save(await newForm());
+  await waitFor(() => expect(calls).toHaveLength(1));
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+  await listAdd();
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+});
+
+test('a draft answer the page cannot read is a failure that keeps the description', async () => {
+  server({}, onDraft(() => refusal(200, {})));
+  page();
+  await draftIt('Sweep the deck.');
+  expect((await screen.findByRole('alert')).textContent).toBe("The draft's answer couldn't be read.");
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+});
+
+test('a draft with no problems takes the focus into the form and says it is ready to check', async () => {
+  server({}, onDraft(drafted()));
+  page();
+  await describeIt('Sweep the deck.');
+  const status = within(screen.getByRole('region', { name: 'Add mission' })).getByRole('status');
+  expect(status.textContent).toBe('');
+  await click('Draft');
+  const form = await newForm();
+  await waitFor(() => expect(document.activeElement).toBe(input(form, /^name/i)));
+  expect(status.isConnected).toBe(true);
+  expect(status.textContent).toContain('ready to check');
+});
+
+test('a drafted builder that is marked clears once a role is picked, and Save goes through', async () => {
+  const calls = server({}, onDraft(drafted({ builder: 'scribe' }, [{ field: 'builder', message: 'builder must be a role in the task force, not "scribe"' }])));
+  page();
+  await draftIt('Sweep.');
+  const form = await newForm();
+  expect(errorOf(input(form, /^builder/i))).toContain('scribe');
+  pick(input(form, /^builder/i), 'implementer');
+  expect(errorOf(input(form, /^builder/i))).toBeNull();
+  save(form);
+  await waitFor(() => expect(calls.map((c) => c.path)).toEqual([DRAFT, LIST]));
+  expect(calls[1]!.body).toMatchObject({ builder: 'implementer' });
+});

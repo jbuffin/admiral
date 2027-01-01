@@ -392,7 +392,13 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
             <div class="crew-toolbar">
               {dock}
               <div class="crew-toolbar-actions">
-                <Button label="Add mission" onClick={() => openAdd(null)} />
+                <Button
+                  label="Add mission"
+                  onClick={() => {
+                    // Reopening would remount a blank form over what was typed in it.
+                    if (!(adding && seed && !seed.name && !fixed)) openAdd(null);
+                  }}
+                />
               </div>
             </div>
             <p class="muted">
