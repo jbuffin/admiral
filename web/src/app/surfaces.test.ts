@@ -3,13 +3,13 @@ import { emptyLine, MORE, PHONE_TABS, SURFACES, surfaceById } from './surfaces';
 
 describe('the Orders surface', () => {
   it('follows Ships in the nav, is scoped to the fleet and is titled Orders', () => {
-    expect(SURFACES.map((s) => s.id)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'preferences']);
+    expect(SURFACES.map((s) => s.id)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'missions', 'preferences']);
     expect(surfaceById('orders')).toMatchObject({ title: 'Orders', scoped: true });
   });
 
   it('is a phone tab after Ships, and More does not list it', () => {
     expect(PHONE_TABS).toEqual(['inbox', 'chat', 'ships', 'orders']);
-    expect(MORE).toEqual(['campaigns', 'routines', 'crew', 'preferences']);
+    expect(MORE).toEqual(['campaigns', 'routines', 'crew', 'missions', 'preferences']);
   });
 
   it('asks for a fleet like any scoped surface', () => {

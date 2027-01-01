@@ -42,7 +42,7 @@ describe('what counts as a module', () => {
 describe('the desktop nav', () => {
   it('puts the active fleet\'s modules after Crew and before Preferences', () => {
     const items = navItems([mod('deploys'), mod('deploys')], { key: 'zulu' });
-    expect(ids(items)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'module:deploys', 'module:deploys', 'preferences']);
+    expect(ids(items)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'missions', 'module:deploys', 'module:deploys', 'preferences']);
   });
 
   it('carries the source name, icon and waiting count of each module', () => {
@@ -52,11 +52,11 @@ describe('the desktop nav', () => {
 
   it('leaves out another fleet\'s module and a source that is not a module', () => {
     const items = navItems([mod('deploys', { fleet: 'yankee' }), src('github'), src('plain', { capabilities: ['refresh'] })], { key: 'zulu' });
-    expect(ids(items)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'preferences']);
+    expect(ids(items)).toEqual(['inbox', 'ships', 'orders', 'chat', 'campaigns', 'routines', 'crew', 'missions', 'preferences']);
   });
 
   it('gives a source named like a built-in surface no entry', () => {
-    const items = navItems([mod('orders'), mod('inbox'), mod('crew'), mod('preferences'), mod('deploys')], { key: 'zulu' });
+    const items = navItems([mod('orders'), mod('inbox'), mod('crew'), mod('missions'), mod('preferences'), mod('deploys')], { key: 'zulu' });
     expect(ids(items).filter((i) => i.startsWith('module:'))).toEqual(['module:deploys']);
     expect(ids(items).filter((i) => i === 'orders')).toHaveLength(1);
   });
@@ -68,11 +68,11 @@ describe('the desktop nav', () => {
 
 describe('the phone nav', () => {
   it('lists a module under More, after Crew and before Preferences, and not as a tab', () => {
-    expect(ids(moreItems([mod('deploys')], { key: 'zulu' }))).toEqual(['campaigns', 'routines', 'crew', 'module:deploys', 'preferences']);
+    expect(ids(moreItems([mod('deploys')], { key: 'zulu' }))).toEqual(['campaigns', 'routines', 'crew', 'missions', 'module:deploys', 'preferences']);
   });
 
   it('leaves out another fleet\'s module', () => {
-    expect(ids(moreItems([mod('deploys', { fleet: 'yankee' })], { key: 'zulu' }))).toEqual(['campaigns', 'routines', 'crew', 'preferences']);
+    expect(ids(moreItems([mod('deploys', { fleet: 'yankee' })], { key: 'zulu' }))).toEqual(['campaigns', 'routines', 'crew', 'missions', 'preferences']);
   });
 });
 

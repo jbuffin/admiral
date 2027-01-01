@@ -139,6 +139,10 @@ export function crewOf(path: string): string | null {
   }
 }
 
+export const missionPath = (_name: string) => '';
+
+export const missionOf = (_path: string): string | null => null;
+
 export const routinePath = (id: string) => `/app/routines/${encodeURIComponent(id)}`;
 
 export const routineNewPath = '/app/routines/new';
