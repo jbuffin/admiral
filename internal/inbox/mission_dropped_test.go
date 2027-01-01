@@ -97,13 +97,13 @@ func TestTheDroppedListHoldsThisFleetsDroppedAndRemovedMissionsNewestFirst(t *te
 		t.Fatalf("remove = %d %v", code, body)
 	}
 
-	// The removed one is answered now, which is before the seeded times.
-	want := []string{missionItemID(3), missionItemID(1), missionItemID(2), missionItemID(8)}
+	// The removed one is answered now, after the seeded times.
+	want := []string{missionItemID(8), missionItemID(3), missionItemID(1), missionItemID(2)}
 	if got := r.droppedIDs(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("dropped = %v, want %v", got, want)
 	}
 	list := r.dropped()
-	first := list[1]
+	first := list[2]
 	if first["name"] != "first" || first["ship"] != "Saltpaw" || first["run_date"] != "2026-11-10" || first["dropped"] != "2026-11-12T10:00:00Z" ||
 		first["scope"] != "fleet" || first["repo"] != nil || first["text"] != noStopRule {
 		t.Errorf("entry = %v", first)
@@ -114,13 +114,13 @@ func TestTheDroppedListHoldsThisFleetsDroppedAndRemovedMissionsNewestFirst(t *te
 	if p, _ := first["problem"].(map[string]any); p["field"] != "stop-rule" || p["message"] == "" {
 		t.Errorf("problem = %v, want one on stop-rule", first["problem"])
 	}
-	if prose := list[0]; prose["fields"] != nil || prose["problem"] == nil {
+	if prose := list[1]; prose["fields"] != nil || prose["problem"] == nil {
 		t.Errorf("unreadable entry = %v, want no fields and a problem", prose)
 	}
-	if valid := list[2]; valid["problem"] != nil {
+	if valid := list[3]; valid["problem"] != nil {
 		t.Errorf("valid entry's problem = %v, want null", valid["problem"])
 	}
-	if removed := list[3]; removed["scope"] != "repo" || removed["repo"] != "acme/widgets" {
+	if removed := list[0]; removed["scope"] != "repo" || removed["repo"] != "acme/widgets" {
 		t.Errorf("removed entry = %v", removed)
 	}
 	// A fleet that isn't configured has no list.

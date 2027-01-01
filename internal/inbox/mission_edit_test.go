@@ -104,7 +104,7 @@ func TestKeepingRawTextSavesItByteForByteUnderTheNameInTheText(t *testing.T) {
 	r := newCrewRig(t)
 	r.seedMission("sweep", "fleet", nil, "no frontmatter here\n")
 	// Past the 64 KiB a plain Keep reads, once the newlines are escaped.
-	text := validMission("night-sweep") + strings.Repeat("Read the next file.\n", 3000)
+	text := validMission("night-sweep") + strings.Repeat("- Go.\n", 10000)
 	code, body := r.editMission(map[string]any{"text": text})
 	if code != 200 || body["name"] != "night-sweep" {
 		t.Fatalf("edit = %d %v, want 200 name night-sweep", code, body["error"])
@@ -253,6 +253,14 @@ func TestARefusedKeepSaysWhetherTheEditorCanFixItAndWhatToFill(t *testing.T) {
 		"name in use":    {"sweep", missionText, "name", true, func(r *crewRig) { r.putMission("sweep.md", "older\n") }},
 		"built-in":       {"review", validMission("review"), "name", true, nil},
 		"device":         {"con", validMission("con"), "name", true, nil},
+		"link at name": {"sweep", missionText, "name", true, func(r *crewRig) {
+			if err := os.MkdirAll(r.missionsDir(), 0o700); err != nil {
+				r.t.Fatal(err)
+			}
+			if err := os.Symlink(filepath.Join(r.t.TempDir(), "elsewhere.md"), filepath.Join(r.missionsDir(), "sweep.md")); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newCrewRig(t)
@@ -273,6 +281,17 @@ func TestARefusedKeepSaysWhetherTheEditorCanFixItAndWhatToFill(t *testing.T) {
 			}
 			if v, ok := body["fields"]; !c.readable && (!ok || v != nil) {
 				t.Errorf("fields = %v (present %v), want null", v, ok)
+			}
+			problems, _ := body["problems"].([]any)
+			switch name {
+			case "bad format":
+				if !reflect.DeepEqual(problemFields(body), []string{"stop-rule"}) {
+					t.Errorf("problems = %v, want one on stop-rule", body["problems"])
+				}
+			case "no frontmatter":
+				if p, _ := append(problems, nil)[0].(map[string]any); p["field"] != "" || p["message"] == nil {
+					t.Errorf("problems = %v, want one with a message and no field", body["problems"])
+				}
 			}
 		})
 	}

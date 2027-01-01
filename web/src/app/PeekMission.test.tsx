@@ -118,7 +118,16 @@ test('saving keeps the edited mission under its new name, and a refused save kee
 
   save(form);
   await waitFor(() => expect(fold).toHaveBeenCalledWith('Kept mission night-sweep'));
+  expect(pinnedPeek.value).toBe('');
   expect(posts.at(-1)).toEqual({ path: `/api/v1/inbox/_admiral/${id}/mission`, body: { decision: 'edit', ...fields, name: 'night-sweep', 'stop-rule': 'CI is green.' } });
+});
+
+test('a refused name is marked beside Name', async () => {
+  const said = 'this fleet already has a mission docs-sweep with other text';
+  replies = [refusal({ error: said, field: 'name', problems: undefined, fields: { ...fields, 'stop-rule': 'CI is green.' } })];
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  const { form } = await openEditor();
+  expect(errorOf(input(form, /^name/i))).toBe(said);
 });
 
 test('a proposal whose frontmatter cannot be read is edited as text', async () => {

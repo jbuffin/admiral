@@ -134,3 +134,15 @@ test('Restore opens the editor filled from the dropped mission, and saving shows
   expect(calls).toEqual([{ path: `${DROPPED}/mission-1/restore`, body: { ...fields, name: 'night-sweep' } }]);
   await waitFor(() => expect(screen.queryByRole('button', { name: /^dropped/i })).toBeNull());
 });
+
+test('a dropped mission whose fields cannot be read is restored from its text', async () => {
+  const text = 'just prose\n';
+  const calls = server([entry('mission-1', 'docs-sweep', { text, fields: null, problem: { code: 'frontmatter', field: '', message: 'line 1 is not ---' } })]);
+  page('?dropped=mission-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore' }), { detail: 1 });
+  const box = (await screen.findByLabelText(/file text/i)) as HTMLTextAreaElement;
+  expect(box.value).toBe(text);
+  fireEvent.input(box, { target: { value: 'fixed\n' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Save' }), { detail: 1 });
+  await waitFor(() => expect(calls).toEqual([{ path: `${DROPPED}/mission-1/restore`, body: { text: 'fixed\n' } }]));
+});
