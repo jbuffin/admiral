@@ -1,15 +1,17 @@
-import { useEffect, useState } from 'preact/hooks';
-import { Actions, Button } from './Button';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { Actions, Button, ReasonContext } from './Button';
 import { copyStandingOrders, fetchStandingOrders, saveStandingOrders, type Fleet } from './api';
 import { fleetAddress, fleetRef, localFleet, refOf } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
-import { fleets, fleetSearch, loadFleets, loadRemoteConfig, remoteFleets, settingsReason } from './fleets';
+import { fleetGone, fleets, fleetSearch, loadFleets, loadRemoteConfig, remoteFleets, settingsReason } from './fleets';
 import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
 import { RoutineTabs } from './RoutineTabs';
+import { OfflineLine } from './StationPill';
+import { relayReason } from './stations';
 import { go, limitsLink } from './router';
 import { canAddCheck, checkTooLong, guidanceTooLong, judgeGap, judgeOff, loosenedSentences, MAX_CHECKS, MAX_CHECK_RUNES, MAX_GUIDANCE_RUNES, NEEDS_JUDGE, ordersErrorTarget, ordersMessage, ordersPatch, runes, saveFailure, type Sentence } from './standingOrders';
 
@@ -71,7 +73,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
   return (
     <div class="orders-copy">
       {!open && !confirm ? (
-        <Button label="Copy to another fleet" onClick={() => { setOpen(true); setDone(null); }} />
+        <Button local label="Copy to another fleet" onClick={() => { setOpen(true); setDone(null); }} />
       ) : null}
       {open && !confirm ? (
         <div class="row-field">
@@ -85,8 +87,8 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
               ))}
             </select>
           </label>
-          <Button label="Copy" onClick={() => setConfirm(true)} />
-          <Button label="Cancel" onClick={() => setOpen(false)} />
+          <Button local label="Copy" onClick={() => setConfirm(true)} />
+          <Button local label="Cancel" onClick={() => setOpen(false)} />
         </div>
       ) : null}
       {confirm ? (
@@ -94,7 +96,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
           <p class="note">Copying replaces {target.name}’s Checks, Guidance, preset and Limits with this fleet’s.</p>
           <Actions class="routine-actions">
             <Button label={`Replace ${target.name}’s`} variant="danger" pending={['fleet', fleetRef(fleetAddress(fleet)), 'copy-orders']} onClick={copy} />
-            <Button label="Cancel" onClick={() => setConfirm(false)} />
+            <Button local label="Cancel" onClick={() => setConfirm(false)} />
           </Actions>
         </div>
       ) : null}
@@ -141,8 +143,13 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     if (!keep?.checks) setChecks(o.checks);
     if (!keep?.guidance) setGuidance(o.guidance);
   };
+  const gone = !!fleetGone.value;
+  // An answer to an older load, or to one sent before the station dropped, must not replace the draft.
+  const latest = useRef(0);
   const load = async (keep?: Partial<{ checks: boolean; guidance: boolean }>) => {
+    const mine = ++latest.current;
     const r = await fetchStandingOrders<Orders>(fleetAddress(fleet));
+    if (mine !== latest.current) return;
     if (r.ok) {
       adopt({ ...r.data, checks: r.data.checks ?? [], sentences: r.data.sentences ?? [], overridden: r.data.overridden ?? [] }, keep);
       setFailed('');
@@ -157,9 +164,12 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     if (keepGuidance && kept.guidance) setGuidance((g) => joinGuidance(g, kept.guidance));
   };
   useEffect(() => {
-    void load();
+    if (gone) return;
+    if (!shown) void load();
     void loadCapabilities(fleet.station);
-  }, [fleet.key, fleet.station]);
+    const loads = latest;
+    return () => void loads.current++;
+  }, [fleet.key, fleet.station, gone]);
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const save = async (only: 'checks' | 'guidance', nextChecks: string[], nextGuidance: string) => {
@@ -188,130 +198,133 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   const link = (field: string) => limitsLink(refOf(fleet), field, linkSearch);
 
   return (
-    <main class="panel crew routines standing-orders">
-      <div class="routines-head">
-        {title ? <h1>Routines</h1> : null}
-        <span class="pill">{fleet.name} fleet only</span>
-      </div>
-      <RoutineTabs current="standing-orders" />
-      <p class="line">Standing orders apply only to work started by outside events: a Limit Admiral enforces, a Check a reviewer judges, or Guidance added to a ship’s prompt.</p>
-      {judge ? <JudgeLine judge={judge} /> : null}
-      {judgeOff(capabilitiesOf(fleetAddress(fleet))) ? <NeedsJudge fleet={fleet} /> : null}
-      {failed ? (
-        <p class="alert" role="alert">
-          {failed}
-        </p>
-      ) : null}
-      {error && !target ? (
-        <p class="alert" role="alert">
-          {message}
-        </p>
-      ) : null}
-      {!shown && !failed ? <p class="line">Loading…</p> : null}
-      {shown ? (
-        <>
-          <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={(k) => void filed(k)} />
-          <section class="orders-group" aria-labelledby="orders-limits">
-            <h2 id="orders-limits" class="section-title">
-              Limits
-            </h2>
-            <p class="note">
-              Admiral enforces these. {PRESET[shown.preset] ?? shown.preset} preset.
-            </p>
-            <ul class="limit-list">
-              {sentences.map((s, i) => (
-                <li key={`${s.field}-${i}`}>
-                  {s.field && blocked ? (
-                    <Button variant="link" label={s.sentence} disabled />
-                  ) : s.field ? (
-                    <a
-                      href={link(s.field).href}
-                      onClick={(e) => {
-                        if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
-                        e.preventDefault();
-                        const to = link(s.field);
-                        go(to.path, to.search);
-                      }}
-                    >
-                      {s.sentence}
-                    </a>
-                  ) : (
-                    s.sentence
-                  )}
-                  {s.field && shown.overridden.includes(s.field) ? <span class="changed"> Changed from the preset</span> : null}
-                </li>
-              ))}
-            </ul>
-            {blocked && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
-          </section>
-
-          <section class="orders-group" aria-labelledby="orders-checks">
-            <h2 id="orders-checks" class="section-title">
-              Checks
-            </h2>
-            <p class="note">A reviewer agent checks each action. {checks.length} of {MAX_CHECKS}.</p>
-            {target?.kind === 'checks' ? (
-              <p class="note error" role="alert">
-                {message}
+    <ReasonContext.Provider value={relayReason(fleet.station)}>
+      <main class="panel crew routines standing-orders">
+        <div class="routines-head">
+          {title ? <h1>Routines</h1> : null}
+          <span class="pill">{fleet.name} fleet only</span>
+        </div>
+        <RoutineTabs current="standing-orders" />
+        <OfflineLine />
+        <p class="line">Standing orders apply only to work started by outside events: a Limit Admiral enforces, a Check a reviewer judges, or Guidance added to a ship’s prompt.</p>
+        {judge ? <JudgeLine judge={judge} /> : null}
+        {judgeOff(capabilitiesOf(fleetAddress(fleet))) ? <NeedsJudge fleet={fleet} /> : null}
+        {failed && !gone ? (
+          <p class="alert" role="alert">
+            {failed}
+          </p>
+        ) : null}
+        {error && !target ? (
+          <p class="alert" role="alert">
+            {message}
+          </p>
+        ) : null}
+        {!shown && !failed && !gone ? <p class="line">Loading…</p> : null}
+        {shown ? (
+          <>
+            <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={(k) => void filed(k)} />
+            <section class="orders-group" aria-labelledby="orders-limits">
+              <h2 id="orders-limits" class="section-title">
+                Limits
+              </h2>
+              <p class="note">
+                Admiral enforces these. {PRESET[shown.preset] ?? shown.preset} preset.
               </p>
-            ) : null}
-            <ul class="limit-list">
-              {checks.map((c, i) => (
-                <li key={i} class="row-field">
-                  <input type="text" aria-label={`Check ${i + 1}`} value={c} disabled={busy} onInput={(e) => setChecks(checks.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)))} />
-                  <span class={checkTooLong(c) ? 'note error' : 'note'}>
-                    {runes(c)}/{MAX_CHECK_RUNES}
-                  </span>
-                  <Button label={`Remove Check ${i + 1}`} disabled={busy} pending={['fleet', fleet.key, 'remove-check', c]} onClick={() => save('checks', checks.filter((_, j) => j !== i), guidance)}>
-                    Remove
-                  </Button>
-                  {target?.kind === 'check' && target.index === i ? (
-                    <p class="note error" role="alert">
-                      {message}
-                    </p>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-            {checksDirty ? (
-              <Button label="Save Checks" variant="primary" disabled={busy || checks.some(checkTooLong)} pending={['fleet', fleet.key, 'save-checks']} onClick={() => save('checks', checks, guidance)} />
-            ) : null}
-            <div class="row-field">
-              <input type="text" aria-label="New Check" value={newCheck} disabled={busy} onInput={(e) => setNewCheck((e.target as HTMLInputElement).value)} />
-              <span class={checkTooLong(newCheck) ? 'note error' : 'note'}>
-                {runes(newCheck)}/{MAX_CHECK_RUNES}
-              </span>
-              {target?.kind === 'new' ? (
+              <ul class="limit-list">
+                {sentences.map((s, i) => (
+                  <li key={`${s.field}-${i}`}>
+                    {s.field && blocked ? (
+                      <Button local variant="link" label={s.sentence} disabled />
+                    ) : s.field ? (
+                      <a
+                        href={link(s.field).href}
+                        onClick={(e) => {
+                          if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+                          e.preventDefault();
+                          const to = link(s.field);
+                          go(to.path, to.search);
+                        }}
+                      >
+                        {s.sentence}
+                      </a>
+                    ) : (
+                      s.sentence
+                    )}
+                    {s.field && shown.overridden.includes(s.field) ? <span class="changed"> Changed from the preset</span> : null}
+                  </li>
+                ))}
+              </ul>
+              {blocked && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
+            </section>
+
+            <section class="orders-group" aria-labelledby="orders-checks">
+              <h2 id="orders-checks" class="section-title">
+                Checks
+              </h2>
+              <p class="note">A reviewer agent checks each action. {checks.length} of {MAX_CHECKS}.</p>
+              {target?.kind === 'checks' ? (
                 <p class="note error" role="alert">
                   {message}
                 </p>
               ) : null}
-              <Button label="Add" disabled={busy || !adding || checkTooLong(newCheck) || !canAddCheck(checks.length)} pending={['fleet', fleet.key, 'add-check']} onClick={() => save('checks', [...checks, adding], guidance)} />
-            </div>
-          </section>
+              <ul class="limit-list">
+                {checks.map((c, i) => (
+                  <li key={i} class="row-field">
+                    <input type="text" aria-label={`Check ${i + 1}`} value={c} disabled={busy} onInput={(e) => setChecks(checks.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)))} />
+                    <span class={checkTooLong(c) ? 'note error' : 'note'}>
+                      {runes(c)}/{MAX_CHECK_RUNES}
+                    </span>
+                    <Button label={`Remove Check ${i + 1}`} disabled={busy} pending={['fleet', fleet.key, 'remove-check', c]} onClick={() => save('checks', checks.filter((_, j) => j !== i), guidance)}>
+                      Remove
+                    </Button>
+                    {target?.kind === 'check' && target.index === i ? (
+                      <p class="note error" role="alert">
+                        {message}
+                      </p>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+              {checksDirty ? (
+                <Button label="Save Checks" variant="primary" disabled={busy || checks.some(checkTooLong)} pending={['fleet', fleet.key, 'save-checks']} onClick={() => save('checks', checks, guidance)} />
+              ) : null}
+              <div class="row-field">
+                <input type="text" aria-label="New Check" value={newCheck} disabled={busy} onInput={(e) => setNewCheck((e.target as HTMLInputElement).value)} />
+                <span class={checkTooLong(newCheck) ? 'note error' : 'note'}>
+                  {runes(newCheck)}/{MAX_CHECK_RUNES}
+                </span>
+                {target?.kind === 'new' ? (
+                  <p class="note error" role="alert">
+                    {message}
+                  </p>
+                ) : null}
+                <Button label="Add" disabled={busy || !adding || checkTooLong(newCheck) || !canAddCheck(checks.length)} pending={['fleet', fleet.key, 'add-check']} onClick={() => save('checks', [...checks, adding], guidance)} />
+              </div>
+            </section>
 
-          <section class="orders-group" aria-labelledby="orders-guidance">
-            <h2 id="orders-guidance" class="section-title">
-              Guidance
-            </h2>
-            <p class="note">Added to the prompts of ships launched for outside events.</p>
-            <textarea aria-label="Guidance" rows={5} value={guidance} disabled={busy} onInput={(e) => setGuidance((e.target as HTMLTextAreaElement).value)} />
-            <span class={guidanceTooLong(guidance) ? 'note error' : 'note'}>
-              {runes(guidance)}/{MAX_GUIDANCE_RUNES}
-            </span>
-            {target?.kind === 'guidance' ? (
-              <p class="note error" role="alert">
-                {message}
-              </p>
-            ) : null}
-            <div class="routine-actions">
-              <Button label="Save" variant="primary" disabled={busy || !guidanceDirty || guidanceTooLong(guidance)} pending={['fleet', fleet.key, 'save-guidance']} onClick={() => save('guidance', checks, guidance)} />
-            </div>
-          </section>
+            <section class="orders-group" aria-labelledby="orders-guidance">
+              <h2 id="orders-guidance" class="section-title">
+                Guidance
+              </h2>
+              <p class="note">Added to the prompts of ships launched for outside events.</p>
+              <textarea aria-label="Guidance" rows={5} value={guidance} disabled={busy} onInput={(e) => setGuidance((e.target as HTMLTextAreaElement).value)} />
+              <span class={guidanceTooLong(guidance) ? 'note error' : 'note'}>
+                {runes(guidance)}/{MAX_GUIDANCE_RUNES}
+              </span>
+              {target?.kind === 'guidance' ? (
+                <p class="note error" role="alert">
+                  {message}
+                </p>
+              ) : null}
+              <div class="routine-actions">
+                <Button label="Save" variant="primary" disabled={busy || !guidanceDirty || guidanceTooLong(guidance)} pending={['fleet', fleet.key, 'save-guidance']} onClick={() => save('guidance', checks, guidance)} />
+              </div>
+            </section>
 
-          <CopyTo fleet={fleet} onCopied={() => void load()} />
-        </>
-      ) : null}
-    </main>
+            <CopyTo fleet={fleet} onCopied={() => void load()} />
+          </>
+        ) : null}
+      </main>
+    </ReasonContext.Provider>
   );
 }

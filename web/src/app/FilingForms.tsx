@@ -245,7 +245,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
           {kind === 'limit' ? (
             blocked ? (
               <>
-                <Button label="Open Limits" disabled />
+                <Button local label="Open Limits" disabled />
                 <span class="note">{blocked}</span>
               </>
             ) : (
@@ -314,7 +314,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
                 To change a value,{' '}
                 {blocked ? (
                   <>
-                    <Button variant="link" label="open the Limits page" disabled /> ({blocked})
+                    <Button local variant="link" label="open the Limits page" disabled /> ({blocked})
                   </>
                 ) : (
                   <a class="touch-link" href={toLimits.href} onClick={linkTo(toLimits.path, toLimits.search)}>
@@ -342,7 +342,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
                     <span class={checkTooLong(c) ? 'note error' : 'note'}>
                       {runes(c)}/{MAX_CHECK_RUNES}
                     </span>
-                    <Button label={`Remove drafted Check ${i + 1}`} disabled={saving} onClick={() => setChecks(checks.filter((_, j) => j !== i))}>
+                    <Button local label={`Remove drafted Check ${i + 1}`} disabled={saving} onClick={() => setChecks(checks.filter((_, j) => j !== i))}>
                       Remove
                     </Button>
                     {draftedIndex === i && failure ? inline(ordersMessage(failure.raw)) : null}
@@ -394,7 +394,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
           ) : null}
           <Actions class="routine-actions">
             <Button label={confirmLabel(armed ? loosens.length : 0)} variant="primary" disabled={nothing || checks.some(checkTooLong) || guidanceTooLong(joinGuidance(shown.guidance, guidance))} pending={['fleet', fleet.key, 'confirm-draft']} onClick={tapConfirm} />
-            <Button label="Discard draft" onClick={discard} />
+            <Button local label="Discard draft" onClick={discard} />
           </Actions>
         </section>
       )}

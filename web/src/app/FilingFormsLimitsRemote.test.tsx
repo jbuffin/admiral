@@ -1,5 +1,6 @@
 // Limits links and the Reload after a conflict in the standing-order forms, on another station's fleet and on this one's.
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { act } from 'preact/test-utils';
 import { afterEach, expect, test, vi } from 'vitest';
 import { AWAY, boot, fleet, GONE, reachedStudio, STUDIO, stopAll, studio, stubServer } from './testRemoteFleets';
 
@@ -96,10 +97,12 @@ test.each([
   server.stations = [studio(extra)];
   server.configs[STUDIO] = [fleet('zulu', 'Far harbor')];
   server.answers[`${RELAY}/fleets/zulu/standing-orders`] = ORDERS;
-  await boot(`/app/routines/standing-orders?fleet=${AWAY}`, { offline });
+  // An offline station's orders are never asked for, so that row loses the station after the load.
+  const page = await boot(`/app/routines/standing-orders?fleet=${AWAY}`);
   const { StandingOrdersPage } = await import('./StandingOrdersPage');
   render(<StandingOrdersPage fleet={away} title />);
   await vi.waitFor(() => expect(screen.getByText('Ships ask first.')).toBeTruthy());
+  if (offline) await act(async () => void (page.link.offline.value = offline));
   expect(screen.queryByRole('link', { name: 'Ships ask first.' })).toBeNull();
   await vi.waitFor(() => expect(screen.getAllByText(said).length).toBeGreaterThan(0));
   expect(screen.queryByText(/Only on Studio itself/)).toBeNull();
