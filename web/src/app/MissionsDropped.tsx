@@ -50,7 +50,9 @@ export async function loadDropped(at: FleetAddress): Promise<Dropped[] | null> {
 /** The day it was dropped, where the reader is. */
 const day = (at: string) => {
   const t = new Date(at);
-  return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-CA');
+  if (Number.isNaN(t.getTime())) return '';
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${t.getFullYear()}-${two(t.getMonth() + 1)}-${two(t.getDate())}`;
 };
 
 // A query, so that a saved mission named dropped keeps its own page.
