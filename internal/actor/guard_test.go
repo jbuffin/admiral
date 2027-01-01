@@ -379,6 +379,27 @@ func TestAnActorCannotPublishOrUnpublishCrewOrCreateTheShareRepo(t *testing.T) {
 	}
 }
 
+// Unlike the crew, the missions are not part of the fleet map: an actor may not even read them.
+func TestAnActorCannotReadOrWriteMissions(t *testing.T) {
+	routes := []struct{ method, path string }{
+		{"GET", "/fleets/personal/missions"},
+		{"POST", "/fleets/personal/missions"},
+		{"PUT", "/fleets/personal/missions/sweep"},
+		{"POST", "/fleets/personal/missions/sweep/rename"},
+		{"DELETE", "/fleets/personal/missions/sweep"},
+		{"PUT", "/fleets/personal/missions/broken/sweep.md"},
+		{"DELETE", "/fleets/personal/missions/broken/sweep.md"},
+	}
+	for _, prefix := range []string{"/api", "/api/v1"} {
+		for _, rt := range routes {
+			r := newRig(t)
+			if code := r.do(rt.method, prefix+rt.path, "", "tok-personal", local).Code; code != 403 || r.reached != 0 {
+				t.Errorf("%s %s%s as AdmiralBot: code %d, reached %d; want 403 and the handler not reached", rt.method, prefix, rt.path, code, r.reached)
+			}
+		}
+	}
+}
+
 func TestAnActorCannotMakeACrewMemberItsOwn(t *testing.T) {
 	for _, prefix := range []string{"/api", "/api/v1"} {
 		r := newRig(t)

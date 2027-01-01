@@ -2,6 +2,7 @@ package crewapi
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -12,6 +13,19 @@ func FailSidecarWrites(t *testing.T) {
 	was := writeSidecar
 	writeSidecar = func(string, string, Sidecar) error { return errors.New("the disk is full") }
 	t.Cleanup(func() { writeSidecar = was })
+}
+
+// FailRemovingMission makes removing any mission file called file fail until the test ends.
+func FailRemovingMission(t *testing.T, file string) {
+	t.Helper()
+	was := removeMission
+	removeMission = func(path string) error {
+		if filepath.Base(path) == file {
+			return errors.New("the file is busy")
+		}
+		return was(path)
+	}
+	t.Cleanup(func() { removeMission = was })
 }
 
 // HoldWrites takes the writers' lock, so a request that reaches its write waits there until release.

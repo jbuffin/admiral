@@ -82,6 +82,10 @@ func fleetCalls() []fleetCall {
 		act("fleets/their-work/crew/members/ada/share/preview"), post("fleets/their-work/crew/members/ada/share"),
 		get("fleets/their-work/crew/published/ada"), delWith("fleets/their-work/crew/published/ada"),
 
+		get("fleets/their-work/missions"), post("fleets/their-work/missions"), put("fleets/their-work/missions/sweep"),
+		post("fleets/their-work/missions/sweep/rename"), delWith("fleets/their-work/missions/sweep"),
+		put("fleets/their-work/missions/broken/Foo.md"), delWith("fleets/their-work/missions/broken/Foo.md"),
+
 		get("fleets/their-work/allow-rules"), post("fleets/their-work/allow-rules/remove"), post("fleets/their-work/allow-rules/skipped/remove"),
 		get("usage?fleet=their-work"),
 		get("harness-capabilities"), post("harness-capabilities/check"),
@@ -314,6 +318,7 @@ func TestAFleetRouteTakesAnAnswerAsLargeAsTheStationGives(t *testing.T) {
 		"a source page past the list cap": {"sources/gh/page", 2 << 20, http.StatusOK},
 		"a long chat session":             {"chat/w/session", 4 << 20, http.StatusOK},
 		"a crew past the list cap":        {"fleets/w/crew", 4 << 20, http.StatusOK},
+		"a full missions folder":          {"fleets/w/missions", 4 << 20, http.StatusOK},
 		"a list past its cap":             {"sources", 2 << 20, http.StatusBadGateway},
 		"a crew skills list past its cap": {"fleets/w/crew/skills", 2 << 20, http.StatusBadGateway},
 	} {
