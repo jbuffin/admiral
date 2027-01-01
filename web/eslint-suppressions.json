@@ -181,7 +181,7 @@
   },
   "src/app/CrewPage.tsx": {
     "admiral/no-raw-effect": {
-      "count": 3
+      "count": 1
     },
     "react-hooks/exhaustive-deps": {
       "count": 1

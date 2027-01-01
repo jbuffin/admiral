@@ -1,11 +1,11 @@
 // Add mission: describe, draft with one judge call, then check the draft in the editor.
-import { useEffect } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS, type Result } from './api';
 import { Button } from './Button';
 import { readProblems } from './crew';
-import { DescribeBox, DRAFTED, useDescribeDraft } from './DescribeBox';
+import { DescribeBox, DRAFTED } from './DescribeBox';
 import { DESCRIBE_START, draftSteps, type Describing } from './describeDraft';
 import type { FleetAddress } from './fleetAddress';
+import { useDescribeDraft } from './hooks/describeDraft';
 import { MissionEditor, type Draft, type Problem } from './MissionEditor';
 import { missionsApi, readFields, type MissionFields } from './missions';
 import { needsUpdateReason, stationName } from './stations';
@@ -29,7 +29,10 @@ export function MissionDraft({ fleet, harness, described, onDescribe, save, onSa
   const d = useDescribeDraft(step, { ...DESCRIBE_START, description: described } as Describing & Partial<Drafted>, (description, signal) => draftMission(fleet, harness, description, signal));
   const { s, send } = d;
   // The page keeps the description: a change of dock on a phone closes the panel.
-  useEffect(() => onDescribe(s.description), [s.description]);
+  const typing: typeof send = (e) => {
+    if (e.type === 'edit') onDescribe(e.description);
+    send(e);
+  };
   return (
     <section class="crew-add" aria-label="Add mission">
       <h2 class="crew-add-head">Add mission</h2>
@@ -51,7 +54,7 @@ export function MissionDraft({ fleet, harness, described, onDescribe, save, onSa
           />
         </>
       ) : (
-        <DescribeBox d={d} label="Describe the mission">
+        <DescribeBox d={{ ...d, send: typing }} label="Describe the mission">
           <Button local label="Write it yourself" onClick={onWrite} />
           <Button local label="Cancel" onClick={onClose} />
         </DescribeBox>
