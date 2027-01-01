@@ -85,7 +85,7 @@ func fleetCalls() []fleetCall {
 		get("fleets/their-work/crew/published/ada"), delWith("fleets/their-work/crew/published/ada"),
 
 		get("fleets/their-work/missions"), post("fleets/their-work/missions"), put("fleets/their-work/missions/sweep"),
-		post("fleets/their-work/missions/sweep/rename"), delWith("fleets/their-work/missions/sweep"),
+		post("fleets/their-work/missions/sweep/rename"), post("fleets/their-work/missions/draft"), delWith("fleets/their-work/missions/sweep"),
 		put("fleets/their-work/missions/broken/Foo.md"), delWith("fleets/their-work/missions/broken/Foo.md"),
 
 		get("fleets/their-work/allow-rules"), post("fleets/their-work/allow-rules/remove"), post("fleets/their-work/allow-rules/skipped/remove"),
@@ -289,6 +289,7 @@ func TestAFleetRouteRelaysABodyAsLargeAsTheStationReads(t *testing.T) {
 		{http.MethodPost, "fleets/w/crew/members", 1 << 20},
 		{http.MethodPut, "fleets/w/crew/members/ada", 1 << 20},
 		{http.MethodPost, "fleets/w/crew/draft", 1 << 20},
+		{http.MethodPost, "fleets/w/missions/draft", 1 << 20},
 		{http.MethodPost, "sources/gh/rows/row1/actions/go/run", 1 << 20},
 		{http.MethodPost, "sources/gh/notices/n1/actions/go/run", 1 << 20},
 		{http.MethodPost, "sources/gh/rows/row1/actions/go/message", 64 << 10},
@@ -359,6 +360,7 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "campaigns/k1/launch", `{}`},
 		{http.MethodGet, "fleets/w/campaigns/search", ""},
 		{http.MethodPost, "fleets/w/crew/draft", `{}`},
+		{http.MethodPost, "fleets/w/missions/draft", `{}`},
 		{http.MethodPost, "fleets/w/crew/imports/preview", `{}`},
 		{http.MethodPost, "fleets/w/crew/imports", `{}`},
 		{http.MethodGet, "fleets/w/crew/sources/acme/crew", ""},

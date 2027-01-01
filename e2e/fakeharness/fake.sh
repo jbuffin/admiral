@@ -662,6 +662,8 @@ if [ -n "$judge" ]; then
   case "$jprompt" in *"You are the advisor"*) advise=1 ;; esac
   crewwriter=""
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You write one Admiral crew member." ] && crewwriter=1
+  missionwriter=""
+  [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You write one Admiral mission." ] && missionwriter=1
   ordersdraft=""
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You turn an engineer's plain-English standing orders into a Limits patch, a list of Checks and Guidance for one fleet." ] && ordersdraft=1
   routinedraft=""
@@ -709,6 +711,9 @@ if [ -n "$judge" ]; then
     crew-skills) body='{"name":"quartermaster","role":"implementer","based-on":"","skills":["tdd","mystery"],"model":"","pick-me-when":"Pick for provisioning chores.","instructions":"Check the stores before each voyage."}' ;;
     *) body='{"name":"quartermaster","role":"implementer","based-on":"","skills":[],"model":"","pick-me-when":"Pick for provisioning chores.","instructions":"Check the stores before each voyage."}' ;;
     esac
+  fi
+  if [ -z "$body" ] && [ -n "$missionwriter" ]; then
+    body='{"name":"deck-sweep","pick-me-when":"Pick for a drafted sweep.","source-of-truth":"The issue.","task-force":["implementer","reviewer"],"builder":"implementer","checker":"reviewer","stop-rule":"CI is green.","delivery":"A pull request.","procedure":"Sweep the deck."}'
   fi
   if [ -z "$body" ] && [ -n "$ordersdraft" ]; then
     case "$FAKE_JUDGE" in

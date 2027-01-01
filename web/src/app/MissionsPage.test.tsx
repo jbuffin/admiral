@@ -1,5 +1,5 @@
-// The Missions page: what it lists and shows, what each click sends, and what it says when a write is refused.
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+// The Missions page: what it lists and shows, what each click sends, what drafting does, and what it says when a write is refused.
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { MissionsPage } from './MissionsPage';
@@ -61,7 +61,7 @@ interface State {
 const LIST = '/api/v1/fleets/zulu/missions';
 
 // A fake missions API: GET serves `state`, every other request is recorded and answered by `reply`.
-function server(state: State, reply: (c: Call) => Response | undefined = () => undefined) {
+function server(state: State, reply: (c: Call, signal?: AbortSignal | null) => Response | Promise<Response> | undefined = () => undefined) {
   const calls: Call[] = [];
   vi.stubGlobal(
     'fetch',
@@ -74,7 +74,7 @@ function server(state: State, reply: (c: Call) => Response | undefined = () => u
         return new Response(JSON.stringify({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: [], built_in: [], broken: [], warnings: [], ...state }));
       }
       calls.push(c);
-      return reply(c) ?? new Response(JSON.stringify({ name: 'x', revision: 'r2' }));
+      return reply(c, init?.signal) ?? new Response(JSON.stringify({ name: 'x', revision: 'r2' }));
     }),
   );
   return calls;
@@ -108,7 +108,11 @@ const editForm = async (name: string) => {
   await click('Edit');
   return screen.findByRole('form', { name: new RegExp(`edit ${name}`, 'i') });
 };
-const write = /add mission|write it yourself/i;
+const blankForm = async () => {
+  await click('Add mission');
+  await click('Write it yourself');
+  return screen.findByRole('form', { name: /new mission/i });
+};
 const taskForce = (form: HTMLElement, role: string) => within(form).getByRole('checkbox', { name: role }) as HTMLInputElement;
 const options = (select: HTMLElement) => [...(select as HTMLSelectElement).options].map((o) => o.value).filter(Boolean);
 
@@ -130,8 +134,7 @@ test('without built-in missions the group says why, and one can still be written
   page();
   const theirs = await screen.findByRole('region', { name: /^built-in\b/i });
   expect(within(theirs).getByText(why, { exact: false })).toBeTruthy();
-  fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
-  expect(await screen.findByRole('form', { name: /new mission/i })).toBeTruthy();
+  expect(await blankForm()).toBeTruthy();
 });
 
 test('the detail shows every field and the procedure as markdown, and says an edit affects later runs only', async () => {
@@ -183,8 +186,7 @@ test('Duplicate opens the editor with the text and an empty name, and saving cre
 test('a new mission is written from the nine roles, and clearing a role clears the builder or checker that used it', async () => {
   const calls = server({});
   page();
-  fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
-  const form = await screen.findByRole('form', { name: /new mission/i });
+  const form = await blankForm();
   for (const role of ROLES) expect(taskForce(form, role).checked).toBe(false);
 
   for (const role of ['implementer', 'reviewer', 'scribe']) fireEvent.click(taskForce(form, role));
@@ -244,8 +246,7 @@ test('each problem shows beside its field until that field changes, and what was
 test('a taken name shows beside the name and offers nothing to reload', async () => {
   server({}, () => refusal(409, { error: 'sweep already exists', field: 'name' }));
   page();
-  fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
-  const form = await screen.findByRole('form', { name: /new mission/i });
+  const form = await blankForm();
   type(input(form, /^name/i), 'sweep');
   save(form);
   await waitFor(() => expect(errorOf(input(form, /^name/i))).toContain('sweep already exists'));
@@ -389,8 +390,7 @@ test('after a new mission is saved the page opens it', async () => {
     return refusal(201, { name: 'mop', revision: 'rev-mop' });
   });
   page();
-  fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
-  save(await screen.findByRole('form', { name: /new mission/i }));
+  save(await blankForm());
   await waitFor(() => expect(loc.value.path).toBe('/app/missions/mop'));
 });
 
@@ -488,10 +488,7 @@ const switchDock = async () => {
 };
 
 test.each([
-  ['a new mission', async () => {
-    fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
-    return screen.findByRole('form', { name: /new mission/i });
-  }, null, `${LIST}?harness=codex`],
+  ['a new mission', blankForm, null, `${LIST}?harness=codex`],
   ['an edit', () => editForm('sweep'), 'sweep', `${LIST}/sweep?harness=codex`],
   ['a broken file', () => editBroken('half.md'), null, `${LIST}/broken/half.md?harness=codex`],
 ] as const)('picking another dock keeps what was typed in %s, and saves through it', async (_, open, name, path) => {
@@ -510,8 +507,7 @@ test('Add mission after Duplicate opens a blank form', async () => {
   page('build');
   await click('Duplicate');
   await screen.findByRole('form', { name: /new mission/i });
-  await click('Add mission');
-  await waitFor(() => expect(input(screen.getByRole('form', { name: /new mission/i }), /pick me when/i).value).toBe(''));
+  expect(input(await blankForm(), /pick me when/i).value).toBe('');
 });
 
 const KEEPS = 'Saving keeps only the fields shown here. Anything else in the frontmatter is removed.';
@@ -584,4 +580,135 @@ test('a stale delete whose reload fails does not claim to show the current one',
   await click('Confirm delete');
   expect(await screen.findByText(/changed on disk/i)).toBeTruthy();
   expect(screen.queryByText(/now shows the current one/i)).toBeNull();
+});
+
+const DRAFT = `${LIST}/draft`;
+const drafted = (over: Record<string, unknown> = {}, problems: { field: string; message: string }[] = []) => () => {
+  const { revision: _, ...draft } = mission('deck-sweep', over);
+  return refusal(200, { draft, problems });
+};
+const onDraft = (answer: (signal?: AbortSignal | null) => Response | Promise<Response>) => (c: Call, signal?: AbortSignal | null) =>
+  c.path.split('?')[0] === DRAFT ? answer(signal) : undefined;
+const describeBox = async () => (await screen.findByLabelText(/describe the mission/i)) as HTMLTextAreaElement;
+const describeIt = async (text: string) => {
+  await click('Add mission');
+  type(await describeBox(), text);
+};
+const draftIt = async (text: string) => {
+  await describeIt(text);
+  await click('Draft');
+};
+const newForm = () => screen.findByRole('form', { name: /new mission/i });
+
+test('Draft opens the drafted mission in the editor, and nothing is saved until Save', async () => {
+  const calls = server({}, onDraft(drafted()));
+  page();
+  await draftIt('Sweep the deck every morning.');
+  const form = await newForm();
+  expect(input(form, /^name/i).value).toBe('deck-sweep');
+  expect(input(form, /pick me when/i).value).toBe('Pick deck-sweep.');
+  expect(input(form, /procedure/i).value).toBe('Do the **first** thing.');
+  expect(input(form, /^checker/i).value).toBe('reviewer');
+  expect(taskForce(form, 'implementer').checked).toBe(true);
+  expect(document.body.textContent).toMatch(/check every field/i);
+  expect(document.body.textContent).toMatch(/nothing is (saved|written)/i);
+  expect(calls).toEqual([{ method: 'POST', path: DRAFT, body: { description: 'Sweep the deck every morning.' } }]);
+
+  save(form);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toMatchObject({ method: 'POST', path: LIST, body: { name: 'deck-sweep', builder: 'implementer', checker: 'reviewer' } });
+});
+
+test("a draft's problems show beside their fields", async () => {
+  server({}, onDraft(drafted({ 'stop-rule': '' }, [{ field: 'stop-rule', message: 'stop-rule is required' }, { field: 'name', message: 'deck-sweep is taken' }])));
+  page();
+  await draftIt('Sweep.');
+  const form = await newForm();
+  expect(errorOf(input(form, /stop rule/i))).toContain('stop-rule is required');
+  expect(errorOf(input(form, /^name/i))).toContain('deck-sweep is taken');
+  expect(errorOf(input(form, /delivery/i))).toBeNull();
+});
+
+test('a draft problem that names no field is still shown', async () => {
+  server({}, onDraft(drafted({}, [{ field: '', message: 'the mission file is over its limit' }])));
+  page();
+  await draftIt('Sweep.');
+  await newForm();
+  expect((await screen.findByRole('alert')).textContent).toContain('the mission file is over its limit');
+});
+
+test.each([
+  ['Commodore is not installed', () => refusal(409, { error: "Commodore isn't installed for this dock" }), /Commodore isn't installed for this dock/],
+  ['no judge harness is proven', () => refusal(409, { error: 'no harness is proven safe for judge calls', reason: 'claude 9.9 has not passed the checks' }), /claude 9\.9 has not passed the checks/],
+  ['the call timed out', () => refusal(502, { error: 'The drafting call did not answer in time.', kind: 'timeout' }), /did not answer in time/],
+  ['the call ran out of budget', () => refusal(502, { error: 'The drafting call ran out of budget.', kind: 'budget spent' }), /ran out of budget/],
+  ['the reply is unusable', () => refusal(502, { error: "The drafting call's reply was not usable.", kind: 'bad reply' }), /reply was not usable/],
+  ['the connection is lost', () => Promise.reject(new TypeError('Failed to fetch')), /fetch|connect|reach/i],
+] as const)('when %s the page says so and keeps the description', async (_, answer, says) => {
+  server({}, onDraft(answer));
+  page();
+  await draftIt('Sweep the deck.');
+  await waitFor(() => expect(document.body.textContent).toMatch(says));
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+  expect(screen.queryByLabelText(/pick me when/i)).toBeNull();
+  expect(screen.getByRole('button', { name: 'Write it yourself' })).toBeTruthy();
+});
+
+test('while drafting the page counts the seconds, and Stop ends the call and keeps the description', async () => {
+  let signal: AbortSignal | null | undefined;
+  server({}, onDraft((sent) => {
+    signal = sent;
+    return new Promise<Response>((_, reject) => sent?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+  }));
+  page();
+  await describeIt('Sweep the deck.');
+  const draft = await button('Draft');
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(draft, { detail: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000);
+    });
+    expect(screen.getByRole('status').textContent).toMatch(/3\s*s/);
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }), { detail: 1 });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+  expect(signal?.aborted).toBe(true);
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+  expect(await button('Draft')).toBeTruthy();
+});
+
+test('Discard returns to the description, still filled, with nothing saved', async () => {
+  const calls = server({}, onDraft(drafted()));
+  page();
+  await draftIt('Sweep the deck.');
+  await newForm();
+  await click('Discard');
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+  expect(screen.queryByLabelText(/pick me when/i)).toBeNull();
+  expect(calls.map((c) => c.path)).toEqual([DRAFT]);
+});
+
+test('Write it yourself opens the empty form without a draft call, with no Commodore too', async () => {
+  const why = "Commodore isn't installed for this dock";
+  const calls = server({ commodore_reason: why, built_in_reason: why });
+  page();
+  await describeIt('Sweep the deck.');
+  await click('Write it yourself');
+  expect(input(await newForm(), /pick me when/i).value).toBe('');
+  expect(calls).toEqual([]);
+});
+
+test('picking another dock keeps the description and drafts through that dock', async () => {
+  const calls = server({}, onDraft(drafted()));
+  page(null, false, twoDocks);
+  await describeIt('Sweep the deck.');
+  await switchDock();
+  expect((await describeBox()).value).toBe('Sweep the deck.');
+  await click('Draft');
+  await waitFor(() => expect(calls.map((c) => c.path)).toEqual([`${DRAFT}?harness=codex`]));
 });

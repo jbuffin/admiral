@@ -50,3 +50,15 @@ test('a station that answers the mission list with 404 says it needs an update',
   expect(await screen.findByText(NEEDS_UPDATE, { exact: false })).toBeTruthy();
   expect(server.count(`GET ${MISSIONS}`)).toBeGreaterThan(0);
 });
+
+test('a station too old to draft says it needs an update, and a mission can still be written', async () => {
+  const { server } = await show(null, (s) => (s.answers[MISSIONS] = listing));
+  fireEvent.click(await screen.findByRole('button', { name: 'Add mission' }), { detail: 1 });
+  fireEvent.input(await screen.findByLabelText(/describe the mission/i), { target: { value: 'Sweep the far harbor.' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Draft' }), { detail: 1 });
+  await waitFor(() => expect(server.count(`POST ${MISSIONS}/draft`)).toBe(1));
+  expect(await screen.findByText(NEEDS_UPDATE, { exact: false })).toBeTruthy();
+  expect((screen.getByLabelText(/describe the mission/i) as HTMLTextAreaElement).value).toBe('Sweep the far harbor.');
+  expect(screen.getByRole('button', { name: 'Write it yourself' })).toBeTruthy();
+});
+

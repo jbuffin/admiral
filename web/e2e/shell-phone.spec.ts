@@ -130,8 +130,14 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   await page.getByRole('button', { name: 'More', exact: true }).tap();
   await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Missions', exact: true }).tap();
   await expect(page).toHaveURL(/\/app\/missions\?(.*&)?fleet=alpha/);
-  const write = page.getByRole('button', { name: /add mission|write it yourself/i });
-  expect((await write.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const add = page.getByRole('button', { name: 'Add mission', exact: true });
+  expect((await add.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await add.tap();
+  const write = page.getByRole('button', { name: 'Write it yourself', exact: true });
+  for (const control of [page.getByLabel(/describe the mission/i), page.getByRole('button', { name: 'Draft', exact: true }), write]) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   await write.tap();
   const form = page.getByRole('form', { name: /new mission/i });
   for (const control of [form.getByLabel(/^name/i), form.getByRole('button', { name: 'Save', exact: true })]) {
