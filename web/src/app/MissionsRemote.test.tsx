@@ -62,3 +62,14 @@ test('a station too old to draft says it needs an update, and a mission can stil
   expect(screen.getByRole('button', { name: 'Write it yourself' })).toBeTruthy();
 });
 
+
+test('a typed description is still there after the station drops out and returns', async () => {
+  await show(null, (s) => (s.answers[MISSIONS] = listing));
+  const { offline } = await import('./shipsLink');
+  fireEvent.click(await screen.findByRole('button', { name: 'Add mission' }), { detail: 1 });
+  fireEvent.input(screen.getByRole('textbox', { name: 'Describe the mission' }), { target: { value: 'Sweep the far harbor.' } });
+  offline.value = { [STUDIO]: { name: 'Studio', state: 'unreachable' } as never };
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  offline.value = {};
+  expect(await screen.findByRole('textbox', { name: 'Describe the mission' })).toHaveProperty('value', 'Sweep the far harbor.');
+});

@@ -262,6 +262,8 @@ export function MissionsPage(props: MissionsProps) {
   const { key, station } = fleetAddress(props.fleet);
   const fleet = useMemo((): FleetAddress => (station ? { station, key } : { key }), [key, station]);
   const heading = props.title ? <h1>Missions</h1> : null;
+  // Held here: a station going offline unmounts everything below.
+  const described = useRef('');
   // Another station is asked only once its build is known to have the route.
   const off = !station ? undefined : offlineStation(station) ? offlineReason(station) : needsUpdate(station, 'missions') ? needsUpdateReason(stationName(station)) : undefined;
   if (off || (station && !stationsSettled.value)) {
@@ -272,10 +274,10 @@ export function MissionsPage(props: MissionsProps) {
       </main>
     );
   }
-  return <OwnMissions {...props} at={fleet} />;
+  return <OwnMissions {...props} at={fleet} described={described} />;
 }
 
-function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps & { at: FleetAddress }) {
+function OwnMissions({ fleet, at: address, name, title, phone, described }: MissionsProps & { at: FleetAddress; described: { current: string } }) {
   const [data, setData] = useState<MissionData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
@@ -289,7 +291,6 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const droppedError = typeof list === 'string' ? list : '';
   // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
   const [restoring, setRestoring] = useState<Dropped | null>(null);
-  const described = useRef('');
   const seq = useRef(0);
   const droppedSeq = useRef(0);
   const search = fleetSearch.value;
@@ -435,7 +436,11 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                 initial={{ fields: { ...seed, name: '' } }}
                 named
                 save={saveNew}
-                onSaved={(to) => open(to)}
+                onSaved={(to) => {
+                  // A duplicate has a name; only the form written instead of drafting uses the description up.
+                  if (!seed.name) described.current = '';
+                  return open(to);
+                }}
                 onCancel={() => toList()}
               />
             ) : adding ? (
