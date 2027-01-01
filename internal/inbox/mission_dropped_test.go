@@ -287,3 +287,10 @@ func TestOnlyThisFleetsDroppedMissionsCanBeRestored(t *testing.T) {
 	r.assertNoFleetDir()
 	r.assertUnanswered(missionItemID(3))
 }
+
+func TestAFleetWithNoInboxYetHasAnEmptyDroppedList(t *testing.T) {
+	r := newCrewRig(t)
+	if got := r.dropped(); len(got) != 0 {
+		t.Fatalf("dropped = %v, want none", got)
+	}
+}

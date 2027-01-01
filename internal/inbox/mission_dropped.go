@@ -80,7 +80,8 @@ func isRestored(dir *os.Root, id string) bool {
 func (s *Service) droppedMissions(fleetKey string) ([]droppedMission, error) {
 	out := []droppedMission{}
 	dir, err := openShipDir(s.Home, AdmiralSession)
-	if errors.Is(err, fs.ErrNotExist) {
+	// Nothing was ever proposed on this home.
+	if errors.Is(err, ErrNotFound) {
 		return out, nil
 	}
 	if err != nil {
