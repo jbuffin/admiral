@@ -2264,9 +2264,12 @@ test.each(['this Mac', "another station's fleet"] as const)('the sheet for %s di
   expect(dialogText()).not.toContain(why);
 });
 
-test('a campaign sheet cannot launch on a dock without its executable', async () => {
+test.each([
+  ['a campaign', { campaign: child }],
+  ['an issues', { issues: [ISSUE] }],
+])('%s sheet cannot launch on a dock without its executable', async (_name, opened) => {
   const posts = serve({ skills: () => json(withSkills('wayfinder')), station: view([farFleet('zulu', { docks: [farDock('claude', { executable_found: false }), farDock('codex')] })]) });
-  openChild();
+  render(<LaunchForm fleet={fleet} {...opened} onClose={vi.fn()} onLaunched={vi.fn()} />);
   await ready();
 
   await waitFor(() => expect(dockCard(/claude/i)).toMatch(/executable not found/i));

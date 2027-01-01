@@ -619,7 +619,7 @@ twoStations('a ship launched from the header on another station is boarded and l
   // Each card's whole text: one that can't be chosen adds why, and fails here by saying it. CPU is blank until its second read.
   const figures = String.raw`\s*CPU\s*(\d+%)?\s*RAM\s*\d+%\s*SSD\s*\d+%$`;
   const noun = await machineNoun(admiral);
-  const offered = [new RegExp(`^${STATION_B}${figures}`), new RegExp(`^This ${noun}${figures}`)];
+  const offered = [new RegExp(`^${STATION_B} home${figures}`), new RegExp(`^This ${noun}${figures}`)];
   await expect(cards).toHaveText(offered);
   for (const card of await cards.all()) expect(box(await card.boundingBox()).height).toBeGreaterThanOrEqual(44);
   const bCard = cards.filter({ hasText: STATION_B });
