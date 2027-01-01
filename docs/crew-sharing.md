@@ -305,6 +305,8 @@ Rename and Delete change as well: Rename moves `<name>.shared.json` with the mem
 
 A fleet's own mission is shared as `missions/<name>.md` in the same share repo, behind the same `enabled` switch. Share, the privacy checks, the secret scan, preview equals commit, Make mine, Unpublish and the errors work as they do for a member, with these differences. The routes are in [the API](api.md#sharing-missions).
 
+- **Calls, listing and access.** Where the calls under [GitHub access](#github-access), [No access](#no-access) and Unpublish name `crew/<name>.md` or the `crew/` listing, a mission uses `missions/<name>.md` and the `missions/` listing. A readable repo with no `missions/` folder has published none.
+- **Acceptance criteria.** AC1 to AC8 and AC22 to AC27 hold for a mission too, read with its routes, page and folder; the parts about importing don't apply yet.
 - **Canonical bytes** are the file a save would write ([fleet missions](api.md#fleet-missions)): fields Commodore doesn't know are left out, and the preview says so above Publish: "The published file leaves out the fields Commodore doesn't know."
 - **Never shared:** a built-in mission, a broken one, and one with a sidecar (`missions/<name>.shared.json`, [the member schema](#the-sidecar) with `path` under `missions/`). Admiral writes no mission sidecar itself, since it imports no mission; Rename moves one that is there; Make mine and Delete remove it.
 - **Mentions.** The preview lists the fleet's own members and skills the text names, and the page shows "This mission names `<name>`. People who import it may not have it." for each. Publish stays enabled.
