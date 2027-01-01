@@ -3,10 +3,11 @@ import { call, relayBudget, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { fleetAddress, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
+import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
-import { DROPS_UNKNOWN, MissionEditor, type Draft } from './MissionEditor';
+import { DROPS_UNKNOWN, MissionEditor, type Loaded } from './MissionEditor';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
 import { Sheet } from './Sheet';
@@ -23,7 +24,7 @@ const one = (name: string) => `/${encodeURIComponent(name)}`;
 const brokenTail = (file: string) => `/broken/${encodeURIComponent(file)}`;
 const send = (method: string, path: string, body: unknown, at: Where) => call<{ name: string }>(method, path, body, undefined, relayBudget(at.fleet));
 
-const CHANGED = 'The file changed on disk, so nothing was changed. The page now shows the current one.';
+const changed = (reloaded: unknown) => `The file changed on disk, so nothing was changed.${reloaded ? ' The page now shows the current one.' : ''}`;
 
 function Row({ m, current }: { m: Mission; current: boolean }) {
   const search = fleetSearch.value;
@@ -78,8 +79,7 @@ function RenameSheet({ mission, at, drops, reload, onClose, onRenamed }: { missi
     setError('');
     const r = await send('POST', api(at, `${one(mission.name)}/rename`), { to: to.trim(), revision: mission.revision }, at);
     if (r.ok) return onRenamed(r.data.name);
-    if (r.code === 'stale') await reload();
-    setError(r.code === 'stale' ? CHANGED : r.error);
+    setError(r.code === 'stale' ? changed(await reload()) : r.error);
     setBusy(false);
   };
   return (
@@ -127,23 +127,24 @@ function Facts({ m }: { m: Mission }) {
   );
 }
 
-function Detail({ mission, builtIn, at, drops, reload, onDuplicate, onRenamed, onDeleted }: { mission: Mission; builtIn: boolean; at: Where; drops: boolean; reload: () => Promise<MissionData | null>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
-  const [editing, setEditing] = useState(false);
+function Detail({ name, mission, builtIn, at, drops, reload, onDuplicate, onRenamed, onDeleted }: { name: string; mission?: Mission; builtIn: boolean; at: Where; drops: boolean; reload: () => Promise<MissionData | null>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
+  // The mission as the open editor found it: a reloaded list without it must not close the editor.
+  const [editing, setEditing] = useState<Mission | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState('');
+  if (!mission && !editing) return <p class="line">Mission not found.</p>;
   const remove = async () => {
     setError('');
-    const r = await send('DELETE', api(at, one(mission.name)), { revision: mission.revision }, at);
+    const r = await send('DELETE', api(at, one(name)), { revision: mission?.revision }, at);
     if (r.ok) return onDeleted();
     setConfirming(false);
-    if (r.code === 'stale') await reload();
-    setError(r.code === 'stale' ? CHANGED : r.error);
+    setError(r.code === 'stale' ? changed(await reload()) : r.error);
   };
   return (
     <article class="crew-detail">
       <header class="crew-head">
-        <h2>{mission.name}</h2>
+        <h2>{name}</h2>
         {builtIn ? <span class="pill">built-in</span> : null}
       </header>
       {error ? (
@@ -151,42 +152,46 @@ function Detail({ mission, builtIn, at, drops, reload, onDuplicate, onRenamed, o
           {error}
         </p>
       ) : null}
-      <Actions class="crew-actions">
-        {builtIn ? null : (
-          <>
-            <Button label="Edit" disabled={editing} onClick={() => setEditing(true)} />
-            <Button label="Rename" onClick={() => setRenaming(true)} />
-          </>
-        )}
-        <Button variant={builtIn ? 'primary' : undefined} label="Duplicate" onClick={onDuplicate} />
-        {builtIn ? null : <Button variant="danger" label="Delete" disabled={confirming} onClick={() => setConfirming(true)} />}
-      </Actions>
-      {confirming ? <Confirm question={`Delete ${mission.name}? This can't be undone.`} answer={{ variant: 'danger', label: 'Confirm delete', onClick: remove }} onCancel={() => setConfirming(false)} /> : null}
+      {mission ? (
+        <Actions class="crew-actions">
+          {builtIn ? null : (
+            <>
+              <Button label="Edit" disabled={!!editing} onClick={() => setEditing(mission)} />
+              <Button label="Rename" onClick={() => setRenaming(true)} />
+            </>
+          )}
+          <Button variant={builtIn ? 'primary' : undefined} label="Duplicate" onClick={onDuplicate} />
+          {builtIn ? null : <Button variant="danger" label="Delete" disabled={confirming} onClick={() => setConfirming(true)} />}
+        </Actions>
+      ) : null}
+      {confirming && mission ? <Confirm question={`Delete ${name}? This can't be undone.`} answer={{ variant: 'danger', label: 'Confirm delete', onClick: remove }} onCancel={() => setConfirming(false)} /> : null}
       {builtIn ? null : <p class="note">Editing it affects later runs only.</p>}
       {editing ? (
         <MissionEditor
-          label={`Edit ${mission.name}`}
-          initial={{ fields: mission }}
-          revision={mission.revision}
+          label={`Edit ${name}`}
+          initial={{ fields: editing }}
+          revision={editing.revision}
           named={false}
           drops={drops}
-          save={(d, revision) => send('PUT', api(at, one(mission.name)), { ...(d as { fields: MissionFields }).fields, revision }, at)}
+          save={(d, revision) => send('PUT', api(at, one(name)), { ...(d as { fields: MissionFields }).fields, revision }, at)}
           current={async () => {
             const data = await reload();
             if (!data) return undefined;
-            const now = data.missions.find((m) => m.name === mission.name);
-            return now ? { fields: now, revision: now.revision ?? null } : null;
+            const now = data.missions.find((m) => m.name === name);
+            if (now) return { fields: now, revision: now.revision ?? null };
+            const bad = data.broken.find((b) => b.file === `${name}.md`);
+            return bad ? `It can't be loaded now: ${bad.message}` : 'The file is gone.';
           }}
           onSaved={async () => {
             await reload();
-            setEditing(false);
+            setEditing(null);
           }}
-          onCancel={() => setEditing(false)}
+          onCancel={() => setEditing(null)}
         />
       ) : (
-        <Facts m={mission} />
+        <Facts m={mission!} />
       )}
-      {renaming ? (
+      {renaming && mission ? (
         <RenameSheet
           mission={mission}
           at={at}
@@ -203,12 +208,13 @@ function Detail({ mission, builtIn, at, drops, reload, onDuplicate, onRenamed, o
   );
 }
 
-const draftOf = (b: BrokenMission): (Draft & { revision: string | null }) | null => {
-  if (b.fields) return { fields: { ...b.fields, name: b.fields.name || stemOf(b.file) }, revision: b.revision };
-  return b.text === null ? null : { text: b.text, revision: b.revision };
+const draftOf = (b: BrokenMission): Loaded | null => {
+  const problems = [{ field: b.field ?? '', message: b.message }];
+  if (b.fields) return { fields: { ...b.fields, name: b.fields.name || stemOf(b.file) }, revision: b.revision, problems };
+  return b.text === null ? null : { text: b.text, revision: b.revision, problems };
 };
 
-function BrokenNotice({ broken, at, reload, onEdit }: { broken: BrokenMission[]; at: Where; reload: () => Promise<unknown>; onEdit: (file: string) => void }) {
+function BrokenNotice({ broken, at, reload, onEdit, onDeleted }: { broken: BrokenMission[]; at: Where; reload: () => Promise<unknown>; onEdit: (file: string, draft: Loaded) => void; onDeleted: (file: string) => void }) {
   const [confirming, setConfirming] = useState('');
   const [error, setError] = useState('');
   if (broken.length === 0) return null;
@@ -216,19 +222,23 @@ function BrokenNotice({ broken, at, reload, onEdit }: { broken: BrokenMission[];
     setError('');
     const r = await send('DELETE', api(at, brokenTail(b.file)), { revision: b.revision }, at);
     setConfirming('');
-    if (r.ok || r.code === 'stale') await reload();
-    if (!r.ok) setError(r.code === 'stale' ? CHANGED : r.error);
+    if (r.ok) {
+      onDeleted(b.file);
+      await reload();
+      return;
+    }
+    setError(r.code === 'stale' ? changed(await reload()) : r.error);
   };
   return (
-    <div class="alert" role="alert">
+    <div class="alert mission-notice" role="alert">
       {broken.some((b) => !b.ignored) ? <p>Commodore can't find any mission in this fleet until this is fixed.</p> : null}
       {error ? <p>{error}</p> : null}
       <ul class="mission-broken">
         {broken.map((b) => (
           <li key={b.file}>
-            <code>{b.file}</code> <span>{b.ignored ? "Commodore ignores it because it has a built-in mission's name." : b.message}</span>
+            <code>{b.file}</code> <span>{b.code === 'builtin-name' ? "Commodore ignores it because it has a built-in mission's name." : b.message}</span>
             <Actions class="crew-actions">
-              {draftOf(b) ? <Button label="Edit" onClick={() => onEdit(b.file)} /> : null}
+              {draftOf(b) ? <Button label="Edit" onClick={() => onEdit(b.file, draftOf(b)!)} /> : null}
               <Button variant="danger" label="Delete" disabled={confirming === b.file} onClick={() => setConfirming(b.file)} />
             </Actions>
             {confirming === b.file ? <Confirm question={`Delete ${b.file}? This can't be undone.`} answer={{ variant: 'danger', label: 'Confirm delete', onClick: () => remove(b) }} onCancel={() => setConfirming('')} /> : null}
@@ -269,8 +279,9 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [harness, setHarness] = useState('');
   // The mission a duplicate starts from; Add mission starts from nothing.
   const [seed, setSeed] = useState<MissionFields | null>(null);
-  // The broken file being fixed, and the row selected then: picking another row leaves it.
-  const [fixing, setFixing] = useState<{ file: string; on: string | null } | null>(null);
+  // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
+  const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
+  useExpire(!!fixing && fixing.on !== name, () => setFixing(null));
   const seq = useRef(0);
   const search = fleetSearch.value;
   const at: Where = { fleet: address, harness };
@@ -331,11 +342,10 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     );
   }
 
-  const fixed = fixing && fixing.on === name ? data.broken.find((b) => b.file === fixing.file) : undefined;
-  const draft = fixed ? draftOf(fixed) : null;
+  const fixed = fixing && fixing.on === name ? fixing : null;
   const own = data.missions.find((m) => m.name === name);
   const selected = own ?? data.built_in.find((m) => m.name === name);
-  const showDetail = name !== null || adding || !!draft;
+  const showDetail = name !== null || adding || !!fixed;
   const showList = !phone || !showDetail;
   const dock = fleet.docks.length > 1 ? <DockPicker docks={fleet.docks} value={harness || data.harness || fleet.docks[0].harness} onPick={setHarness} /> : null;
 
@@ -347,7 +357,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
           {failed}
         </p>
       ) : null}
-      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file) => setFixing({ file, on: name })} /> : null}
+      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file, draft) => setFixing({ file, on: name, draft })} onDeleted={(file) => setFixing((f) => (f?.file === file ? null : f))} /> : null}
       <Warnings warnings={data.warnings} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (
@@ -367,19 +377,23 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
         ) : null}
         {showDetail ? (
           <div class="crew-pane">
-            {draft ? (
+            {fixed ? (
               <MissionEditor
-                key={`${harness}:${fixed!.file}`}
-                label={`Edit ${stemOf(fixed!.file)}`}
-                initial={draft}
-                revision={draft.revision}
+                key={fixed.file}
+                label={`Edit ${stemOf(fixed.file)}`}
+                initial={fixed.draft}
+                revision={fixed.draft.revision}
                 named
-                save={(d, revision) => send('PUT', api(at, brokenTail(fixed!.file)), 'fields' in d ? { ...d.fields, revision } : { text: d.text, revision }, at)}
+                file={fixed.file}
+                found={fixed.draft.problems}
+                save={(d, revision) => send('PUT', api(at, brokenTail(fixed.file)), 'fields' in d ? { ...d.fields, revision } : { text: d.text, revision }, at)}
                 current={async () => {
                   const loaded = await load();
                   if (!loaded) return undefined;
-                  const now = loaded.broken.find((b) => b.file === fixed!.file);
-                  return now ? draftOf(now) : null;
+                  const now = loaded.broken.find((b) => b.file === fixed.file);
+                  if (now) return draftOf(now) ?? now.message;
+                  const fine = loaded.missions.find((m) => m.name === stemOf(fixed.file));
+                  return fine ? { fields: fine, revision: fine.revision ?? null } : 'The file is gone.';
                 }}
                 onSaved={async (to) => {
                   setFixing(null);
@@ -389,7 +403,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
               />
             ) : adding ? (
               <MissionEditor
-                key={harness}
+                key={seed ? `dup:${seed.name}` : 'blank'}
                 label="New mission"
                 initial={{ fields: seed ? { ...seed, name: '' } : emptyMission() }}
                 named
@@ -400,15 +414,16 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
             ) : (
               <>
                 {phone || !selected ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}
-                {selected ? (
+                {name !== null ? (
                   <Detail
-                    key={`${harness}:${selected.name}`}
+                    key={name}
+                    name={name}
                     mission={selected}
-                    builtIn={!own}
+                    builtIn={!!selected && !own}
                     at={at}
                     drops={!!own && data.warnings.some((w) => w.code === 'unknown-field' && w.file === `${own.name}.md`)}
                     reload={() => load()}
-                    onDuplicate={() => openAdd(selected)}
+                    onDuplicate={() => openAdd(selected!)}
                     onRenamed={(to) => open(to, true)}
                     onDeleted={async () => {
                       await load();

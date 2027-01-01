@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from './fixtures';
 import { seedFleets, watchPage } from './shell';
@@ -39,6 +39,29 @@ test('a mission is written by hand, edited, and shown again as saved', async ({ 
   await page.reload();
   await expect(main).toContainText('The deck is dry.');
   await expect(main).toContainText('Pick for the deck.');
+
+  // A refused Save, tapped at the foot of the form, shows its reason where it can be read.
+  await main.getByRole('button', { name: 'Edit', exact: true }).tap();
+  await edit.getByLabel(/pick me when/i).fill('');
+  await edit.getByRole('button', { name: 'Save', exact: true }).tap();
+  await expect(edit.getByLabel(/pick me when/i)).toBeFocused();
+  await expect(edit.getByText('is required', { exact: true })).toBeInViewport({ ratio: 1 });
+
+  await edit.getByLabel(/pick me when/i).fill('Pick for the deck.');
+  writeFileSync(file, readFileSync(file, 'utf8').replace('The deck is dry.', 'The deck shines.'));
+  await edit.getByRole('button', { name: 'Save', exact: true }).tap();
+  const staleAlert = edit.getByRole('alert');
+  await expect(staleAlert).toBeFocused();
+  await expect(staleAlert).toBeInViewport({ ratio: 1 });
+  await edit.getByRole('button', { name: 'Cancel', exact: true }).tap();
+
+  // Many broken files leave the editor its room.
+  for (let i = 1; i <= 7; i++) writeFileSync(join(admiral.home, 'fleets', 'zulu', 'missions', `broken-${i}.md`), `---\nname: broken-${i}\n---\nDo it.\n`);
+  await page.reload();
+  await main.getByRole('listitem').filter({ hasText: 'broken-7.md' }).getByRole('button', { name: 'Edit', exact: true }).tap();
+  const fixing = page.getByRole('form', { name: /edit broken-7/i });
+  await expect(fixing.getByLabel(/pick me when/i)).toBeInViewport({ ratio: 1 });
+  expect((await main.locator('.crew-pane').boundingBox())!.height).toBeGreaterThan(page.viewportSize()!.height / 3);
   expect(watch.errors).toEqual([]);
   expect(watch.unversioned()).toEqual([]);
 });

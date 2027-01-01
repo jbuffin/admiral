@@ -1,8 +1,9 @@
 // The form a new mission, an edit and a broken file share; a file with no readable fields is edited as text.
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import type { Result } from './api';
 import { Actions, Button } from './Button';
 import { ROLES } from './crew';
+import { useShowRefusal } from './hooks/focus';
 import { Field } from './ListPage';
 import { ENGINEER, editable, FIELD_KEYS, withForce, type FieldKey, type MissionFields } from './missions';
 
@@ -10,10 +11,12 @@ export const DROPS_UNKNOWN = "Saving drops the fields in this file that Commodor
 
 export type Draft = { fields: MissionFields } | { text: string };
 
-interface Problem {
+export interface Problem {
   field: string;
   message: string;
 }
+
+export type Loaded = Draft & { revision: string | null; problems?: Problem[] };
 
 export function MissionEditor({
   label,
@@ -21,6 +24,8 @@ export function MissionEditor({
   revision,
   named,
   drops,
+  file,
+  found,
   save,
   current,
   onSaved,
@@ -32,15 +37,22 @@ export function MissionEditor({
   revision?: string | null;
   named: boolean;
   drops?: boolean;
+  /** The broken file being fixed. */
+  file?: string;
+  /** What was wrong with it when the editor opened. */
+  found?: Problem[];
   save: (d: Draft, revision: string | null | undefined) => Promise<Result<{ name: string }>>;
-  /** The file as it is now, null when it is gone and undefined when it couldn't be loaded. */
-  current?: () => Promise<(Draft & { revision: string | null }) | null | undefined>;
+  /** The file as it is now, why there is none to load, or undefined when it couldn't be asked. */
+  current?: () => Promise<Loaded | string | undefined>;
   onSaved: (name: string) => Promise<void> | void;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => ('fields' in initial ? { fields: editable(initial.fields) } : initial));
   const [opened, setOpened] = useState(revision);
-  const [problems, setProblems] = useState<Problem[]>([]);
+  const [problems, setProblems] = useState<Problem[]>(found ?? []);
+  const [refused, setRefused] = useState(0);
+  const form = useRef<HTMLFormElement>(null);
+  useShowRefusal(refused, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
   const [error, setError] = useState('');
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -64,6 +76,7 @@ export function MissionEditor({
     const r = await save(draft, opened);
     if (r.ok) return onSaved(r.data.name);
     setBusy(false);
+    setRefused((n) => n + 1);
     if (r.code === 'stale') setStale(true);
     else if (r.problems) setProblems(r.problems);
     else if (r.field) setProblems([{ field: r.field, message: r.error }]);
@@ -73,32 +86,43 @@ export function MissionEditor({
   const load = async () => {
     setError('');
     const now = await current!();
-    if (now === undefined) return setError("Couldn't load the current file.");
+    if (now === undefined || typeof now === 'string') {
+      setRefused((n) => n + 1);
+      if (now !== undefined) setStale(false);
+      return setError(now ?? "Couldn't load the current file.");
+    }
     setStale(false);
-    if (!now) return setError('The file is gone.');
     setDraft('fields' in now ? { fields: editable(now.fields) } : { text: now.text });
     setOpened(now.revision);
-    setProblems([]);
+    setProblems(now.problems ?? []);
   };
 
   return (
-    <form class="crew-form mission-form" aria-label={label} onSubmit={submit}>
+    <form ref={form} class="crew-form mission-form" aria-label={label} onSubmit={submit}>
       {error ? (
-        <p class="alert" role="alert">
+        <p class="alert" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}
       {stale ? (
-        <div class="alert" role="alert">
+        <div class="alert" role="alert" tabIndex={-1}>
           <p>The file changed on disk, so nothing was saved. What you typed is still here.</p>
           {current ? <Button label="Load the current one" onClick={load} /> : null}
         </div>
       ) : null}
-      {unplaced.map((p, i) => (
-        <p key={i} class="note error">
-          {p.message}
+      {unplaced.length > 0 ? (
+        <div class="alert" role="alert" tabIndex={-1}>
+          {unplaced.map((p, i) => (
+            <p key={i}>{p.message}</p>
+          ))}
+        </div>
+      ) : null}
+      {file ? (
+        <p class="note">
+          File: <code>{file}</code>
         </p>
-      ))}
+      ) : null}
+      {file && 'fields' in draft ? <p class="note">Saving keeps only the fields shown here. Anything else in the frontmatter is removed.</p> : null}
       {drops ? <p class="note">{DROPS_UNKNOWN}</p> : null}
       {'text' in draft ? (
         <Field label="File text">{(a) => <textarea {...a} rows={16} value={draft.text} autocapitalize="off" spellcheck={false} onInput={(e) => setDraft({ text: (e.currentTarget as HTMLTextAreaElement).value })} />}</Field>

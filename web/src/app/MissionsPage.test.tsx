@@ -404,3 +404,183 @@ test('a fleet with two docks reads and writes against the dock picked', async ()
   await click('Confirm delete');
   await waitFor(() => expect(calls.map((c) => c.path)).toEqual([`${LIST}/sweep?harness=codex`]));
 });
+
+const twoDocks = { ...fleet, docks: [...fleet.docks, { harness: 'codex', models: [], models_source: 'built_in' }] } as unknown as Fleet;
+const staleThenLoad = async (form: HTMLElement) => {
+  save(form);
+  fireEvent.click(await within(form).findByRole('button', { name: /load the current/i }), { detail: 1 });
+};
+const editBroken = async (file: string) => {
+  fireEvent.click(within(row(await notice(), file)).getByRole('button', { name: 'Edit' }), { detail: 1 });
+  return screen.findByRole('form', { name: new RegExp(`edit ${file.replace(/\.md$/, '')}`, 'i') });
+};
+
+test('loading the current one after the file is gone keeps the typed text and says so', async () => {
+  const state = { missions: [mission('sweep')] };
+  server(state, stale);
+  page('sweep');
+  const form = await editForm('sweep');
+  type(input(form, /pick me when/i), 'My wording.');
+  state.missions = [];
+  await staleThenLoad(form);
+  await waitFor(() => expect(form.textContent).toContain('The file is gone.'));
+  expect(screen.getByRole('form', { name: /edit sweep/i })).toBe(form);
+  expect(input(form, /pick me when/i).value).toBe('My wording.');
+});
+
+test('loading the current one of a file that now breaks a rule keeps the typed text and shows the rule', async () => {
+  const state = { missions: [mission('sweep')], broken: [] as unknown[] };
+  server(state, stale);
+  page('sweep');
+  const form = await editForm('sweep');
+  type(input(form, /pick me when/i), 'My wording.');
+  state.missions = [];
+  state.broken = [broken('sweep.md')];
+  await staleThenLoad(form);
+  await waitFor(() => expect(form.textContent).toContain('stop-rule is required'));
+  expect(input(form, /pick me when/i).value).toBe('My wording.');
+});
+
+test('a broken file that was fixed on disk is loaded, and saved over it', async () => {
+  const state = { missions: [] as unknown[], broken: [broken('half.md')] as unknown[] };
+  const calls = server(state, (c) => (c.body?.revision === 'rev-half.md' ? stale() : undefined));
+  page();
+  const form = await editBroken('half.md');
+  state.broken = [];
+  state.missions = [mission('half', { 'pick-me-when': 'Their wording.', revision: 'rev-theirs' })];
+  await staleThenLoad(form);
+  await waitFor(() => expect(input(form, /pick me when/i).value).toBe('Their wording.'));
+  save(form);
+  await waitFor(() => expect(calls).toHaveLength(2));
+  expect(calls[1]).toMatchObject({ path: `${LIST}/broken/half.md`, body: { revision: 'rev-theirs' } });
+});
+
+test('loading the current one of a broken file that is gone keeps the typed text and says so', async () => {
+  const state = { broken: [broken('half.md')] as unknown[] };
+  server(state, stale);
+  page();
+  const form = await editBroken('half.md');
+  type(input(form, /delivery/i), 'Typed and kept.');
+  state.broken = [];
+  await staleThenLoad(form);
+  await waitFor(() => expect(form.textContent).toContain('The file is gone.'));
+  expect(input(form, /delivery/i).value).toBe('Typed and kept.');
+});
+
+test('deleting the broken file being edited closes its editor', async () => {
+  const state = { broken: [broken('half.md')] as unknown[] };
+  server(state, () => {
+    state.broken = [];
+    return undefined;
+  });
+  page();
+  await editBroken('half.md');
+  const box = await notice();
+  fireEvent.click(within(row(box, 'half.md')).getByRole('button', { name: 'Delete' }), { detail: 1 });
+  await click('Confirm delete');
+  await waitFor(() => expect(screen.queryByRole('form')).toBeNull());
+});
+
+const switchDock = async () => {
+  pick(screen.getByLabelText('Dock'), 'codex');
+  await waitFor(() => expect(vi.mocked(fetch).mock.calls.map((c) => c[0])).toContain(`${LIST}?harness=codex`));
+};
+
+test.each([
+  ['a new mission', async () => {
+    fireEvent.click(await screen.findByRole('button', { name: write }), { detail: 1 });
+    return screen.findByRole('form', { name: /new mission/i });
+  }, null, `${LIST}?harness=codex`],
+  ['an edit', () => editForm('sweep'), 'sweep', `${LIST}/sweep?harness=codex`],
+  ['a broken file', () => editBroken('half.md'), null, `${LIST}/broken/half.md?harness=codex`],
+] as const)('picking another dock keeps what was typed in %s, and saves through it', async (_, open, name, path) => {
+  const calls = server({ missions: [mission('sweep')], broken: path.includes('/broken/') ? [broken('half.md')] : [] });
+  page(name, false, twoDocks);
+  const form = await open();
+  type(input(form, /delivery/i), 'Typed and kept.');
+  await switchDock();
+  expect(input(screen.getByRole('form'), /delivery/i).value).toBe('Typed and kept.');
+  save(screen.getByRole('form'));
+  await waitFor(() => expect(calls.map((c) => c.path)).toEqual([path]));
+});
+
+test('Add mission after Duplicate opens a blank form', async () => {
+  server({ built_in: [builtIn('build')] });
+  page('build');
+  await click('Duplicate');
+  await screen.findByRole('form', { name: /new mission/i });
+  await click('Add mission');
+  await waitFor(() => expect(input(screen.getByRole('form', { name: /new mission/i }), /pick me when/i).value).toBe(''));
+});
+
+const KEEPS = 'Saving keeps only the fields shown here. Anything else in the frontmatter is removed.';
+
+test('a broken file edited as fields names the file, shows its problem and says what saving removes', async () => {
+  server({ broken: [broken('half.md')] });
+  page(null, true);
+  const form = await editBroken('half.md');
+  expect(form.textContent).toContain(KEEPS);
+  expect(form.textContent).toContain('half.md');
+  expect(errorOf(input(form, /stop rule/i))).toContain('stop-rule is required');
+});
+
+test('a broken file edited as text names the file and says nothing about fields', async () => {
+  server({ broken: [broken('Prose.md', { code: 'bad-frontmatter', field: null, message: 'no frontmatter', fields: null })] });
+  page();
+  const form = await editBroken('Prose.md');
+  expect(form.textContent).toContain('Prose.md');
+  expect(form.textContent).toContain('no frontmatter');
+  expect(form.textContent).not.toContain(KEEPS);
+});
+
+const refusedOn = (field: string) => () => refusal(400, { error: 'refused', field, problems: [{ field, message: `${field} is wrong` }] });
+
+test('a refused save moves focus to the first field with a problem, again each time', async () => {
+  server({ missions: [mission('sweep')] }, refusedOn('stop-rule'));
+  page('sweep');
+  const form = await editForm('sweep');
+  save(form);
+  await waitFor(() => expect(document.activeElement).toBe(input(form, /stop rule/i)));
+  input(form, /delivery/i).focus();
+  await waitFor(() => expect(within(form).getByRole('button', { name: 'Save' }).getAttribute('aria-busy')).not.toBe('true'));
+  save(form);
+  await waitFor(() => expect(document.activeElement).toBe(input(form, /stop rule/i)));
+});
+
+test('a task force problem moves focus to the first role', async () => {
+  server({ missions: [mission('sweep')] }, refusedOn('task-force'));
+  page('sweep');
+  const form = await editForm('sweep');
+  save(form);
+  await waitFor(() => expect(document.activeElement).toBe(taskForce(form, 'implementer')));
+});
+
+test('a refusal with no field to show it moves focus to the alert', async () => {
+  server({ broken: [broken('Prose.md', { code: 'bad-frontmatter', field: null, message: 'no frontmatter', fields: null })] }, refusedOn('name'));
+  page();
+  const form = await editBroken('Prose.md');
+  save(form);
+  await waitFor(() => expect(document.activeElement?.textContent).toContain('name is wrong'));
+  expect(document.activeElement?.getAttribute('role')).toBe('alert');
+});
+
+test('a stale save moves focus to the alert', async () => {
+  server({ missions: [mission('sweep')] }, stale);
+  page('sweep');
+  const form = await editForm('sweep');
+  save(form);
+  await waitFor(() => expect(document.activeElement?.getAttribute('role')).toBe('alert'));
+  expect(document.activeElement?.textContent).toMatch(/changed on disk/i);
+});
+
+test('a stale delete whose reload fails does not claim to show the current one', async () => {
+  server({ missions: [mission('sweep')] }, () => {
+    vi.stubGlobal('fetch', vi.fn(async () => refusal(500, { error: 'no disk' })));
+    return stale();
+  });
+  page('sweep');
+  await click('Delete');
+  await click('Confirm delete');
+  expect(await screen.findByText(/changed on disk/i)).toBeTruthy();
+  expect(screen.queryByText(/now shows the current one/i)).toBeNull();
+});

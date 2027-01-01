@@ -23,6 +23,8 @@ export type Mission = MissionFields & { revision?: string };
 
 export interface BrokenMission {
   file: string;
+  code: string;
+  field: string | null;
   message: string;
   ignored: boolean;
   revision: string | null;
