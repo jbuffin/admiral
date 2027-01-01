@@ -8,7 +8,7 @@ import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
 import { DROPS_UNKNOWN, MissionEditor, type Loaded } from './MissionEditor';
-import { DroppedDetail, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
+import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
 import { Sheet } from './Sheet';
@@ -282,8 +282,10 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [seed, setSeed] = useState<MissionFields | null>(null);
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
-  // Null until asked; a station that can't answer leaves it empty.
-  const [dropped, setDropped] = useState<Dropped[] | null>(null);
+  // Null until asked.
+  const [list, setDropped] = useState<Dropped[] | string | null>(null);
+  const dropped = Array.isArray(list) ? list : null;
+  const droppedError = typeof list === 'string' ? list : '';
   // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
   const [restoring, setRestoring] = useState<Dropped | null>(null);
   const seq = useRef(0);
@@ -308,7 +310,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const reloadDropped = async () => {
     const mine = ++droppedSeq.current;
     const next = await loadDropped(address);
-    if (mine === droppedSeq.current) setDropped(next ?? []);
+    if (mine === droppedSeq.current) setDropped(next);
   };
   const loader = useRef(load);
   loader.current = load;
@@ -394,7 +396,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
             </p>
             <Group id="missions-fleet" title="Fleet" empty="No fleet missions yet." missions={data.missions} selected={name} />
             <Group id="missions-built-in" title="Built-in" empty={data.built_in_reason ?? 'No built-in missions.'} missions={data.built_in} selected={name} />
-            <DroppedGroup dropped={dropped ?? []} selected={droppedId} />
+            {droppedError ? <DroppedFailure error={droppedError} retry={reloadDropped} /> : <DroppedGroup dropped={dropped ?? []} selected={droppedId} />}
           </div>
         ) : null}
         {showDetail ? (
@@ -448,9 +450,11 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                       go(missionPath(to), search);
                     }}
                   />
-                ) : (
+                ) : !droppedError ? (
                   <p class="line">{dropped ? 'Dropped mission not found.' : 'Loading…'}</p>
-                )}
+                ) : phone ? (
+                  <DroppedFailure error={droppedError} retry={reloadDropped} />
+                ) : null}
               </>
             ) : (
               <>

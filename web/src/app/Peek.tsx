@@ -261,7 +261,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
       ) : kind === 'crew_member' ? (
         <CrewMemberBody entry={entry} item={crew} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'mission' ? (
-        <MissionBody entry={entry} item={readMission(entry.item?.mission)} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} fix={{ editing: fixing, setEditing: setFixing, fold }} />
+        <MissionBody entry={entry} item={readMission(entry.item?.mission)} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} removing={removing} fix={{ editing: fixing, setEditing: setFixing, fold }} />
       ) : null}
       {removable && !fixing ? (
         <RemoveRow
@@ -272,7 +272,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           fold={kind === 'crew_member' ? (data: { file_removed?: boolean }) => crewRemoveFold(data, crew.member) : undefined}
         />
       ) : null}
-      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'risk_unaccepted' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
+      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'risk_unaccepted' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && kind !== 'mission' && !noteShown) ? <Failure message={acting.error} /> : null}
     </div>
   );
   return (

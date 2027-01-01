@@ -3,6 +3,8 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/pre
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { MissionsPage } from './MissionsPage';
+import { stationsSettled } from './stations';
+import { STUDIO } from './testStations';
 import { fleets } from './fleets';
 import { go, loc, missionOf } from './router';
 
@@ -75,7 +77,7 @@ function server(dropped: ReturnType<typeof entry>[], refusals: Response[] = []) 
     // The list as a later load finds it; undefined fails that load.
     value: (next: ReturnType<typeof entry>[] | undefined) => {
       if (next) listed = next;
-      else failed = true;
+      failed = !next;
     },
   });
 }
@@ -116,10 +118,65 @@ test('with nothing dropped there is no Dropped group', async () => {
   first.unmount();
 
   server([]);
-  page();
-  expect(await screen.findByRole('region', { name: /^built-in\b/i })).toBeTruthy();
-  await waitFor(() => expect(vi.mocked(fetch).mock.calls.map((c) => String(c[0]).split('?')[0])).toContain(DROPPED));
+  // An unknown id is called missing only once the answer is applied.
+  page('?dropped=mission-9');
+  expect(await screen.findByText('Dropped mission not found.')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /^dropped/i })).toBeNull();
+});
+
+const NOTE = 'Saving keeps only the fields shown here. Anything else in the frontmatter is removed.';
+
+test('the restore editor says what saving keeps, and that the proposal holds hidden characters', async () => {
+  server([entry('mission-1', 'docs-sweep')]);
+  page('?dropped=mission-1');
+  fireEvent.click(await screen.findByRole('button', { name: 'Restore' }), { detail: 1 });
+  const form = within((await screen.findByRole('button', { name: 'Save' })).closest('form')!);
+  expect(form.getByText(NOTE)).toBeTruthy();
+  expect(form.getByText('This mission has 1 hidden characters.')).toBeTruthy();
+});
+
+test('a dropped list that cannot be loaded says so, and Try again loads it', async () => {
+  const calls = server([entry('mission-1', 'docs-sweep')]);
+  calls.lists(undefined);
+  page();
+  expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load dropped missions");
+  expect(screen.queryByRole('button', { name: /^dropped/i })).toBeNull();
+
+  calls.lists([entry('mission-1', 'docs-sweep')]);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }), { detail: 1 });
+  expect(await toggle()).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test.each([
+  ['beside the list', false],
+  ['on the phone', true],
+])('a dropped mission is not called missing when its list cannot be loaded, %s', async (_, phone) => {
+  const calls = server([entry('mission-1', 'docs-sweep')]);
+  calls.lists(undefined);
+  page('?dropped=mission-1', phone);
+  expect((await screen.findByRole('alert')).textContent).toContain("Couldn't load dropped missions");
+  expect(screen.queryByText(/not found|Loading/)).toBeNull();
+
+  calls.lists([entry('mission-1', 'docs-sweep')]);
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }), { detail: 1 });
+  expect(await screen.findByRole('button', { name: 'Restore' })).toBeTruthy();
+});
+
+test('a station too old to list dropped missions shows no group and no error', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (path: string) => {
+      if (path.split('?')[0].endsWith('/missions'))
+        return new Response(JSON.stringify({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: [], built_in: [], broken: [], warnings: [] }));
+      return new Response('{}', { status: 404 });
+    }),
+  );
+  stationsSettled.value = true;
+  go('/app/missions', '?dropped=mission-1');
+  render(<MissionsPage fleet={{ ...fleet, station: STUDIO }} name={null} title phone={false} />);
+  expect(await screen.findByText('Dropped mission not found.')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
 });
 
 test('a dropped mission shows its text with hidden characters marked, in place of the list on the phone', async () => {

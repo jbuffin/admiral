@@ -44,6 +44,8 @@ export interface Acting {
   /** The note a refusal names, else ''. */
   note: string;
   locked: boolean;
+  /** How many answers were refused, so that the same reason twice is shown twice. */
+  refusals?: number;
   /** The last refused answer, for what it says can be done next. */
   refusal?: Extract<Result<unknown>, { ok: false }> | null;
   run: (verb: string, body: unknown, fold: (data: never) => string) => Promise<void>;
@@ -51,7 +53,7 @@ export interface Acting {
 }
 
 export function useActing(entry: Entry, fold: (text: string) => void, lockedBy: (status: number | undefined, message: string) => boolean): Acting {
-  const [state, setState] = useState<Pick<Acting, 'busy' | 'error' | 'note' | 'locked' | 'refusal'>>({ busy: false, error: '', note: '', locked: false, refusal: null });
+  const [state, setState] = useState<Pick<Acting, 'busy' | 'error' | 'note' | 'locked' | 'refusal' | 'refusals'>>({ busy: false, error: '', note: '', locked: false, refusal: null, refusals: 0 });
   const busy = useRef(false);
   return {
     ...state,
@@ -63,7 +65,7 @@ export function useActing(entry: Entry, fold: (text: string) => void, lockedBy: 
       const r = await call<Record<string, unknown>>('POST', itemApi(entry, entry.id!, `/${verb}`), body, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
       busy.current = false;
       if (r.ok) return fold(text((r.data ?? {}) as never));
-      setState({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error), refusal: r });
+      setState((s) => ({ busy: false, error: r.error, note: r.note ?? '', locked: lockedBy(r.status, r.error), refusal: r, refusals: (s.refusals ?? 0) + 1 }));
     },
   };
 }

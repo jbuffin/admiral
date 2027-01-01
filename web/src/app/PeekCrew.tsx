@@ -3,7 +3,7 @@ import { call, SLOW_TIMEOUT_MS } from './api';
 import type { Entry } from './inbox';
 import { MissionEditor, type Draft } from './MissionEditor';
 import { readFields } from './missions';
-import { pinnedPeek } from './riskPin';
+import { pinnedPeek, useReleasePin } from './riskPin';
 import { Sheet } from './Sheet';
 import { crewMemberFold, missionFold, type MissionItem, type CrewMemberItem, type CrewNote, type NoteScope, markHidden, readCrewMember, scopeKey } from './crewItems';
 import { Actions, Button } from './Button';
@@ -12,7 +12,7 @@ import { splitNote } from './crew';
 import { type Acting, itemKey } from './PeekItem';
 import { listedStationName, needsUpdate } from './stations';
 import { itemApi, otherStation } from './shipAddress';
-import { useFocusOnClose } from './hooks/focus';
+import { useFocusOnClose, useShowRefusal } from './hooks/focus';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -144,7 +144,7 @@ export function CrewMemberBody({ entry, item, step, setStep, acting, decided }: 
 
 const MISSION_CONFIRM: Record<'keep' | 'drop', string> = {
   keep: 'The mission is saved for every later ship in the fleet.',
-  drop: 'The mission is discarded and nothing is saved.',
+  drop: 'The mission is discarded. You can restore it from Dropped on Missions.',
 };
 
 /** The editor over a refused Keep; saving there keeps the mission as edited. */
@@ -166,6 +166,7 @@ function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; ite
         label={`Fix ${shown(item.name)}`}
         initial={fields ? { fields } : { text: item.text }}
         named
+        proposed={item.text}
         refused={{ problems: problems.map((p) => ({ field: p.field, message: shown(p.message) })), error: problems.length ? '' : shown(refusal.error) }}
         save={save}
         onSaved={(name) => onKept(missionFold('keep', item.name, { ...kept.current, name }))}
@@ -175,10 +176,14 @@ function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; ite
   );
 }
 
-export function MissionBody({ entry, item, step, setStep, acting, decided, fix }: { entry: Entry; item: MissionItem; step: MemberStep; setStep: (s: MemberStep) => void; acting: Acting; decided: () => void; fix?: { editing: boolean; setEditing: (open: boolean) => void; fold: (text: string) => void } }) {
+export function MissionBody({ entry, item, step, setStep, acting, decided, fix, removing }: { removing?: boolean; entry: Entry; item: MissionItem; step: MemberStep; setStep: (s: MemberStep) => void; acting: Acting; decided: () => void; fix?: { editing: boolean; setEditing: (open: boolean) => void; fold: (text: string) => void } }) {
   const editing = !!fix?.editing;
   const opener = useRef<HTMLDivElement>(null);
   useFocusOnClose(editing, () => opener.current?.querySelector('button'));
+  useReleasePin(entry.key);
+  // The reason sits beside what it is about, where the phone's nav bar can't cover it.
+  const reason = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(acting.refusals ?? 0, reason);
   // A station too old to read missions has no route to save one through.
   const fixable = !!fix && acting.refusal?.code === 'editable' && !(entry.station && needsUpdate(entry.station, 'missions'));
   const edit = (open: boolean) => {
@@ -222,6 +227,11 @@ export function MissionBody({ entry, item, step, setStep, acting, decided, fix }
           </Actions>
         </div>
       )}
+      {acting.error && !removing ? (
+        <p ref={reason} class="inbox-error peek-refusal" role="alert" tabIndex={-1}>
+          {acting.error}
+        </p>
+      ) : null}
       {fixable && (
         <div class="inbox-send-row" ref={opener}>
           <Button local label="Open in editor" onClick={() => edit(true)} />

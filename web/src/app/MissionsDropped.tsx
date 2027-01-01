@@ -40,10 +40,10 @@ function readOne(raw: unknown): Dropped {
   };
 }
 
-/** Null when the fleet's station couldn't say; the group then stays away. */
-export async function loadDropped(at: FleetAddress): Promise<Dropped[] | null> {
+/** The list, or why it couldn't be loaded. A station too old to keep one has an empty list. */
+export async function loadDropped(at: FleetAddress): Promise<Dropped[] | string> {
   const r = await call<{ dropped?: unknown }>('GET', missionsApi(at, '', '/dropped'), undefined, undefined, relayBudget(at));
-  if (!r.ok) return null;
+  if (!r.ok) return at.station && r.status === 404 ? [] : r.error;
   return Array.isArray(r.data?.dropped) ? r.data.dropped.map(readOne).filter((d) => d.id) : [];
 }
 
@@ -57,6 +57,17 @@ const day = (at: string) => {
 
 // A query, so that a saved mission named dropped keeps its own page.
 const droppedSearch = (id: string) => `${fleetSearch.value}${fleetSearch.value ? '&' : '?'}dropped=${encodeURIComponent(id)}`;
+
+export function DroppedFailure({ error, retry }: { error: string; retry: () => unknown }) {
+  return (
+    <>
+      <p class="alert" role="alert">
+        Couldn't load dropped missions. {error}
+      </p>
+      <Button label="Try again" onClick={retry} />
+    </>
+  );
+}
 
 export function DroppedGroup({ dropped, selected }: { dropped: Dropped[]; selected: string | null }) {
   const [open, setOpen] = useState(false);
@@ -117,6 +128,7 @@ export function DroppedDetail({ dropped, at, restoring, setRestoring, onRestored
           label={`Restore ${shown(dropped.name)}`}
           initial={dropped.fields ? { fields: dropped.fields } : { text: dropped.text }}
           named
+          proposed={dropped.text}
           refused={dropped.problem ? { problems: [{ field: dropped.problem.field, message: shown(dropped.problem.message) }], error: '' } : undefined}
           save={save}
           onSaved={onRestored}

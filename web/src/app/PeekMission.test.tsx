@@ -50,7 +50,7 @@ beforeEach(() => {
     vi.fn(async (path: string, init: RequestInit = {}) => {
       if (path === '/api/v1/stations') return json({ self: { id: SELF, name: 'MacBook Pro' }, stations });
       if (init.method !== 'POST') return json({}, 404);
-      posts.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+      posts.push({ path, body: (init.body ? JSON.parse(String(init.body)) : {}) as Record<string, unknown> });
       return replies.shift() ?? json({ answered: id, file_written: true, name: 'night-sweep' });
     }),
   );
@@ -60,7 +60,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const entry = (station?: string) =>
+const entry = (station?: string, text = TEXT) =>
   ({
     key: `item:_admiral/${id}`,
     type: 'item',
@@ -70,7 +70,7 @@ const entry = (station?: string) =>
     folded: null,
     since: 0,
     fleet: { key: 'zulu', name: 'Westwind', color: '#336699' },
-    item: { id, kind: 'mission', name: 'Admiral', title: 'A proposed mission', mission: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', name: 'docs-sweep', scope: 'fleet', repo: '', text: TEXT } },
+    item: { id, kind: 'mission', name: 'Admiral', title: 'A proposed mission', mission: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', name: 'docs-sweep', scope: 'fleet', repo: '', text } },
   }) as unknown as Entry;
 
 const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }), { detail: 1 });
@@ -195,4 +195,65 @@ test('no editor is offered for a refusal it cannot fix, or for a station without
   keep();
   expect((await screen.findByRole('alert')).textContent).toContain('stop-rule is required');
   expect(screen.queryByRole('button', { name: 'Open in editor' })).toBeNull();
+});
+
+const NOTE = 'Saving keeps only the fields shown here. Anything else in the frontmatter is removed.';
+
+test.each([
+  ['fields', {}, true],
+  ['text', { fields: null, field: undefined, problems: [{ field: '', message: 'line 1 is not ---' }] }, false],
+])('the editor of a proposal with hidden characters says so, as %s', async (_, over, keepsFields) => {
+  replies = [refusal(over)];
+  render(<Peek entry={entry(undefined, `${TEXT}\u200B`)} fold={vi.fn()} />);
+  const { form } = await openEditor();
+  expect(within(form).getByText('This mission has 1 hidden characters.')).toBeTruthy();
+  expect(!!within(form).queryByText(NOTE)).toBe(keepsFields);
+});
+
+test('leaving the Peek with the editor open releases it', async () => {
+  replies = [refusal()];
+  const peek = render(<Peek entry={entry()} fold={vi.fn()} />);
+  await openEditor();
+  expect(pinnedPeek.value).toBe(`item:_admiral/${id}`);
+  peek.unmount();
+  // An unmounted effect is cleaned up after the next paint.
+  await waitFor(() => expect(pinnedPeek.value).toBe(''));
+});
+
+test('a refused Keep takes the focus to its reason, right before the editor it offers, each time', async () => {
+  replies = [refusal(), refusal()];
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  keep();
+  const open = await screen.findByRole('button', { name: 'Open in editor' });
+  const reason = screen.getByRole('alert');
+  expect(reason.textContent).toContain('stop-rule is required');
+  expect(document.activeElement).toBe(reason);
+  expect(reason.nextElementSibling!.contains(open)).toBe(true);
+
+  (document.activeElement as HTMLElement).blur();
+  // A button ignores taps until its spinner has gone.
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Keep docs-sweep' }).getAttribute('aria-busy')).toBeNull());
+  press('Keep docs-sweep');
+  await waitFor(() => expect(posts).toHaveLength(2));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('alert')));
+});
+
+test('a refused Drop takes the focus to its reason, under its confirmation', async () => {
+  replies = [json({ error: 'the inbox cannot be written' }, 500)];
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  press('Drop');
+  const confirm = screen.getByRole('button', { name: 'Drop docs-sweep' });
+  expect(confirm.closest('.confirm')!.textContent).toContain('You can restore it from Dropped on Missions.');
+  fireEvent.click(confirm, { detail: 1 });
+  const reason = await screen.findByRole('alert');
+  expect(document.activeElement).toBe(reason);
+  expect(reason.previousElementSibling!.contains(screen.getByRole('button', { name: 'Drop docs-sweep' }))).toBe(true);
+});
+
+test('a refused Remove of a mission says why once', async () => {
+  replies = [json({ error: 'the inbox cannot be written' }, 500)];
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  press('Remove from inbox');
+  press('Remove');
+  expect(await screen.findAllByText('the inbox cannot be written')).toHaveLength(1);
 });

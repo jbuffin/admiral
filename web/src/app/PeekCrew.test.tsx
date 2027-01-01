@@ -105,7 +105,6 @@ function Mission({ e, fold }: { e: Entry; fold: (t: string) => void }) {
   return (
     <>
       <MissionBody entry={e} item={{ fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', repo: '', ...m }} step={step} setStep={setStep} acting={acting} decided={() => undefined} />
-      <Failure message={acting.error} />
     </>
   );
 }
@@ -127,12 +126,12 @@ test('a mission shows its name and text, Keep says it is saved for the fleet, an
   expect(sent).toEqual([{ path: '/api/v1/inbox/_admiral/ms-keep/mission', body: { decision: 'keep' } }]);
 });
 
-test('Drop on a mission says nothing is saved and sends one drop', async () => {
+test('Drop on a mission says it can be restored and sends one drop', async () => {
   const sent = serve(() => new Response('{}'));
   const fold = vi.fn();
   render(<Mission e={mission('ms-drop')} fold={fold} />);
   press('Drop');
-  expect(screen.getByText('The mission is discarded and nothing is saved.')).toBeTruthy();
+  expect(screen.getByText('The mission is discarded. You can restore it from Dropped on Missions.')).toBeTruthy();
   expect(sent).toEqual([]);
   press('Drop docs-sweep');
   await waitFor(() => expect(fold).toHaveBeenCalledWith('Dropped mission docs-sweep'));
