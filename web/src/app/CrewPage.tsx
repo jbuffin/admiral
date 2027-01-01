@@ -1,10 +1,11 @@
-import { useEffect, useId, useReducer, useRef, useState, useMemo } from 'preact/hooks';
+import { useEffect, useId, useRef, useState, useMemo } from 'preact/hooks';
 import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
 import { CrewNotesChange } from './CrewNotesChange';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
+import { DescribeBox, DRAFTED, useDescribeDraft } from './DescribeBox';
 import { Flag } from './Flag';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
@@ -25,9 +26,7 @@ import {
   addCrewStep,
   addShownFields,
   attached,
-  canDraft,
   clearProblems,
-  DESCRIPTION_MAX,
   createBody,
   createMember,
   crewApi,
@@ -128,8 +127,6 @@ function Group({ id, title, empty, members, selected, states }: { id: string; ti
 }
 
 /** The form an edit and an Add crew draft share. A draft's problems sit beside their fields until the field changes. */
-const COUNT_FROM = 3500;
-
 function MemberEditor({
   label,
   fleet,
@@ -333,39 +330,14 @@ function EditForm({ member, members, fleet, harness, docks, pageHarness, onDone,
 
 /** Describe, draft, review: nothing reaches disk until the editor's Save. */
 function AddCrewPanel({ fleet, harness, docks, pageHarness, members, onClose, onCreated }: { fleet: FleetAddress; harness: string; docks: Dock[]; pageHarness: string; members: CrewMember[]; onClose: () => void; onCreated: (name: string) => Promise<void> }) {
-  const [s, send] = useReducer(addCrewStep, ADD_CREW_START);
-  const abort = useRef<AbortController | null>(null);
-  const textId = useId();
-  const countId = `${textId}-count`;
-  const length = [...s.description].length;
-  const drafting = s.phase === 'drafting';
-  useEffect(() => {
-    if (!drafting) return;
-    const t = setInterval(() => send({ type: 'tick' }), 1000);
-    return () => clearInterval(t);
-  }, [drafting]);
-  useEffect(() => () => abort.current?.abort(), []);
-  const draft = async () => {
-    if (!canDraft(s.description)) return;
-    send({ type: 'draft' });
-    abort.current?.abort();
-    const ctl = new AbortController();
-    abort.current = ctl;
-    const result = await draftCrew(fleet, s.description, ctl.signal, harness);
-    if (abort.current === ctl) send({ type: 'result', result });
-  };
-  const stop = () => {
-    abort.current?.abort();
-    abort.current = null;
-    send({ type: 'stop' });
-  };
-  const describing = s.phase === 'describe' || s.phase === 'failed' || s.phase === 'nojudge';
+  const d = useDescribeDraft(addCrewStep, ADD_CREW_START, (description, signal) => draftCrew(fleet, description, signal, harness));
+  const { s, send } = d;
   return (
     <section class="crew-add" aria-label="Add crew">
       <h2 class="crew-add-head">Add crew</h2>
       {s.phase === 'draft' && s.form ? (
         <>
-          <p class="note">Drafted from your description. Check every field before you save; nothing is written until you do.</p>
+          <p class="note">{DRAFTED}</p>
           <MemberEditor
             label="New crew member"
             fleet={fleet}
@@ -382,37 +354,9 @@ function AddCrewPanel({ fleet, harness, docks, pageHarness, members, onClose, on
           />
         </>
       ) : (
-        <>
-          <div class="field crew-field">
-            <label for={textId}>Describe the member</label>
-            <textarea id={textId} rows={6} value={s.description} readOnly={drafting} aria-describedby={length > COUNT_FROM ? countId : undefined} onInput={(e) => send({ type: 'edit', description: (e.currentTarget as HTMLTextAreaElement).value })} />
-            {length > COUNT_FROM ? (
-              <p id={countId} class={`note${length > DESCRIPTION_MAX ? ' error' : ''}`}>
-                {length} / {DESCRIPTION_MAX}
-                {length > DESCRIPTION_MAX ? ' The description is too long; shorten it to draft.' : ''}
-              </p>
-            ) : null}
-          </div>
-          {s.phase === 'nojudge' ? (
-            <p class="alert" role="alert">
-              Drafting needs a harness proven to run with no tools and no network. Run the harness checks in Settings.{s.reason ? ` ${s.reason}` : ''}
-            </p>
-          ) : null}
-          {s.phase === 'failed' ? (
-            <p class="alert" role="alert">
-              {s.error}
-            </p>
-          ) : null}
-          {drafting ? (
-            <p class="line" role="status">
-              Drafting… {s.seconds}s
-            </p>
-          ) : null}
-          <Actions class="crew-actions">
-            {drafting ? <Button key="stop" label="Stop" onClick={stop} /> : <Button key="draft" variant="primary" label={s.phase === 'failed' ? 'Try again' : 'Draft'} disabled={!canDraft(s.description)} onClick={draft} />}
-            {describing ? <Button label="Cancel" onClick={onClose} /> : null}
-          </Actions>
-        </>
+        <DescribeBox d={d} label="Describe the member">
+          <Button label="Cancel" onClick={onClose} />
+        </DescribeBox>
       )}
     </section>
   );

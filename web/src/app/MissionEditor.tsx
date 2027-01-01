@@ -31,6 +31,7 @@ export function MissionEditor({
   current,
   onSaved,
   onCancel,
+  cancelLabel = 'Cancel',
   refused,
   proposed,
 }: {
@@ -49,6 +50,7 @@ export function MissionEditor({
   current?: () => Promise<Loaded | string | undefined>;
   onSaved: (name: string) => Promise<void> | void;
   onCancel: () => void;
+  cancelLabel?: string;
   /** Why a save was already refused, shown from the start. */
   refused?: { problems: Problem[]; error: string };
   /** The text of the proposal the editor was filled from. */
@@ -141,7 +143,7 @@ export function MissionEditor({
       )}
       <Actions class="crew-actions">
         <Button type="submit" variant="primary" label="Save" busy={busy} />
-        <Button local label="Cancel" onClick={onCancel} />
+        <Button local label={cancelLabel} onClick={onCancel} />
       </Actions>
     </form>
   );

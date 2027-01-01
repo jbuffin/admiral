@@ -7,7 +7,8 @@ import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
-import { DROPS_UNKNOWN, MissionEditor, type Loaded } from './MissionEditor';
+import { MissionDraft } from './MissionDraft';
+import { DROPS_UNKNOWN, MissionEditor, type Draft as EditorDraft, type Loaded } from './MissionEditor';
 import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
@@ -278,7 +279,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [data, setData] = useState<MissionData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
-  // The mission a duplicate starts from; Add mission starts from nothing.
+  // What the New mission form starts from, a duplicate or a blank one; until then Add mission asks for a description.
   const [seed, setSeed] = useState<MissionFields | null>(null);
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
@@ -288,6 +289,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const droppedError = typeof list === 'string' ? list : '';
   // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
   const [restoring, setRestoring] = useState<Dropped | null>(null);
+  const described = useRef('');
   const seq = useRef(0);
   const droppedSeq = useRef(0);
   const search = fleetSearch.value;
@@ -343,6 +345,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     await load();
     go(missionPath(to), search, replace);
   };
+  const saveNew = (d: EditorDraft) => send('POST', api(at), (d as { fields: MissionFields }).fields, at);
   const heading = title ? <h1>Missions</h1> : null;
 
   if (!data) {
@@ -425,15 +428,28 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                 }}
                 onCancel={() => setFixing(null)}
               />
-            ) : adding ? (
+            ) : adding && seed ? (
               <MissionEditor
-                key={seed ? `dup:${seed.name}` : 'blank'}
+                key={`seed:${seed.name}`}
                 label="New mission"
-                initial={{ fields: seed ? { ...seed, name: '' } : emptyMission() }}
+                initial={{ fields: { ...seed, name: '' } }}
                 named
-                save={(d) => send('POST', api(at), (d as { fields: MissionFields }).fields, at)}
+                save={saveNew}
                 onSaved={(to) => open(to)}
                 onCancel={() => toList()}
+              />
+            ) : adding ? (
+              <MissionDraft
+                fleet={address}
+                harness={harness}
+                described={described.current}
+                onDescribe={(description) => {
+                  described.current = description;
+                }}
+                save={saveNew}
+                onSaved={(to) => open(to)}
+                onWrite={() => setSeed(emptyMission())}
+                onClose={() => toList()}
               />
             ) : droppedId ? (
               <>

@@ -1,4 +1,5 @@
-import { call, relayBudget, SLOW_TIMEOUT_MS, type Dock, type Result } from './api';
+import { call, relayBudget, SLOW_TIMEOUT_MS, type Dock } from './api';
+import { canDraft, DESCRIBE_START, DESCRIPTION_MAX, draftSteps, type Describing } from './describeDraft';
 import { fleetApi, type FleetAddress } from './fleetAddress';
 
 export const CUSTOM_ROLE = '__custom__';
@@ -244,10 +245,7 @@ export const crewApi = (fleet: FleetAddress, harness: string, tail = '') => flee
 
 export const firstDock = (docks: Dock[]) => docks[0]?.harness ?? '';
 
-export const DESCRIPTION_MAX = 4000;
-
-/** A description with something in it, of at most 4000 code points, which is how the server counts. */
-export const canDraft = (description: string) => description.trim() !== '' && [...description].length <= DESCRIPTION_MAX;
+export { canDraft, DESCRIPTION_MAX };
 
 export interface NewMemberForm extends MemberForm {
   name: string;
@@ -265,6 +263,13 @@ export interface Draft {
 
 export const draftCrew = (fleet: FleetAddress, description: string, signal?: AbortSignal, harness = '') => call<unknown>('POST', crewApi(fleet, harness, '/draft'), { description }, undefined, relayBudget(fleet, { signal, timeoutMs: SLOW_TIMEOUT_MS }));
 
+/** The problems of a draft route's answer, skipping any that is not a field and a message. */
+export const readProblems = (raw: unknown): DraftProblem[] =>
+  (Array.isArray(raw) ? raw : []).flatMap((p): DraftProblem[] => {
+    const q = p as { field?: unknown; message?: unknown } | null;
+    return q && typeof q.field === 'string' && typeof q.message === 'string' ? [{ field: q.field, message: q.message }] : [];
+  });
+
 /** The editor's form from the draft route's answer; the draft is model output, so every field is read defensively. */
 export function readDraft(raw: unknown): Draft {
   const top = (raw && typeof raw === 'object' ? raw : {}) as { draft?: Record<string, unknown> | null; problems?: unknown };
@@ -273,10 +278,7 @@ export function readDraft(raw: unknown): Draft {
   const role = text(d.role);
   const custom = role !== '' && !ROLES.includes(role);
   const skills = Array.isArray(d.skills) ? [...new Set(d.skills.filter((s): s is string => typeof s === 'string'))] : [];
-  const problems = (Array.isArray(top.problems) ? top.problems : []).flatMap((p): DraftProblem[] => {
-    const q = p as { field?: unknown; message?: unknown } | null;
-    return q && typeof q.field === 'string' && typeof q.message === 'string' ? [{ field: q.field, message: q.message }] : [];
-  });
+  const problems = readProblems(top.problems);
   return {
     form: {
       name: text(d.name),
@@ -309,51 +311,8 @@ export const createMember = (fleet: FleetAddress, body: NewMemberBody) => call<{
 /** The editor inputs for a new member: the Name first, then what an edit shows. */
 export const addShownFields = (role: string): string[] => ['name', ...shownFields(role)];
 
-export interface AddCrewState {
-  phase: 'describe' | 'drafting' | 'draft' | 'failed' | 'nojudge';
-  description: string;
-  seconds: number;
-  form?: NewMemberForm;
-  problems?: DraftProblem[];
-  error?: string;
-  kind?: string;
-  reason?: string;
-}
+export type AddCrewState = Describing & Partial<Draft>;
 
-export const ADD_CREW_START: AddCrewState = { phase: 'describe', description: '', seconds: 0 };
+export const ADD_CREW_START: AddCrewState = DESCRIBE_START;
 
-export type AddCrewEvent =
-  | { type: 'edit'; description: string }
-  | { type: 'draft' }
-  | { type: 'tick' }
-  | { type: 'stop' }
-  | { type: 'result'; result: Result<unknown> }
-  | { type: 'discard' };
-
-/** The Add crew panel's steps. The description survives every one of them, and a result that lands outside drafting is stale. */
-export function addCrewStep(s: AddCrewState, e: AddCrewEvent): AddCrewState {
-  const back = { phase: 'describe' as const, description: s.description, seconds: 0 };
-  switch (e.type) {
-    case 'edit':
-      return { ...s, description: e.description };
-    case 'draft':
-      return s.phase !== 'drafting' && s.phase !== 'draft' && canDraft(s.description) ? { phase: 'drafting', description: s.description, seconds: 0 } : s;
-    case 'tick':
-      return s.phase === 'drafting' ? { ...s, seconds: s.seconds + 1 } : s;
-    case 'stop':
-      return s.phase === 'drafting' ? back : s;
-    case 'discard':
-      return s.phase === 'draft' ? back : s;
-    case 'result': {
-      if (s.phase !== 'drafting') return s;
-      const r = e.result;
-      if (r.ok) {
-        const { form, problems } = readDraft(r.data);
-        return { phase: 'draft', description: s.description, seconds: 0, form, problems };
-      }
-      if (r.aborted) return back;
-      if (r.status === 409 && r.reason) return { phase: 'nojudge', description: s.description, seconds: 0, reason: r.reason ?? '' };
-      return { phase: 'failed', description: s.description, seconds: 0, kind: r.kind ?? 'error', error: r.error };
-    }
-  }
-}
+export const addCrewStep = draftSteps(readDraft);
