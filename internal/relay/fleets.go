@@ -78,6 +78,8 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodDelete, name: "fleets/{key}/crew/published/{name}", slow: true},
 
 	{method: http.MethodGet, name: "fleets/{key}/missions", maxAnswer: maxTree},
+	{method: http.MethodGet, name: "fleets/{key}/missions/dropped", maxAnswer: maxTree},
+	{method: http.MethodPost, name: "fleets/{key}/missions/dropped/{id}/restore"},
 	{method: http.MethodPost, name: "fleets/{key}/missions"},
 	{method: http.MethodPut, name: "fleets/{key}/missions/{name}"},
 	{method: http.MethodDelete, name: "fleets/{key}/missions/{name}"},

@@ -122,9 +122,11 @@ func fixable(text, name, field, msg string) *MissionRefusedError {
 }
 
 // ReadMission is a mission's text as an editor fills from it, under the name it was proposed as, and what is wrong
-// with it. fields is nil when the frontmatter can't be read.
+// with it. It is judged by the name it gives itself, as saving it would. fields is nil when the frontmatter can't be
+// read.
 func ReadMission(text, name string) (fields any, wrong *crew.Diagnostic) {
-	m, _, d := crew.CheckMission([]byte(text), name)
+	m, _, _ := crew.CheckMission([]byte(text), "")
+	_, _, d := crew.CheckMission([]byte(text), m.Name)
 	if d != nil {
 		d.Message = clip(d.Message)
 		if d.Field != nil && *d.Field == "body" {
