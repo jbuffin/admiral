@@ -123,17 +123,15 @@ func TestKeepAdHocRefusesAWindowsDeviceNameAndKeepsTheAdHocFile(t *testing.T) {
 func TestKeepMissionRefusesAWindowsDeviceName(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	written, err := crewapi.KeepMission(home, "work", "nul", "text")
-	if written || err == nil {
-		t.Errorf("KeepMission(nul) = %v, %v, want an error", written, err)
-	}
+	written, err := crewapi.KeepMission(home, "work", "nul", validMission("nul"))
+	wantRefusedNaming(t, written, err, "Windows reserves")
 }
 
 func TestKeepMissionAcceptsAnExistingWindowsDeviceNameMissionWithTheSameText(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
-	writeFile(t, filepath.Join(home, "fleets", "work", "missions", "nul.md"), "text")
-	written, err := crewapi.KeepMission(home, "work", "nul", "text")
+	writeFile(t, filepath.Join(home, "fleets", "work", "missions", "nul.md"), validMission("nul"))
+	written, err := crewapi.KeepMission(home, "work", "nul", validMission("nul"))
 	if written || err != nil {
 		t.Errorf("KeepMission(nul) = %v, %v, want false, nil", written, err)
 	}
@@ -181,7 +179,7 @@ func TestKeepMissionRefusesAWindowsDeviceNameItCannotLookUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = testexe.ChmodDir(dir, 0o700) })
-	_, err := crewapi.KeepMission(home, "work", "nul", "text")
+	_, err := crewapi.KeepMission(home, "work", "nul", validMission("nul"))
 	var refused *crewapi.MissionRefusedError
 	if !errors.As(err, &refused) {
 		t.Errorf("KeepMission(nul) = %v, want a *MissionRefusedError", err)
