@@ -1,5 +1,5 @@
 // The Missions page: what it lists and shows, what each click sends, what drafting does, and what it says when a write is refused.
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { MissionsPage } from './MissionsPage';
@@ -789,4 +789,20 @@ test('a drafted builder that is marked clears once a role is picked, and Save go
   save(form);
   await waitFor(() => expect(calls.map((c) => c.path)).toEqual([DRAFT, LIST]));
   expect(calls[1]!.body).toMatchObject({ builder: 'implementer' });
+});
+
+test('a draft that arrives after the engineer moved on leaves the focus there', async () => {
+  let answer!: () => void;
+  server({ missions: [mission('sweep')] }, onDraft(() => new Promise<Response>((resolve) => (answer = () => resolve(drafted()())))));
+  page();
+  await draftIt('Sweep the deck.');
+  const elsewhere = screen.getByRole('link', { name: /sweep/ });
+  elsewhere.focus();
+  // act runs the draft's effects before it returns, once the answer has been read.
+  await act(async () => {
+    answer();
+    await new Promise((read) => setTimeout(read));
+  });
+  expect(screen.getByRole('status').textContent).toContain('ready to check');
+  expect(document.activeElement).toBe(elsewhere);
 });
