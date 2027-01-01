@@ -266,11 +266,11 @@ const openNotice = async () => {
 };
 
 test.each([
-  ['offline', REASON],
+  ['is offline', REASON],
   ['needs an update', 'Studio needs an update for this'],
 ] as const)('the notice of a station that %s keeps Dismiss off, and a tap says why', async (state, said) => {
-  if (state === 'offline') offline.value = gone;
-  const server = await open('/app/inbox', [], [notice('s-note', 'n-off')], { paired: state === 'offline' ? undefined : stale });
+  if (state === 'is offline') offline.value = gone;
+  const server = await open('/app/inbox', [], [notice('s-note', 'n-off')], { paired: state === 'is offline' ? undefined : stale });
   const dismiss = await openNotice();
 
   expect(dismiss.getAttribute('aria-disabled')).toBe('true');

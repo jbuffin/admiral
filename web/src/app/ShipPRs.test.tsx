@@ -17,7 +17,10 @@ beforeEach(() => {
   meta.content = TOKEN;
   document.head.append(meta);
 });
-afterEach(() => {
+afterEach(async () => {
+  // The station list outlives a test and test order is shuffled, so one that needs an update would gate a later test.
+  stubStations({});
+  await loadStations();
   offline.value = {};
   thisStation.value = '';
   document.querySelector('meta[name="admiral-merge-token"]')?.remove();
@@ -463,7 +466,7 @@ test.each(SHEETS)("the PR tab's %s sheet left open cannot be confirmed until the
   expect(posts(sent)).toEqual([]);
 
   await act(() => void (offline.value = {}));
-  expect(confirm.getAttribute('aria-disabled')).not.toBe('true');
+  expect(dialog.getByRole('button', { name: action }).getAttribute('aria-disabled')).not.toBe('true');
   await goOffline();
   const cancel = dialog.getByRole('button', { name: 'Cancel' });
   expect(cancel.getAttribute('aria-disabled')).not.toBe('true');

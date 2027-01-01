@@ -8,7 +8,10 @@ import { offline } from './shipsLink';
 import { loadStations } from './stations';
 import { SELF, STUDIO, stubStations } from './testStations';
 
-afterEach(() => {
+afterEach(async () => {
+  // The station list outlives a test and test order is shuffled, so one that needs an update would gate a later test.
+  stubStations({});
+  await loadStations();
   offline.value = {};
   thisStation.value = '';
   vi.unstubAllGlobals();
