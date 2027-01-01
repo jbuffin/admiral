@@ -1085,6 +1085,23 @@ The fleet's latest accepted merge plan that changed a saved note or dropped a pr
 
 `tidy` is where the fleet's tidy stands, so a page that started one can tell when it ends. It is `null` when nothing of a tidy is waiting (it found nothing, or what it found was answered or removed). Otherwise it is `{"state", "item"}`: `checking` while a scope is still being planned, else `failed` when a scope's plan failed, else `ready` when a plan is on the item, else `waiting` when the item has no room for a scope yet. `item` is the `crew_notes` item's id, empty when `waiting` with no open item. An older station sends no `tidy`.
 
+## Missions
+
+A fleet's Missions page: its own missions, Commodore's built-in ones, and the edits the page makes. Every route is also served under `/api/v1/`, and `{key}` is a fleet key (an unknown fleet is 404). The routes are for the engineer only: AdmiralBot, routines and ships get 403, GET included. Error bodies are `{"error": "<message>"}`.
+
+A mission's fields are `{name, pick-me-when, source-of-truth, task-force, builder, checker, stop-rule, delivery, procedure}`, with `task-force` a list of roles.
+
+### `GET /api/fleets/{key}/missions[?harness=<dock>]`
+
+`{harness, missions, built_in, built_in_reason, broken, warnings}`, plus `commodore_reason` as on the crew route. `harness` picks the Commodore whose missions are the built-ins, as for [Crew](#get-apifleetskeycrewharnessdock). A missing missions folder reads as empty and a GET never creates it; a link or a file where the folder belongs is 409.
+
+- `missions`: the fleet's valid missions, each its fields and a `revision`, sorted by name.
+- `built_in`: Commodore's, the fields alone. `built_in_reason` says why it is empty (`commodore_reason`, Commodore not installed, or a Commodore with no missions), and is null otherwise.
+- `broken`: the files of the fleet's folder that make Commodore's mission list fail, and those it ignores because they have a built-in mission's name (`ignored: true`). Each is `{file, code, field, message, ignored, revision, text, fields}`. `text` is null for a link or a file that isn't UTF-8 text of at most 65536 bytes. `fields` holds what could be read, and is null when the frontmatter can't be or `text` is null.
+- `warnings`: the diagnostics about valid files, such as an unknown field.
+
+`revision` names the bytes of a file (a link's is of where it points); it is null for a file that can't be read at all.
+
 ## Campaigns
 
 A campaign is a GitHub issue with sub-issues, followed. Admiral reads the tree through the fleet's GitHub source and never edits it; the one write is creating a campaign's parent on the engineer's confirm (ADR 0027). All routes are also served under `/api/v1/`. Errors are `{"error": "..."}`.
