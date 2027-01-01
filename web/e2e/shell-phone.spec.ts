@@ -1,6 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, machineNoun, test, type Admiral } from './fixtures';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { seedOrders } from './orders';
 import { join } from 'node:path';
 import { AGENT_CUES, HOME, WORK, boatReceived, chip, expectSeededTurn, interruptButton, launchCrew, LAUNCH_MODELS, installCommodoreFromTheForm, launchFreeform, launchFromAnOrder, longOrderFitsTheLaunchForm, LONG_ORDERS, launchShip, line, messageBox, outcomeEvents, paneSize, received, rowLink, say, seedBoatTranscript, seedFleets, seedTurn, sendButton, sentBubble, setState, shipViewUrl, stopDialog, viewPanel, viewTab, watchPage, withFakeGh, chatReceived, chatSays, chatSession, chatStarts, expectReachable, openPreferences, preferencesBack, touchTap, SPINNER_MIN_MS } from './shell';
@@ -136,6 +136,18 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
   const form = page.getByRole('form', { name: /new mission/i });
   for (const control of [form.getByLabel(/^name/i), form.getByRole('button', { name: 'Save', exact: true })]) {
     expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  const roleRow = form.locator('label', { has: page.getByRole('checkbox', { name: 'implementer', exact: true }) });
+  for (const control of [roleRow, form.getByLabel(/^builder/i), form.getByLabel(/^checker/i)]) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  const missions = join(admiral.home, 'fleets', 'alpha', 'missions');
+  mkdirSync(missions, { recursive: true });
+  writeFileSync(join(missions, 'sweep.md'), '---\nname: sweep\npick-me-when: "Pick for the deck."\nsource-of-truth: "The issue."\ntask-force: [implementer, reviewer]\nbuilder: implementer\nchecker: reviewer\nstop-rule: "Done."\ndelivery: "One pull request."\n---\n\nSwab.\n');
+  await page.goto(admiral.url + 'app/missions/sweep?fleet=alpha');
+  for (const name of ['Edit', 'Rename', 'Duplicate', 'Delete']) {
+    expect((await page.getByRole('main').getByRole('button', { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
