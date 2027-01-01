@@ -124,6 +124,14 @@ test('saving keeps the edited mission under its new name, and a refused save kee
   expect(posts.at(-1)).toEqual({ path: `/api/v1/inbox/_admiral/${id}/mission`, body: { decision: 'edit', ...fields, name: 'night-sweep', 'stop-rule': 'CI is green.' } });
 });
 
+test('every problem of a refused Keep is marked beside its field', async () => {
+  replies = [refusal({ problems: [{ field: 'stop-rule', message: 'stop-rule is required' }, { field: 'delivery', message: 'delivery is too long' }] })];
+  render(<Peek entry={entry()} fold={vi.fn()} />);
+  const { form } = await openEditor();
+  expect(errorOf(input(form, /stop rule/i))).toBe('stop-rule is required');
+  expect(errorOf(input(form, /delivery/i))).toBe('delivery is too long');
+});
+
 test('a refused name is marked beside Name', async () => {
   const said = 'this fleet already has a mission docs-sweep with other text';
   replies = [refusal({ error: said, field: 'name', problems: undefined, fields: { ...fields, 'stop-rule': 'CI is green.' } })];
