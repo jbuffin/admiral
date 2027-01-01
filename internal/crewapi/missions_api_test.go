@@ -653,6 +653,44 @@ func TestFixingAFileWhoseNameDiffersOnlyByCaseKeepsTheMission(t *testing.T) {
 	}
 }
 
+func TestAWriteNeverTakesTheNameOfAFileThatDiffersOnlyByCase(t *testing.T) {
+	r := newMissions(t)
+	r.put("probe", "")
+	if _, err := os.Lstat(filepath.Join(r.dir, "PROBE")); err == nil {
+		t.Skip("this disk holds names that differ only by case as one file")
+	}
+	if err := os.Remove(filepath.Join(r.dir, "probe")); err != nil {
+		t.Fatal(err)
+	}
+	r.put("Foo.md", noStopRule("foo"))
+	r.put("foo.md", validMission("foo"))
+	url, revision := missionsURL+"/broken/Foo.md", r.broken("Foo.md").Revision
+	r.refused("PUT", url, map[string]any{"text": validMission("foo"), "revision": revision}, 409, "name", "")
+	r.refused("PUT", url, fields("foo", "revision", revision), 409, "name", "")
+
+	r.put("Sweep.md", validMission("sweep"))
+	before := r.folder()
+	written, err := crewapi.KeepMission(r.home, "work", nil, "sweep", validMission("sweep"))
+	wantRefusedNaming(t, written, err, "sweep.md")
+	assertSame(t, before, r.folder())
+
+	// Here Foo.shared.json would belong to Foo.md, but foo.shared.json has no foo.md.
+	if err := os.Remove(filepath.Join(r.dir, "foo.md")); err != nil {
+		t.Fatal(err)
+	}
+	r.put("foo.shared.json", "{}")
+	r.refusedForSidecar("PUT", url, map[string]any{"text": validMission("foo"), "revision": revision}, "foo")
+
+	if err := os.Remove(filepath.Join(r.dir, "foo.shared.json")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(r.dir, "Sweep.md")); err != nil {
+		t.Fatal(err)
+	}
+	r.wrote("PUT", url, map[string]any{"text": validMission("foo"), "revision": revision}, 200, "foo")
+	assertSame(t, map[string]string{"foo.md": validMission("foo")}, r.folder())
+}
+
 func TestFixingABrokenFileRefusesWithoutWritingAnything(t *testing.T) {
 	r := newMissions(t)
 	r.put("prose.md", "Read every file.\n")

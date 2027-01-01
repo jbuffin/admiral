@@ -68,7 +68,11 @@ func KeepMission(home, key string, builtIns []string, name, text string) (writte
 		if err != nil {
 			return false, unsafePath(err)
 		}
-		if leftoverSidecar(entries, name) {
+		// A disk that keeps names apart by case would otherwise get a second file beside that one.
+		if _, err := os.Lstat(filepath.Join(dir, name+".md")); err != nil && slices.ContainsFunc(entries, func(e string) bool { return strings.EqualFold(e, name+".md") }) {
+			return false, fixable(text, name, "name", "this fleet already has a file "+name+".md; nothing was changed")
+		}
+		if leftoverSidecar(dir, entries, name) {
 			return false, fixable(text, name, "name", leftoverText(name)+"; nothing was changed")
 		}
 	}

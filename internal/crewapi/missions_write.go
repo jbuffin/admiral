@@ -235,23 +235,24 @@ func takenName(dir, name, except string, builtIns []string) (string, error) {
 	}
 	// Without case, since the disk may be one that holds both names as one file.
 	if slices.ContainsFunc(entries, func(e string) bool { return e != except && strings.EqualFold(e, name+".md") }) {
-		if except != "" && strings.EqualFold(except, name+".md") {
-			return "", nil
-		}
 		return "this fleet already has a file " + name + ".md", nil
 	}
-	if leftoverSidecar(entries, name) {
+	if leftoverSidecar(dir, entries, name) {
 		return leftoverText(name), nil
 	}
 	return "", nil
 }
 
-// leftoverSidecar says whether entries hold a sidecar for name with no file of that name, which a new file would take over.
-func leftoverSidecar(entries []string, name string) bool {
-	has := func(file string) bool {
-		return slices.ContainsFunc(entries, func(e string) bool { return strings.EqualFold(e, file) })
-	}
-	return has(name+crew.SidecarSuffix) && !has(name+".md")
+// leftoverSidecar says whether entries hold a sidecar for name with no file of its own, which a new file would take over.
+func leftoverSidecar(dir string, entries []string, name string) bool {
+	return slices.ContainsFunc(entries, func(e string) bool {
+		if !strings.EqualFold(e, name+crew.SidecarSuffix) {
+			return false
+		}
+		// The disk decides whether a name that differs by case is this sidecar's file.
+		_, err := os.Lstat(filepath.Join(dir, e[:len(e)-len(crew.SidecarSuffix)]+".md"))
+		return err != nil
+	})
 }
 
 func leftoverText(name string) string {
