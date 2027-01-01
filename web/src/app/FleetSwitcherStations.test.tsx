@@ -1,7 +1,7 @@
 // The fleet switcher with other stations' fleets: order, color, station chip, and what is disabled.
 import { fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { ATTIC, AWAY, boot, STUDIO, GONE, listed, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
+import { ATTIC, AWAY, boot, STUDIO, GONE, listed, socket, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -156,5 +156,68 @@ describe('on this station', () => {
     });
     expect(names()).toEqual(['Homeport', 'Westwind']);
     expect(screen.getByRole('menu', { name: 'Switch fleet' }).querySelector('[title]')).toBeNull();
+  });
+});
+
+describe('when the server says the stations changed', () => {
+  const tell = (stations_rev?: number, offline?: typeof GONE) => socket().receive({ type: 'ships', ships: [], offline, stations_rev });
+  const chip = (title: string) => vi.waitFor(() => expect(within(row('Far harbor')).getByTitle(title)).toBeTruthy());
+
+  test('shows a renamed station by its new name, and reads the list only when the revision moves', async () => {
+    const { server } = await open();
+    await listedRows(4);
+    tell(1);
+    server.stations = [studio({ name: 'Atelier' })];
+    tell(2);
+    await chip('On Atelier');
+
+    const reads = server.count('GET /api/v1/stations');
+    tell(2);
+    tell();
+    server.stations = [studio({ name: 'Loft room' })];
+    tell(3);
+    await chip('On Loft room');
+    expect(server.count('GET /api/v1/stations')).toBe(reads + 1);
+  });
+
+  // The server's count starts over when it restarts, so a number seen before the socket opened again says nothing.
+  test('reads the list for a revision seen before the socket opened again', async () => {
+    const { server } = await open();
+    await listedRows(4);
+    server.stations = [studio({ name: 'Atelier' })];
+    tell(5);
+    await chip('On Atelier');
+
+    // Opening reads the list itself; that read is shown before the next change, so it cannot be what shows it.
+    server.stations = [studio({ name: 'Loft room' })];
+    socket().onopen?.();
+    await chip('On Loft room');
+    server.stations = [studio({ name: 'Shed' })];
+    tell(5);
+    await chip('On Shed');
+  });
+
+  test("enables the fleets of a station that has been updated", async () => {
+    const { server } = await open(undefined, (s) => {
+      s.stations = [studio({ missing: ['fleet-relay'] })];
+    });
+    await listedRows(4);
+    expect(isDisabled(row('Far harbor'))).toBe(true);
+    tell(1);
+    server.stations = [studio()];
+    tell(2);
+    await vi.waitFor(() => expect(isDisabled(row('Far harbor'))).toBe(false));
+  });
+
+  test('disables the fleets of a station that was offline and returns without the relay', async () => {
+    const { server } = await open(undefined, (s) => {
+      s.stations = [studio({ online: false })];
+    });
+    await listedRows(4);
+    tell(1, GONE);
+    expect(isDisabled(row('Far harbor'))).toBe(false);
+    server.stations = [studio({ missing: ['fleet-relay'] })];
+    tell(2);
+    await vi.waitFor(() => expect(isDisabled(row('Far harbor'))).toBe(true));
   });
 });

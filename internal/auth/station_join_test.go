@@ -281,6 +281,69 @@ func TestStationJoinRefusesAStationFromAnotherGroup(t *testing.T) {
 	}
 }
 
+// joiner starts station d on the tailnet, paired with nothing, under name.
+func (g *group) joiner(name string) {
+	g.t.Helper()
+	g.join("d", alice)
+	writeIdentity(g.t, g.members["d"].home, `{"id":"`+g.members["d"].id+`","name":"Station d"}`)
+	g.mustRename("d", "d", name)
+}
+
+func (g *group) mustRename(on, target, name string) {
+	g.t.Helper()
+	if rec := g.rename(on, target, name); rec.Code != http.StatusOK {
+		g.t.Fatalf("%s renames %s to %q: %d %s", on, target, name, rec.Code, rec.Body)
+	}
+}
+
+func TestStationJoinRefusesATakenNameAndKeepsTheCode(t *testing.T) {
+	for name, c := range map[string]struct {
+		joinerName string
+		// unnamed leaves the joining station's own check as the only one.
+		unnamed bool
+		status  int
+	}{
+		"the adding station refuses":                     {"STATION B", false, http.StatusBadRequest},
+		"the joining station refuses the sponsor's name": {"Station a", true, http.StatusConflict},
+		"the joining station refuses a member's name":    {"STATION B", true, http.StatusConflict},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := namedGroup(t)
+			g.joiner(c.joinerName)
+			g.set("d", func(m *member) { m.unnamed = c.unnamed })
+			code := g.code("d")
+			rec := g.addStation("a", "d", code)
+			if rec.Code != c.status {
+				t.Fatalf("add: %d %s, want %d", rec.Code, rec.Body, c.status)
+			}
+			wantRefusedJoin(t, rec, "another station is already named "+c.joinerName+"; rename one of them first")
+			g.wantListed("a", "after the refusal", "b", "c")
+			g.wantListed("d", "after the refusal", []string{}...)
+
+			g.mustRename("d", "d", "Studio")
+			if rec := g.addStation("a", "d", code); rec.Code != http.StatusOK {
+				t.Errorf("the same code after a rename: %d %s, want it still usable", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+// A station the sponsor already holds is in the group, whatever it is called now.
+func TestStationJoinAddsAHeldStationWhoseNameIsTaken(t *testing.T) {
+	for name, held := range map[string]func(g *group){
+		"both hold each other":  func(g *group) { g.pair("a", "d"); g.pair("d", "a") },
+		"only the sponsor does": func(g *group) { g.pair("a", "d") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newGroup(t, "a")
+			writeIdentity(t, g.members["a"].home, `{"id":"`+g.members["a"].id+`","name":"Station a"}`)
+			g.joiner("Station a")
+			held(g)
+			g.mustAdd("a", "d")
+		})
+	}
+}
+
 // The login rule waits on an engineer decision, so it stands alone.
 func TestStationJoinRefusesAMemberLoginTheNewStationDoesNotAllow(t *testing.T) {
 	g := newGroup(t, "a", "b")
