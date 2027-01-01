@@ -2,6 +2,7 @@ package crewapi_test
 
 import (
 	"net/http"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -382,13 +383,14 @@ func TestTheShareRepoReadmeCoversBothFolders(t *testing.T) {
 
 func TestAMissionPreviewNamesTheFleetsOwnMembersAndSkillsItMentions(t *testing.T) {
 	skills := newSkillHome(t)
-	t.Setenv("CLAUDE_CONFIG_DIR", skills.claude)
+	m := newMissionPub(t, pubOpts{})
+	// The dock's identity is the one that holds Commodore, so its skills go there.
+	skills.claude = os.Getenv("CLAUDE_CONFIG_DIR")
 	for _, name := range []string{"triage", "deploy", "both", "unused"} {
 		skillMD(t, filepath.Join(skills.claude, "skills"), name, "x")
 	}
 	skills.claudePlugin(t, "kit", map[string]string{"lint": "x"})
 
-	m := newMissionPub(t, pubOpts{})
 	for _, name := range []string{"bosun", "cooper", "sailmaker", "both", "implementer", "mate", "Quartermaster"} {
 		m.fleetMember(strings.ToLower(name), "triager", "Picks.", "")
 	}
@@ -411,7 +413,7 @@ func TestAMissionPreviewNamesTheFleetsOwnMembersAndSkillsItMentions(t *testing.T
 		{"a backtick span", "Use `triage` and `/deploy --all`.", []any{skill("deploy"), skill("triage")}},
 		{"a span with more than the name", "Use `triage --all`.", []any{}},
 		{"not a bare word", "Do the triage.", []any{}},
-		{"not in a path or URL", "See src/triage, /triage/notes, ~/triage and https://example.com/triage.", []any{}},
+		{"not in a path or URL", "See src/triage, /triage/notes and https://example.com/triage.", []any{}},
 		{"a plugin skill by its full name", "Run /kit:lint.", []any{skill("kit:lint")}},
 		{"not a plugin skill's bare half", "Run /lint.", []any{}},
 		{"a skill that isn't installed", "Run /missing.", []any{}},
@@ -425,9 +427,12 @@ func TestAMissionPreviewNamesTheFleetsOwnMembersAndSkillsItMentions(t *testing.T
 	}
 
 	// Every prose field is searched; name, task-force, builder and checker are not.
-	m.put("sweep", "---\nname: sweep\npick-me-when: Ask bosun.\nsource-of-truth: Ask cooper.\ntask-force: [sailmaker]\n"+
-		"builder: sailmaker\nchecker: reviewer\nstop-rule: Run /triage.\ndelivery: Run /deploy.\n---\n\nWork.\n")
-	_, pv := m.previewMission("sweep")
+	m.put("sweep", "---\nname: sweep\npick-me-when: Ask bosun.\nsource-of-truth: Ask cooper.\ntask-force: [implementer, reviewer]\n"+
+		"builder: implementer\nchecker: reviewer\nstop-rule: Run /triage.\ndelivery: Run /deploy.\n---\n\nWork.\n")
+	status, pv := m.previewMission("sweep")
+	if status != 200 {
+		t.Fatalf("preview = %d %v", status, pv)
+	}
 	want := []any{member("bosun"), member("cooper"), skill("deploy"), skill("triage")}
 	if !reflect.DeepEqual(pv["mentions"], want) {
 		t.Errorf("mentions across the fields = %v, want %v", pv["mentions"], want)

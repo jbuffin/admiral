@@ -42,8 +42,9 @@ var (
 
 // readmeFor is the README a new share repo starts with: it names the repo and gives the ref form that imports a member.
 func readmeFor(repo string) string {
-	return "# " + repo + "\n\nCrew members published from Admiral for Commodore and Admiral. Each file in `crew/` is one crew member.\n\n" +
-		"Import one from the Crew page of an Admiral fleet, with its ref:\n\n" +
+	return "# " + repo + "\n\nCrew members and missions published from Admiral for Commodore and Admiral. " +
+		"Each file in `crew/` is one crew member, and each file in `missions/` is one mission.\n\n" +
+		"Import a crew member from the Crew page of an Admiral fleet, with its ref:\n\n" +
 		"    " + repo + "/<member>\n" +
 		"    " + repo + "/<member>@<tag, branch or commit>\n"
 }
@@ -70,6 +71,8 @@ type sharedKind struct {
 	canonical func(http.ResponseWriter, *sharing, string) ([]byte, bool)
 	// own is the directory of the fleet's own file name; it answers for itself when there is none.
 	own func(*Service, http.ResponseWriter, *http.Request, fleetCrew, string) (string, bool)
+	// mentions, when set, is what the preview says the file names that its importers may not have.
+	mentions func(sh *sharing, name string, data []byte) []mention
 }
 
 var members = &sharedKind{
@@ -557,7 +560,7 @@ func (s *Service) servePreview(k *sharedKind, w http.ResponseWriter, r *http.Req
 		ghFailed(w, "Listing "+k.listed, sh.repo, err)
 		return
 	}
-	out := map[string]any{"name": name, "path": crewDir + "/" + name + ".md", "repo": sh.repo, "private": info.Private, "bytes": string(data), "sha256": sumOf(data), "replaces_blob": nil}
+	out := map[string]any{"name": name, "path": k.folder + "/" + name + ".md", "repo": sh.repo, "private": info.Private, "bytes": string(data), "sha256": sumOf(data), "replaces_blob": nil}
 	if _, replaces := l.blob(name); replaces {
 		old, err := sh.gh.ReadFile(ctx, sh.owner, sh.name, k.folder+"/"+name+".md")
 		switch {
@@ -573,6 +576,9 @@ func (s *Service) servePreview(k *sharedKind, w http.ResponseWriter, r *http.Req
 			out["replaces_blob"] = old.Blob
 			out["published_bytes"] = string(old.Bytes)
 		}
+	}
+	if k.mentions != nil {
+		out["mentions"] = k.mentions(sh, name, data)
 	}
 	res := s.scan(ctx, sh, data)
 	out["scan"] = res
@@ -660,7 +666,7 @@ func (s *Service) serveShare(k *sharedKind, w http.ResponseWriter, r *http.Reque
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"name": name, "repo": sh.repo, "path": crewDir + "/" + name + ".md", "commit_url": commitURL(sh.repo, sha)})
+	writeJSON(w, http.StatusOK, map[string]string{"name": name, "repo": sh.repo, "path": k.folder + "/" + name + ".md", "commit_url": commitURL(sh.repo, sha)})
 }
 
 func (s *Service) servePublished(k *sharedKind, w http.ResponseWriter, r *http.Request) {

@@ -42,6 +42,7 @@ type Service struct {
 
 func (s *Service) Routes(mux *http.ServeMux) {
 	s.publishRoutes(mux, "/api/fleets/{key}/crew", "/api/fleets/{key}/crew/members/{name}", members)
+	s.publishRoutes(mux, "/api/fleets/{key}/missions", "/api/fleets/{key}/missions/{name}", missions)
 	s.importRoutes(mux)
 	s.updateRoutes(mux)
 	mux.HandleFunc("GET /api/fleets/{key}/missions", s.serveMissions)

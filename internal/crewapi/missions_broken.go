@@ -97,14 +97,21 @@ func (s *Service) serveFixMission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	target := name + ".md"
+	// A fix is an edit, so the sidecar moves as it is and no longer matches the file.
+	present, err := SidecarPresent(dir, strings.TrimSuffix(file, ".md"))
+	if err != nil {
+		refuse(w, err)
+		return
+	}
+	move := sidecarMove{present: present}
 	switch {
 	case target == file:
 		saveMission(w, http.StatusOK, dir, name, data)
 	case sameFile(filepath.Join(dir, file), filepath.Join(dir, target)):
 		// On a disk that ignores case the two names are one file, so it is renamed in place.
-		recaseMission(w, dir, file, name, data)
+		recaseMission(w, dir, file, name, data, move)
 	default:
-		replaceMission(w, dir, file, name, data)
+		replaceMission(w, dir, file, name, data, move)
 	}
 }
 
@@ -117,13 +124,20 @@ func sameFile(a, b string) bool {
 	return err == nil && os.SameFile(fa, fb)
 }
 
-func recaseMission(w http.ResponseWriter, dir, file, name string, data []byte) {
+func recaseMission(w http.ResponseWriter, dir, file, name string, data []byte, move sidecarMove) {
 	from, to := filepath.Join(dir, file), filepath.Join(dir, name+".md")
 	if err := savefile.Rename(from, to, nil); err != nil {
 		refuse(w, err)
 		return
 	}
+	undoSidecar, err := move.place(dir, strings.TrimSuffix(file, ".md"), name)
+	if err != nil {
+		_ = savefile.Rename(to, from, nil)
+		refuse(w, err)
+		return
+	}
 	if err := writeAtomic(dir, name+".md", data); err != nil {
+		undoSidecar()
 		_ = savefile.Rename(to, from, nil)
 		refuse(w, err)
 		return
@@ -151,7 +165,7 @@ func (s *Service) serveDeleteBrokenMission(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	// The name matched a directory entry exactly, and removing a link leaves its target.
-	if err := removeMission(filepath.Join(dir, file)); err != nil {
+	if err := removeWithSidecar(dir, file, removeMission); err != nil {
 		refuse(w, err)
 		return
 	}

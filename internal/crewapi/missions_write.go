@@ -235,9 +235,27 @@ func takenName(dir, name, except string, builtIns []string) (string, error) {
 	}
 	// Without case, since the disk may be one that holds both names as one file.
 	if slices.ContainsFunc(entries, func(e string) bool { return e != except && strings.EqualFold(e, name+".md") }) {
+		if except != "" && strings.EqualFold(except, name+".md") {
+			return "", nil
+		}
 		return "this fleet already has a file " + name + ".md", nil
 	}
+	if leftoverSidecar(entries, name) {
+		return leftoverText(name), nil
+	}
 	return "", nil
+}
+
+// leftoverSidecar says whether entries hold a sidecar for name with no file of that name, which a new file would take over.
+func leftoverSidecar(entries []string, name string) bool {
+	has := func(file string) bool {
+		return slices.ContainsFunc(entries, func(e string) bool { return strings.EqualFold(e, file) })
+	}
+	return has(name+crew.SidecarSuffix) && !has(name+".md")
+}
+
+func leftoverText(name string) string {
+	return sidecarFile(name) + " is left over from a shared mission; remove it first"
 }
 
 // builtInMissionsIn names the missions a Commodore missions folder ships; dir may be empty.
@@ -341,13 +359,21 @@ func saved(w http.ResponseWriter, status int, name string, data []byte) {
 	writeJSON(w, status, map[string]string{"name": name, "revision": *revisionOf(sum[:])})
 }
 
-// replaceMission writes data as name.md and removes old; when old can't be removed, name.md is taken back.
-func replaceMission(w http.ResponseWriter, dir, old, name string, data []byte) {
+// replaceMission writes data as name.md, carries old's sidecar to it as move says, and removes old; when old can't
+// be removed, what was written is taken back.
+func replaceMission(w http.ResponseWriter, dir, old, name string, data []byte, move sidecarMove) {
 	if err := writeAtomic(dir, name+".md", data); err != nil {
 		refuse(w, err)
 		return
 	}
-	if err := removeMission(filepath.Join(dir, old)); err != nil {
+	undoSidecar, err := move.place(dir, strings.TrimSuffix(old, ".md"), name)
+	if err != nil {
+		_ = removeMission(filepath.Join(dir, name+".md"))
+		refuse(w, err)
+		return
+	}
+	if err := removeWithSidecar(dir, old, removeMission); err != nil {
+		undoSidecar()
 		left := "nothing changed"
 		if back := removeMission(filepath.Join(dir, name+".md")); back != nil && !errors.Is(back, fs.ErrNotExist) {
 			left = name + ".md was written too, so both files are there"
@@ -467,9 +493,16 @@ func (s *Service) serveRenameMission(w http.ResponseWriter, r *http.Request) {
 	}
 	m := fieldsOf(parsed)
 	m.Name = body.To
-	if _, data, ok := checked(w, m); ok {
-		replaceMission(w, dir, name+".md", body.To, data)
+	_, data, ok := checked(w, m)
+	if !ok {
+		return
 	}
+	move, err := prepareSidecarMove(missionsFolder, dir, name, f.raw, data)
+	if err != nil {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
+	replaceMission(w, dir, name+".md", body.To, data, move)
 }
 
 func (s *Service) serveDeleteMission(w http.ResponseWriter, r *http.Request) {
@@ -493,7 +526,7 @@ func (s *Service) serveDeleteMission(w http.ResponseWriter, r *http.Request) {
 	if !ok || !unchanged(w, f, body.Revision, false) {
 		return
 	}
-	if err := removeMission(filepath.Join(dir, name+".md")); err != nil {
+	if err := removeWithSidecar(dir, name+".md", removeMission); err != nil {
 		refuse(w, err)
 		return
 	}

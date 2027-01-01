@@ -11,7 +11,7 @@ import (
 
 // missionSidecar is an attached sidecar for raw, as importing the mission would write it.
 func missionSidecar(name, raw string) string {
-	return strings.ReplaceAll(sidecarFor(raw), "crew/bosun.md", "missions/"+name+".md")
+	return strings.NewReplacer("crew/bosun.md", "missions/"+name+".md", `"upstream_name":"bosun"`, `"upstream_name":"`+name+`"`).Replace(sidecarFor(raw))
 }
 
 func (r *missionRig) sidecar(name string) string { return filepath.Join(r.dir, name+".shared.json") }
@@ -53,6 +53,18 @@ func TestALeftoverSidecarKeepsANewMissionFromItsName(t *testing.T) {
 			t.Error("sweep.md was written")
 		}
 	})
+}
+
+func TestKeepingTheSameBytesBesideAMissionsSidecarChangesNothing(t *testing.T) {
+	r := newMissions(t)
+	r.put("sweep.md", validMission("sweep"))
+	r.put("sweep.shared.json", missionSidecar("sweep", validMission("sweep")))
+	before := r.folder()
+	written, err := crewapi.KeepMission(r.home, "work", nil, "sweep", validMission("sweep"))
+	if written || err != nil {
+		t.Errorf("keep = %v %v, want nothing written and no error", written, err)
+	}
+	assertSame(t, before, r.folder())
 }
 
 func TestRenamingAMissionMovesItsSidecarAndKeepsItAttachedOrDetached(t *testing.T) {

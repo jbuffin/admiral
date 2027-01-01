@@ -189,9 +189,14 @@ func (m sidecarMove) place(dir, from, to string) (undo func(), err error) {
 	return func() { _ = os.Rename(newPath, oldPath) }, nil
 }
 
-// removeMemberAndSidecar deletes name.md without ever leaving its sidecar behind: the sidecar steps aside first,
-// and goes back if the member can't be removed.
 func removeMemberAndSidecar(dir, name string) error {
+	return removeWithSidecar(dir, name+".md", os.Remove)
+}
+
+// removeWithSidecar deletes a .md file without ever leaving its sidecar behind: the sidecar steps aside first,
+// and goes back if the file can't be removed.
+func removeWithSidecar(dir, file string, remove func(string) error) error {
+	name := strings.TrimSuffix(file, ".md")
 	sidecar := filepath.Join(dir, sidecarFile(name))
 	aside := filepath.Join(dir, "."+sidecarFile(name)+".removing")
 	present, err := SidecarPresent(dir, name)
@@ -203,7 +208,7 @@ func removeMemberAndSidecar(dir, name string) error {
 			return err
 		}
 	}
-	if err := os.Remove(filepath.Join(dir, name+".md")); err != nil {
+	if err := remove(filepath.Join(dir, file)); err != nil {
 		if present {
 			_ = os.Rename(aside, sidecar)
 		}
