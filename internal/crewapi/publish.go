@@ -72,12 +72,26 @@ type sharedKind struct {
 	own func(*Service, http.ResponseWriter, *http.Request, fleetCrew, string) (string, bool)
 	// mentions, when set, is what the preview says the file names that its importers may not have.
 	mentions func(sh *sharing, name string, data []byte) []mention
+
+	badRef func(text string) error
+	// check is the rules an imported file meets under the name stem: the text of the first it breaks, or "" with what it holds.
+	check func(data []byte, stem string) (importedFile, string)
+	// taken says whether anything already stands at name in the fleet.
+	taken         func(c fleetCrew, name string) (bool, error)
+	sidecarFailed func(w http.ResponseWriter, name string, err error)
+	browseKey     string
+	emptyBrowse   bool // a readable repo without the folder lists nothing, not a 404
+	listsSkills   bool // its answers list missing_skills; else its preview lists warnings
+	checksUpdates bool
 }
 
 var members = &sharedKind{
 	folder: crewDir, noun: "crew member", short: "member", listed: "the published crew",
 	changed: changedText,
 	name:    memberName, canonical: canonicalMember, own: (*Service).fleetFile,
+	badRef: badImportRef, check: checkImportedMember, taken: fleetCrew.memberTaken,
+	sidecarFailed: func(w http.ResponseWriter, _ string, err error) { refuse(w, err) },
+	browseKey:     "members", listsSkills: true, checksUpdates: true,
 }
 
 // publishRoutes registers a kind's sharing routes: root holds the repo and its published files, item one of the fleet's files.
