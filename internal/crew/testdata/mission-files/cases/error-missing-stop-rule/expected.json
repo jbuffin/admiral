@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "absent.md",
+      "code": "missing-field",
+      "field": "stop-rule"
+    },
+    {
+      "layer": "fleet",
+      "file": "empty.md",
+      "code": "missing-field",
+      "field": "stop-rule"
+    },
+    {
+      "layer": "fleet",
+      "file": "quoted-blank.md",
+      "code": "missing-field",
+      "field": "stop-rule"
+    }
+  ],
+  "warnings": []
+}

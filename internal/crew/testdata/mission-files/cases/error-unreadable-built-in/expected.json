@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "built-in",
+      "file": null,
+      "code": "unreadable",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

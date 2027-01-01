@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "build.md",
+      "code": "name-mismatch",
+      "field": "name"
+    }
+  ],
+  "warnings": []
+}

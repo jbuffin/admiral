@@ -1,0 +1,30 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "body-last.md",
+      "code": "missing-field",
+      "field": "delivery"
+    },
+    {
+      "layer": "fleet",
+      "file": "name-first.md",
+      "code": "name-mismatch",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "string-before-list.md",
+      "code": "bad-field",
+      "field": "pick-me-when"
+    },
+    {
+      "layer": "fleet",
+      "file": "two-missing.md",
+      "code": "missing-field",
+      "field": "source-of-truth"
+    }
+  ],
+  "warnings": []
+}

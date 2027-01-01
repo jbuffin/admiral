@@ -1,0 +1,4 @@
+{
+  "description": "Only regular .md files, and symlinks to them, directly in the directory are read: dotfiles, other extensions, a directory named like a mission and files in subdirectories are skipped.",
+  "admiral": true
+}

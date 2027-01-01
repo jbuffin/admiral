@@ -1,0 +1,4 @@
+{
+  "description": "Quoted values and their escapes, quoted words that stay strings, comment and blank lines, and a no-break space as content.",
+  "admiral": true
+}

@@ -1,0 +1,4 @@
+{
+  "description": "A committed symlink that leads out of its layer directory.",
+  "admiral": true
+}

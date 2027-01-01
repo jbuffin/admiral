@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "patrol.md",
+      "code": "no-checker",
+      "field": "checker"
+    }
+  ],
+  "warnings": []
+}

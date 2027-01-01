@@ -1,0 +1,4 @@
+{
+  "description": "A body with Markdown and a --- line in it; only its leading and trailing blank lines are removed.",
+  "admiral": true
+}

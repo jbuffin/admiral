@@ -1,0 +1,4 @@
+{
+  "description": "Errors and warnings sort by layer first, then by file in byte order, code and field.",
+  "admiral": true
+}

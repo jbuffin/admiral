@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "large.md",
+      "code": "too-large",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,4 @@
+{
+  "description": "A name that is not a lowercase slug of at most 64 characters: upper case, 65 characters, or a boolean.",
+  "admiral": true
+}

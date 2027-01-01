@@ -1,0 +1,4 @@
+{
+  "description": "A valid and a broken <name>.shared.json beside their missions are ignored with no warning.",
+  "admiral": true
+}

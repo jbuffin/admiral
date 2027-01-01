@@ -1,20 +1,33 @@
 #!/bin/sh
-# Re-vendors fixtures/crew-resolution/ from a local jbuffin/skills checkout, keeping symlinks,
-# and records the checkout's short commit in crew-resolution/SOURCE.
-# Usage: internal/crew/testdata/sync.sh <path to the skills checkout>
+# Re-vendors the shared fixtures from a local jbuffin/skills checkout, keeping symlinks,
+# and records the checkout's short commit in each folder's SOURCE.
+# Usage: internal/crew/testdata/sync.sh <path to the skills checkout> [crew-resolution|mission-files]
 set -eu
 
-[ $# -eq 1 ] || { echo "usage: $0 <path to the skills checkout>" >&2; exit 2; }
-from="$1/fixtures/crew-resolution"
-[ -d "$from" ] || { echo "$from not found" >&2; exit 1; }
-if [ -n "$(git -C "$1" status --porcelain -- fixtures/crew-resolution)" ]; then
-	echo "the fixtures in $1 have uncommitted changes; the recorded commit would be wrong" >&2
-	exit 1
-fi
+usage() { echo "usage: $0 <path to the skills checkout> [crew-resolution|mission-files]" >&2; exit 2; }
+[ $# -eq 1 ] || [ $# -eq 2 ] || usage
+case "${2-}" in
+"") folders="crew-resolution mission-files" ;;
+crew-resolution | mission-files) folders=$2 ;;
+*) usage ;;
+esac
+
+# Every folder is checked before any is replaced.
+for folder in $folders; do
+	from="$1/fixtures/$folder"
+	[ -d "$from" ] || { echo "$from not found" >&2; exit 1; }
+	changes=$(git -C "$1" status --porcelain -- "fixtures/$folder")
+	if [ -n "$changes" ]; then
+		echo "the fixtures in $1 have uncommitted changes; the recorded commit would be wrong" >&2
+		exit 1
+	fi
+done
 sha=$(git -C "$1" rev-parse --short HEAD)
 
-to="$(cd "$(dirname "$0")" && pwd)/crew-resolution"
-rm -rf "$to"
-cp -RP "$from" "$to"
-printf 'jbuffin/skills %s\n' "$sha" >"$to/SOURCE"
-echo "synced crew-resolution from jbuffin/skills $sha"
+here="$(cd "$(dirname "$0")" && pwd)"
+for folder in $folders; do
+	rm -rf "${here:?}/$folder"
+	cp -RP "$1/fixtures/$folder" "$here/$folder"
+	printf 'jbuffin/skills %s\n' "$sha" >"$here/$folder/SOURCE"
+	echo "synced $folder from jbuffin/skills $sha"
+done

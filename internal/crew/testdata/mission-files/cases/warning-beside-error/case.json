@@ -1,0 +1,4 @@
+{
+  "description": "A refused file has no warnings, and the other files' warnings are kept beside its error.",
+  "admiral": true
+}

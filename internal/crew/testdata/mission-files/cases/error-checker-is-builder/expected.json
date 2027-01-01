@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "build.md",
+      "code": "checker-is-builder",
+      "field": "checker"
+    }
+  ],
+  "warnings": []
+}

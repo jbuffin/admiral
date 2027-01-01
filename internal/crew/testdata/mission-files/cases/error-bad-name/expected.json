@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "Build.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "true.md",
+      "code": "bad-name",
+      "field": "name"
+    }
+  ],
+  "warnings": []
+}

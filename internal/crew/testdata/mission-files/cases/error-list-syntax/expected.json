@@ -1,0 +1,42 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "bracket.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "empty-block.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "empty-flow.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "nested.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "orphan.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "unclosed.md",
+      "code": "bad-frontmatter",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

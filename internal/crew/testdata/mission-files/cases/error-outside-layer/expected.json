@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "away.md",
+      "code": "outside-layer",
+      "field": null
+    }
+  ],
+  "warnings": []
+}
