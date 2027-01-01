@@ -279,6 +279,10 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, why)
 		return
 	}
+	if why := a.refuseName(members, peer, body.Listed); why != "" {
+		fail(http.StatusConflict, why)
+		return
+	}
 	// Asked before the code is spent, and again under the lock a leave starts in.
 	if a.isLeaving() {
 		fail(http.StatusConflict, errLeaving.Error())

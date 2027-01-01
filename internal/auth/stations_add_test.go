@@ -426,6 +426,18 @@ func TestAddStationLetsThroughAStationThatNamesItselfUnusably(t *testing.T) {
 	}
 }
 
+// A record a removal could not clear is gone by the time the pairing saves, so its name takes nothing.
+func TestAddStationIgnoresTheNameOfARecordARemovalLeft(t *testing.T) {
+	b := newAdder(t, func(b *adder) { b.other.identity = map[string]string{"id": stationAID, "name": "Studio"} })
+	b.seedMember("Studio", "nStationC")
+	mark := []byte(`{"by":"Station C","at":"2026-01-01T11:00:00Z"}`)
+	if err := os.WriteFile(filepath.Join(b.home, "station-removed.json"), mark, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.rig = b.open(t, b.home, auth.WithWhois(b.net.whois))
+	b.wantAdded(b.add("station-a"))
+}
+
 func TestAddStationInLANModeSaysStationsPairOnlyOverTailscale(t *testing.T) {
 	b := newAdder(t)
 	b.setMode(false)

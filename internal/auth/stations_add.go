@@ -283,14 +283,15 @@ func (a *Auth) checkPeer(ctx context.Context, name string, peer TailnetPeer, nod
 	case !slices.Contains(logins, node.Login):
 		return refuse("%s is logged in as %s, a Tailscale login "+computer.Here()+" does not allow", name, node.Login)
 	}
-	return a.checkVersion(ctx, peer.DNSName)
+	return a.checkVersion(ctx, peer.DNSName, node.StableID)
 }
 
 // No token: this Mac holds none for a station it has not paired with.
-func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
+func (a *Auth) checkVersion(ctx context.Context, dns, nodeID string) *addRefusal {
 	var v struct {
-		APIVersions  []int    `json:"api_versions"`
-		Capabilities []string `json:"capabilities"`
+		APIVersions  []int            `json:"api_versions"`
+		Capabilities []string         `json:"capabilities"`
+		Station      station.Identity `json:"station"`
 	}
 	status, raw, err := a.callStation(ctx, http.MethodGet, dns, "", "/api/v1/version", nil)
 	notAdmiral := func(format string, args ...any) *addRefusal {
@@ -314,7 +315,43 @@ func (a *Auth) checkVersion(ctx context.Context, dns string) *addRefusal {
 	case !slices.Contains(v.Capabilities, "station-groups"):
 		return refuse("that station must update Admiral: %s does not join a group of stations", dns)
 	}
-	return nil
+	// An answer with no usable identity is left to the pairing itself.
+	name := cleanName(v.Station.Name)
+	if !station.ValidID(v.Station.ID) || name == "" {
+		return nil
+	}
+	switch held, taken, sameNode := a.pairingClash(v.Station.ID, name, nodeID); {
+	case held || !taken:
+		return nil
+	case sameNode:
+		return refuse("another station is already named %s, paired from this same computer; if it was reinstalled, remove the old station first", name)
+	default:
+		return refuse(nameTaken, name)
+	}
+}
+
+const nameTaken = "another station is already named %s; rename one of them first"
+
+// pairingClash is nameClash for a pairing, and also reports whether a station with the name is on the computer nodeID.
+func (a *Auth) pairingClash(id, name, nodeID string) (held, taken, sameNode bool) {
+	self := a.Self()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	held = id == self.ID
+	taken = id != self.ID && strings.EqualFold(self.Name, name)
+	// Records left by a removal are cleared before the pairing.
+	if a.removed != nil {
+		return held, taken, false
+	}
+	for _, s := range a.stations {
+		if s.ID == id {
+			held = true
+		} else if strings.EqualFold(s.Name, name) {
+			taken = true
+			sameNode = sameNode || s.NodeID == nodeID
+		}
+	}
+	return held, taken, sameNode
 }
 
 func unusableAnswer(dns string) string {

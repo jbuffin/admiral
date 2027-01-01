@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -91,6 +92,24 @@ func (a *Auth) refuseJoin(members []groupMember, sponsor string, logins []string
 		if !slices.Contains(logins, m.Login) {
 			return fmt.Sprintf("%s is logged in as %s, a Tailscale login this station does not allow", m.Name, m.Login)
 		}
+	}
+	return ""
+}
+
+// refuseName says why this station's own name keeps it out of the sponsor's group; empty when it doesn't.
+// A station the sponsor or this one already holds is in the group, where a clash is renamed away.
+func (a *Auth) refuseName(members []groupMember, sponsor station.Identity, listed bool) string {
+	self := a.Self()
+	a.mu.Lock()
+	held := a.removed == nil && a.station(sponsor.ID) != nil
+	a.mu.Unlock()
+	if held || listed {
+		return ""
+	}
+	if strings.EqualFold(sponsor.Name, self.Name) || slices.ContainsFunc(members, func(m groupMember) bool {
+		return strings.EqualFold(m.Name, self.Name)
+	}) {
+		return fmt.Sprintf(nameTaken, self.Name)
 	}
 	return ""
 }
