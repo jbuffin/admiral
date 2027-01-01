@@ -39,7 +39,7 @@ func pluginCommodoreAt(t *testing.T, version string) {
 	put(filepath.Join(identity, "settings.json"), map[string]any{"enabledPlugins": map[string]any{"jasonbuffin@jbuffinskills": true}})
 }
 
-func TestOnAWindowsStationTheCrewSaysWhyCommodoreCantDraftAMember(t *testing.T) {
+func TestOnAWindowsStationTheCrewSaysWhyCommodoreCantDraftAMemberOrMission(t *testing.T) {
 	for _, c := range []struct {
 		goos, version string
 		reason        any
@@ -60,13 +60,15 @@ func TestOnAWindowsStationTheCrewSaysWhyCommodoreCantDraftAMember(t *testing.T) 
 			if got["commodore_reason"] != c.reason {
 				t.Errorf("commodore_reason = %v, want %v", got["commodore_reason"], c.reason)
 			}
-			status, body = f.do("POST", "/api/fleets/work/crew/draft?harness=claude", map[string]string{"description": "a scribe"})
-			var drafted map[string]any
-			if err := json.Unmarshal([]byte(body), &drafted); err != nil {
-				t.Fatalf("draft = %d %s", status, body)
-			}
-			if refused := drafted["error"] == "This Commodore doesn't run on Windows yet"; refused != (c.reason != nil) {
-				t.Errorf("draft = %d %s, want refused %t", status, body, c.reason != nil)
+			for _, route := range []string{"crew", "missions"} {
+				status, body = f.do("POST", "/api/fleets/work/"+route+"/draft?harness=claude", map[string]string{"description": "a scribe"})
+				var drafted map[string]any
+				if err := json.Unmarshal([]byte(body), &drafted); err != nil {
+					t.Fatalf("%s draft = %d %s", route, status, body)
+				}
+				if refused := drafted["error"] == "This Commodore doesn't run on Windows yet"; refused != (c.reason != nil) {
+					t.Errorf("%s draft = %d %s, want refused %t", route, status, body, c.reason != nil)
+				}
 			}
 		})
 	}

@@ -107,6 +107,9 @@
 #                  a purser draft with a custom role and no based-on, which the resolver refuses.
 #                  $FAKE_JUDGE=crew-skills answers the quartermaster draft with the skills tdd and mystery.
 #                  fail and leak act on it as on every judge call.
+#                  The mission writer (Add mission on the Missions page) is the judge call whose prompt's
+#                  first line is "You write one Admiral mission.". It answers a valid draft: a mission
+#                  named deck-sweep with an implementer building and a reviewer checking.
 #                  The standing-orders drafter is the judge call whose prompt's first line is "You turn an
 #                  engineer's plain-English standing orders into a Limits patch, a list of Checks and
 #                  Guidance for one fleet." It answers a 30-minute wall clock, the Check "Always run make
