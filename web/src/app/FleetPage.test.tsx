@@ -160,7 +160,7 @@ test('Crew sharing shows the stored state and sends only enabled, so the share r
   await waitFor(() => expect(puts).toEqual([{ crew_sharing: { enabled: true } }]));
   view.rerender(<FleetPage fleet={fleets.value[0]} />);
   await waitFor(() => expect(screen.getByRole('switch', { name: 'Crew sharing' }).getAttribute('aria-checked')).toBe('true'));
-  expect(screen.getByText("Lets you publish this fleet's crew members to a GitHub repo you own, public or private.")).toBeTruthy();
+  expect(screen.getByText("Lets you publish this fleet's crew members and missions to a GitHub repo you own, public or private.")).toBeTruthy();
 });
 
 test('a refused Crew sharing save shows the error beside the switch and leaves it off', async () => {
