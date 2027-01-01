@@ -1624,7 +1624,7 @@ func fleetCrewDir(home, fleetKey string) (string, error) {
 	return fleetSubDir(home, fleetKey, "crew")
 }
 
-// The fleet's missions directory outlives its ships; Commodore owns what is in it.
+// The fleet's missions directory outlives its ships; Commodore owns the format of its files.
 func fleetMissionsDir(home, fleetKey string) (string, error) {
 	return fleetSubDir(home, fleetKey, "missions")
 }

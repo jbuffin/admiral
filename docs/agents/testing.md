@@ -166,7 +166,7 @@ Test browsers are silent: the `browser` fixture in `web/e2e/fixtures.ts` gives e
 
 The Playwright journey for Web Push (`web/e2e/shell.spec.ts`, `installed app`, helper `web/e2e/push.ts`) fakes the browser's side: WebKit under Playwright has no `PushManager` and a real subscription would point at Apple's or Google's service. An init script stubs `PushManager`, `ServiceWorkerRegistration.prototype.pushManager` and `Notification` (permission granted, state in `localStorage` so a reload keeps it), and its `subscribe` hands out an endpoint on an HTTPS fake push service in Node (an openssl certificate in `admiral.home`, passed to Admiral as `ADMIRAL_PUSH_TEST_ROOTS`). The test holds the subscription's key pair and decrypts what the Mac posts. The worker's `push` and `notificationclick` handlers are not run in a browser; vitest covers their pure parts and `swBuild.test.ts` checks the built `sw.js` carries them.
 
-`internal/crew/testdata/crew-resolution/` is a byte-exact copy of the shared fixtures in `jbuffin/skills` (symlinks kept; `SOURCE` names the commit). Re-sync it with `internal/crew/testdata/sync.sh <skills checkout>`.
+`internal/crew/testdata/crew-resolution/` and `mission-files/` are byte-exact copies of the shared fixtures in `jbuffin/skills` (symlinks kept; `SOURCE` names the commit). Re-sync them with `internal/crew/testdata/sync.sh <skills checkout>`, or one by adding its folder name.
 
 Tests that launch ships, need orders, `gh`, `tailscale` or a LAN use the fakes described in [`testing/fakes.md`](testing/fakes.md).
 
