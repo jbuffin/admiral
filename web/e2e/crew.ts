@@ -66,6 +66,14 @@ export function seedSavedLines(a: Admiral, member: string, count: number): { pat
   return { path, lines };
 }
 
+/** Adds `count` fleet missions to zulu, sail01 and on, so the Missions list outgrows the screen. Call before `start`. */
+export function seedManyMissions(a: Admiral, count: number) {
+  for (let i = 1; i <= count; i++) {
+    const name = `sail${String(i).padStart(2, '0')}`;
+    write(join(a.home, 'fleets', 'zulu', 'missions', `${name}.md`), `---\nname: ${name}\npick-me-when: Pick for watch ${name}.\nsource-of-truth: The log.\ntask-force:\n  - implementer\nbuilder: implementer\nchecker: engineer\nstop-rule: Done.\ndelivery: A pull request.\n---\n\nDo it.\n`);
+  }
+}
+
 export const crewNote = (id: string, member: string, extra: Record<string, unknown> = {}) => ({ id, member, role: 'implementer', scope: 'fleet', note: `Fact ${id}`, replaces: null, ...extra });
 
 /**

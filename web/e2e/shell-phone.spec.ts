@@ -120,11 +120,24 @@ test('on the phone, the tab bar and More reach every surface, the Ships tab list
 
   await page.getByRole('button', { name: 'More', exact: true }).tap();
   const more = page.getByRole('dialog', { name: 'More' });
-  await expect(more.getByRole('link')).toHaveText(['Campaigns', 'Routines', 'Crew', 'Preferences']);
+  await expect(more.getByRole('link')).toHaveText(['Campaigns', 'Routines', 'Crew', 'Missions', 'Preferences']);
   await more.getByRole('link', { name: 'Crew', exact: true }).tap();
   await expect(more).toBeHidden();
   await expect(page).toHaveURL(/\/app\/crew\?(.*&)?fleet=alpha/);
   await expect(page.getByRole('heading', { name: 'Crew', exact: true })).toBeVisible();
+
+  // Missions fits the phone, and writing one opens a form that takes a finger.
+  await page.getByRole('button', { name: 'More', exact: true }).tap();
+  await page.getByRole('dialog', { name: 'More' }).getByRole('link', { name: 'Missions', exact: true }).tap();
+  await expect(page).toHaveURL(/\/app\/missions\?(.*&)?fleet=alpha/);
+  const write = page.getByRole('button', { name: /add mission|write it yourself/i });
+  expect((await write.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await write.tap();
+  const form = page.getByRole('form', { name: /new mission/i });
+  for (const control of [form.getByLabel(/^name/i), form.getByRole('button', { name: 'Save', exact: true })]) {
+    expect((await control.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 
   // Preferences opens as a list of its pages, not a page.
   await page.getByRole('button', { name: 'More', exact: true }).tap();

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import type { World } from './frame';
 import { T, fakeGhTrees, githubReady, issueNode, seedCampaignFleet } from './campaign';
-import { crewNote, seedAdHocMember, seedCrew, seedManyBuiltIns } from './crew';
+import { crewNote, seedAdHocMember, seedCrew, seedManyBuiltIns, seedManyMissions } from './crew';
 import { seedModule } from './modulePage';
 import { seedOrders } from './orders';
 import { appendLines, chatSays, launchShip, line, rowLink, seedFleets, seedInboxItem, viewPanel, withFakeGh, type LaunchedShip } from './shell';
@@ -74,11 +74,13 @@ export function worlds(opts: { phone: boolean }): World[] {
     seed: async (a) => {
       seedCrew(a);
       seedManyBuiltIns(a, 20);
+      seedManyMissions(a, 30);
       seedAdHocMember(a, 'deckhand', { id: 'crew-m1', run: 'run-c', notes: [crewNote('n1', 'deckhand')], lines: 60 });
       await a.start();
     },
     visits: [
       { name: 'Crew', url: () => 'app/crew?fleet=zulu', ready: (p) => main(p).getByRole('link', { name: /\bmate20\b/ }), last: (p) => main(p).locator('.crew-list > *'), longAtDefault: true },
+      { name: 'Missions', url: () => 'app/missions?fleet=zulu', ready: (p) => main(p).getByRole('link', { name: /\bsail30\b/ }), last: (p) => main(p).locator('.crew-list > *'), longAtDefault: true },
       {
         name: 'Inbox peek',
         url: () => 'app/inbox?fleet=zulu',
