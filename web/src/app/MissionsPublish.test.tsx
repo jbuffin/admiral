@@ -1,5 +1,5 @@
 // Share, Unpublish and Make mine for a fleet mission, with the server stubbed.
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { MissionsPage } from './MissionsPage';
@@ -92,6 +92,7 @@ test('Share previews the exact file and Publish sends the preview back', async (
   await click('Share');
   expect((await screen.findByLabelText('File to publish')).textContent).toBe(preview().bytes);
   expect(screen.queryByText(/This mission names/)).toBeNull();
+  expect(screen.queryByText(/leaves out the fields/)).toBeNull();
   await click('Publish');
   expect(await screen.findByRole('link', { name: /commit/i })).toBeTruthy();
   expect(sent(calls, 'POST', '/sweep/share')[0]!.body).toEqual({ sha256: 'abc', repo: REPO, replaces_blob: null, private: false });
@@ -104,11 +105,15 @@ test('the preview warns of each name and of dropped fields, and Publish stays en
     reply: (c) => (c.path === '/sweep/share/preview' ? json(preview({ mentions: [{ name: 'bosun', kind: 'member' }, { name: 'triage', kind: 'skill' }] })) : undefined),
   });
   await click('Share');
-  for (const name of ['bosun', 'triage']) {
-    expect(await screen.findByText((_, el) => el?.tagName === 'P' && el.textContent === `This mission names ${name}. People who import it may not have it.`)).toBeTruthy();
-  }
-  expect(screen.getByText("The published file leaves out the fields Commodore doesn't know.")).toBeTruthy();
-  expect((screen.getByRole('button', { name: 'Publish' }) as HTMLButtonElement).disabled).toBe(false);
+  const publish = (await screen.findByRole('button', { name: 'Publish' })) as HTMLButtonElement;
+  const above = async (line: string) => {
+    const [found] = await screen.findAllByText((_, el) => el?.textContent === line);
+    expect(found!.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  };
+  await above('This mission names bosun. People who import it may not have it.');
+  await above('This mission names triage. People who import it may not have it.');
+  await above("The published file leaves out the fields Commodore doesn't know.");
+  expect(publish.disabled).toBe(false);
 });
 
 test('a published mission shows Published, and Unpublish confirms before it deletes', async () => {
@@ -116,7 +121,8 @@ test('a published mission shows Published, and Unpublish confirms before it dele
     missions: [mission('sweep', { published: true })],
     reply: (c) => (c.method === 'GET' && c.path === '/published/sweep' ? json({ name: 'sweep', repo: REPO, bytes: 'published text', blob: 'blob1' }) : undefined),
   });
-  expect(await screen.findByRole('link', { name: 'Published' })).toBeTruthy();
+  const mark = await screen.findByRole('link', { name: 'Published' });
+  expect(mark.getAttribute('href')).toBe('https://github.com/octocat/admiral-crew/blob/HEAD/missions/sweep.md');
   await click('Unpublish');
   expect((await screen.findByLabelText('Published file')).textContent).toBe('published text');
   expect(screen.getByText(/missions\/sweep\.md/)).toBeTruthy();
@@ -126,7 +132,9 @@ test('a published mission shows Published, and Unpublish confirms before it dele
 });
 
 test('an imported mission shows who shared it and offers Make mine instead of Share', async () => {
-  const calls = page({ missions: [mission('sweep', { shared: { owner: 'hubot', repo: 'crew', commit: 'c', tag: null, detached: false } })] });
+  const calls = page({ missions: [mission('sweep', { shared: { owner: 'hubot', repo: 'crew', commit: 'c', tag: null, detached: false } })], view: { published_error: 'GitHub rate limit reached' } });
+  // The error shows the sharing view has loaded, so a missing Share is a decision.
+  await screen.findByText(/GitHub rate limit/);
   await screen.findByRole('button', { name: 'Make mine' });
   expect(screen.getAllByText(/Shared by hubot/)).not.toEqual([]);
   expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
@@ -156,6 +164,27 @@ test('a failed listing says the Published marks are missing', async () => {
 test('a station too old to share missions shows the mission with no Share button', async () => {
   const calls = page({ missions: [mission('sweep')], sharing: () => new Response('404 page not found', { status: 404 }) });
   await waitFor(() => expect(sent(calls, 'GET', '/sharing')).not.toEqual([]));
-  expect(await screen.findByRole('button', { name: 'Edit' })).toBeTruthy();
+  await act(async () => {});
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Connect GitHub' })).toBeNull();
+  expect(screen.queryByText('Published')).toBeNull();
+});
+
+test('a mission whose sidecar cannot be read offers Make mine and no Share', async () => {
+  page({ missions: [mission('sweep', { sidecar_unreadable: true })], view: { published_error: 'GitHub rate limit reached' } });
+  await screen.findByText(/GitHub rate limit/);
+  expect(await screen.findByRole('button', { name: 'Make mine' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Share' })).toBeNull();
+});
+
+test('with no share repo yet, Share creates one through the fleet\'s mission routes', async () => {
+  const calls = page({
+    missions: [mission('sweep')],
+    view: { crew_sharing: { enabled: true, share_repo: '', sources: [] } },
+    reply: (c) => (c.path === '/sharing/repo' ? json(c.body?.preview ? { readme: '# r\n' } : { share_repo: REPO }) : undefined),
+  });
+  await click('Share');
+  await click('Create public repo');
+  await waitFor(() => expect(sent(calls, 'POST', '/sharing/repo').filter((c) => !c.body?.preview)).toHaveLength(1));
 });
