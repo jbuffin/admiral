@@ -30,6 +30,12 @@ const P: Record<string, preact.ComponentChildren> = {
       <path d="M12 7V4M9.5 12.5h.01M14.5 12.5h.01" />
     </>
   ),
+  missions: (
+    <>
+      <path d="M6 4h12v16H6z" />
+      <path d="M9 9h6M9 13h6M9 17h3" />
+    </>
+  ),
   preferences: <path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4" />,
   more: <path d="M5 12h.01M12 12h.01M19 12h.01" />,
   copy: <path d={COPY_PATH} />,
