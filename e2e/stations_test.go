@@ -856,6 +856,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 				Color      string `json:"color"`
 				Ink        string `json:"ink"`
 				ColorIndex *int   `json:"color_index"`
+				CanLaunch  *bool  `json:"can_launch"`
 			} `json:"fleets"`
 		} `json:"stations"`
 	}
@@ -870,6 +871,9 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	fleets := listed.Stations[0].Fleets
 	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
 		t.Errorf("station A lists B's fleet without its color: %s", list)
+	}
+	if len(fleets) != 1 || fleets[0].CanLaunch == nil || !*fleets[0].CanLaunch {
+		t.Errorf("station A does not list that B's fleet can launch: %s", list)
 	}
 
 	d := pairDevice(t, a)
