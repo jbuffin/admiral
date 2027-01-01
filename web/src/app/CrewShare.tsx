@@ -6,6 +6,7 @@ import { fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { missionsApi } from './missions';
 import { usePollUntil } from './hooks/poll';
+import { useShowRefusal } from './hooks/focus';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
 import { githubPath, go } from './router';
@@ -351,6 +352,9 @@ export function UnpublishConfirm({ kind, name, fleet, harness, onDone, onGone, o
   const gone = useRef(onGone);
   gone.current = onGone;
   const url = kind.api(fleet, harness, `/published/${encodeURIComponent(name)}`);
+  // Below the published file, the error can be off a phone's screen; after a 409 it waits for the file to be redrawn.
+  const alert = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(error && !loading ? 1 : 0, () => alert.current);
   // One-shot load, as in the preview; setting `loading` again re-runs it after a 409.
   usePollUntil(
     async (isLive) => {
@@ -393,7 +397,7 @@ export function UnpublishConfirm({ kind, name, fleet, harness, onDone, onGone, o
         </>
       ) : null}
       {error ? (
-        <p class="alert" role="alert">
+        <p ref={alert} class="alert" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}

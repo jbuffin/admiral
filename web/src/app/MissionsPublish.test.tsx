@@ -131,6 +131,30 @@ test('a published mission shows Published, and Unpublish confirms before it dele
   await waitFor(() => expect(sent(calls, 'DELETE', '/published/sweep')[0]?.body).toEqual({ blob: 'blob1', repo: REPO }));
 });
 
+test.each([
+  { status: 500, error: 'gh: HTTP 500' },
+  { status: 409, error: 'the published file changed' },
+])('a refused Unpublish ($status) is brought into view below the file', async ({ status, error }) => {
+  // What was scrolled to, and whether the file above it was already drawn.
+  const shown: [string | null, boolean][] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push([this.textContent, !!screen.queryByLabelText('Published file')]);
+  };
+  page({
+    missions: [mission('sweep', { published: true })],
+    reply: (c) => {
+      if (c.path !== '/published/sweep') return undefined;
+      return c.method === 'GET' ? json({ name: 'sweep', repo: REPO, bytes: 'published text', blob: 'blob1' }) : json({ error }, status);
+    },
+  });
+  await click('Unpublish');
+  await screen.findByLabelText('Published file');
+  await click('Confirm unpublish');
+  await waitFor(() => expect(shown).toContainEqual([error, true]));
+  expect(shown).not.toContainEqual([error, false]);
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
 test('an imported mission shows who shared it and offers Make mine instead of Share', async () => {
   const calls = page({ missions: [mission('sweep', { shared: { owner: 'hubot', repo: 'crew', commit: 'c', tag: null, detached: false } })], view: { published_error: 'GitHub rate limit reached' } });
   // The error shows the sharing view has loaded, so a missing Share is a decision.
