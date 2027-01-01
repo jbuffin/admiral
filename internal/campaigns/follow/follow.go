@@ -450,7 +450,7 @@ func (s *Service) takeClaims() claimMaps {
 }
 
 func (s *Service) viewOf(f Followed, taken claimMaps) campaigns.Campaign {
-	claims, stations, lost := map[string]string{}, map[string]string{}, map[string]bool{}
+	claims, stations, lost := map[string]string{}, map[string]campaigns.Station{}, map[string]bool{}
 	held, group := taken.own, taken.group
 	var walk func(n *github.TreeNode)
 	walk = func(n *github.TreeNode) {
@@ -461,7 +461,7 @@ func (s *Service) viewOf(f Followed, taken claimMaps) campaigns.Campaign {
 			if held[k] != "" {
 				claims[n.URL] = held[k]
 			} else if h := group[k]; h.Station != "" {
-				claims[n.URL], stations[n.URL] = h.Ship.Name, h.Station
+				claims[n.URL], stations[n.URL] = h.Ship.Name, campaigns.Station{Name: h.Station, ID: h.StationID}
 				if h.Ship.Name == "" {
 					claims[n.URL] = h.Ship.Session
 				}
