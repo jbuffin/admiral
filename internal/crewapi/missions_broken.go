@@ -29,7 +29,17 @@ func (c fleetCrew) entryAt(w http.ResponseWriter, file string) (dir string, f mi
 func checkedText(w http.ResponseWriter, raw []byte) (name string, ok bool) {
 	m, _, _ := crew.CheckMission(raw, "")
 	if _, _, d := crew.CheckMission(raw, m.Name); d != nil {
-		writeProblems(w, []problem{*problemOf(d)})
+		problems := []problem{*problemOf(d)}
+		// Only a problem with a field means the frontmatter was read, so the other fields can be tested too.
+		if d.Field != nil {
+			for _, p := range fieldsOf(m).problems() {
+				if p.Field != problems[0].Field {
+					p.Message = fieldMessage(p.Field, p.Message)
+					problems = append(problems, p)
+				}
+			}
+		}
+		writeProblems(w, problems)
 		return "", false
 	}
 	return m.Name, true

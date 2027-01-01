@@ -21,6 +21,9 @@ import (
 // Behind a variable so a test can make removing one file fail after the other is written.
 var removeMission = os.Remove
 
+// Behind a variable so a test can change a file between the listing and the read of it.
+var listMissions = crew.ListMissions
+
 const (
 	noCommodoreReason = "Commodore isn't installed for this dock"
 	noMissionsReason  = "This Commodore has no built-in missions. Update it."
@@ -116,6 +119,14 @@ func readMissionFile(path string) (f missionFile, found bool, err error) {
 	return f, true, nil
 }
 
+func deadLink(path string) bool {
+	if fi, err := os.Lstat(path); err != nil || fi.Mode()&fs.ModeSymlink == 0 {
+		return false
+	}
+	fi, err := os.Stat(path)
+	return err != nil || !fi.Mode().IsRegular()
+}
+
 // missionsDir is the fleet's missions folder; found is false when it doesn't exist yet.
 func (c fleetCrew) missionsDir(create bool) (dir string, found bool, err error) {
 	return walk(c.home, create, "fleets", c.key, "missions")
@@ -160,14 +171,10 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 	if builtIn := c.builtInMissionDir(); builtIn != "" {
 		layers[crew.LayerBuiltIn] = builtIn
 	}
-	res := crew.ListMissions(crew.MissionInput{Admiral: true, Layers: layers})
+	res := listMissions(crew.MissionInput{Admiral: true, Layers: layers})
 	out := missionsView{Harness: c.harness, CommodoreReason: c.commodoreReason,
 		Missions: []missionView{}, BuiltIn: []missionView{}, Broken: []brokenView{}, Warnings: []crew.Diagnostic{}}
-	broken := func(file string, problem crew.Diagnostic, ignored bool) error {
-		f, there, err := readMissionFile(filepath.Join(dir, file))
-		if err != nil || !there {
-			return err
-		}
+	add := func(file string, f missionFile, problem crew.Diagnostic, ignored bool) {
 		v := brokenView{File: file, Code: problem.Code, Field: problem.Field, Message: problem.Message, Ignored: ignored, Revision: f.revision}
 		if f.raw != nil {
 			text := string(f.raw)
@@ -179,11 +186,18 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out.Broken = append(out.Broken, v)
-		return nil
+	}
+	broken := func(file string, problem crew.Diagnostic, ignored bool) error {
+		f, there, err := readMissionFile(filepath.Join(dir, file))
+		if err == nil && there {
+			add(file, f, problem, ignored)
+		}
+		return err
 	}
 	shadowed := func(name string) crew.Diagnostic {
 		return crew.Diagnostic{Code: "builtin-name", Message: "name " + name + " is a built-in mission, so the saved file is ignored"}
 	}
+	reread := map[string]bool{}
 	for _, m := range res.Missions {
 		switch {
 		case m.Layer == crew.LayerBuiltIn:
@@ -191,15 +205,53 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 		case IsBuiltInMission(m.Name):
 			err = broken(m.File, shadowed(m.Name), true)
 		default:
+			// The fields, the warnings and the revision all come from this one read.
 			var f missionFile
 			var there bool
-			if f, there, err = readMissionFile(filepath.Join(dir, m.File)); there && f.revision != nil {
+			f, there, err = readMissionFile(filepath.Join(dir, m.File))
+			switch {
+			case !there || f.other:
+			case f.link:
 				out.Missions = append(out.Missions, missionView{fieldsOf(m), *f.revision})
+			case f.raw == nil:
+				reread[m.File] = true
+				add(m.File, f, crew.Diagnostic{Code: "unreadable", Message: "file can't be read as text of at most 65536 bytes"}, false)
+			default:
+				reread[m.File] = true
+				now, warnings, problem := crew.CheckMission(f.raw, strings.TrimSuffix(m.File, ".md"))
+				if problem != nil {
+					add(m.File, f, *problem, false)
+					continue
+				}
+				out.Missions = append(out.Missions, missionView{fieldsOf(now), *f.revision})
+				for _, d := range warnings {
+					file := m.File
+					d.Layer, d.File = crew.LayerFleet, &file
+					out.Warnings = append(out.Warnings, d)
+				}
 			}
 		}
 		if err != nil {
 			refuse(w, err)
 			return
+		}
+	}
+	if found {
+		// The listing leaves out a link that leads to no file, and the engineer still has to be able to remove it.
+		entries, _, err := dirEntries(dir)
+		if err != nil {
+			refuse(w, err)
+			return
+		}
+		for _, name := range entries {
+			path := filepath.Join(dir, name)
+			if !strings.HasSuffix(name, ".md") || strings.HasPrefix(name, ".") || !deadLink(path) {
+				continue
+			}
+			if err := broken(name, crew.Diagnostic{Code: "unreadable", Message: "Commodore ignores it: the link doesn't lead to a file"}, true); err != nil {
+				refuse(w, err)
+				return
+			}
 		}
 	}
 	for _, e := range res.Errors {
@@ -223,6 +275,7 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 				refuse(w, err)
 				return
 			}
+		case d.Code == "unknown-field" && reread[*d.File]:
 		default:
 			out.Warnings = append(out.Warnings, d)
 		}

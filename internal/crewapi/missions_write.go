@@ -2,6 +2,8 @@ package crewapi
 
 import (
 	"crypto/sha256"
+	"errors"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -288,8 +290,11 @@ func replaceMission(w http.ResponseWriter, dir, old, name string, data []byte) {
 		return
 	}
 	if err := removeMission(filepath.Join(dir, old)); err != nil {
-		_ = os.Remove(filepath.Join(dir, name+".md"))
-		writeError(w, http.StatusConflict, old+" can't be removed: "+err.Error()+"; nothing changed")
+		left := "nothing changed"
+		if back := removeMission(filepath.Join(dir, name+".md")); back != nil && !errors.Is(back, fs.ErrNotExist) {
+			left = name + ".md was written too, so both files are there"
+		}
+		writeError(w, http.StatusConflict, old+" can't be removed: "+err.Error()+"; "+left)
 		return
 	}
 	saved(w, http.StatusOK, name, data)

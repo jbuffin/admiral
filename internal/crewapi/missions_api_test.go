@@ -455,7 +455,7 @@ func TestAMissionThatIsGoneIsNotFound(t *testing.T) {
 	r.refused("DELETE", missionsURL+"/tidy", map[string]any{"revision": was}, 404, "", "")
 }
 
-func TestEditRenameAndDeleteLeaveALinkAndItsTargetAlone(t *testing.T) {
+func TestALinkIsNotWrittenThroughAndDeletingItLeavesItsTarget(t *testing.T) {
 	r := newMissions(t)
 	outside := filepath.Join(r.home, "outside.md")
 	writeFile(t, outside, validMission("sweep"))
@@ -466,6 +466,73 @@ func TestEditRenameAndDeleteLeaveALinkAndItsTargetAlone(t *testing.T) {
 	r.refused("PUT", missionsURL+"/broken/sweep.md", fields("sweep", "revision", revision), 409, "", "")
 	if got := readFile(t, outside); got != validMission("sweep") {
 		t.Errorf("the link's target = %q", got)
+	}
+	r.wrote("DELETE", missionsURL+"/sweep", map[string]any{"revision": revision}, 200, "sweep")
+	if got := r.names(); len(got) != 0 {
+		t.Errorf("folder = %v, want the link gone", got)
+	}
+	if got := readFile(t, outside); got != validMission("sweep") {
+		t.Errorf("the link's target after DELETE = %q", got)
+	}
+}
+
+func TestAMissionRewrittenWhileTheListIsReadShowsTheNewTextWithItsRevision(t *testing.T) {
+	r := newMissions(t)
+	r.put("sweep.md", validMission("sweep"))
+	after := strings.Replace(validMission("sweep"), "A pull request.", "A report.", 1)
+	crewapi.AfterListingMissions(t, func() { r.put("sweep.md", strings.Replace(after, "---\n", "---\nowner: me\n", 1)) })
+	got := r.list()
+	if len(got.Missions) != 1 || got.Missions[0].Delivery != "A report." {
+		t.Fatalf("missions = %+v, want the text the revision is of", got.Missions)
+	}
+	if len(got.Warnings) != 1 || got.Warnings[0].Code != "unknown-field" {
+		t.Errorf("warnings = %+v, want the new text's unknown field", got.Warnings)
+	}
+}
+
+func TestAMissionThatBreaksWhileTheListIsReadIsListedAsBroken(t *testing.T) {
+	for name, text := range map[string]string{"invalid": "Read every file.\n", "too large": strings.Repeat("x", 70000)} {
+		t.Run(name, func(t *testing.T) {
+			r := newMissions(t)
+			r.put("sweep.md", validMission("sweep"))
+			crewapi.AfterListingMissions(t, func() { r.put("sweep.md", text) })
+			got := r.list()
+			if len(got.Missions) != 0 || len(got.Broken) != 1 || got.Broken[0].File != "sweep.md" || got.Broken[0].Message == "" {
+				t.Errorf("missions = %+v, broken = %+v, want sweep.md in broken", got.Missions, got.Broken)
+			}
+		})
+	}
+}
+
+func TestSavingABrokenFileAsTextNamesEveryFieldsProblem(t *testing.T) {
+	r := newMissions(t)
+	r.put("prose.md", "Read every file.\n")
+	text := strings.NewReplacer("checker: reviewer", "checker: implementer", "stop-rule: CI is green.", `stop-rule: ""`, "delivery: A pull request.", `delivery: ""`).Replace(validMission("sweep"))
+	got := r.refused("PUT", missionsURL+"/broken/prose.md", map[string]any{"text": text, "revision": r.broken("prose.md").Revision}, 400, "checker", "")
+	var all []string
+	for _, p := range got.Problems {
+		all = append(all, p.Field)
+		if !strings.Contains(p.Message, strings.TrimSuffix(p.Field, "procedure")) {
+			t.Errorf("message %q doesn't say it is about %s", p.Message, p.Field)
+		}
+	}
+	if want := []string{"checker", "stop-rule", "delivery"}; !slices.Equal(all, want) {
+		t.Errorf("problems = %v, want %v", all, want)
+	}
+}
+
+func TestRenameSaysBothFilesAreThereWhenItCantBeUndone(t *testing.T) {
+	r := newMissions(t)
+	r.put("sweep.md", validMission("sweep"))
+	revision := r.revision("sweep")
+	crewapi.FailRemovingMission(t, "sweep.md")
+	crewapi.FailRemovingMission(t, "tidy.md")
+	status, body := r.do("POST", missionsURL+"/sweep/rename", map[string]any{"to": "tidy", "revision": revision})
+	if status != 409 || !strings.Contains(body, "both") || strings.Contains(body, "nothing changed") {
+		t.Errorf("rename = %d %s, want a 409 saying both files are there", status, body)
+	}
+	if got := r.names(); !slices.Equal(got, []string{"sweep.md", "tidy.md"}) {
+		t.Errorf("folder = %v", got)
 	}
 }
 
@@ -621,10 +688,10 @@ func TestAFileNoOneCanReadHasNoRevisionAndCanStillBeDeleted(t *testing.T) {
 	r := newMissions(t)
 	r.put("locked.md", validMission("locked"))
 	path := filepath.Join(r.dir, "locked.md")
-	if err := testexe.ChmodDir(path, 0); err != nil {
+	if err := os.Chmod(path, 0); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = testexe.ChmodDir(path, 0o600) })
+	t.Cleanup(func() { _ = os.Chmod(path, 0o600) })
 	b := r.broken("locked.md")
 	if b.Revision != nil || b.Text != nil {
 		t.Fatalf("locked.md = %+v, want no revision and no text", b)
