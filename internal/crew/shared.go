@@ -110,6 +110,11 @@ func LoadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, []byte,
 	return shared, raw, nil
 }
 
+// ReadSidecarIn is ReadSidecar for a file that a share repo keeps in folder.
+func ReadSidecarIn(folder, dir, layerDir, stem string, raw []byte) (*Shared, error) {
+	return ReadSidecar(dir, layerDir, stem, raw)
+}
+
 // ParseSidecar reads sidecar bytes against the member file's bytes; a problem names the rule it breaks.
 func ParseSidecar(raw, memberRaw []byte) (*Shared, error) {
 	if !utf8.Valid(raw) {
