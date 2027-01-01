@@ -318,6 +318,16 @@ func TestTheMissionListMarksPublishedAndSharedMissionsAndNeverAsksGitHubForABot(
 	if got["odd"]["sidecar_unreadable"] != true {
 		t.Errorf("odd = %v, want sidecar_unreadable for a sidecar naming a crew path", got["odd"])
 	}
+	warned := ""
+	warnings, _ := parse(t, text)["warnings"].([]any)
+	for _, v := range warnings {
+		if row, _ := v.(map[string]any); row["code"] == "shared-unreadable" {
+			warned += str(row, "file") + " "
+		}
+	}
+	if warned != "odd.shared.json " {
+		t.Errorf("shared-unreadable warnings = %q, want one, for odd.shared.json", warned)
+	}
 
 	before := len(m.gh.calls())
 	req, _ := http.NewRequest("GET", m.srv.URL+missionsURL, nil)

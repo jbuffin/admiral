@@ -174,12 +174,12 @@ type fleetMissionView struct {
 }
 
 // marked is a fleet mission with what its sidecar, beside the raw bytes just read, and the share repo say of it.
-func marked(v missionView, dir string, raw []byte, published map[string]bool) fleetMissionView {
+func marked(v missionView, dir string, raw []byte, published map[string]bool) (fleetMissionView, error) {
 	layer, err := filepath.EvalSymlinks(dir)
 	if err != nil {
 		layer = filepath.Clean(dir)
 	}
 	shared, err := crew.ReadSidecarIn(missionsFolder, dir, layer, v.Name, raw)
 	return fleetMissionView{missionView: v, Shared: shared, SidecarUnreadable: err != nil,
-		Published: published[v.Name], SharedURL: sharedURL(missionsFolder, dir, v.Name, shared)}
+		Published: published[v.Name], SharedURL: sharedURL(missionsFolder, dir, v.Name, shared)}, err
 }

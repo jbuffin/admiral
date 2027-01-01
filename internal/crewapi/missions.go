@@ -199,6 +199,14 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 		return crew.Diagnostic{Code: "builtin-name", Message: "name " + name + " is a built-in mission, so the saved file is ignored"}
 	}
 	reread := map[string]bool{}
+	list := func(v missionView, raw []byte) {
+		view, err := marked(v, dir, raw, published)
+		out.Missions = append(out.Missions, view)
+		if err != nil {
+			file := v.Name + crew.SidecarSuffix
+			out.Warnings = append(out.Warnings, crew.Diagnostic{Layer: crew.LayerFleet, File: &file, Code: "shared-unreadable", Message: err.Error()})
+		}
+	}
 	for _, m := range res.Missions {
 		switch {
 		case m.Layer == crew.LayerBuiltIn:
@@ -213,7 +221,7 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case !there || f.other:
 			case f.link:
-				out.Missions = append(out.Missions, marked(missionView{fieldsOf(m), *f.revision}, dir, f.raw, published))
+				list(missionView{fieldsOf(m), *f.revision}, f.raw)
 			case f.raw == nil:
 				reread[m.File] = true
 				add(m.File, f, crew.Diagnostic{Code: "unreadable", Message: "file can't be read as text of at most 65536 bytes"}, false)
@@ -224,7 +232,7 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 					add(m.File, f, *problem, false)
 					continue
 				}
-				out.Missions = append(out.Missions, marked(missionView{fieldsOf(now), *f.revision}, dir, f.raw, published))
+				list(missionView{fieldsOf(now), *f.revision}, f.raw)
 				for _, d := range warnings {
 					file := m.File
 					d.Layer, d.File = crew.LayerFleet, &file

@@ -200,3 +200,10 @@ test('Make mine for an unreadable sidecar asks without naming a repo', async () 
   await click('Make mine');
   expect(screen.getByText('Stop tracking where this mission came from? This mission will no longer get updates or show who shared it.')).toBeTruthy();
 });
+
+test('Share waits while the mission editor is open', async () => {
+  page({ missions: [mission('sweep')] });
+  await screen.findByRole('button', { name: 'Share' });
+  await click('Edit');
+  expect((screen.getByRole('button', { name: 'Share' }) as HTMLButtonElement).disabled).toBe(true);
+});

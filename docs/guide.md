@@ -169,7 +169,7 @@ A **crew member** is a role a ship can call on, such as implementer or reviewer,
 
 A crew note records something a member should remember. **Consolidate crew notes** tidies them, and sends the result to the Inbox for you to decide.
 
-To publish a member or a mission to a GitHub repository, first turn on **Crew sharing** in **Preferences → Fleet**. **Import** gets one from someone else and needs no switch. See [crew sharing](crew-sharing.md).
+To publish a member or a mission to a GitHub repository, first turn on **Crew sharing** in **Preferences → Fleet**. **Import** gets a member from someone else and needs no switch. See [crew sharing](crew-sharing.md).
 
 ## Campaigns
 
