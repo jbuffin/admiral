@@ -9,14 +9,8 @@ import (
 	"github.com/jbuffin/admiral/internal/outcomes"
 )
 
-// AnswerMission keeps or drops a proposed mission. fileWritten says whether this Keep created the file; one already
-// there with the same text counts as kept without a write.
-func (s *Service) AnswerMission(id, decision string) (fileWritten bool, err error) {
-	_, fileWritten, err = s.answerMission(id, decision, nil, true)
-	return fileWritten, err
-}
-
-// answerMission asks for a configured fleet only to Keep, so Remove works with the fleet gone. The decision edit keeps
+// answerMission keeps or drops a proposed mission. fileWritten says whether this Keep created the file; one already
+// there with the same text counts as kept without a write. It asks for a configured fleet only to Keep, so Remove works with the fleet gone. The decision edit keeps
 // draft in place of the proposal, and is its own decision so an Admiral that can't apply a draft refuses it.
 func (s *Service) answerMission(id, decision string, draft *crewapi.MissionDraft, needFleet bool) (name string, fileWritten bool, err error) {
 	switch {
@@ -41,7 +35,7 @@ func (s *Service) answerMission(id, decision string, draft *crewapi.MissionDraft
 			}
 			var err error
 			if draft == nil {
-				fileWritten, err = crewapi.KeepMission(s.Home, fleet.Key, o.Name, o.Text)
+				fileWritten, err = crewapi.KeepMission(s.Home, fleet.Key, s.builtInMissions(fleet.Key), o.Name, o.Text)
 			} else {
 				recorded = "keep"
 				name, fileWritten, err = crewapi.SaveMission(s.Home, fleet.Key, s.builtInMissions(fleet.Key), *draft)

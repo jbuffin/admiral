@@ -35,11 +35,11 @@ func (e *MissionRefusedError) Error() string { return e.Msg }
 // KeepMission writes text to the fleet's missions directory as <name>.md, once: a file already there with the same
 // bytes counts as kept (written false). Text that breaks the mission format, and a file with other bytes, are
 // refused with a *MissionRefusedError.
-func KeepMission(home, key, name, text string) (written bool, err error) {
+func KeepMission(home, key string, builtIns []string, name, text string) (written bool, err error) {
 	if !safeKey(key) || !crew.ValidName(name) {
 		return false, errors.New("not a mission name")
 	}
-	if IsBuiltInMission(name) {
+	if IsBuiltInMission(name) || slices.Contains(builtIns, name) {
 		return false, fixable(text, name, "name", name+" is a built-in mission; a fleet mission never replaces one")
 	}
 	writeMu.Lock()
@@ -118,6 +118,20 @@ func fixable(text, name, field, msg string) *MissionRefusedError {
 		p.Message = clip(d.Message)
 	}
 	e.Problems = []problem{p}
+	// Every other problem too, so the editor marks them all at once.
+	add := func(q problem) {
+		if !slices.ContainsFunc(e.Problems, func(have problem) bool { return have.Field == q.Field }) {
+			e.Problems = append(e.Problems, q)
+		}
+	}
+	if m, ok := fields.(missionFields); ok {
+		if d != nil && d.Field != nil {
+			add(problem{Field: *d.Field, Message: d.Message})
+		}
+		for _, q := range m.problems() {
+			add(q)
+		}
+	}
 	return e
 }
 

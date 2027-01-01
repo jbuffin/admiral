@@ -323,3 +323,51 @@ func TestARefusedKeepSaysWhetherTheEditorCanFixItAndWhatToFill(t *testing.T) {
 		})
 	}
 }
+
+func TestKeepAndRestoreRefuseABuiltInNameOfTheInstalledCommodore(t *testing.T) {
+	const shipped = "freshly-shipped"
+	for name, send := range map[string]func(r *crewRig) (int, map[string]any){
+		"keep": func(r *crewRig) (int, map[string]any) {
+			r.seedMission(shipped, "fleet", nil, validMission(shipped))
+			return r.answerMission(missionID, "keep")
+		},
+		"edited keep": func(r *crewRig) (int, map[string]any) {
+			r.seedMission("sweep", "fleet", nil, missionText)
+			return r.editMission(missionFields(shipped))
+		},
+		"restore": func(r *crewRig) (int, map[string]any) {
+			r.answered(missionID, "work", "sweep", missionText, "drop", droppedAt)
+			return r.restore(missionID, missionFields(shipped))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCrewRig(t)
+			r.s.BuiltInMissions = func(string) []string { return []string{shipped} }
+			code, body := send(r)
+			if code != 409 || body["field"] != "name" || !strings.Contains(fmt.Sprint(body["error"]), "built-in") {
+				t.Errorf("%s = %d %v, want 409 on name as a built-in", name, code, body)
+			}
+			r.assertNoFleetDir()
+		})
+	}
+}
+
+func TestARefusedKeepSendsEveryProblem(t *testing.T) {
+	bare := strings.NewReplacer("stop-rule: CI is green.\n", "", "delivery: A pull request.\n", "").Replace(missionText)
+	for name, c := range map[string]struct {
+		propose, text string
+		want          []string
+	}{
+		"two fields":        {"sweep", bare, []string{"stop-rule", "delivery"}},
+		"a name and fields": {"review", strings.Replace(bare, "name: sweep", "name: review", 1), []string{"name", "stop-rule", "delivery"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newCrewRig(t)
+			r.seedMission(c.propose, "fleet", nil, c.text)
+			code, body := r.answerMission(missionID, "keep")
+			if code != 409 || body["field"] != c.want[0] || !reflect.DeepEqual(problemFields(body), c.want) {
+				t.Errorf("keep = %d %v, want 409 with problems on %v", code, body, c.want)
+			}
+		})
+	}
+}

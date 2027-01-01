@@ -70,7 +70,7 @@ type Service struct {
 	Fleet func(key string) (FleetInfo, bool)
 	// BuiltIns names a fleet's built-in crew members; Keep refuses an ad hoc member of one of those names.
 	BuiltIns func(key string) []string
-	// BuiltInMissions names the missions the fleet's installed Commodore ships; an edited mission takes none of them.
+	// BuiltInMissions names the missions the fleet's installed Commodore ships; no kept or restored mission takes one of them.
 	BuiltInMissions func(key string) []string
 	Outcomes        *outcomes.Writer
 	// AllowRules is where an answered allow rule proposal adds and skips rules.
