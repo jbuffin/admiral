@@ -1,6 +1,6 @@
 # 58. A station delivers the group's pushes to its own devices
 
-Status: accepted; amended 2026-12-31 (a window holds a push only while its station is connected both ways, and a received push carries no counts)
+Status: accepted; amended 2026-12-31 (a window holds a push only while its station is connected both ways, and a received push carries no counts); amended 2027-01-01 (each station counts its own Badge count)
 
 ## Context
 
@@ -36,3 +36,5 @@ A device, the AdmiralBot app included, pairs with one station ([ADR 0032](0032-d
 - The same account on two stations shows two quotas, each from its own sessions, and one station's quota hold does not see the other's use.
 
 Amended 2026-12-31 ([Pushes reach every station's devices](https://github.com/jbuffin/admiral/issues/1133)): a station sends its decision on the socket each other station holds to it, so two limits narrow the above. A window on another station holds a push only while that station is connected both ways, and a received push carries no attention or badge count, since each station counts the group itself. A paired station can hold or flood another's pushes; removing it ends that.
+
+Amended 2027-01-01 ([Record that the unread badge is kept per station](https://github.com/jbuffin/admiral/issues/1815)): the attention count is the same on every station while they're connected, but the Badge count, the number shown, counts what hasn't been viewed on the station the device opened, so it can differ between stations. Viewed marks don't spread: a device uses one station, and sharing them would add another group-wide store to keep in step. This also narrows ADR 0033's amendment of 2026-12-09. Details are in [`docs/api.md`](../api.md) under `POST /api/inbox/viewed` and **The badge**.
