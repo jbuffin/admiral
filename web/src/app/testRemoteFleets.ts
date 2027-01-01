@@ -94,19 +94,17 @@ export function stubServer() {
     await server.holds[path];
     const view = (id: string) => ({ fleets: server.configs[id], default_fleet: server.defaults[id] ?? '', default_fleet_fallback: !server.defaults[id] });
     const put = init.method === 'PUT' ? /^\/api\/v1\/stations\/([0-9a-f]{32})\/(fleets\/[^/]+|default-fleet)$/.exec(path) : null;
+    const body = put ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+    if (put) (server.puts[`PUT ${path}`] ??= []).push(body);
+    const refused = server.refuse[path];
+    if (refused) return json({ error: refused.error }, refused.status);
     if (put) {
-      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
-      (server.puts[`PUT ${path}`] ??= []).push(body);
       const [, id, route] = put;
-      const refused = server.refuse[path];
-      if (refused) return json({ error: refused.error }, refused.status);
       if (!server.configs[id]) return json({}, 502);
       if (route === 'default-fleet') server.defaults[id] = String(body.fleet);
       else server.configs[id] = server.configs[id].map((f) => ((f as { key: string }).key === route.slice('fleets/'.length) ? merge(f as Record<string, unknown>, body) : f));
       return json(view(id));
     }
-    const refused = server.refuse[path];
-    if (refused) return json({ error: refused.error }, refused.status);
     if (path in server.answers) return json(server.answers[path]);
     if (path === '/api/v1/version') return json({ station: { id: SELF, name: 'MacBook Pro' } });
     if (path === '/api/v1/stations') return server.stationsFail ? json({}, 500) : json({ self: { id: SELF, name: 'MacBook Pro' }, stations: server.stations });

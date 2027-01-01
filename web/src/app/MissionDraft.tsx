@@ -7,7 +7,7 @@ import { DescribeBox, DRAFTED } from './DescribeBox';
 import { DESCRIBE_START, draftSteps, type Describing } from './describeDraft';
 import type { FleetAddress } from './fleetAddress';
 import { useDescribeDraft } from './hooks/describeDraft';
-import { useFocusOnOpen } from './hooks/focus';
+import { useFocusWhenLost } from './hooks/focus';
 import { MissionEditor, type Draft, type Problem } from './MissionEditor';
 import { missionsApi, readFields, type MissionFields } from './missions';
 import { needsUpdateReason, stationName } from './stations';
@@ -38,7 +38,7 @@ export function MissionDraft({ fleet, harness, described, onDescribe, save, onSa
   const section = useRef<HTMLElement>(null);
   // A draft with problems focuses the first of them instead.
   const clean = s.phase === 'draft' && !s.problems?.length;
-  useFocusOnOpen(clean, () => section.current?.querySelector<HTMLElement>('form input'));
+  useFocusWhenLost(clean, () => section.current?.querySelector<HTMLElement>('form input'));
   return (
     <section ref={section} class="crew-add" aria-label="Add mission">
       <h2 class="crew-add-head">Add mission</h2>

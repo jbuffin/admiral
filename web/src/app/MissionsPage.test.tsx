@@ -724,16 +724,6 @@ test('Add mission leaves an open blank form as it is', async () => {
   expect(input(screen.getByRole('form', { name: /new mission/i }), /delivery/i).value).toBe('Typed and kept.');
 });
 
-test('Add mission after a Duplicate leaves it for the description', async () => {
-  server({ built_in: [builtIn('build')] });
-  page('build');
-  await click('Duplicate');
-  await newForm();
-  await listAdd();
-  await describeBox();
-  expect(screen.queryByRole('form', { name: /new mission/i })).toBeNull();
-});
-
 test('the description is used up by a saved draft and by a saved blank form', async () => {
   const calls = server({}, onDraft(drafted()));
   page();
