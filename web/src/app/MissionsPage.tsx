@@ -310,9 +310,11 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   };
   const loader = useRef(load);
   loader.current = load;
+  const droppedLoader = useRef(reloadDropped);
+  droppedLoader.current = reloadDropped;
   usePollUntil(
     async () => {
-      void reloadDropped();
+      void droppedLoader.current();
       await loader.current({ fleet: address, harness });
       return true;
     },

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useRef } from 'preact/hooks';
 import { call, SLOW_TIMEOUT_MS } from './api';
 import type { Entry } from './inbox';
 import { MissionEditor, type Draft } from './MissionEditor';
@@ -12,6 +12,7 @@ import { splitNote } from './crew';
 import { type Acting, itemKey } from './PeekItem';
 import { listedStationName, needsUpdate } from './stations';
 import { itemApi, otherStation } from './shipAddress';
+import { useFocusOnClose, useFocusOnOpen } from './hooks/focus';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -150,12 +151,8 @@ const MISSION_CONFIRM: Record<'keep' | 'drop', string> = {
 function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; item: MissionItem; refusal: NonNullable<Acting['refusal']>; onKept: (text: string) => void; onClose: () => void }) {
   const saving = useRef(false);
   const body = useRef<HTMLDivElement>(null);
-  // Sheet focuses only links and menu items, and the button that opened it is behind it.
-  useLayoutEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    body.current?.querySelector<HTMLElement>('input, textarea')?.focus();
-    return () => opener?.focus();
-  }, []);
+  // Sheet focuses only links and menu items.
+  useFocusOnOpen(true, () => body.current?.querySelector<HTMLElement>('input, textarea'), { layout: true });
   const fields = readFields(refusal.fields);
   const problems = refusal.problems ?? (refusal.field ? [{ field: refusal.field, message: refusal.error }] : []);
   const kept = useRef<{ file_written?: boolean }>({});
@@ -185,6 +182,8 @@ function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; ite
 
 export function MissionBody({ entry, item, step, setStep, acting, decided, fix }: { entry: Entry; item: MissionItem; step: MemberStep; setStep: (s: MemberStep) => void; acting: Acting; decided: () => void; fix?: { editing: boolean; setEditing: (open: boolean) => void; fold: (text: string) => void } }) {
   const editing = !!fix?.editing;
+  const opener = useRef<HTMLDivElement>(null);
+  useFocusOnClose(editing, () => opener.current?.querySelector('button'));
   // A station too old to read missions has no route to save one through.
   const fixable = !!fix && acting.refusal?.code === 'editable' && !(entry.station && needsUpdate(entry.station, 'missions'));
   const edit = (open: boolean) => {
@@ -229,7 +228,7 @@ export function MissionBody({ entry, item, step, setStep, acting, decided, fix }
         </div>
       )}
       {fixable && (
-        <div class="inbox-send-row">
+        <div class="inbox-send-row" ref={opener}>
           <Button local label="Open in editor" onClick={() => edit(true)} />
         </div>
       )}
