@@ -158,7 +158,7 @@ func (c *openConn) CloseWrite() error {
 	return nil
 }
 
-// start serves the current listener; a listener that fails without having been retired is fatal.
+// start serves the current listener; one that fails, neither retired nor shut down, is fatal.
 func (l *listener) start() {
 	l.mu.Lock()
 	ln := l.ln
@@ -172,7 +172,7 @@ func (l *listener) serve(ln net.Listener) {
 		l.mu.Lock()
 		gone := l.retired[ln]
 		l.mu.Unlock()
-		if !gone {
+		if !gone && !errors.Is(err, http.ErrServerClosed) {
 			select {
 			case l.fatal <- err:
 			default:
