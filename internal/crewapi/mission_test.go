@@ -210,6 +210,18 @@ func TestKeepMissionRefusesTextThatBreaksTheFormatNamingTheRuleAndCreatesNothing
 	}
 }
 
+func TestKeepMissionSaysTheFrontmatterIsAtFaultInAShortMessage(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	key := strings.Repeat("k", 30000)
+	written, err := crewapi.KeepMission(home, "work", "sweep", "---\n"+key+": 1\n"+key+": 2\n---\n")
+	wantRefusedNaming(t, written, err, "frontmatter", "repeated key")
+	if err != nil && len(err.Error()) > 500 {
+		t.Errorf("refusal is %d bytes, want it capped", len(err.Error()))
+	}
+	wantNothingIn(t, home)
+}
+
 func TestKeepMissionRefusesInvalidTextEvenWhenTheSameFileIsAlreadyThere(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()

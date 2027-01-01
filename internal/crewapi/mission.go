@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/jbuffin/admiral/internal/crew"
 )
@@ -44,7 +45,7 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 	}
 	// Before walk creates anything, so a refusal leaves nothing behind.
 	if _, _, problem := crew.CheckMission([]byte(text), name); problem != nil {
-		return false, &MissionRefusedError{"this mission can't be kept: " + problem.Message + "; nothing was changed"}
+		return false, &MissionRefusedError{"this mission can't be kept: " + refusalReason(problem) + "; nothing was changed"}
 	}
 	dir, _, err := walk(home, true, "fleets", key, "missions")
 	if err != nil {
@@ -82,6 +83,18 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 		return false, nil
 	}
 	return false, &MissionRefusedError{"this fleet already has a mission " + name + " with other text; nothing was changed"}
+}
+
+// A message can repeat a key from the proposal, which has no length limit of its own.
+func refusalReason(problem *crew.Diagnostic) string {
+	reason := problem.Message
+	if len(reason) > 300 {
+		reason = strings.ToValidUTF8(reason[:300], "") + "…"
+	}
+	if problem.Code == "bad-frontmatter" {
+		return "its frontmatter can't be read: " + reason
+	}
+	return reason
 }
 
 // unsafePath turns a link, a non-directory or an unreadable file on the path into a refusal, so it is a conflict and not a server error.
