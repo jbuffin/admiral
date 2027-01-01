@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useMemo, useRef, useState } from 'preact/hooks';
 import { call, relayBudget, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { fleetAddress, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
+import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
 import { DROPS_UNKNOWN, MissionEditor, type Draft } from './MissionEditor';
@@ -266,14 +267,15 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [harness, setHarness] = useState('');
   // The mission a duplicate starts from; Add mission starts from nothing.
   const [seed, setSeed] = useState<MissionFields | null>(null);
-  const [fixing, setFixing] = useState<string | null>(null);
+  // The broken file being fixed, and the row selected then: picking another row leaves it.
+  const [fixing, setFixing] = useState<{ file: string; on: string | null } | null>(null);
   const seq = useRef(0);
   const search = fleetSearch.value;
   const at: Where = { fleet: address, harness };
 
-  const load = async (): Promise<MissionData | null> => {
+  const load = async (where: Where = at): Promise<MissionData | null> => {
     const mine = ++seq.current;
-    const r: Result<Partial<MissionData>> = await call('GET', api(at), undefined, undefined, relayBudget(address));
+    const r: Result<Partial<MissionData>> = await call('GET', api(where), undefined, undefined, relayBudget(address));
     if (mine !== seq.current) return null;
     if (!r.ok) {
       // A station too old for the route answers 404 before its missing capability is known.
@@ -285,13 +287,18 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     setFailed('');
     return next;
   };
-  useEffect(() => {
-    void load();
-  }, [address, harness]);
+  const loader = useRef(load);
+  loader.current = load;
+  usePollUntil(
+    async () => {
+      await loader.current({ fleet: address, harness });
+      return true;
+    },
+    [address, harness],
+    { everyMs: 1000 },
+  );
 
   const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
-  // A row picked while a broken file is open shows that row.
-  useEffect(() => setFixing(null), [name]);
   const toList = (replace = false) => go('/app/missions', search, replace);
   const openAdd = (from: MissionFields | null) => {
     setSeed(from);
@@ -313,7 +320,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
             <p class="alert" role="alert">
               {failed}
             </p>
-            <Button label="Try again" onClick={load} />
+            <Button label="Try again" onClick={() => load()} />
           </>
         ) : (
           <p class="line">Loading…</p>
@@ -322,7 +329,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     );
   }
 
-  const fixed = fixing === null ? undefined : data.broken.find((b) => b.file === fixing);
+  const fixed = fixing && fixing.on === name ? data.broken.find((b) => b.file === fixing.file) : undefined;
   const draft = fixed ? draftOf(fixed) : null;
   const own = data.missions.find((m) => m.name === name);
   const selected = own ?? data.built_in.find((m) => m.name === name);
@@ -338,7 +345,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
           {failed}
         </p>
       ) : null}
-      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={setFixing} /> : null}
+      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file) => setFixing({ file, on: name })} /> : null}
       <Warnings warnings={data.warnings} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (
@@ -396,7 +403,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                     builtIn={!own}
                     at={at}
                     drops={!!own && data.warnings.some((w) => w.code === 'unknown-field' && w.file === `${own.name}.md`)}
-                    reload={load}
+                    reload={() => load()}
                     onDuplicate={() => openAdd(selected)}
                     onRenamed={(to) => open(to, true)}
                     onDeleted={async () => {
