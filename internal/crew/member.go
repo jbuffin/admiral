@@ -159,14 +159,14 @@ func readMember(path, layerDir, layer, stem string) (Member, []Diagnostic, bool,
 		return none, nil, false, nil, unreadable(err)
 	}
 	if info.Size() > maxBytes {
-		return none, nil, false, nil, &memberError{code: "too-large", message: "file is over 65536 bytes"}
+		return none, nil, false, nil, tooLarge()
 	}
 	if !within(path, layerDir) {
 		return none, nil, false, nil, &memberError{code: "outside-layer", message: "file resolves outside its layer directory"}
 	}
 	raw, err := readBounded(path)
 	if errors.Is(err, errTooLarge) {
-		return none, nil, false, nil, &memberError{code: "too-large", message: "file is over 65536 bytes"}
+		return none, nil, false, nil, tooLarge()
 	}
 	if err != nil {
 		return none, nil, false, nil, unreadable(err)
@@ -201,6 +201,10 @@ func readMember(path, layerDir, layer, stem string) (Member, []Diagnostic, bool,
 		Notes:        Notes{Fleet: []string{}, Repo: []string{}},
 	}
 	return member, warnings, refused, raw, nil
+}
+
+func tooLarge() *memberError {
+	return &memberError{code: "too-large", message: "file is over 65536 bytes"}
 }
 
 func unreadable(err error) *memberError {

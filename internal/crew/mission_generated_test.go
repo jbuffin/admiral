@@ -194,3 +194,29 @@ func TestAnOversizedFileOutsideTheMissionLayerIsOutsideLayerNotTooLarge(t *testi
 	wantMissions(t, res, "good")
 	wantProblems(t, res, d("fleet", "away.md", "outside-layer", nil))
 }
+
+func TestARefusedMissionStillHoldsEveryFieldThatCouldBeRead(t *testing.T) {
+	text := strings.Replace(missionText("sweep"), "builder: implementer", "builder: [implementer]", 1)
+	m, _, problem := CheckMission([]byte(text), "sweep")
+	want := Mission{Name: "sweep", PickMeWhen: "Pick sweep.", SourceOfTruth: "The issue.",
+		TaskForce: []string{"implementer", "reviewer"}, Checker: "reviewer",
+		StopRule: "CI is green.", Delivery: "A pull request.", Procedure: "Read the task.\n\nDo it."}
+	if problem == nil || problem.Code != "bad-field" || !reflect.DeepEqual(m, want) {
+		t.Errorf("mission = %+v, problem %s, want %+v refused as bad-field", m, pretty(problem), want)
+	}
+}
+
+func TestAMissionWhoseFrontmatterCannotBeParsedIsEmpty(t *testing.T) {
+	m, _, problem := CheckMission([]byte("---\nname: sweep\nname: sweep\n---\n\nDo it.\n"), "sweep")
+	if problem == nil || problem.Code != "bad-frontmatter" || !reflect.DeepEqual(m, Mission{}) {
+		t.Errorf("mission = %+v, problem %s, want an empty mission refused as bad-frontmatter", m, pretty(problem))
+	}
+}
+
+func TestATaskForceRefusalDoesNotEchoTheItem(t *testing.T) {
+	text := strings.Replace(missionText("sweep"), "reviewer]", "already answered]", 1)
+	_, _, problem := CheckMission([]byte(text), "sweep")
+	if problem == nil || strings.Contains(problem.Message, "already answered") {
+		t.Errorf("problem = %s, want a refusal that does not repeat the item", pretty(problem))
+	}
+}
