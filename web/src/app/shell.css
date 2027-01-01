@@ -476,7 +476,7 @@ button.pill { cursor: pointer; min-height: 32px; }
 .camp-group { margin-top: 18px; }
 .group-note { margin-left: auto; font-weight: 400; font-size: var(--font-size-meta); color: var(--color-muted); }
 .camp-group .group-head { display: flex; align-items: center; gap: 8px; }
-.ti { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 10px; align-items: center; width: 100%; min-height: 48px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--color-line); background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
+.ti { display: grid; grid-template-columns: 70px minmax(0, 1fr) fit-content(45%); gap: 10px; align-items: center; width: 100%; min-height: 48px; padding: 8px 6px; border: 0; border-bottom: 1px solid var(--color-line); background: transparent; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
 .ti:hover { background: var(--color-hover); }
 .ti-row { display: flex; align-items: stretch; }
 .ti-row .ti { flex: 1; min-width: 0; width: auto; }
@@ -489,13 +489,14 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .ti-main { display: flex; flex-direction: column; min-width: 0; }
 .ti-title { overflow-wrap: anywhere; }
 .ti-sub { font-size: var(--font-size-meta); color: var(--color-muted); }
-.ti-state { font-size: var(--font-size-meta); color: var(--color-text2); text-align: right; }
+.ti-state { min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-meta); color: var(--color-text2); text-align: right; }
+.ti-state .station-pill, .detail .station-pill { max-width: 100%; vertical-align: middle; }
 .ti-num { color: var(--color-muted); font-size: var(--font-size-meta); }
 .detail { display: flex; flex-direction: column; gap: 10px; padding: 0 10px 10px; }
 .detail-head { margin: 0 0 4px; font-size: var(--font-size-meta); color: var(--color-muted); }
 .detail .actions { display: flex; gap: 8px; justify-content: flex-end; }
 @media (max-width: 640px) {
-  .ti { grid-template-columns: minmax(0, 1fr) auto; }
+  .ti { grid-template-columns: minmax(0, 1fr) fit-content(45%); }
   .ti-type { display: none; }
 }
 @media (max-width: 640px) {
@@ -519,9 +520,7 @@ a.ti-num-link:hover, .issue-link:hover { color: var(--color-accent); text-decora
 .ship-main > .station-pill, .ship-view-head .station-pill { max-width: 100%; }
 .station-pill.offline { border-style: dashed; }
 .station-pill .station-off { flex: none; margin-left: 2px; opacity: .8; }
-.ship-main > .station-pill, .ti-main > .station-pill { align-self: flex-start; margin: 1px 0 2px; }
-.ti-main > .station-pill { max-width: 100%; }
-.ti-main > .station-pill span { overflow: hidden; text-overflow: ellipsis; }
+.ship-main > .station-pill { align-self: flex-start; margin: 1px 0 2px; }
 .phone .ship-view-head .station-pill { order: 2; }
 .ship-view { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .ship-view-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }

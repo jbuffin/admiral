@@ -19,10 +19,11 @@ export const GROUP_TITLES: Record<VisibleStatus, string> = {
 const ORDER: VisibleStatus[] = ['needs_you', 'lost', 'standing_by', 'underway', 'moored', 'anchored'];
 
 /** A fleet is on one station, and fleet keys of two stations are unrelated, so a ship belongs to a fleet by station and key together: the fleet it runs in, or the fleet that launched it across a link. */
+export const inFleet = (s: Ship, fleetKey: string, station: string): boolean =>
+  (s.fleet === fleetKey && (s.station ?? station) === station) || (s.launching_station === station && s.launching_fleet === fleetKey);
+
 export function groupShips(ships: Ship[], fleetKey: string, station = ''): ShipGroup[] {
-  const mine = ships.filter(
-    (s) => (s.fleet === fleetKey && (s.station ?? station) === station) || (s.launching_station === station && s.launching_fleet === fleetKey),
-  );
+  const mine = ships.filter((s) => inFleet(s, fleetKey, station));
   return ORDER.map((status) => ({ status, ships: mine.filter((s) => s.status === status) })).filter((g) => g.ships.length > 0);
 }
 
