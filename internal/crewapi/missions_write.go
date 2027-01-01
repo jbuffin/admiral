@@ -161,16 +161,24 @@ func writeProblems(w http.ResponseWriter, problems []problem) {
 	writeJSON(w, http.StatusBadRequest, body)
 }
 
-// checked normalizes the fields and renders them, answering the request itself when they break a rule.
-func checked(w http.ResponseWriter, m missionFields) (missionFields, []byte, bool) {
+// checkFields normalizes the fields and renders them, or says which rules they break.
+func checkFields(m missionFields) (missionFields, []byte, []problem) {
 	m = m.normalized()
 	if problems := m.problems(); len(problems) > 0 {
-		writeProblems(w, problems)
-		return m, nil, false
+		return m, nil, problems
 	}
 	data, p := m.render()
 	if p != nil {
-		writeProblems(w, []problem{*p})
+		return m, nil, []problem{*p}
+	}
+	return m, data, nil
+}
+
+// checked is checkFields for a request, answering it when the fields break a rule.
+func checked(w http.ResponseWriter, m missionFields) (missionFields, []byte, bool) {
+	m, data, problems := checkFields(m)
+	if len(problems) > 0 {
+		writeProblems(w, problems)
 		return m, nil, false
 	}
 	return m, data, true
@@ -180,32 +188,49 @@ func nameTaken(w http.ResponseWriter, message string) {
 	writeJSON(w, http.StatusConflict, map[string]string{"error": fieldMessage("name", message), "field": "name"})
 }
 
-// freeName answers the request itself when name can't be a new mission; except is the entry being replaced.
-func (c fleetCrew) freeName(w http.ResponseWriter, dir, name, except string) bool {
+// takenName says why name can't be a new mission in dir, or nothing; except is the entry being replaced.
+func takenName(dir, name, except string, builtIns []string) (string, error) {
 	if crew.ReservedName(name) {
-		nameTaken(w, name+" "+reservedText)
-		return false
+		return name + " " + reservedText, nil
 	}
-	builtIn := IsBuiltInMission(name)
-	if d := c.builtInMissionDir(); d != "" && !builtIn {
-		res := crew.ListMissions(crew.MissionInput{Admiral: true, Layers: map[string]string{crew.LayerBuiltIn: d}})
-		builtIn = slices.ContainsFunc(res.Missions, func(m crew.Mission) bool { return m.Name == name })
-	}
-	if builtIn {
-		nameTaken(w, name+" is a built-in mission")
-		return false
+	if IsBuiltInMission(name) || slices.Contains(builtIns, name) {
+		return name + " is a built-in mission", nil
 	}
 	entries, _, err := dirEntries(dir)
 	if err != nil {
-		refuse(w, err)
-		return false
+		return "", err
 	}
 	// Without case, since the disk may be one that holds both names as one file.
 	if slices.ContainsFunc(entries, func(e string) bool { return e != except && strings.EqualFold(e, name+".md") }) {
-		nameTaken(w, "this fleet already has a file "+name+".md")
-		return false
+		return "this fleet already has a file " + name + ".md", nil
 	}
-	return true
+	return "", nil
+}
+
+// builtInMissionsIn names the missions a Commodore missions folder ships; dir may be empty.
+func builtInMissionsIn(dir string) []string {
+	if dir == "" {
+		return nil
+	}
+	var names []string
+	for _, m := range crew.ListMissions(crew.MissionInput{Admiral: true, Layers: map[string]string{crew.LayerBuiltIn: dir}}).Missions {
+		names = append(names, m.Name)
+	}
+	return names
+}
+
+// freeName answers the request itself when name can't be a new mission; except is the entry being replaced.
+func (c fleetCrew) freeName(w http.ResponseWriter, dir, name, except string) bool {
+	message, err := takenName(dir, name, except, builtInMissionsIn(c.builtInMissionDir()))
+	switch {
+	case err != nil:
+		refuse(w, err)
+	case message != "":
+		nameTaken(w, message)
+	default:
+		return true
+	}
+	return false
 }
 
 // dirEntries is the names in dir; found is false when there is no such directory.

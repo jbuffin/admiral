@@ -254,3 +254,15 @@ func BuiltInNames(fleet config.Fleet) []string {
 	}
 	return names
 }
+
+// BuiltInMissionNames are the missions the Commodore installed at any of the fleet's docks ships.
+func BuiltInMissionNames(fleet config.Fleet) []string {
+	var names []string
+	for _, dock := range fleet.Harnesses {
+		if d, ok := skillindex.CommodoreDir(dock.Name, dock.Environ(), ""); ok {
+			c := fleetCrew{builtInDir: filepath.Join(d, "crew")}
+			names = append(names, builtInMissionsIn(c.builtInMissionDir())...)
+		}
+	}
+	return names
+}
