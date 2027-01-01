@@ -188,3 +188,15 @@ test('with no share repo yet, Share creates one through the fleet\'s mission rou
   await click('Create public repo');
   await waitFor(() => expect(sent(calls, 'POST', '/sharing/repo').filter((c) => !c.body?.preview)).toHaveLength(1));
 });
+
+test('editing an attached imported mission asks first and names the repo', async () => {
+  page({ missions: [mission('sweep', { shared: { owner: 'hubot', repo: 'crew', commit: 'c', tag: null, detached: false } })] });
+  await click('Edit');
+  expect(screen.getByText("Editing detaches this mission from hubot/crew. It won't get updates.")).toBeTruthy();
+});
+
+test('Make mine for an unreadable sidecar asks without naming a repo', async () => {
+  page({ missions: [mission('sweep', { sidecar_unreadable: true })] });
+  await click('Make mine');
+  expect(screen.getByText('Stop tracking where this mission came from? This mission will no longer get updates or show who shared it.')).toBeTruthy();
+});

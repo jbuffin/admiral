@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { call, relayBudget, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
-import { fleetAddress, type FleetAddress } from './fleetAddress';
+import { ConnectGitHubLink, MISSION_FILES, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
+import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
@@ -129,11 +130,55 @@ function Facts({ m }: { m: Mission }) {
   );
 }
 
-function Detail({ name, mission, builtIn, at, drops, reload, onDuplicate, onRenamed, onDeleted }: { name: string; mission?: Mission; builtIn: boolean; at: Where; drops: boolean; reload: () => Promise<MissionData | null>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
+interface Sharing {
+  enabled: boolean;
+  repo: string;
+  view?: SharingView;
+  onRepo: (repo: string) => void;
+}
+
+/** Who a mission came from, and whether the share repo holds it. */
+function Marks({ mission, repo }: { mission: Mission; repo: string }) {
+  const { shared } = mission;
+  return (
+    <>
+      {mission.published ? (
+        repo ? (
+          <a class="pill" href={`https://github.com/${repo}/blob/HEAD/missions/${encodeURIComponent(mission.name)}.md`} target="_blank" rel="noopener noreferrer">
+            Published
+          </a>
+        ) : (
+          <span class="pill">Published</span>
+        )
+      ) : null}
+      {shared ? (
+        <>
+          {mission.shared_url ? (
+            <a class="pill" href={mission.shared_url} target="_blank" rel="noopener noreferrer">
+              Shared by {shared.owner}
+            </a>
+          ) : (
+            <span class="pill">Shared by {shared.owner}</span>
+          )}
+          <span class="muted">
+            {shared.commit.slice(0, 7)}
+            {shared.tag ? ` ${shared.tag}` : ''}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicate, onRenamed, onDeleted }: { name: string; mission?: Mission; builtIn: boolean; at: Where; sharing: Sharing; drops: boolean; reload: () => Promise<MissionData | null>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
   // The mission as the open editor found it: a reloaded list without it must not close the editor.
   const [editing, setEditing] = useState<Mission | null>(null);
   const [renaming, setRenaming] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  const [detaching, setDetaching] = useState(false);
+  const [makingMine, setMakingMine] = useState(false);
+  const [sharingOpen, setSharingOpen] = useState(false);
+  const [unpublishing, setUnpublishing] = useState(false);
   const [error, setError] = useState('');
   if (!mission && !editing) return <p class="line">Mission not found.</p>;
   const remove = async () => {
@@ -143,12 +188,33 @@ function Detail({ name, mission, builtIn, at, drops, reload, onDuplicate, onRena
     setConfirming(false);
     setError(r.code === 'stale' ? changed(await reload()) : r.error);
   };
+  const shared = mission?.shared;
+  // A sidecar, readable or not, marks the mission as somebody else's.
+  const imported = !!shared || !!mission?.sidecar_unreadable;
+  const canShare = !builtIn && !imported && sharing.enabled;
+  const makeMine = async () => {
+    setError('');
+    const r = await send('POST', api(at, `${one(name)}/make-mine`), undefined, at);
+    setMakingMine(false);
+    if (r.ok) return void (await reload());
+    setError(r.error);
+  };
+  const unpublished = async () => {
+    setUnpublishing(false);
+    await reload();
+  };
   return (
     <article class="crew-detail">
       <header class="crew-head">
         <h2>{name}</h2>
         {builtIn ? <span class="pill">built-in</span> : null}
+        {mission ? <Marks mission={mission} repo={sharing.repo} /> : null}
       </header>
+      {shared?.detached ? (
+        <p class="note">
+          Edited here, so it no longer gets updates from {shared.owner}/{shared.repo}.
+        </p>
+      ) : null}
       {error ? (
         <p class="alert" role="alert">
           {error}
@@ -158,15 +224,45 @@ function Detail({ name, mission, builtIn, at, drops, reload, onDuplicate, onRena
         <Actions class="crew-actions">
           {builtIn ? null : (
             <>
-              <Button label="Edit" disabled={!!editing} onClick={() => setEditing(mission)} />
+              <Button label="Edit" disabled={!!editing || detaching} onClick={() => (shared && !shared.detached ? setDetaching(true) : setEditing(mission))} />
               <Button label="Rename" onClick={() => setRenaming(true)} />
             </>
           )}
           <Button variant={builtIn ? 'primary' : undefined} label="Duplicate" onClick={onDuplicate} />
+          {canShare && sharing.view?.connected ? <Button label="Share" disabled={sharingOpen} onClick={() => setSharingOpen(true)} /> : null}
+          {mission.published ? <Button label="Unpublish" disabled={unpublishing} onClick={() => setUnpublishing(true)} /> : null}
+          {imported ? <Button label="Make mine" disabled={makingMine} onClick={() => setMakingMine(true)} /> : null}
           {builtIn ? null : <Button variant="danger" label="Delete" disabled={confirming} onClick={() => setConfirming(true)} />}
         </Actions>
       ) : null}
       {confirming && mission ? <Confirm question={`Delete ${name}? This can't be undone.`} answer={{ variant: 'danger', label: 'Confirm delete', onClick: remove }} onCancel={() => setConfirming(false)} /> : null}
+      {canShare && mission && sharing.view && !sharing.view.connected ? (
+        <p class="note">
+          Sharing needs GitHub. <ConnectGitHubLink fleet={at.fleet} />
+        </p>
+      ) : null}
+      {unpublishing ? <UnpublishConfirm kind={MISSION_FILES} name={name} fleet={at.fleet} harness={at.harness} onCancel={() => setUnpublishing(false)} onDone={unpublished} onGone={unpublished} /> : null}
+      {detaching && shared && mission ? (
+        <Confirm
+          question={`Editing detaches this mission from ${shared.owner}/${shared.repo}. It won't get updates.`}
+          answer={{
+            variant: 'primary',
+            label: 'Continue',
+            onClick: () => {
+              setDetaching(false);
+              setEditing(mission);
+            },
+          }}
+          onCancel={() => setDetaching(false)}
+        />
+      ) : null}
+      {makingMine ? (
+        <Confirm
+          question={shared ? `Stop tracking ${shared.owner}/${shared.repo}? This mission will no longer get updates or show who shared it.` : 'Stop tracking where this mission came from? This mission will no longer get updates or show who shared it.'}
+          answer={{ variant: 'primary', label: 'Confirm', pending: ['mission', fleetRef(at.fleet), name, 'make-mine'], onClick: makeMine }}
+          onCancel={() => setMakingMine(false)}
+        />
+      ) : null}
       {builtIn ? null : <p class="note">Editing it affects later runs only.</p>}
       {editing ? (
         <MissionEditor
@@ -190,6 +286,8 @@ function Detail({ name, mission, builtIn, at, drops, reload, onDuplicate, onRena
           }}
           onCancel={() => setEditing(null)}
         />
+      ) : sharingOpen ? (
+        <SharePanel kind={MISSION_FILES} name={name} dropsUnknown={drops} fleet={at.fleet} harness={at.harness} repo={sharing.repo} login={sharing.view?.login ?? ''} onRepo={sharing.onRepo} onPublished={async () => void (await reload())} onClose={() => setSharingOpen(false)} />
       ) : (
         <Facts m={mission!} />
       )}
@@ -291,13 +389,23 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const droppedError = typeof list === 'string' ? list : '';
   // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
   const [restoring, setRestoring] = useState<Dropped | null>(null);
+  const [view, setView] = useState<SharingView | undefined>();
+  // A repo created here is newer than the fleet prop and the view.
+  const [made, setMade] = useState('');
+  const sharingOn = !!fleet.crew_sharing?.enabled;
   const seq = useRef(0);
   const droppedSeq = useRef(0);
   const search = fleetSearch.value;
   const at: Where = { fleet: address, harness };
 
-  const load = async (where: Where = at): Promise<MissionData | null> => {
+  const load = async (where: Where = at, shares = sharingOn): Promise<MissionData | null> => {
     const mine = ++seq.current;
+    // Sharing asks the station's gh, which can take longer than the list, so the list doesn't wait for it.
+    if (shares) {
+      void call<SharingView>('GET', api(where, '/sharing'), undefined, undefined, relayBudget(address)).then((v) => {
+        if (mine === seq.current) setView(v.ok ? v.data : undefined);
+      });
+    } else setView(undefined);
     const r: Result<Partial<MissionData>> = await call('GET', api(where), undefined, undefined, relayBudget(address));
     if (mine !== seq.current) return null;
     if (!r.ok) {
@@ -322,10 +430,10 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   usePollUntil(
     async () => {
       void droppedLoader.current();
-      await loader.current({ fleet: address, harness });
+      await loader.current({ fleet: address, harness }, sharingOn);
       return true;
     },
-    [address, harness],
+    [address, harness, sharingOn],
     { everyMs: 1000 },
   );
 
@@ -385,6 +493,11 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
         </p>
       ) : null}
       {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file, draft) => setFixing({ file, on, draft })} onDeleted={(file) => setFixing((f) => (f?.file === file ? null : f))} /> : null}
+      {view?.published_error ? (
+        <p class="alert" role="alert">
+          Admiral could not read what is published, so Published marks are missing: {view.published_error}
+        </p>
+      ) : null}
       <Warnings warnings={data.warnings} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (
@@ -493,6 +606,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                     mission={selected}
                     builtIn={!!selected && !own}
                     at={at}
+                    sharing={{ enabled: sharingOn, repo: made || (view?.crew_sharing.share_repo ?? fleet.crew_sharing?.share_repo ?? ''), view, onRepo: setMade }}
                     drops={!!own && data.warnings.some((w) => w.code === 'unknown-field' && w.file === `${own.name}.md`)}
                     reload={() => load()}
                     onDuplicate={() => openAdd(selected!)}

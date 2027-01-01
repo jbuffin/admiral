@@ -3,7 +3,7 @@ import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
 import { CrewNotesChange } from './CrewNotesChange';
-import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
+import { ConnectGitHubLink, CREW_FILES, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { DescribeBox, DRAFTED } from './DescribeBox';
 import { Flag } from './Flag';
@@ -624,6 +624,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
       ) : null}
       {unpublishing ? (
         <UnpublishConfirm
+          kind={CREW_FILES}
           name={member.name}
           fleet={fleet}
           harness={harness}
@@ -657,7 +658,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         />
       ) : null}
       {sharingOpen ? (
-        <SharePanel member={member} fleet={fleet} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
+        <SharePanel kind={CREW_FILES} name={member.name} fleet={fleet} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
       ) : editing ? (
         <EditForm member={member} members={members} fleet={fleet} harness={harness} docks={docks} pageHarness={pageHarness} onDone={() => setEditing(false)} onSaved={reload} />
       ) : (

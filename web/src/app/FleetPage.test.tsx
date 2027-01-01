@@ -209,7 +209,7 @@ test('the Share repo field says it takes a GitHub repo as owner/repo and that sh
   stored = { ...base, crew_sharing: { enabled: true, share_repo: '', sources: [] } } as Fleet;
   fleets.value = [stored];
   render(<FleetPage fleet={stored} />);
-  expect(screen.getByText('The GitHub repo, as owner/repo, that this fleet\'s crew is published to. Sharing a member can create it.')).toBeTruthy();
+  expect(screen.getByText('The GitHub repo, as owner/repo, that this fleet\'s crew members and missions are published to. Sharing one can create it.')).toBeTruthy();
   expect(screen.queryByText(/public GitHub repo/)).toBeNull();
 });
 

@@ -321,7 +321,7 @@ test('the repo step asks for Public or Private under the name, Public preselecte
   expect(screen.getByRole('radiogroup', { name: 'Visibility' })).toBeTruthy();
   expect(pub.getAttribute('aria-describedby')).toBeTruthy();
   expect(document.getElementById(pub.getAttribute('aria-describedby')!)?.textContent).toMatch(/Anyone can read/);
-  expect(screen.getByText(/Anyone can read and import your crew members\./)).toBeTruthy();
+  expect(screen.getByText(/Anyone can read and import your crew members and missions\./)).toBeTruthy();
   expect(screen.getByText(/Only you and people you add to the repo can read and import them\./)).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Create public repo' })).toBeTruthy();
 });
@@ -330,7 +330,7 @@ test('the repo step note says a GitHub repo you own, not a public one', async ()
   server([member('bosun')], readmeOrRepo, viewOf({}, ''));
   page('bosun', noRepo);
   fireEvent.click(await screen.findByRole('button', { name: 'Share' }));
-  expect(await screen.findByText('Crew members are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.')).toBeTruthy();
+  expect(await screen.findByText('Crew members and missions are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.')).toBeTruthy();
 });
 
 test('choosing Private renames the button and creates a private repo', async () => {
