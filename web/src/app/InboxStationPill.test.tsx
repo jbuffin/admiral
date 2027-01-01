@@ -2,6 +2,7 @@
 import { render, screen } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import { InboxPanel } from './InboxPanel';
+import { fleets } from './fleets';
 import { loadStation, thisStation } from './shipAddress';
 import { inboxItems, inboxLoaded, ships, shipsLoaded } from './shipsLink';
 import { loadStations, watchStations } from './stations';
@@ -9,6 +10,7 @@ import { surfaceById } from './surfaces';
 import { SELF, ship, STUDIO, stubStations, UNKNOWN } from './testStations';
 
 afterEach(() => {
+  fleets.value = [];
   thisStation.value = '';
   ships.value = [];
   shipsLoaded.value = false;
@@ -46,6 +48,20 @@ test('another station’s item names its station, though a local ship shares its
   const row = screen.getByRole('link', { name: /Which host/ });
   expect(row.textContent).toContain('Studio');
   expect(row.textContent).not.toContain('MacBook Pro');
+});
+
+test('another station’s item takes its fleet’s color and name, though this station has a fleet with that key', async () => {
+  stubStations({ [STUDIO]: { name: 'Studio', fleets: [{ key: 'zulu', name: 'Studio Zulu', color: '#222222', ink: '#ffffff' }] } });
+  await loadStation();
+  await loadStations();
+  fleets.value = [{ key: 'zulu', name: 'Westwind', color: '#111111', ink: '#ffffff', docks: [] } as never];
+  inboxItems.value = [{ ...item(STUDIO, 'q-far'), fleet: 'zulu', fleet_color: '#333333' } as never];
+  inboxLoaded.value = true;
+  render(<InboxPanel surface={surfaceById('inbox')} title={false} phone={false} />);
+  const row = screen.getByRole('link', { name: /Which host/ });
+  expect(row.textContent).toContain('Studio Zulu');
+  expect(row.textContent).not.toContain('Westwind');
+  expect(row.querySelector<HTMLElement>('.dot')!.style.background).toBe('#222222');
 });
 
 test('an Inbox item of a station the list does not name reloads the list', async () => {
