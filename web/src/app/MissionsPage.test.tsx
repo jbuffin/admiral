@@ -1,5 +1,5 @@
 // The Missions page: what it lists and shows, what each click sends, what drafting does, and what it says when a write is refused.
-import { act, act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { MissionsPage } from './MissionsPage';
