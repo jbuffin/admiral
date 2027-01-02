@@ -191,20 +191,6 @@ func readShared(w http.ResponseWriter, ctx context.Context, gh *github.Client, o
 	return file, true
 }
 
-// readImportable is readShared for a member, checked by the import rules.
-func readImportable(w http.ResponseWriter, ctx context.Context, gh *github.Client, owner, repo, path, commit, what, stem, wantSum string) (file github.File, member crew.Member, ok bool) {
-	file, ok = readShared(w, ctx, gh, owner, repo, path, commit, what, wantSum)
-	if !ok {
-		return file, member, false
-	}
-	member, problem := checkImported(file.Bytes, stem)
-	if problem != "" {
-		writeError(w, http.StatusUnprocessableEntity, problem)
-		return file, member, false
-	}
-	return file, member, true
-}
-
 // usableTag is tag unless a reader couldn't see all of it or it isn't a ref the import box takes, which is no tag at all.
 func usableTag(tag string) string {
 	if _, line := firstHidden([]string{tag}); line > 0 || !validImportRef(tag) {
@@ -416,6 +402,9 @@ func (s *Service) serveImport(k *sharedKind, w http.ResponseWriter, r *http.Requ
 		refuseImport(w, err)
 		return
 	}
+	if k == missions {
+		s.missionUpdates.forget(sh.c.key, name)
+	}
 	var tagPtr *string
 	if tag != "" {
 		tagPtr = &tag
@@ -583,10 +572,10 @@ func (s *Service) serveBrowse(k *sharedKind, w http.ResponseWriter, r *http.Requ
 		row := browseRow{Name: stem, Path: path, Blob: e.Blob, Published: strings.EqualFold(full, sh.repo)}
 		if m, ok := imported[path]; ok {
 			row.Imported = &m.name
-			if k.checksUpdates {
+			if k.updates != nil {
 				state := updateNone
 				if !m.side.shared.Detached {
-					state = s.updates.state(sh.c.key, m.name)
+					state = k.updates(s).state(sh.c.key, m.name)
 				}
 				row.Update = &state
 			}

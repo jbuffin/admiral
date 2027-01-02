@@ -9,6 +9,8 @@ import { Field } from './ListPage';
 import { ENGINEER, editable, FIELD_KEYS, withForce, type FieldKey, type MissionFields } from './missions';
 
 export const DROPS_UNKNOWN = "Saving drops the fields in this file that Commodore doesn't know.";
+// An attached import saved with no change is left as its author wrote it.
+export const DROPS_ON_CHANGE = "Saving a change drops the fields in this file that Commodore doesn't know.";
 
 export type Draft = { fields: MissionFields } | { text: string };
 
@@ -40,7 +42,7 @@ export function MissionEditor({
   /** The revision the editor opened with; a new mission has none. */
   revision?: string | null;
   named: boolean;
-  drops?: boolean;
+  drops?: string;
   /** The broken file being fixed. */
   file?: string;
   /** What was wrong with it when the editor opened. */
@@ -135,7 +137,7 @@ export function MissionEditor({
       ) : null}
       {hidden > 0 ? <p class="note">This mission has {hidden} hidden characters.</p> : null}
       {(file || proposed) && 'fields' in draft ? <p class="note">Saving keeps only the fields shown here. Anything else in the frontmatter is removed.</p> : null}
-      {drops ? <p class="note">{DROPS_UNKNOWN}</p> : null}
+      {drops ? <p class="note">{drops}</p> : null}
       {'text' in draft ? (
         <Field label="File text">{(a) => <textarea {...a} rows={16} value={draft.text} autocapitalize="off" spellcheck={false} onInput={(e) => setDraft({ text: (e.currentTarget as HTMLTextAreaElement).value })} />}</Field>
       ) : (

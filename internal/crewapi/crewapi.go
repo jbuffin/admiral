@@ -38,6 +38,8 @@ type Service struct {
 
 	listings listings
 	updates  updateStore
+	// Apart from updates: a member and a mission may share a name.
+	missionUpdates updateStore
 }
 
 func (s *Service) Routes(mux *http.ServeMux) {
@@ -158,7 +160,7 @@ type memberView struct {
 	Published bool `json:"published"`
 	// SharedURL is the page of the upstream file at the commit the member was imported from.
 	SharedURL *string `json:"shared_url"`
-	// Update is the last update check's answer: none, available, removed or unknown.
+	// Update is the last update check's answer: none, available, removed, unknown or no_access.
 	Update string `json:"update"`
 }
 

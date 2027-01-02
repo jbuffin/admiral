@@ -441,8 +441,8 @@ func TestBrowsingASourcesMissionsListsTheValidFilesWithWhatIsImported(t *testing
 
 	wantStatus(t, "browse", status, 200, out)
 	want := []any{
-		map[string]any{"name": "audit", "path": "missions/audit.md", "imported": nil},
-		map[string]any{"name": "sweep", "path": "missions/sweep.md", "imported": "tidy"},
+		map[string]any{"name": "audit", "path": "missions/audit.md", "imported": nil, "update": nil},
+		map[string]any{"name": "sweep", "path": "missions/sweep.md", "imported": "tidy", "update": "unknown"},
 	}
 	rows := missionRows(out)
 	if len(rows) != len(want) {
@@ -456,8 +456,8 @@ func TestBrowsingASourcesMissionsListsTheValidFilesWithWhatIsImported(t *testing
 	for _, w := range want {
 		w := w.(map[string]any)
 		row := byName[str(w, "name")]
-		if row == nil || row["path"] != w["path"] || row["imported"] != w["imported"] || row["update"] != nil || row["blob"] == nil {
-			t.Errorf("row = %v, want %v with a blob and no update", row, w)
+		if row == nil || row["path"] != w["path"] || row["imported"] != w["imported"] || row["update"] != w["update"] || row["blob"] == nil {
+			t.Errorf("row = %v, want %v with a blob", row, w)
 		}
 	}
 }

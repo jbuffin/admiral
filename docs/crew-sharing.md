@@ -307,7 +307,7 @@ Rename and Delete change as well: Rename moves `<name>.shared.json` with the mem
 A fleet's own mission is shared as `missions/<name>.md` in the same share repo, behind the same `enabled` switch. Share, the privacy checks, the secret scan, preview equals commit, Make mine, Unpublish and the errors work as they do for a member, with these differences. The routes are in [the API](api.md#sharing-missions).
 
 - **Calls, listing and access.** Where the calls under [GitHub access](#github-access), [No access](#no-access) and Unpublish name `crew/<name>.md` or the `crew/` listing, a mission uses `missions/<name>.md` and the `missions/` listing. A readable repo with no `missions/` folder has published none.
-- **Acceptance criteria.** AC1 to AC11b, AC22 to AC27, AC32, AC33, AC39 and AC40 hold for a mission too, read with its routes, page and folder; the parts about importing hold as [Importing a mission](#importing-a-mission) says, and the parts about updates don't apply yet.
+- **Acceptance criteria.** AC1 to AC11b, AC22 to AC27, AC32, AC33, AC39 and AC40 hold for a mission too, read with its routes, page and folder; the parts about importing hold as [Importing a mission](#importing-a-mission) says, and AC18 to AC21, AC35, AC36 and AC38 hold as [Updating a mission](#updating-a-mission) says.
 - **Canonical bytes** are the file a save would write ([fleet missions](api.md#fleet-missions)): fields Commodore doesn't know are left out, and the preview says so above Publish: "The published file leaves out the fields Commodore doesn't know."
 - **Never shared:** a built-in mission, a broken one, and one with a sidecar (`missions/<name>.shared.json`, [the member schema](#the-sidecar) with `path` under `missions/`). Import writes one; Rename moves it; Make mine and Delete remove it.
 - **Mentions.** The preview lists the fleet's own members and skills the text names, and the page shows "This mission names `<name>`. People who import it may not have it." for each. Publish stays enabled.
@@ -323,7 +323,18 @@ Import works as [Import](#import) does, from the Missions page's Add mission, wi
 - The file must pass `crew.CheckMission`. It is written byte for byte (a clash rename changes the `name` field), so a field Commodore doesn't know stays and is a warning. No skills are checked.
 - The sidecar is `missions/<name>.shared.json` with `path` under `missions/`. When it can't be written, the mission stays as a plain fleet mission and the answer is a 500.
 - The sources are the fleet's `crew_sharing.sources`. A repo may hold either folder or both.
-- A mission gets no update check yet.
+
+### Updating a mission
+
+[Updates](#updates) apply to a fleet mission too, with `missions/` for `crew/`, and the Missions page for the Crew page. The differences:
+
+- **When.** The same background loop checks both kinds, and each page's open check covers its own kind, with its own five-minute reuse. The Missions page says "Checking for updates" above the list while it holds a mission that follows its upstream.
+- **Calls.** One listing of `missions/` per repo.
+- **States.** A readable repo with no `missions/` folder is `removed`, where a member's is `unknown`. This needs the `gh.Repo` call to succeed; any other error stays `unknown`.
+- **Marks.** A list row shows one pill: "Update available", "Removed upstream", "Edited here" or the no-access text, otherwise "Shared by `<owner>`" or "Published".
+- **Apply.** The new bytes must pass `crew.CheckMission`, at preview and again at Apply. No skills are checked.
+- **Detached.** A mission follows its upstream while the file's SHA-256 is the sidecar's `content_sha256`.
+- **Saving.** Saving an attached import with no field changed writes nothing, so it stays attached. A save that changes a field writes the canonical file, which drops the fields Commodore doesn't know and detaches it; the editor says so. When the imported bytes weren't canonical, an edit can only be undone by restoring the file on disk.
 
 ## Crew page
 
@@ -464,7 +475,6 @@ None. The engineer answered the last ones on 2026-11-24.
 
 - GitHub Enterprise hosts.
 - Creating a share repo under an organization, public or private.
-- Update checks for imported missions.
 - A search across sources.
 
 ## Suggested build order

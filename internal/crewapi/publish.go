@@ -82,7 +82,10 @@ type sharedKind struct {
 	browseKey     string
 	emptyBrowse   bool // a readable repo without the folder lists nothing, not a 404
 	listsSkills   bool // its answers list missing_skills; else its preview lists warnings
-	checksUpdates bool
+	// updates is where its update checks are kept; nil when it has none.
+	updates         func(*Service) *updateStore
+	checksShareRepo bool // its check lists the share repo too, for the Published marks
+	goneIsRemoved   bool // a readable repo without the folder has removed the files, not left them unknown
 }
 
 var members = &sharedKind{
@@ -91,7 +94,8 @@ var members = &sharedKind{
 	name:    memberName, canonical: canonicalMember, own: (*Service).fleetFile,
 	badRef: badImportRef, check: checkImportedMember, taken: fleetCrew.memberTaken,
 	sidecarFailed: func(w http.ResponseWriter, _ string, err error) { refuse(w, err) },
-	browseKey:     "members", listsSkills: true, checksUpdates: true,
+	browseKey:     "members", listsSkills: true, checksShareRepo: true,
+	updates: func(s *Service) *updateStore { return &s.updates },
 }
 
 // publishRoutes registers a kind's sharing routes: root holds the repo and its published files, item one of the fleet's files.
@@ -247,7 +251,9 @@ func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet
 	if github.HTTPStatus(err) == http.StatusNotFound {
 		entries, err = nil, nil
 		l.notFound = true
-		if _, rerr := gh.Repo(ctx, owner, name); github.HTTPStatus(rerr) == http.StatusNotFound {
+		_, rerr := gh.Repo(ctx, owner, name)
+		l.folderGone = rerr == nil
+		if github.HTTPStatus(rerr) == http.StatusNotFound {
 			l.notFound, l.noAccess = false, true
 		}
 	}

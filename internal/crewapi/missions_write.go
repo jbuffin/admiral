@@ -442,9 +442,24 @@ func (s *Service) servePutMission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body.Name = name
-	if _, data, ok := checked(w, body.missionFields); ok {
+	m, data, ok := checked(w, body.missionFields)
+	switch {
+	case !ok:
+	case keepsImport(dir, name, f.raw, m):
+		saved(w, http.StatusOK, name, f.raw)
+	default:
 		saveMission(w, http.StatusOK, dir, name, data)
 	}
+}
+
+// keepsImport says whether m changes no field of an attached import, whose bytes are then left as their author wrote them.
+func keepsImport(dir, name string, raw []byte, m missionFields) bool {
+	side := readSidecar(missionsFolder, dir, name)
+	if side.kind != usableSidecar || side.shared.Detached {
+		return false
+	}
+	parsed, _, problem := crew.CheckMission(raw, name)
+	return problem == nil && m.differs(fieldsOf(parsed).normalized()) == ""
 }
 
 func (s *Service) serveRenameMission(w http.ResponseWriter, r *http.Request) {
@@ -503,6 +518,8 @@ func (s *Service) serveRenameMission(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
+	s.missionUpdates.forget(c.key, name)
+	s.missionUpdates.forget(c.key, body.To)
 	replaceMission(w, dir, name+".md", body.To, data, move)
 }
 
@@ -531,5 +548,6 @@ func (s *Service) serveDeleteMission(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
+	s.missionUpdates.forget(c.key, name)
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }

@@ -7,12 +7,15 @@ import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
+import { CrewUpdate } from './CrewUpdate';
+import type { UpdateStates } from './crew';
+import { useUpdateCheck } from './hooks/updates';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MissionDraft } from './MissionDraft';
 import { MissionFacts } from './MissionFacts';
-import { DROPS_UNKNOWN, MissionEditor, type Draft as EditorDraft, type Loaded } from './MissionEditor';
+import { DROPS_ON_CHANGE, DROPS_UNKNOWN, MissionEditor, type Draft as EditorDraft, type Loaded } from './MissionEditor';
 import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
-import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
+import { emptyMission, follows, missionsApi, missionWords, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
 import { Sheet } from './Sheet';
 import { offlineReason, needsUpdate, needsUpdateReason, stationName, stationsSettled } from './stations';
@@ -30,8 +33,9 @@ const send = (method: string, path: string, body: unknown, at: Where) => call<{ 
 
 const changed = (reloaded: unknown) => `The file changed on disk, so nothing was changed.${reloaded ? ' The page now shows the current one.' : ''}`;
 
-function Row({ m, current }: { m: Mission; current: boolean }) {
+function Row({ m, current, states }: { m: Mission; current: boolean; states: UpdateStates | null }) {
   const search = fleetSearch.value;
+  const pill = missionWords(m, states) ?? (m.shared ? `Shared by ${m.shared.owner}` : m.published ? 'Published' : null);
   return (
     <li class="crew-item">
       <a
@@ -45,7 +49,10 @@ function Row({ m, current }: { m: Mission; current: boolean }) {
         }}
       >
         <span class="crew-main">
-          <span class="crew-name">{m.name}</span>
+          <span class="crew-title">
+            <span class="crew-name">{m.name}</span>
+            {pill ? <span class="pill">{pill}</span> : null}
+          </span>
           <span class="crew-pick">{m['pick-me-when']}</span>
         </span>
       </a>
@@ -53,7 +60,7 @@ function Row({ m, current }: { m: Mission; current: boolean }) {
   );
 }
 
-function Group({ id, title, empty, missions, selected }: { id: string; title: string; empty: string; missions: Mission[]; selected: string | null }) {
+function Group({ id, title, empty, missions, selected, states }: { id: string; title: string; empty: string; missions: Mission[]; selected: string | null; states: UpdateStates | null }) {
   return (
     <section class="crew-group" aria-labelledby={id}>
       <h2 id={id} class="group-head">
@@ -64,7 +71,7 @@ function Group({ id, title, empty, missions, selected }: { id: string; title: st
       ) : (
         <ul class="ship-list">
           {missions.map((m) => (
-            <Row key={m.name} m={m} current={m.name === selected} />
+            <Row key={m.name} m={m} current={m.name === selected} states={states} />
           ))}
         </ul>
       )}
@@ -112,7 +119,7 @@ interface Sharing {
   onRepo: (repo: string) => void;
 }
 
-function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicate, onRenamed, onDeleted }: { name: string; mission?: Mission; builtIn: boolean; at: Where; sharing: Sharing; drops: boolean; reload: () => Promise<MissionData | null>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
+function Detail({ name, mission, builtIn, at, sharing, drops, states, reload, afterUpdate, onDuplicate, onRenamed, onDeleted }: { name: string; mission?: Mission; builtIn: boolean; at: Where; sharing: Sharing; drops: boolean; states: UpdateStates | null; reload: () => Promise<MissionData | null>; afterUpdate: () => Promise<void>; onDuplicate: () => void; onRenamed: (to: string) => Promise<void>; onDeleted: () => Promise<void> }) {
   // The mission as the open editor found it: a reloaded list without it must not close the editor.
   const [editing, setEditing] = useState<Mission | null>(null);
   const [renaming, setRenaming] = useState(false);
@@ -121,6 +128,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
   const [makingMine, setMakingMine] = useState(false);
   const [sharingOpen, setSharingOpen] = useState(false);
   const [unpublishing, setUnpublishing] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
   if (!mission && !editing) return <p class="line">Mission not found.</p>;
   const remove = async () => {
@@ -131,6 +139,8 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
     setError(r.code === 'stale' ? changed(await reload()) : r.error);
   };
   const shared = mission?.shared;
+  const words = mission ? missionWords(mission, states) : null;
+  const attached = !!mission && follows(mission);
   // A sidecar, readable or not, marks the mission as somebody else's.
   const imported = !!shared || !!mission?.sidecar_unreadable;
   const canShare = !builtIn && !imported && sharing.enabled;
@@ -151,6 +161,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
         <h2>{name}</h2>
         {builtIn ? <span class="pill">built-in</span> : null}
         {mission ? <SharingMarks kind={MISSION_FILES} item={mission} repo={sharing.repo} /> : null}
+        {words ? <span class="pill">{words}</span> : null}
       </header>
       <DetachedNote shared={shared} />
       {error ? (
@@ -162,7 +173,8 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
         <Actions class="crew-actions">
           {builtIn ? null : (
             <>
-              <Button label="Edit" disabled={!!editing || detaching} onClick={() => (shared && !shared.detached ? setDetaching(true) : setEditing(mission))} />
+              {attached && words === 'Update available' ? <Button label="Update" disabled={updating} onClick={() => setUpdating(true)} /> : null}
+              <Button label="Edit" disabled={!!editing || detaching} onClick={() => (attached ? setDetaching(true) : setEditing(mission))} />
               <Button label="Rename" onClick={() => setRenaming(true)} />
             </>
           )}
@@ -189,6 +201,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
           onCancel={() => setDetaching(false)}
         />
       ) : null}
+      {updating && attached ? <CrewUpdate kind={MISSION_FILES} name={name} fleet={at.fleet} harness={at.harness} reload={async () => void (await reload())} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? <MakeMineQuestion kind={MISSION_FILES} shared={shared} pending={['mission', fleetRef(at.fleet), name, 'make-mine']} onConfirm={makeMine} onCancel={() => setMakingMine(false)} /> : null}
       {builtIn ? null : <p class="note">Editing it affects later runs only.</p>}
       {editing ? (
@@ -197,7 +210,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
           initial={{ fields: editing }}
           revision={editing.revision}
           named={false}
-          drops={drops}
+          drops={drops ? (follows(editing) ? DROPS_ON_CHANGE : DROPS_UNKNOWN) : undefined}
           save={(d, revision) => send('PUT', api(at, one(name)), { ...(d as { fields: MissionFields }).fields, revision }, at)}
           current={async () => {
             const data = await reload();
@@ -328,6 +341,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const droppedSeq = useRef(0);
   const search = fleetSearch.value;
   const at: Where = { fleet: address, harness };
+  const updates = useUpdateCheck(MISSION_FILES, address, harness);
 
   const load = async (where: Where = at, shares = sharingOn): Promise<MissionData | null> => {
     const mine = ++seq.current;
@@ -446,8 +460,9 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
             <p class="muted">
               A repo can add its own missions in <code>.commodore/missions/</code>.
             </p>
-            <Group id="missions-fleet" title="Fleet" empty="No fleet missions yet." missions={data.missions} selected={name} />
-            <Group id="missions-built-in" title="Built-in" empty={data.built_in_reason ?? 'No built-in missions.'} missions={data.built_in} selected={name} />
+            {updates.checking && data.missions.some(follows) ? <p class="muted">Checking for updates</p> : null}
+            <Group id="missions-fleet" title="Fleet" empty="No fleet missions yet." missions={data.missions} selected={name} states={updates.states} />
+            <Group id="missions-built-in" title="Built-in" empty={data.built_in_reason ?? 'No built-in missions.'} missions={data.built_in} selected={name} states={updates.states} />
             {droppedError ? <DroppedFailure error={droppedError} retry={reloadDropped} /> : <DroppedGroup dropped={dropped ?? []} selected={droppedId} />}
           </div>
         ) : null}
@@ -473,6 +488,8 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                 }}
                 onSaved={async (to) => {
                   setFixing(null);
+                  updates.forget(stemOf(fixed.file));
+                  updates.forget(to);
                   await open(to);
                 }}
                 onCancel={() => setFixing(null)}
@@ -489,6 +506,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                   setImporting(false);
                   go(missionPath(to), fleetSearch.value);
                 }}
+                onWritten={updates.forget}
                 onMissing={onMissing}
                 onClose={() => setImporting(false)}
               />
@@ -556,10 +574,21 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                     at={at}
                     sharing={{ enabled: sharingOn, repo: made || (view?.crew_sharing.share_repo ?? fleet.crew_sharing?.share_repo ?? ''), view, onRepo: setMade }}
                     drops={!!own && data.warnings.some((w) => w.code === 'unknown-field' && w.file === `${own.name}.md`)}
+                    states={updates.states}
                     reload={() => load()}
+                    afterUpdate={async () => {
+                      await load();
+                      updates.recheck();
+                    }}
                     onDuplicate={() => openAdd(selected!)}
-                    onRenamed={(to) => open(to, true)}
+                    onRenamed={async (to) => {
+        updates.forget(name);
+        updates.forget(to);
+        updates.recheck();
+        await open(to, true);
+      }}
                     onDeleted={async () => {
+                      updates.forget(name);
                       await load();
                       toList();
                     }}

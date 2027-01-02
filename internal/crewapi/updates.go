@@ -46,7 +46,7 @@ func (s *Service) clock() Clock {
 
 func (s *Service) now() time.Time { return s.clock().Now() }
 
-// updateResult is one fleet's last check: each attached member's state.
+// updateResult is one fleet's last check of a kind: each attached file's state.
 type updateResult struct {
 	at     time.Time
 	states map[string]string
@@ -82,7 +82,7 @@ func (u *updateStore) get(fleet string) (updateResult, bool) {
 	return res, ok
 }
 
-// put stores a check that began at began, keeping any member state set since, and returns what it stored.
+// put stores a check that began at began, keeping any state set since, and returns what it stored.
 func (u *updateStore) put(fleet string, at time.Time, states map[string]string, began int) map[string]string {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -90,17 +90,21 @@ func (u *updateStore) put(fleet string, at time.Time, states map[string]string, 
 		u.by = map[string]updateResult{}
 	}
 	for name, seq := range u.setAt[fleet] {
-		if kept, ok := u.by[fleet].states[name]; ok && seq > began {
-			if _, checked := states[name]; checked {
-				states[name] = kept
-			}
+		if seq <= began {
+			continue
+		}
+		kept, ok := u.by[fleet].states[name]
+		if !ok {
+			delete(states, name) // forgotten since
+		} else if _, checked := states[name]; checked {
+			states[name] = kept
 		}
 	}
 	u.by[fleet] = updateResult{at: at, states: states}
 	return states
 }
 
-// set changes one member's state and leaves the check's age alone.
+// set changes one name's state and leaves the check's age alone.
 func (u *updateStore) set(fleet, name, state string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -114,6 +118,27 @@ func (u *updateStore) set(fleet, name, state string) {
 	}
 	states[name] = state
 	u.by[fleet] = updateResult{at: res.at, states: states}
+	u.mark(fleet, name)
+}
+
+// forget drops one name's state, which belongs to a file that is gone from under it.
+func (u *updateStore) forget(fleet, name string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if res, ok := u.by[fleet]; ok {
+		states := make(map[string]string, len(res.states))
+		for k, v := range res.states {
+			if k != name {
+				states[k] = v
+			}
+		}
+		u.by[fleet] = updateResult{at: res.at, states: states}
+	}
+	u.mark(fleet, name)
+}
+
+// mark records a change to name, under u.mu.
+func (u *updateStore) mark(fleet, name string) {
 	u.seq++
 	if u.setAt == nil {
 		u.setAt = map[string]map[string]int{}
@@ -144,28 +169,30 @@ func (s *Service) updateStateOf(c fleetCrew, m crew.Member) string {
 	return s.updates.state(c.key, m.Name)
 }
 
-type attachedMember struct {
+type attachedFile struct {
 	name string
 	side sidecarRead
 }
 
-// attachedMembers are the fleet's shared members that still follow their upstream, by name.
-func attachedMembers(dir string) []attachedMember {
-	var out []attachedMember
+// attachedFiles are the fleet's shared files of a kind that still follow their upstream, by name.
+func attachedFiles(k *sharedKind, c fleetCrew) []attachedFile {
+	dir := filepath.Join(c.home, "fleets", c.key, k.folder)
+	var out []attachedFile
 	for _, name := range sidecarStems(dir) {
-		if side := readSidecar(crewDir, dir, name); side.kind == usableSidecar && !side.shared.Detached {
-			out = append(out, attachedMember{name, side})
+		if side := readSidecar(k.folder, dir, name); side.kind == usableSidecar && !side.shared.Detached {
+			out = append(out, attachedFile{name, side})
 		}
 	}
 	return out
 }
 
-// runCheck lists each repo the attached members came from once, and the share repo when withShare is set, and stores each member's state.
-func (s *Service) runCheck(ctx context.Context, sh *sharing, withShare bool) map[string]string {
-	began := s.updates.begin()
-	members := attachedMembers(sh.c.crewDir())
+// runCheck lists each repo the attached files of a kind came from once, and stores each file's state.
+func (s *Service) runCheck(ctx context.Context, k *sharedKind, sh *sharing) map[string]string {
+	store := k.updates(s)
+	// Taken before the files are read, so a change made while the repos are listed outranks this check.
+	began := store.begin()
 	var repos []string // first-seen spelling, one per repo ignoring case
-	byRepo := map[string][]attachedMember{}
+	byRepo := map[string][]attachedFile{}
 	add := func(repo string) string {
 		key := strings.ToLower(repo)
 		if _, seen := byRepo[key]; !seen {
@@ -174,24 +201,26 @@ func (s *Service) runCheck(ctx context.Context, sh *sharing, withShare bool) map
 		}
 		return key
 	}
-	for _, m := range members {
-		key := add(m.side.repo)
-		byRepo[key] = append(byRepo[key], m)
+	for _, f := range attachedFiles(k, sh.c) {
+		key := add(f.side.repo)
+		byRepo[key] = append(byRepo[key], f)
 	}
-	if withShare && sh.repo != "" {
+	if k.checksShareRepo && sh.repo != "" {
 		add(sh.repo)
 	}
 	states := map[string]string{}
 	for _, repo := range repos {
-		l := s.repoListing(ctx, sh.gh, sh.c.key, repo, crewDir)
+		l := s.repoListing(ctx, sh.gh, sh.c.key, repo, k.folder)
 		if l.err != "" {
-			log.Printf("crew updates: reading %s failed: %s", repo, l.err)
+			log.Printf("%s updates: reading %s failed: %s", k.short, repo, l.err)
 		}
 		for _, m := range byRepo[strings.ToLower(repo)] {
 			blob, listed := l.blob(m.side.stem)
 			switch {
 			case l.noAccess:
 				states[m.name] = updateNoAccess
+			case l.folderGone && k.goneIsRemoved:
+				states[m.name] = updateRemoved
 			case l.err != "" || l.notFound:
 				states[m.name] = updateUnknown
 			case !listed:
@@ -207,7 +236,7 @@ func (s *Service) runCheck(ctx context.Context, sh *sharing, withShare bool) map
 	if ctx.Err() != nil {
 		return states
 	}
-	return s.updates.put(sh.c.key, s.now(), states, began)
+	return store.put(sh.c.key, s.now(), states, began)
 }
 
 // Run is the background update check: the first after a delay, then daily. It blocks until ctx ends.
@@ -237,63 +266,74 @@ func (s *Service) checkFleets(ctx context.Context) {
 		if gh == nil {
 			continue
 		}
-		s.runCheck(ctx, newSharing(cfg, fleetCrew{home: home, key: f.Key}, gh), true)
+		sh := newSharing(cfg, fleetCrew{home: home, key: f.Key}, gh)
+		for _, k := range []*sharedKind{members, missions} {
+			s.runCheck(ctx, k, sh)
+		}
 	}
 }
 
 // updateRoutes registers the update check, preview and Apply routes.
 func (s *Service) updateRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/fleets/{key}/crew/updates", s.serveUpdates)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/update/preview", s.servePreviewUpdate)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/update", s.serveApplyUpdate)
+	s.updateKindRoutes(mux, "/api/fleets/{key}/crew", "/api/fleets/{key}/crew/members", members)
+	s.updateKindRoutes(mux, "/api/fleets/{key}/missions", "/api/fleets/{key}/missions", missions)
 }
 
-// serveUpdates checks the fleet as the page opens, reusing a result younger than resultTTL that covers every attached member.
-func (s *Service) serveUpdates(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(members, w, r, false)
+func (s *Service) updateKindRoutes(mux *http.ServeMux, root, item string, k *sharedKind) {
+	handle := func(pattern string, h func(*sharedKind, http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { h(k, w, r) })
+	}
+	handle("GET "+root+"/updates", s.serveUpdates)
+	handle("POST "+item+"/{name}/update/preview", s.servePreviewUpdate)
+	handle("POST "+item+"/{name}/update", s.serveApplyUpdate)
+}
+
+// serveUpdates checks the fleet as the page opens, reusing a result younger than resultTTL that covers every attached file.
+func (s *Service) serveUpdates(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, false)
 	if !ok {
 		return
 	}
-	members := attachedMembers(sh.c.crewDir())
+	attached := attachedFiles(k, sh.c)
 	states := map[string]string{}
-	if len(members) > 0 {
+	if len(attached) > 0 {
 		if sh.gh == nil {
 			writeError(w, http.StatusConflict, connectText)
 			return
 		}
-		states = s.reusableResult(sh.c.key, members)
+		states = s.reusableResult(k.updates(s), sh.c.key, attached)
 		if states == nil {
-			states = s.runCheck(r.Context(), sh, true)
+			states = s.runCheck(r.Context(), k, sh)
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"updates": states})
 }
 
-func (s *Service) reusableResult(fleet string, members []attachedMember) map[string]string {
-	res, ok := s.updates.get(fleet)
+func (s *Service) reusableResult(store *updateStore, fleet string, attached []attachedFile) map[string]string {
+	res, ok := store.get(fleet)
 	if !ok || s.now().Sub(res.at) >= resultTTL {
 		return nil
 	}
 	out := map[string]string{}
-	for _, m := range members {
-		state, have := res.states[m.name]
+	for _, f := range attached {
+		state, have := res.states[f.name]
 		if !have {
 			return nil
 		}
 		if state == updateUnknown || state == updateNoAccess {
 			return nil // a failed or unreadable listing is worth asking again
 		}
-		out[m.name] = state
+		out[f.name] = state
 	}
 	return out
 }
 
-// attachedFor answers for a member that has no usable upstream to update from or whose fleet has no github.com client.
-func (s *Service) attachedFor(w http.ResponseWriter, sh *sharing, name string) (sidecarRead, bool) {
-	side := readSidecar(crewDir, sh.c.crewDir(), name)
+// attachedFor answers for a file that has no usable upstream to update from or whose fleet has no github.com client.
+func (s *Service) attachedFor(k *sharedKind, w http.ResponseWriter, sh *sharing, name string) (sidecarRead, bool) {
+	side := readSidecar(k.folder, filepath.Join(sh.c.home, "fleets", sh.c.key, k.folder), name)
 	switch {
 	case side.kind == noSidecar:
-		writeError(w, http.StatusNotFound, name+" is not an imported member, so it has no updates.")
+		writeError(w, http.StatusNotFound, notImportedText(k, name))
 	case side.kind == unusableSide:
 		writeError(w, http.StatusConflict, "The sidecar of "+name+" can't be used: "+side.problem+". Nothing changed.")
 	case side.shared.Detached:
@@ -306,45 +346,53 @@ func (s *Service) attachedFor(w http.ResponseWriter, sh *sharing, name string) (
 	return side, false
 }
 
+func notImportedText(k *sharedKind, name string) string {
+	return name + " is not an imported " + k.short + ", so it has no updates."
+}
+
 func editedText(repo string) string {
 	return "Edited here, so it no longer gets updates from " + repo + "."
 }
 
-// readUpdate reads the member's upstream file at commit, its tag and the bytes as this member's name, checking each as import does.
+// readUpdate reads the upstream file at commit, its tag and the bytes as the local name, checking each as import does.
 // wantSum, when set, must match the raw upstream bytes.
-func (s *Service) readUpdate(w http.ResponseWriter, ctx context.Context, sh *sharing, side sidecarRead, name, commit, wantSum string) (file github.File, data []byte, member crew.Member, tag string, ok bool) {
+func (s *Service) readUpdate(k *sharedKind, w http.ResponseWriter, ctx context.Context, sh *sharing, side sidecarRead, name, commit, wantSum string) (file github.File, data []byte, found importedFile, tag string, ok bool) {
 	owner, repo, _ := strings.Cut(side.repo, "/")
-	file, member, ok = readImportable(w, ctx, sh.gh, owner, repo, side.path, commit, side.path, side.stem, wantSum)
+	file, ok = readShared(w, ctx, sh.gh, owner, repo, side.path, commit, side.path, wantSum)
 	if !ok {
-		return file, nil, member, "", false
+		return file, nil, found, "", false
+	}
+	found, problem := k.check(file.Bytes, side.stem)
+	if problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
+		return file, nil, found, "", false
 	}
 	tag, err := sh.gh.TagAt(ctx, owner, repo, commit)
 	if err != nil {
 		ghFailed(w, "Reading the tags of "+side.repo, side.repo, err)
-		return file, nil, member, "", false
+		return file, nil, found, "", false
 	}
 	data = file.Bytes
 	if name != side.stem {
 		data = renamed(data, name)
-		var problem string
-		if member, problem = checkImported(data, name); problem != "" {
+		if found, problem = k.check(data, name); problem != "" {
 			writeError(w, http.StatusUnprocessableEntity, problem)
-			return file, nil, member, "", false
+			return file, nil, found, "", false
 		}
 	}
-	return file, data, member, usableTag(tag), true
+	return file, data, found, usableTag(tag), true
 }
 
-func (s *Service) servePreviewUpdate(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(members, w, r, false)
+func (s *Service) servePreviewUpdate(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, false)
 	if !ok {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
-	side, ok := s.attachedFor(w, sh, name)
+	side, ok := s.attachedFor(k, w, sh, name)
 	if !ok {
 		return
 	}
@@ -364,7 +412,7 @@ func (s *Service) servePreviewUpdate(w http.ResponseWriter, r *http.Request) {
 		notFoundIn(w, "Reading "+side.repo, side.repo, "The branch "+info.DefaultBranch, err)
 		return
 	}
-	file, data, member, tag, ok := s.readUpdate(w, ctx, sh, side, name, commit, "")
+	file, data, found, tag, ok := s.readUpdate(k, w, ctx, sh, side, name, commit, "")
 	if !ok {
 		return
 	}
@@ -372,21 +420,26 @@ func (s *Service) servePreviewUpdate(w http.ResponseWriter, r *http.Request) {
 	if tag != "" {
 		tagOut = tag
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"name": name, "repo": side.repo, "path": side.path,
 		"current_bytes": string(side.member), "current_sha256": sumOf(side.member),
 		"bytes": string(data), "sha256": sumOf(file.Bytes), "commit": commit, "tag": tagOut, "blob": file.Blob,
-		"up_to_date": file.Blob == side.blob, "card": cardOf(member),
-		"missing_skills": missingSkills(sh.fleet, r.URL.Query().Get("harness"), member.Skills), "scan": s.scan(ctx, sh, data),
-	})
+		"up_to_date": file.Blob == side.blob, "card": found.card, "scan": s.scan(ctx, sh, data),
+	}
+	if k.listsSkills {
+		out["missing_skills"] = missingSkills(sh.fleet, r.URL.Query().Get("harness"), found.skills)
+	} else {
+		out["warnings"] = found.warnings
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(members, w, r, false)
+func (s *Service) serveApplyUpdate(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, false)
 	if !ok {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
@@ -409,27 +462,27 @@ func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "current_sha256 must come from a preview")
 		return
 	}
-	side, ok := s.attachedFor(w, sh, name)
+	side, ok := s.attachedFor(k, w, sh, name)
 	if !ok {
 		return
 	}
-	file, data, member, tag, ok := s.readUpdate(w, r.Context(), sh, side, name, body.Commit, body.SHA256)
+	file, data, found, tag, ok := s.readUpdate(k, w, r.Context(), sh, side, name, body.Commit, body.SHA256)
 	if !ok {
 		return
 	}
 
 	writeMu.Lock()
 	defer writeMu.Unlock()
-	dir, found, err := walk(sh.c.home, false, "fleets", sh.c.key, crewDir)
+	dir, exists, err := walk(sh.c.home, false, "fleets", sh.c.key, k.folder)
 	if err != nil {
 		refuseImport(w, unsafePath(err))
 		return
 	}
-	if !found {
-		writeError(w, http.StatusNotFound, name+" is not an imported member, so it has no updates.")
+	if !exists {
+		writeError(w, http.StatusNotFound, notImportedText(k, name))
 		return
 	}
-	now := readSidecar(crewDir, dir, name)
+	now := readSidecar(k.folder, dir, name)
 	switch {
 	case now.kind != usableSidecar:
 		writeError(w, http.StatusConflict, "The sidecar of "+name+" changed since the preview. Preview it again.")
@@ -439,7 +492,7 @@ func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	case !strings.EqualFold(now.repo, side.repo) || now.path != side.path || now.stem != side.stem,
 		sumOf(now.member) != body.CurrentSHA256:
-		writeJSON(w, http.StatusConflict, map[string]any{"error": changedText, "kind": "changed"})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": k.changed, "kind": "changed"})
 		return
 	}
 	if err := writeAtomic(dir, name+".md", data); err != nil {
@@ -461,7 +514,10 @@ func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, msg)
 		return
 	}
-	s.updates.set(sh.c.key, name, updateNone)
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "commit": body.Commit, "tag": tagPtr,
-		"missing_skills": missingSkills(sh.fleet, r.URL.Query().Get("harness"), member.Skills)})
+	k.updates(s).set(sh.c.key, name, updateNone)
+	out := map[string]any{"name": name, "commit": body.Commit, "tag": tagPtr}
+	if k.listsSkills {
+		out["missing_skills"] = missingSkills(sh.fleet, r.URL.Query().Get("harness"), found.skills)
+	}
+	writeJSON(w, http.StatusOK, out)
 }

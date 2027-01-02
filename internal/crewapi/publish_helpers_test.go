@@ -295,7 +295,12 @@ func parse(t *testing.T, text string) map[string]any {
 // asBot sends the request as a non-engineer actor of the fleet.
 func (p *pubFixture) asBot(method, path string) (int, string) {
 	p.t.Helper()
-	req, _ := http.NewRequest(method, p.srv.URL+p.base()+path, bytes.NewReader(nil))
+	return p.asBotAt(method, p.base()+path)
+}
+
+func (p *pubFixture) asBotAt(method, url string) (int, string) {
+	p.t.Helper()
+	req, _ := http.NewRequest(method, p.srv.URL+url, bytes.NewReader(nil))
 	req.Header.Set(botHeader, "work")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {

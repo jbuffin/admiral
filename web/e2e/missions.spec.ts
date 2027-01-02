@@ -1,8 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { seedProvenJudge } from './crew';
 import { expect, test, type Admiral } from './fixtures';
-import { probeableClaude, seedFleets, watchPage } from './shell';
+import { ghWrites } from './orders';
+import { addGitHubSource, probeableClaude, seedFleets, watchPage } from './shell';
+import { answerer, turnOnSharing } from './sharing';
 
 // The two files a draft is written from, in the Commodore of zulu's claude dock.
 function seedCommodore(a: Admiral) {
@@ -81,4 +83,85 @@ test('a mission is drafted from a description, edited, and shown again as saved'
   expect((await main.locator('.crew-pane').boundingBox())!.height).toBeGreaterThan(page.viewportSize()!.height / 3);
   expect(watch.errors).toEqual([]);
   expect(watch.unversioned()).toEqual([]);
+});
+
+const REPO = 'octocat/admiral-crew';
+const SHARED_FILE = `repos/${REPO}/contents/missions/sweep.md`;
+const OLD_SHA = 'd'.repeat(40);
+const NEW_SHA = 'b'.repeat(40);
+const SHARED_MISSION = '---\nname: sweep\npick-me-when: Pick for the deck.\nsource-of-truth: The issue.\ntask-force: [implementer, reviewer]\nbuilder: implementer\nchecker: reviewer\nstop-rule: CI is green.\ndelivery: A pull request.\n---\n\nSwab the deck.\n';
+
+// One engineer shares a mission from one fleet to another: publish it, import it there, see the update when the published
+// file changes, read the change, and apply it. Only the fake gh and the fake gitleaks stand in for GitHub and the scanner.
+test('a mission is published, imported in another fleet, and updated', async ({ page, admiral }) => {
+  seedFleets(admiral);
+  addGitHubSource(admiral);
+  addGitHubSource(admiral, 'alpha');
+  mkdirSync(join(admiral.home, 'fleets', 'zulu', 'missions'), { recursive: true });
+  writeFileSync(join(admiral.home, 'fleets', 'zulu', 'missions', 'sweep.md'), SHARED_MISSION);
+  const gh = admiral.fakeGh();
+  gh.viewer('octocat');
+  const answer = answerer(join(gh.dir, 'rest'));
+  const repo = { full_name: REPO, visibility: 'public', private: false, archived: false, permissions: { push: true }, default_branch: 'main' };
+  const commit = { commit: { sha: 'c'.repeat(40) }, content: { sha: 'f'.repeat(40) } };
+  const contents = (sha: string, text: string) => ({ name: 'sweep.md', sha, size: Buffer.byteLength(text), encoding: 'base64', content: Buffer.from(text).toString('base64') });
+  // What the share repo holds at one commit.
+  const upstream = (head: string, blob: string, tag: string, text: string) => {
+    answer('g-commit', `repos/${REPO}/commits/main`, { sha: head });
+    answer('h-file', `${SHARED_FILE}?ref=${head}`, contents(blob, text));
+    answer('i-tags', `repos/${REPO}/tags?per_page=100`, [{ name: tag, commit: { sha: head } }]);
+    answer('e-listing', `repos/${REPO}/contents/missions`, [{ name: 'sweep.md', path: 'missions/sweep.md', type: 'file', sha: blob }]);
+  };
+  answer('a-user', 'user', { login: 'octocat' });
+  answer('b-create', 'user/repos', repo, 200, 'POST');
+  answer('c-readme', `repos/${REPO}/contents/README.md`, commit, 200, 'PUT');
+  answer('d-repo', `repos/${REPO}`, repo);
+  answer('e-listing', `repos/${REPO}/contents/missions`, {}, 404);
+  answer('f-put', SHARED_FILE, commit, 200, 'PUT');
+  answer('j-absent', SHARED_FILE, {}, 404);
+
+  await admiral.start({ env: { ...gh.env, ...admiral.fakeGitleaks(gh.env.PATH).env } });
+  const watch = watchPage(page, admiral.url);
+  const main = page.getByRole('main');
+  const copy = join(admiral.home, 'fleets', 'alpha', 'missions', 'sweep.md');
+
+  await turnOnSharing(page, admiral.url);
+  await page.goto(admiral.url + 'app/missions/sweep?fleet=zulu');
+  await main.getByRole('button', { name: 'Share' }).click();
+  await page.getByRole('button', { name: 'Create public repo' }).click();
+  const published = (await page.getByLabel('File to publish').textContent()) ?? '';
+  expect(published).toContain('Swab the deck.');
+  upstream(OLD_SHA, 'e'.repeat(40), 'v1', published);
+  await page.getByRole('button', { name: 'Publish', exact: true }).click();
+  await expect(page.getByRole('link', { name: /commit/i })).toBeVisible();
+  expect(ghWrites(admiral).some((w) => w.endpoint === 'user/repos')).toBe(true);
+
+  await turnOnSharing(page, admiral.url, 'alpha');
+  await page.goto(admiral.url + 'app/missions?fleet=alpha');
+  await main.getByRole('button', { name: 'Add mission', exact: true }).click();
+  await main.getByRole('button', { name: 'Import' }).click();
+  await page.getByLabel(/ref or url/i).fill(`${REPO}/missions/sweep`);
+  await page.getByRole('button', { name: 'Preview' }).click();
+  await page.getByRole('region', { name: 'Import' }).getByRole('button', { name: 'Import' }).click();
+  await expect.poll(() => existsSync(copy)).toBe(true);
+  expect(readFileSync(copy, 'utf8')).toBe(published);
+
+  const newer = published.replace('Swab the deck.', 'Swab the deck twice.');
+  upstream(NEW_SHA, '9'.repeat(40), 'v2', newer);
+  await page.goto(admiral.url + 'app/missions/sweep?fleet=alpha');
+  await expect(main.locator('.crew-head').getByText('Update available')).toBeVisible();
+
+  // Update reads the change first; nothing is written until Apply.
+  await main.getByRole('button', { name: 'Update', exact: true }).click();
+  await expect(main).toContainText(NEW_SHA.slice(0, 7));
+  await expect(main).toContainText('Swab the deck twice.');
+  expect(readFileSync(copy, 'utf8')).toBe(published);
+
+  await main.getByRole('button', { name: 'Apply' }).click();
+  await expect.poll(() => readFileSync(copy, 'utf8')).toBe(newer);
+  await expect(main.locator('.crew-head').getByText('Update available')).toHaveCount(0);
+
+  expect(watch.errors).toEqual([]);
+  expect(watch.unversioned()).toEqual([]);
+  expect(watch.foreign).toEqual([]);
 });
