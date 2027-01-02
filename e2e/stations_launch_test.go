@@ -53,7 +53,7 @@ func fakeStationPath(t *testing.T) string {
 func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	t.Parallel()
 	wa, wb := newWorld(t), newWorld(t)
-	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+	if err := os.WriteFile(wb.cue, []byte("record\nhook working\nwait stop\nevent Stop {}\nwait go\nexit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
@@ -213,12 +213,27 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 		t.Errorf("station A has a clone too (%v)", err)
 	}
 
+	// The ship ends its turn on station B, and the card in the fleet chat that launched it on A answers it there.
+	wb.release(ship.Session, "stop")
+	card := wa.waitNeedCard("w", "open", "")
+	if c := card.Card; c.Ship != ship.Session || c.Station != idB || c.ItemKind != "stop" || !c.Answerable {
+		t.Fatalf("station A's need card = %+v, want an answerable stop card for %s on station %s", c, ship.Session, idB)
+	}
+	before := wb.stdinOf(ship.Session)
+	code, body = send(t, http.MethodPost, a.LocalURL+"/api/chat/w/need-cards/"+card.ID+"/answer", map[string]string{"text": "carry on"})
+	if !ok2xx(code) {
+		t.Fatalf("answering the card of the ship on station B = %d %s, want 2xx", code, body)
+	}
+	wb.waitStdin(t, ship.Session, before+"carry on\r")
+	wa.waitNeedCard("w", "answered", "chat")
+
 	wb.release(ship.Session, "go")
 	eventually(t, "station A's fleet chat holding the sail-off card for the ship on station B", func() (bool, string) {
 		cards, body := shipCardsOf(t, a.LocalURL, "w")
 		return slices.Contains(cards, cardOnWire{Ship: ship.Session, Result: "sailed_off", Station: idB}), body
 	})
 	// B's own ship ending shows B's cards are running before the crossed ship's absence from them counts.
+	wb.release(own.Session, "stop")
 	wb.release(own.Session, "go")
 	eventually(t, "station B's fleet chat holding the sail-off card for its own ship", func() (bool, string) {
 		cards, body := shipCardsOf(t, b.LocalURL, "w")

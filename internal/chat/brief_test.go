@@ -293,6 +293,9 @@ func TestTheLaunchingFleetsBriefListsCrossedShipsThatNeedTheEngineerWithTheirSta
 	if !strings.Contains(got, "ship's page") {
 		t.Errorf("the brief should say the engineer answers on the ship's page:\n%s", got)
 	}
+	if !strings.Contains(got, "on the card") {
+		t.Errorf("the brief should say the engineer can also answer on the card:\n%s", got)
+	}
 	for _, absent := range []string{"far-tern", "far-busy", "far-skua"} {
 		if strings.Contains(got, absent) {
 			t.Errorf("home's brief names %s:\n%s", absent, got)

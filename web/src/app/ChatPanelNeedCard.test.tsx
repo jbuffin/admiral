@@ -68,6 +68,27 @@ test('an open need card shows the ship, the title and its choices', async () => 
   expect(screen.getByRole('button', { name: 'Send answers' })).not.toBeNull();
 });
 
+const FAR = 'b'.repeat(32);
+const farOtter = () => [live({ name: 'Near Otter' }), live({ name: 'Far Otter', station: FAR })];
+
+test("a crossed ship's card names it and opens it on its own station", async () => {
+  ships.value = farOtter();
+  serve(() => [entry('need-1', 'Far Otter asks to run a tool', { item: 'p-1', item_kind: 'permission', tool: 'Bash', answerable: true, station: FAR })]);
+  const el = await shown();
+  expect(el.textContent).not.toContain('Near Otter');
+  const open = screen.getByRole('link', { name: 'Open ship Far Otter' });
+  expect(open.getAttribute('href')).toContain(`/app/stations/${FAR}/ships/calm-otter`);
+  fireEvent.click(open, { button: 0 });
+  expect(nav.go).toHaveBeenCalledWith(`/app/stations/${FAR}/ships/calm-otter`, expect.anything());
+});
+
+test("a crossed ship's settled card names that ship", async () => {
+  ships.value = farOtter();
+  serve(() => [entry('need-1', 'Far Otter asks to run a tool', { item: 'p-1', item_kind: 'permission', tool: 'Bash', answerable: true, state: 'moved_on', station: FAR })]);
+  const el = await shown();
+  expect(el.textContent).toContain('Far Otter ·');
+});
+
 test('a ship not in the list shows by its session', async () => {
   ships.value = [];
   serve(() => [entry('need-1', 'Pick a port')]);
@@ -641,4 +662,53 @@ test.each([
   expect(el.textContent).toContain(words);
   expect(within(el).queryByRole('button')).toBeNull();
   expect(within(el).queryByRole('textbox')).toBeNull();
+});
+
+// Allow once on a card whose answer the server holds until `reply` is called; only the click and after run on the fake clock.
+async function tapHeld(over: Record<string, unknown>) {
+  let reply = (_: Response) => {};
+  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST' && url.includes('/need-cards/')) {
+      return new Promise<Response>((resolve, reject) => {
+        reply = resolve;
+        init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    }
+    return url.endsWith('/session') ? new Response(JSON.stringify({ fleet: 'alpha', running: true, state: 'idle', questions: [], messages: [stop('need-p', 'Calm Otter wants to run Bash', over)] })) : new Response('{}');
+  });
+  await shown();
+  const allow = () => screen.getByRole('button', { name: 'Allow once' }) as HTMLButtonElement;
+  vi.useFakeTimers();
+  fireEvent.click(allow());
+  const wait = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  await wait(0);
+  return { allow, wait, reply: (r: Response) => reply(r) };
+}
+
+test("a crossed card's answer waits long enough to show the error that names its station", async () => {
+  ships.value = farOtter();
+  try {
+    const held = await tapHeld({ station: FAR });
+    await held.wait(3 * 60_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(held.allow().disabled).toBe(true);
+    held.reply(new Response(JSON.stringify({ error: 'Studio did not answer in time' }), { status: 502 }));
+    await held.wait(0);
+    expect(screen.getByRole('alert').textContent).toContain('Studio did not answer in time');
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("a local card's answer still gives up after 30 seconds", async () => {
+  try {
+    const held = await tapHeld({});
+    await held.wait(29_000);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await held.wait(1_000);
+    expect(screen.queryByRole('alert')).not.toBeNull();
+    expect(held.allow().disabled).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });

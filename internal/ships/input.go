@@ -18,6 +18,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/conversation"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/permlog"
@@ -664,7 +665,7 @@ func (s *Service) serveAnswer(w http.ResponseWriter, r *http.Request) {
 				req.StopID = ""
 				break
 			}
-			refuse(http.StatusConflict, "that stop of "+t.what+" is already answered or has moved on")
+			refuse(http.StatusConflict, inbox.StopAnsweredSays(t.what))
 			return
 		}
 	}

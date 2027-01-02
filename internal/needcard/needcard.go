@@ -199,6 +199,11 @@ func StopCardID(session, identity string) string {
 	return CardID(session, "stop:"+identity, "")
 }
 
+// CrossedStopCardID is the card id of a stop of a ship the station runs, apart from a local ship of the same name.
+func CrossedStopCardID(station, session, identity string) string {
+	return CardID(session, "stop:"+identity, station)
+}
+
 // Created is an item's created stamp as the card ids and records spell it.
 func Created(t time.Time) string { return t.UTC().Format(time.RFC3339Nano) }
 

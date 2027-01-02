@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -95,16 +97,38 @@ func (s *Service) AnswerStop(ctx context.Context, session string, a StopAnswer) 
 				return err
 			}
 		}
+		// AdmiralBot's words are held until their record is written, so the chat never shows them as the engineer's.
+		var held *conversation.Sent
+		if via != "" {
+			words := strings.TrimSpace(text)
+			h := conversation.NewSent(words, 0, len(words))
+			held = &h
+			s.holdBotSend(session, h)
+		}
 		typed, err := s.typeAtPrompt(ctx2, pane, session, sess.Options["harness"], text)
-		sent := typed && !errors.Is(err, keymap.ErrUnconfirmed)
+		unconfirmed := errors.Is(err, keymap.ErrUnconfirmed)
+		sent := typed && !unconfirmed
 		switch {
 		case sent && copilot:
 			_ = s.markStopAnsweredOn(context.WithoutCancel(ctx2), pane, mark)
 		case !sent && !copilot:
 			_ = s.markStopAnsweredOn(ctx2, pane, "")
 		}
-		if sent {
-			s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(map[string]any{"live": true}, via)}, nil)
+		fields := map[string]any{"live": true}
+		var written func(error)
+		if held != nil {
+			fields["sent"] = held
+			written = func(error) { s.dropBotSend(session, *held) }
+		}
+		switch {
+		case sent:
+			s.record(outcomes.Record{Ship: session, Event: "resumed", Fields: withVia(fields, via)}, written)
+		case held != nil && !unconfirmed:
+			// An unconfirmed send stays held: a message that did arrive is still shown as the actor's.
+			s.dropBotSend(session, *held)
+		}
+		if err == nil && !typed {
+			return ErrStopMoved
 		}
 		return err
 	}

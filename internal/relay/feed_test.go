@@ -93,6 +93,7 @@ type fakeStation struct {
 	url   string
 	dials chan dial
 	links chan *link
+	posts http.HandlerFunc // answers the HTTP calls beside the socket; set before Run
 }
 
 // newFakeStation serves a ships socket: hello, then script's frames for the nth connection, then whatever the test sends.
@@ -104,6 +105,10 @@ func newFakeStation(t *testing.T, script func(n int) []string) *fakeStation {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/api/version" {
 			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodPost && f.posts != nil {
+			f.posts(w, r)
 			return
 		}
 		f.dials <- dial{r.URL.Path, r.Header.Get("Authorization")}
