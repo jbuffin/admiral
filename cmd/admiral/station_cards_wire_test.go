@@ -41,6 +41,41 @@ func TestAPassedStopOnAnotherStationIsThisStationsPassedStop(t *testing.T) {
 	}
 }
 
+func TestAnAnswerToAnotherStationsItemReachesItAndItsAlreadyAnsweredIsTheChats(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		status int
+		body   string
+		want   error
+	}{
+		"answered":         {http.StatusOK, `{"answered":"q-1"}`, nil},
+		"already answered": {http.StatusConflict, `{"error":"item q-1 is already answered"}`, chat.ErrItemAnswered},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(c.status)
+				_, _ = io.WriteString(w, c.body)
+			}))
+			t.Cleanup(there.Close)
+			r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
+			svc := &chat.Service{Home: t.TempDir()}
+			wireStationCards(r, svc)
+			if svc.AnswerCrossedItem == nil {
+				t.Fatal("the chat has no way to answer another station's item")
+			}
+			got, err := svc.AnswerCrossedItem(context.Background(), "far", "saltpaw", "q-1", "answer", []byte(`{}`))
+			if !errors.Is(err, c.want) {
+				t.Fatalf("AnswerCrossedItem = %v, want %v", err, c.want)
+			}
+			if c.want == nil && string(got) != c.body {
+				t.Errorf("AnswerCrossedItem returned %s, want the station's answer %s", got, c.body)
+			}
+		})
+	}
+}
+
 func TestAChangeInAnotherStationsShipsRunsTheNeedCardPass(t *testing.T) {
 	t.Parallel()
 	passes, others := make(chan struct{}), 0

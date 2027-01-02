@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
 import type { NeedCard } from './chat';
+import type { InboxItem } from './inbox';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
 import { chatMessagePath, loc } from './router';
-import { chats, ships } from './shipsLink';
+import { chats, inboxItems, ships } from './shipsLink';
 import type { Surface } from './surfaces';
 
 const nav = vi.hoisted(() => ({ go: vi.fn() }));
@@ -50,6 +51,7 @@ afterEach(() => {
   loc.value = start.loc;
   fleets.value = start.fleets;
   ships.value = start.ships;
+  inboxItems.value = [];
 });
 
 const shown = async () => {
@@ -80,6 +82,16 @@ test("a crossed ship's card names it and opens it on its own station", async () 
   expect(open.getAttribute('href')).toContain(`/app/stations/${FAR}/ships/calm-otter`);
   fireEvent.click(open, { button: 0 });
   expect(nav.go).toHaveBeenCalledWith(`/app/stations/${FAR}/ships/calm-otter`, expect.anything());
+});
+
+test("a crossed ship's review card shows the summary from its ship's station, not a same-id local item's", async () => {
+  ships.value = farOtter();
+  const item = (summary: string, station?: string) => ({ station, id: 'r1', session: 'calm-otter', name: 'Calm Otter', kind: 'review', title: 'Review', version: 1, created: '2026-01-02T03:04:05Z', review: { pr_url: 'https://github.com/acme/api/pull/7', summary } }) as unknown as InboxItem;
+  inboxItems.value = [item('The near summary.'), item('The far summary.', FAR)];
+  serve(() => [entry('need-1', 'Review the change', { item: 'r1', item_kind: 'review', pr_url: 'https://github.com/acme/api/pull/7', station: FAR } as Partial<NeedCard>)]);
+  const el = await shown();
+  await waitFor(() => expect(el.textContent).toContain('The far summary.'));
+  expect(el.textContent).not.toContain('The near summary.');
 });
 
 test("a crossed ship's settled card names that ship", async () => {
