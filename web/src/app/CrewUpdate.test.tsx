@@ -268,3 +268,25 @@ test('an Apply refused for no access shows the text (guard)', async () => {
   fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
   expect(await screen.findByText(NO_ACCESS)).toBeTruthy();
 });
+
+test('a refused Apply is brought into view and focused', async () => {
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent);
+  };
+  try {
+    server({
+      members: [member('scout', { update: 'available' })],
+      updates: async () => json({ updates: { scout: 'available' } }),
+      reply: (c) => (c.path.endsWith('/update/preview') ? json(preview()) : json({ error: 'GitHub answered 500.' }, 502)),
+    });
+    page('scout', true);
+    fireEvent.click(await updateButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(shown).toContain('GitHub answered 500.');
+  } finally {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  }
+});

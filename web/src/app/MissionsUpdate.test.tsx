@@ -245,3 +245,31 @@ test('a Fix drops the states held under the file name and the name it saves', as
   await waitFor(async () => expect(pills(await row('sweep'))).toEqual(['Shared by hubot']));
   expect(pills(await row('broom'))).toEqual(['Shared by hubot']);
 });
+
+test('a refused Apply is brought into view and focused', async () => {
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent);
+  };
+  try {
+    page(
+      {
+        missions: [imported('sweep', { update: 'available' })],
+        updates: () => json({ updates: { sweep: 'available' } }),
+        reply: (c) => {
+          if (c.path === '/missions/sweep/update/preview') return json(preview());
+          return c.path === '/missions/sweep/update' ? json({ error: 'GitHub answered 500.' }, 502) : undefined;
+        },
+      },
+      'sweep',
+      true,
+    );
+    fireEvent.click(await updateButton());
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply' }));
+    const alert = await screen.findByRole('alert');
+    await waitFor(() => expect(document.activeElement).toBe(alert));
+    expect(shown).toContain('GitHub answered 500.');
+  } finally {
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+  }
+});

@@ -1,9 +1,10 @@
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { ScanNote } from './CrewImport';
 import type { ShareKind } from './CrewShare';
 import type { FleetAddress } from './fleetAddress';
+import { useShowRefusal } from './hooks/focus';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
 
@@ -29,6 +30,8 @@ export function CrewUpdate({ kind, name, fleet, harness, reload, onApplied, onCl
   // Bumped to read the preview again after the files changed under it.
   const [round, setRound] = useState(0);
   const path = `${kind.item(name)}/update`;
+  const alert = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(error && !busy ? 1 : 0, () => alert.current);
 
   usePollUntil(
     async (isLive) => {
@@ -67,7 +70,7 @@ export function CrewUpdate({ kind, name, fleet, harness, reload, onApplied, onCl
   return (
     <section class="crew-update" aria-label="Update">
       {error ? (
-        <p class="alert" role="alert">
+        <p ref={alert} class="alert" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}
