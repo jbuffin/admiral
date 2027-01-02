@@ -147,11 +147,11 @@ func toNode(n *campaigns.Node) *nodeView {
 }
 
 func (s *Service) json(f Followed) campaignView {
-	return s.jsonOf(f, s.groupClaims())
+	return s.jsonOf(f, s.takeClaims())
 }
 
-func (s *Service) jsonOf(f Followed, group map[string]ships.Holder) campaignView {
-	v := s.viewOf(f, group)
+func (s *Service) jsonOf(f Followed, claims claimMaps) campaignView {
+	v := s.viewOf(f, claims)
 	out := campaignView{ID: f.ID, URL: f.URL, Fleet: f.Fleet, WorkRepo: f.WorkRepo, Ended: f.Ended(), ReadErr: f.ReadError,
 		Progress: progressView{v.Progress.Closed, v.Progress.Total}, Counts: map[string]int{}, Root: toNode(v.Root),
 		MaxShips: f.MaxShips, MaxShipsDefault: s.maxShipsDefault()}
@@ -244,15 +244,22 @@ func (s *Service) serveReorder(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) writeList(w http.ResponseWriter, r *http.Request, filter string) {
+	if r.Context().Err() != nil {
+		return // nobody is left to read the list
+	}
+	claims := s.takeClaims()
 	out := []campaignView{}
 	for _, f := range s.Store.List() {
+		if r.Context().Err() != nil {
+			return
+		}
 		if (filter == "true" && !f.Ended()) || (filter == "false" && f.Ended()) {
 			continue
 		}
 		if fleet, ok := actor.FleetOf(r.Context()); ok && f.Fleet != fleet {
 			continue
 		}
-		c := s.json(f)
+		c := s.jsonOf(f, claims)
 		c.Root = nil // the list shows progress and counts; the page asks for the tree
 		out = append(out, c)
 	}
@@ -310,10 +317,10 @@ func (s *Service) serveGet(w http.ResponseWriter, r *http.Request) {
 	if !f.Ended() && s.now().Sub(s.lastTried(f)) >= PageFloor {
 		s.startReread(f.ID, false)
 	}
-	group := s.groupClaims()
-	out := s.jsonOf(f, group)
+	claims := s.takeClaims()
+	out := s.jsonOf(f, claims)
 	if _, acting := actor.FleetOf(r.Context()); acting && out.Root != nil {
-		hidePeerShips(out.Root, group)
+		hidePeerShips(out.Root, claims.group)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
