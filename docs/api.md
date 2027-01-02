@@ -2084,6 +2084,8 @@ The opened station holds the order from before the call, across restarts, until 
 
 While `<id>` is paired, only a list received on the current connection to it releases a hold, so an offline station releases nothing. An order whose issue this station's own ship holds is not sent: that claim stays hard here. A held order refuses a second launch with `409`, here or on another station, naming `<id>` and the ship's session when known. `anyway: true` gets past the hold, but not past a launch still in flight. A ship of this order listed by any connected station holds it too.
 
+A launch with no source that names `issues` claims them here as well as on the chosen station, so this station's claim stays hard: a ship or launch in flight here refuses it (AdmiralBot's is told `a ship in fleet <fleet>`, and `anyway` does not open its second ship). The claim lasts only for the call. Once the station answers, its ship's claim is the one the group reads, and a lost answer releases it.
+
 A name picked for a new ship, here or on the other station, also skips the names of the ships in the current feed of paired stations, which holds connected stations only.
 
 The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with these changes:
@@ -2098,10 +2100,10 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | Status | When |
 | --- | --- |
 | 403 | The body asks for `auto_merge`, in any letter case, and failed this station's merge check; nothing is forwarded and an order it names stays launchable |
-| 400 | The body is not a JSON object; has non-empty `issues` (a launch claiming `issues` runs only on this station for now); has the source `campaign` (launch a campaign's child through its campaign); or names an order that cannot launch, as [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) refuses it |
+| 400 | The body is not a JSON object; has non-empty `issues` together with a `source` or `order_id` (`issues go only on a launch with no source`); has the source `campaign` (launch a campaign's child through its campaign); or names an order that cannot launch, as [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) refuses it |
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one, this station has no fleet `fleet`, or the order is unknown |
-| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the link or the addition to one would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
+| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the link or the addition to one would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue or one of `issues` (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships); `anyway: true` gets past a ship's claim). For a ship that holds one of `issues`, the body's `held_station` and `held_station_id` name this station, unless AdmiralBot asked; for an order's issue it has neither |
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or gave no usable answer. A connection that broke after the launch was sent and an answer over 1 MiB carry `unanswered`; a failed lookup or connection does not. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |

@@ -48,7 +48,7 @@ func (r *Relay) botAsks(w http.ResponseWriter, ctx context.Context, fleet string
 	bot.req.Fleet = fleet
 	// an order launch carries its source's item, not text AdmiralBot wrote
 	if bot.req.Source == "" && bot.req.OrderID == "" {
-		refused, unchecked := r.Chat.ClosedLinks(ctx, fleet, []string{bot.req.Text}, sent.KnownClosed)
+		refused, unchecked := r.Chat.ClosedLinks(ctx, fleet, append([]string{bot.req.Text}, bot.req.Issues...), sent.KnownClosed)
 		if refused != nil {
 			writeJSON(w, refused.Status, refused.Body())
 			return nil, false

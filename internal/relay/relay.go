@@ -47,6 +47,8 @@ type Orders interface {
 	ResolveOrder(source, id string) (launcher.SentOrder, *launcher.Error)
 	// ClaimOrder reads an order and holds it until the claim's outcome.
 	ClaimOrder(launcher.OrderAsk) (launcher.OrderClaim, *launcher.Error)
+	// ClaimIssues holds this station's claim on issues until release; byFleet is set for AdmiralBot's launch.
+	ClaimIssues(issues []string, anyway bool, byFleet string) (release func(), lerr *launcher.Error)
 }
 
 type Relay struct {

@@ -68,9 +68,13 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte, bot *botLaunch) {
-	body, link, claim, ok := r.launchFor(w, station, body, bot)
+	body, link, claim, release, ok := r.launchFor(w, station, body, bot)
 	if !ok {
 		return
+	}
+	// Nothing is kept of an issue claim: once the station answers, its ship's claim is the one the group reads.
+	if release != nil {
+		defer release()
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
 	path := "/api/v1/ships"
@@ -196,9 +200,9 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// launchFor is the body to send station, the link to make once it has started the ship and the claim on the order it
-// names, or the refusal it writes.
-func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
+// launchFor is the body to send station, the link to make once it has started the ship and the claim on the order or
+// issues it names, or the refusal it writes.
+func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, release func(), ok bool) {
 	var asked struct {
 		Fleet        string   `json:"fleet"`
 		StationFleet string   `json:"station_fleet"`
@@ -211,9 +215,9 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	}
 	var fields map[string]json.RawMessage
 	err := cmp.Or(json.Unmarshal(body, &asked), json.Unmarshal(body, &fields))
-	refuse := func(status int, msg string) ([]byte, []auth.FleetRef, *launcher.OrderClaim, bool) {
+	refuse := func(status int, msg string) ([]byte, []auth.FleetRef, *launcher.OrderClaim, func(), bool) {
 		writeError(w, status, msg)
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	ordered := asked.Source != "" || asked.OrderID != ""
 	switch {
@@ -221,16 +225,16 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		return refuse(http.StatusBadRequest, "request is not a JSON object")
 	case asked.Source == config.ReservedSourceKey:
 		return refuse(http.StatusBadRequest, "launch a campaign's child through its campaign")
-	case len(asked.Issues) > 0:
-		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
-	case ordered && r.Orders == nil:
+	case ordered && len(asked.Issues) > 0:
+		return refuse(http.StatusBadRequest, "issues go only on a launch with no source")
+	case (ordered || len(asked.Issues) > 0) && r.Orders == nil:
 		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
 	case !r.HasFleet(asked.Fleet):
 		return refuse(http.StatusNotFound, "this station has no fleet "+asked.Fleet)
 	}
 	fleet, link, ok := r.fleetOn(w, station, asked.Fleet, asked.StationFleet, asked.Link)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	drop := []string{"fleet", "station_fleet", "link", "source", "order_id", "issues", "order", "order_station", "launching_fleet", "launching_station"}
 	if ordered {
@@ -249,9 +253,13 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		fields["text"], _ = json.Marshal(launcher.ForwardedClosingSteps(bot.req, bot.req.Text))
 	}
 	fields["fleet"], _ = json.Marshal(fleet)
+	// What is claimed here is what is sent.
+	if len(asked.Issues) > 0 {
+		fields["issues"], _ = json.Marshal(asked.Issues)
+	}
 	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.
 	fields["launching_fleet"], _ = json.Marshal(asked.Fleet)
-	// Claimed last, so a refusal above leaves no order held.
+	// Claimed last, so a refusal above leaves no order or issue held.
 	if ordered {
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
 			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name, ByFleet: byFleet})
@@ -261,7 +269,7 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 				delete(refusal, "held_by")
 			}
 			writeJSON(w, lerr.Status, refusal)
-			return nil, nil, nil, false
+			return nil, nil, nil, nil, false
 		}
 		claim = &got
 		if bot != nil {
@@ -271,14 +279,34 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		fields["order_id"], _ = json.Marshal(got.OrderID)
 		fields["order"], _ = json.Marshal(got.Order)
 	}
+	if len(asked.Issues) > 0 {
+		var lerr *launcher.Error
+		if release, lerr = r.Orders.ClaimIssues(asked.Issues, asked.Anyway, byFleet); lerr != nil {
+			// The holder is this station's ship, and the sheet offers Launch anyway only when the holder's station is named.
+			// AdmiralBot's names no ship, so it gets no holder fields at all.
+			if bot != nil {
+				lerr.HeldBy = ""
+			} else if lerr.HeldBy != "" {
+				lerr.HeldStationID = r.Self
+				if r.SelfName != nil {
+					lerr.HeldStation = r.SelfName()
+				}
+			}
+			writeJSON(w, lerr.Status, lerr.Body())
+			return nil, nil, nil, nil, false
+		}
+	}
 	forward, err = json.Marshal(fields)
 	if err != nil {
 		if claim != nil {
 			claim.Refused()
 		}
+		if release != nil {
+			release()
+		}
 		return refuse(http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 	}
-	return forward, link, claim, true
+	return forward, link, claim, release, true
 }
 
 // dropKeys deletes every spelling of names: a station matches keys in any case, so one could outrank what was checked here.

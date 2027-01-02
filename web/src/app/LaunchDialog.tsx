@@ -103,7 +103,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const [autoMerge, setAutoMerge] = useState(false);
   const [error, setError] = useState('');
   // Another station's claim on the issue or pull request, which Launch anyway may pass.
-  const [claim, setClaim] = useState<{ by: string; station: string; just: boolean } | null>(null);
+  const [claim, setClaim] = useState<{ by: string; station: string; what: string; just: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const gate = useRiskGate();
   // Which control started the launch in flight, so only it spins.
@@ -139,8 +139,10 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const address = fleetAddress(fleet);
   // The other station whose fleet this is: its launches are its own, with no station to pick.
   const elsewhere = isLocalFleet(address) ? undefined : address.station;
-  const station = useLaunchStation(fleet, !elsewhere && !campaign && !issues?.length, reset);
+  const station = useLaunchStation(fleet, !elsewhere && !campaign, reset);
   const away = station.away;
+  // Empty until another station's fleet is chosen.
+  const launchesIn = away ? away.offered.find((f) => f.key === away.fleet)?.name : fleet.name;
   // Dock readiness and resources where this launches; an away station's view is read with its pick.
   const own = useStationView(away || station.blocked ? undefined : (elsewhere ?? ''));
   const theirResources = elsewhere ? (own?.resources ?? []) : undefined;
@@ -379,7 +381,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     setBusy(false);
     // Cancel on the Accept sheet leaves the form as it was, with no error line.
     if (!r) return;
-    setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
+    setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, what: r.error.includes('this PR ') ? 'PR' : 'issue', just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
     // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick, and so is a child's sent before the skills answer.
     if (s.kind === 'skill' && s.name !== skills?.commodore.name && !campaign?.issues && (!campaign || skills)) {
@@ -399,7 +401,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
         <h2 class="sheet-title">Launch</h2>
         {order ? <p class="launch-order">{order.title}</p> : null}
         {!order && !campaign ? issues?.map((u) => <p class="launch-order" key={u}>{u}</p>) : null}
-        {issues?.length && !campaign ? <p class="launch-note">{`Launches in ${fleet.name}.`}</p> : null}
+        {issues?.length && !campaign && launchesIn ? <p class="launch-note">{`Launches in ${launchesIn}.`}</p> : null}
         {order?.notes?.map((n) => (
           <p class="launch-note" key={n}>
             {n}
@@ -538,7 +540,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           </label>
           </>
           )}
-          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${order?.pr ? 'PR' : 'issue'}.` : error}</p> : null}
+          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${claim.what}.` : error}</p> : null}
         </div>
         <Actions class="launch-foot">
           <Button label="Cancel" onClick={onClose} />

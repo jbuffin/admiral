@@ -114,6 +114,27 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 	}, nil
 }
 
+// ClaimIssues holds this station's claim on the issues of a launch with no source sent to another station, until release.
+func (s *Service) ClaimIssues(issues []string, anyway bool, byFleet string) (release func(), lerr *launcher.Error) {
+	if !s.Host.ReadFor("") {
+		return nil, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
+	}
+	issues = distinctIssues(issues)
+	if holder, ok := s.lockIssues(issues, "a launch in flight"); !ok {
+		return nil, issueHeld(holder, "")
+	}
+	release = func() { s.unlockIssues(issues) }
+	// AdmiralBot's never opens a second ship, and it is told only the holder's fleet, even its own.
+	if sh, held := s.ownHolder(issues, ""); held && (!anyway || byFleet != "") {
+		release()
+		if byFleet != "" {
+			return nil, issueHeld("a ship in fleet "+cmpName(sh.FleetName, sh.Fleet), "")
+		}
+		return nil, issueHeld(cmpName(sh.Name, sh.Session), sh.Session)
+	}
+	return release, nil
+}
+
 // ownIssueClaim keeps this station's claim hard for an order sent to another station, which would see it as soft.
 func (s *Service) ownIssueClaim(by launcher.Request, url string, anyway bool) *launcher.Error {
 	k, ok := ClaimKey(url)
