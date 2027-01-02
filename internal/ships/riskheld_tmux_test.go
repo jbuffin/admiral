@@ -68,6 +68,7 @@ func results(res []riskaccept.HeldResult) map[string]riskaccept.HeldResult {
 }
 
 func TestReplayStartsEachHeldLaunchAsTheUnattendedLaunchItWasAndClosesTheItem(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
@@ -94,6 +95,7 @@ func TestReplayStartsEachHeldLaunchAsTheUnattendedLaunchItWasAndClosesTheItem(t 
 }
 
 func TestReplayDropsALaunchWhoseWorkAlreadyHasAShipAndStartsNoSecond(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	child := r.routine("", "Fix the parser")
@@ -116,6 +118,7 @@ func TestReplayDropsALaunchWhoseWorkAlreadyHasAShipAndStartsNoSecond(t *testing.
 }
 
 func TestReplayDropsAHeldChildWhoseCampaignWasCanceled(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	child := r.routine("", "Fix the parser")
@@ -136,6 +139,7 @@ func TestReplayDropsAHeldChildWhoseCampaignWasCanceled(t *testing.T) {
 }
 
 func TestReplayKeepsALaunchRefusedAgainWithItsReasonAndAFlushedLaterReplayStartsIt(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	req := r.routine("trg-1", "Nightly sweep")
@@ -170,6 +174,7 @@ func TestReplayKeepsALaunchRefusedAgainWithItsReasonAndAFlushedLaterReplayStarts
 }
 
 func TestReplayWithNothingHeldStartsNothing(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
@@ -199,6 +204,7 @@ type noCards struct{}
 func (noCards) PostCard(string, commitments.Card) error { return nil }
 
 func TestACommitmentTheGateRefusedStaysOpenUntilTheAcceptReplayStartsItThroughTheRealRunner(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 3)
 	open := gated(r)
 	led := ledger.New(r.home, time.Now)
@@ -249,6 +255,7 @@ func TestACommitmentTheGateRefusedStaysOpenUntilTheAcceptReplayStartsItThroughTh
 }
 
 func TestAHeldEntryStoredForAnotherHarnessIsDroppedNotLaunched(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 0)
 	open := gated(r)
 	r.refuseHeld(t, r.routine("trg-1", "Nightly sweep"))
@@ -265,6 +272,7 @@ func TestAHeldEntryStoredForAnotherHarnessIsDroppedNotLaunched(t *testing.T) {
 }
 
 func TestAFeedbackWakeRefusedForRisksIsReleasedWhenItLaterRunsAndTheItemCloses(t *testing.T) {
+	t.Parallel()
 	r := newWakeRig(t, 3)
 	open := gated(r)
 	r.moored(t, 1)

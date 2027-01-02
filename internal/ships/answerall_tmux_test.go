@@ -90,6 +90,7 @@ func TestAMooredStacksDetailCarriesTheCommandAnswerAllReviewsWouldSend(t *testin
 }
 
 func TestTheCommandUsesTheSkillTokenTheShipWasLaunchedWith(t *testing.T) {
+	t.Parallel()
 	for resume, want := range map[string]string{
 		"/jasonbuffin:commodore resume run-7": "/jasonbuffin:commodore " + wakeStack,
 		"$commodore resume run-7":             "$commodore " + wakeStack,
@@ -105,6 +106,7 @@ func TestTheCommandUsesTheSkillTokenTheShipWasLaunchedWith(t *testing.T) {
 }
 
 func TestAStacksDetailCarriesNoCommandUnlessEveryRuleHolds(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name  string
 		setup func(t *testing.T, a *answerRig)
@@ -158,6 +160,7 @@ func TestAStacksDetailCarriesNoCommandUnlessEveryRuleHolds(t *testing.T) {
 }
 
 func TestAnswerAllRefusesInTheOrderTheCodeReachesTheErrors(t *testing.T) {
+	t.Parallel()
 	stackBody := `{"stack":"` + wakeStack + `"}`
 	t.Run("an unknown ship is 404 and a live one 409, before the body is read", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
@@ -285,6 +288,7 @@ func TestAnswerAllRefusesInTheOrderTheCodeReachesTheErrors(t *testing.T) {
 }
 
 func TestAnswerAllRelaunchesTheShipAttendedWithTheCommodoreCommandAndBumpsTheRoundOnce(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0) // a hand launch is never blocked by the cap
 	a.stacked(t, "/jasonbuffin:commodore resume run-7")
 
@@ -327,6 +331,7 @@ func TestAnswerAllRelaunchesTheShipAttendedWithTheCommodoreCommandAndBumpsTheRou
 }
 
 func TestAnswerAllDoesNotCarryTheRequestsTextIntoThePrompt(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 3)
 	a.stacked(t, "/commodore resume run-7")
 
@@ -373,6 +378,7 @@ func TestAFailedAnswerAllLaunchPutsTheWakeStateBack(t *testing.T) {
 }
 
 func TestAnswerAllChecksTheRecordItWakesNotTheOneTheRouteRead(t *testing.T) {
+	t.Parallel()
 	t.Run("a resume that is no longer Commodore's is 409 and nothing starts", func(t *testing.T) {
 		a := newAnswerRig(t, 3)
 		a.stacked(t, "/review resume run-7")

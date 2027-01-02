@@ -108,6 +108,8 @@ Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test st
 
 Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` at a time: 3/4 of the cores, at least 1, or 12 when the core count can't be read (12 on a 16-core Mac, the fastest setting that passed run after run there). Set `E2E_PARALLEL=n` to override it. `make release` rebuilds `web/dist` in the checkout, so a packaging test that builds or reads a release is a subtest of `TestPackagingReleaseBuilds` (`e2e/admiral_release_group_test.go`), which runs them in turn beside the other tests; the other packaging tests stay serial, except the `brew` formula audit.
 
+`make test-go` runs `internal/ships` alone with `-parallel $(SHIPS_PARALLEL)`, one test per core and at least 6, because its tests mostly wait on tmux. A new test there calls `t.Parallel()` unless it changes something process-wide, such as `t.Setenv` or a package variable: Go runs the serial tests one at a time, so their time adds straight to the package's.
+
 GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and races that this Mac's 16 cores hide show up there. A race fails only some runs. A red run is a bug to fix, never a rerun. Loading this Mac with CPU hogs, even with `GOMAXPROCS=3`, passed 10 runs out of 10 while the runner failed about half of main's pushes, so it is no stand-in for the runner.
 
 The Ubuntu runner image is pinned (`macos-latest` is the one image that is not), and bumping a pinned image is its own PR, proven green on the runners.

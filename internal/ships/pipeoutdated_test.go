@@ -16,6 +16,7 @@ import (
 )
 
 func TestAnOutdatedHostRefusesLaunchResumeAndWakeAndWritesNothing(t *testing.T) {
+	t.Parallel()
 	freeform := launcher.Request{Fleet: "work", Harness: "claude", Skill: launcher.Skill{Kind: "none"}}
 	for name, start := range map[string]func(*pipeShips) *launcher.Error{
 		"a launch before the first read": func(p *pipeShips) *launcher.Error {

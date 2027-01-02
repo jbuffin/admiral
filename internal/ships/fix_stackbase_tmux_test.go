@@ -43,6 +43,7 @@ func baseStack() *moor.DetailStack {
 }
 
 func TestFixOnAStackThatConflictsWithItsBaseWakesTheShipAndTellsItToRebaseOntoTheBase(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 3)
 	a.baseConflicted(t, &fakeStackChecker{conflicts: true})
 

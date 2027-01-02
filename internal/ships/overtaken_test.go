@@ -19,6 +19,7 @@ func overtakenPane(t *testing.T) (*answerPane, *atomic.Int64) {
 }
 
 func TestAWorkingShipWithAnOvertakenPromptNeedsYouAgainUnderOneStop(t *testing.T) {
+	t.Parallel()
 	p, _ := overtakenPane(t)
 	p.s.restoreOvertakenStops()
 	if got, reason := p.option("state"), p.reason(); got != "needs_you" || reason != permissionPromptReason {
@@ -35,6 +36,7 @@ func TestAWorkingShipWithAnOvertakenPromptNeedsYouAgainUnderOneStop(t *testing.T
 }
 
 func TestAKeyTypedAtAnOvertakenPromptClearsItsStopUntilSomethingElseFinishes(t *testing.T) {
+	t.Parallel()
 	p, mark := overtakenPane(t)
 	tmuxtest.Go(t, p.s.Run)
 	waitUntil(t, "the stop back", func() bool { return p.option("state") == "needs_you" })
@@ -53,6 +55,7 @@ func TestAKeyTypedAtAnOvertakenPromptClearsItsStopUntilSomethingElseFinishes(t *
 }
 
 func TestAnOvertakenPromptReplacesNoStopButNone(t *testing.T) {
+	t.Parallel()
 	p, _ := overtakenPane(t)
 	for _, reason := range []string{"stop", "question"} {
 		p.needsYou(reason)

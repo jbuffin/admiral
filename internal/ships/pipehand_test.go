@@ -167,6 +167,7 @@ func TestAHandWhoseHostNeverGoesLeavesTheShipLost(t *testing.T) {
 }
 
 func TestAHandWhoseRelaunchIsRefusedLeavesTheShipLost(t *testing.T) {
+	t.Parallel()
 	p, sess, e := readyHand(t)
 	e.req.Autopilot = true // the dock has passed no probe
 
@@ -178,6 +179,7 @@ func TestAHandWhoseRelaunchIsRefusedLeavesTheShipLost(t *testing.T) {
 }
 
 func TestAHandWhoseHostDiesAsItRelaunchesLeavesTheShipLost(t *testing.T) {
+	t.Parallel()
 	p, sess, e := readyHand(t)
 	p.pipe.DieOn(pipeproto.OpStartSession)
 
@@ -194,6 +196,7 @@ func TestAHandWhoseHostDiesAsItRelaunchesLeavesTheShipLost(t *testing.T) {
 }
 
 func TestAHandWhoseRelaunchAnswerIsLostLeavesTheRunningShipAlone(t *testing.T) {
+	t.Parallel()
 	p, sess, e := readyHand(t)
 	p.pipe.CutReplyTo(pipeproto.OpStartSession)
 

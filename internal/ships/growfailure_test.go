@@ -28,6 +28,7 @@ func (h *halfGrown) RestoreSize(_ context.Context, _ sessionhost.PaneID, memo se
 }
 
 func TestAWindowGrownByAFailedAnswerIsRestored(t *testing.T) {
+	t.Parallel()
 	p := newAnswerPane(t, "claude", []conversation.Item{askItem("q", true, "one", "two")})
 	host := &halfGrown{SessionHost: p.s.Host}
 	p.s.Host = host
