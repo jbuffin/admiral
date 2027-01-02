@@ -245,3 +245,14 @@ func TestAShipThatMovesFromOneAskingStopToAnotherPushesAgainUnderTheSameTagWithT
 	r.shipsAre(stopping("permission:Bash", "p2"))
 	r.quiet(live)
 }
+
+func TestAPushForAnItemAnotherStationPostsTheCardForNamesNoCard(t *testing.T) {
+	r, next, _ := choicesRig(t)
+	r.w.WithCards(needcard.Resolver{Configured: func(string) bool { return true }, StandsBack: func(session string) bool { return session == "s-dory" }})
+	r.w.Inbox([]inbox.Item{questionItem(t, "s-dory", "q-1", ask("1", false, "Alpha", "Beta"))})
+
+	m := next()
+	if cardOf(m) != "" || len(choicesOf(t, m)) != 0 {
+		t.Errorf("push = %v, want no card and no choices", m)
+	}
+}

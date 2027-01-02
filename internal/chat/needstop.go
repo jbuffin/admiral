@@ -22,7 +22,7 @@ const maxFarStop = 300
 type shipAt struct{ station, session string }
 
 // stopPass posts a card for each ship's stop that has none, then settles the open ones whose stop has ended.
-func (s *Service) stopPass() {
+func (s *Service) stopPass(crossed []CrossedStation) {
 	if s.Ships == nil {
 		return
 	}
@@ -35,24 +35,22 @@ func (s *Service) stopPass() {
 		}
 	}
 	whole := map[string]bool{} // every paired station, and whether its list is whole
-	if s.CrossedStations != nil {
-		for _, st := range s.CrossedStations() {
-			whole[st.ID] = st.Whole
-			if !st.Whole {
+	for _, st := range crossed {
+		whole[st.ID] = st.Whole
+		if !st.Whole {
+			continue
+		}
+		for _, far := range st.Ships {
+			fleet, ok := s.farFleet(far)
+			if !ok {
 				continue
 			}
-			for _, far := range st.Ships {
-				fleet, ok := s.farFleet(far)
-				if !ok {
-					continue
-				}
-				sh := cleanFarShip(far, fleet)
-				sh.Reason = farText(sh.Reason, maxFarStop)
-				byShip[shipAt{st.ID, sh.Session}] = sh
-				// A rewritten stop id never matches the station's own, and a rewritten reason can't be answered.
-				if id := needcard.StopIdentity(sh); id == farText(id, maxFarStop) {
-					s.postStop(res, st.ID, sh, sh.Reason == far.Reason)
-				}
+			sh := cleanFarShip(far, fleet)
+			sh.Reason = farText(sh.Reason, maxFarStop)
+			byShip[shipAt{st.ID, sh.Session}] = sh
+			// A rewritten stop id never matches the station's own, and a rewritten reason can't be answered.
+			if id := needcard.StopIdentity(sh); id == farText(id, maxFarStop) {
+				s.postStop(res, st.ID, sh, sh.Reason == far.Reason)
 			}
 		}
 	}
@@ -170,13 +168,22 @@ func (s *Service) settleStop(id string, byShip map[shipAt]ships.Ship, whole map[
 	}
 }
 
+// refuseThirdStation refuses a crossed card's answer from a station that is not the ship's: relaying it would let
+// that station answer a ship it did not reach itself.
+func (s *Service) refuseThirdStation(w http.ResponseWriter, r *http.Request, rec needRec) bool {
+	if rec.Station == "" || s.StationOf == nil {
+		return false
+	}
+	if from := s.StationOf(r); from == "" || from == rec.Station {
+		return false
+	}
+	writeError(w, http.StatusForbidden, "answer this on the ship's own station or on this one")
+	return true
+}
+
 func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n *needStore, cardID string, rec needRec) {
-	// Relaying for a third station would let it answer a ship through a station it did not reach itself.
-	if rec.Station != "" && s.StationOf != nil {
-		if from := s.StationOf(r); from != "" && from != rec.Station {
-			writeError(w, http.StatusForbidden, "answer this on the ship's own station or on this one")
-			return
-		}
+	if s.refuseThirdStation(w, r, rec) {
+		return
 	}
 	var req struct {
 		Choice string `json:"choice"`

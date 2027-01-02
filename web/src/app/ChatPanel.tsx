@@ -11,7 +11,7 @@ import { probeChatSession, type Fleet, type Result } from './api';
 import { computed } from '@preact/signals';
 import { chatTerminalReason } from './stations';
 import { ships, shipsLink } from './shipsLink';
-import { OfflineLine } from './StationPill';
+import { OfflineLine, StationPill } from './StationPill';
 import { shipLinkSet, shipsOfLinkSet } from './shipLinkSet';
 import { StatusGlyph } from './StatusGlyph';
 import { GROUP_TITLES } from './shipList';
@@ -138,7 +138,9 @@ function ShipCardView({ item, station }: { item: Extract<ThreadItem, { kind: 'sh
   const [showFindings, setShowFindings] = useState(false);
   return (
     <div class="convo-card chat-card">
-      <p class="chat-card-eyebrow">{v.eyebrow}</p>
+      <p class="chat-card-eyebrow">
+        {v.eyebrow} <StationPill ship={{ station: item.card.station ?? station }} />
+      </p>
       <p class="line">{v.result}</p>
       {v.shipHref ? (
         <Button

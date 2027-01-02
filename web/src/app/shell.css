@@ -1081,6 +1081,8 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 .chat-card.quiet { opacity: 0.7; }
 .launch-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
 .chat-card-eyebrow { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
+.chat-card > .line, .chat-card > .chat-card-eyebrow { max-width: 100%; }
+.chat-card .station-pill { max-width: 100%; vertical-align: middle; }
 .chat-card.launch-line { padding: 6px 4px 6px 12px; gap: 0; }
 .chat-card.ship-message { min-width: 0; overflow-wrap: anywhere; }
 .ship-message-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

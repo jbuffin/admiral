@@ -824,3 +824,128 @@ func TestEitherRoutesPassedStopRefusalFromAStationIsErrStopMoved(t *testing.T) {
 		})
 	}
 }
+
+func TestACrossedItemAnswerGoesToTheShipsStationWithItsCallToken(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"answer", "submit", "discard", "findings"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			const reply = `{"answered":"q-1","action":"COMMENT","invalid_target":true}`
+			l := stopStation(t, answers(http.StatusOK, "application/json", reply), nil)
+			got, err := l.r.AnswerItem(l.ctx, aID, "saltpaw", "q-1", action, []byte(`{"event":"COMMENT"}`))
+			if err != nil || string(got) != reply {
+				t.Fatalf("AnswerItem = %s, %v, want the station's answer", got, err)
+			}
+			want := seen{method: http.MethodPost, path: "/api/v1/inbox/saltpaw/q-1/" + action, authorization: "Bearer fake-token-call-a", body: `{"event":"COMMENT"}`}
+			if sent := l.sent(); len(sent) != 1 || sent[0] != want {
+				t.Errorf("the station got %+v, want %+v once", sent, want)
+			}
+		})
+	}
+}
+
+func TestACrossedItemAnswerTheStationRefusesNamesIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		status   int
+		body     string
+		answered bool
+		says     string
+	}{
+		"already answered": {http.StatusConflict, `{"error":"item q-1 is already answered"}`, true, "already answered"},
+		"a bad choice":     {http.StatusBadRequest, `{"error":"that is not one of the options"}`, false, "that is not one of the options"},
+		"being answered":   {http.StatusConflict, `{"error":"item q-1 is being answered"}`, false, "being answered"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := stopStation(t, answers(c.status, "application/json", c.body), nil)
+			_, err := l.r.AnswerItem(l.ctx, aID, "saltpaw", "q-1", "answer", []byte(`{}`))
+			if err == nil || !strings.Contains(err.Error(), "Station") || !strings.Contains(err.Error(), c.says) {
+				t.Fatalf("AnswerItem = %v, want a refusal naming Station and saying %q", err, c.says)
+			}
+			if got := errors.Is(err, relay.ErrItemAnswered); got != c.answered {
+				t.Errorf("AnswerItem = %v, ErrItemAnswered = %t, want %t", err, got, c.answered)
+			}
+			if n := len(l.sent()); n != 1 {
+				t.Errorf("the station was called %d times, want once", n)
+			}
+		})
+	}
+}
+
+func TestACrossedItemAnswerToAStationThatIsGoneSaysItIsOffline(t *testing.T) {
+	t.Parallel()
+	stations := &paired{}
+	stations.set(auth.PairedStation{ID: aID, Name: "Barnacle", URL: testnet.DroppedURL(t), Token: "fake-token-call-a"})
+	r := &relay.Relay{Self: selfID, Stations: stations}
+	_, err := r.AnswerItem(testCtx(t), aID, "saltpaw", "q-1", "answer", []byte(`{}`))
+	if err == nil || !strings.Contains(err.Error(), "Barnacle is offline") {
+		t.Errorf("AnswerItem = %v, want Barnacle is offline", err)
+	}
+}
+
+func TestACrossedItemAnswerTheStationNeverAnswersTimesOutAndIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"answer", "submit", "discard", "findings"} {
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			b := hangsOnce(t)
+			var expire atomic.Pointer[func(context.Context, time.Duration) (context.Context, context.CancelFunc)]
+			l := stopStation(t, func(w http.ResponseWriter, r *http.Request) {
+				b.hung <- struct{}{}
+				<-r.Context().Done()
+			}, func(r *relay.Relay) {
+				r.Timeout, r.AnswerTimeout = time.Hour, picked
+				r.Deadline = func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+					if f := expire.Load(); f != nil && d == picked {
+						return (*f)(ctx, d)
+					}
+					return context.WithTimeout(ctx, d)
+				}
+			})
+			f := expiresOnArrival(t, b)
+			expire.Store(&f)
+			_, err := l.r.AnswerItem(l.ctx, aID, "saltpaw", "q-1", action, []byte(`{}`))
+			if err == nil || !strings.Contains(err.Error(), "Station did not answer in time") {
+				t.Errorf("AnswerItem = %v, want Station did not answer in time", err)
+			}
+			if n := len(l.sent()); n != 1 {
+				t.Errorf("the station was called %d times, want once", n)
+			}
+		})
+	}
+}
+
+func TestACrossedItemAnswerReachesNoRouteButTheItemsOwn(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ station, session, item, action string }{
+		"a dot item":          {aID, "saltpaw", ".", "answer"},
+		"a dot dot item":      {aID, "saltpaw", "..", "answer"},
+		"no item":             {aID, "saltpaw", "", "answer"},
+		"a dot dot session":   {aID, "..", "q-1", "answer"},
+		"Admiral's own inbox": {aID, "_admiral", "q-1", "answer"},
+		"another action":      {aID, "saltpaw", "q-1", "launch"},
+		"a station not here":  {bID, "saltpaw", "q-1", "answer"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := stopStation(t, answers(http.StatusOK, "application/json", `{}`), nil)
+			if _, err := l.r.AnswerItem(l.ctx, c.station, c.session, c.item, c.action, []byte(`{}`)); err == nil {
+				t.Error("AnswerItem = nil, want it refused")
+			}
+			if sent := l.sent(); len(sent) != 0 {
+				t.Errorf("the station got %+v, want nothing", sent)
+			}
+		})
+	}
+	t.Run("a slash in the item stays in it", func(t *testing.T) {
+		t.Parallel()
+		l := stopStation(t, answers(http.StatusOK, "application/json", `{}`), nil)
+		_, _ = l.r.AnswerItem(l.ctx, aID, "saltpaw", "q/../../x", "answer", []byte(`{}`))
+		for _, s := range l.sent() {
+			if s.path != "/api/v1/inbox/saltpaw/q%2F..%2F..%2Fx/answer" {
+				t.Errorf("the station got %s, want the item escaped", s.path)
+			}
+		}
+	})
+}

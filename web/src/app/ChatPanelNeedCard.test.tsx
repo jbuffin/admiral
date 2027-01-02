@@ -1,12 +1,16 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
 import type { NeedCard } from './chat';
+import type { InboxItem } from './inbox';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
 import { chatMessagePath, loc } from './router';
-import { chats, ships } from './shipsLink';
+import { loadStation, thisStation } from './shipAddress';
+import { chats, inboxItems, offline, ships } from './shipsLink';
+import { loadStations } from './stations';
 import type { Surface } from './surfaces';
+import { SELF, stubStations, STUDIO } from './testStations';
 
 const nav = vi.hoisted(() => ({ go: vi.fn() }));
 vi.mock('./router', async (orig) => ({ ...(await orig<typeof import('./router')>()), go: nav.go }));
@@ -42,14 +46,24 @@ beforeEach(() => {
   ships.value = [live()];
   loc.value = { path: '/app/chat', search: '?fleet=alpha' };
 });
-afterEach(() => {
+// The station list outlives a test, so each one that pairs stations ends by listing none.
+const pair = async (paired: Parameters<typeof stubStations>[0]) => {
+  stubStations(paired);
+  await loadStation();
+  await loadStations();
+};
+afterEach(async () => {
   vi.restoreAllMocks();
+  await pair({});
+  thisStation.value = '';
+  offline.value = {};
   vi.unstubAllGlobals();
   Element.prototype.scrollIntoView = scroll;
   chats.value = start.chats;
   loc.value = start.loc;
   fleets.value = start.fleets;
   ships.value = start.ships;
+  inboxItems.value = [];
 });
 
 const shown = async () => {
@@ -80,6 +94,16 @@ test("a crossed ship's card names it and opens it on its own station", async () 
   expect(open.getAttribute('href')).toContain(`/app/stations/${FAR}/ships/calm-otter`);
   fireEvent.click(open, { button: 0 });
   expect(nav.go).toHaveBeenCalledWith(`/app/stations/${FAR}/ships/calm-otter`, expect.anything());
+});
+
+test("a crossed ship's review card shows the summary from its ship's station, not a same-id local item's", async () => {
+  ships.value = farOtter();
+  const item = (summary: string, station?: string) => ({ station, id: 'r1', session: 'calm-otter', name: 'Calm Otter', kind: 'review', title: 'Review', version: 1, created: '2026-01-02T03:04:05Z', review: { pr_url: 'https://github.com/acme/api/pull/7', summary } }) as unknown as InboxItem;
+  inboxItems.value = [item('The near summary.'), item('The far summary.', FAR)];
+  serve(() => [entry('need-1', 'Review the change', { item: 'r1', item_kind: 'review', pr_url: 'https://github.com/acme/api/pull/7', station: FAR } as Partial<NeedCard>)]);
+  const el = await shown();
+  await waitFor(() => expect(el.textContent).toContain('The far summary.'));
+  expect(el.textContent).not.toContain('The near summary.');
 });
 
 test("a crossed ship's settled card names that ship", async () => {
@@ -711,4 +735,122 @@ test("a local card's answer still gives up after 30 seconds", async () => {
   } finally {
     vi.useRealTimers();
   }
+});
+
+const HARBOR = 'e5'.repeat(16);
+const both = { [STUDIO]: 'Studio', [HARBOR]: 'Harbor Mac' };
+const pills = (el: Element) => Array.from(el.querySelectorAll('.station-pill'), (p) => p.textContent);
+const farStop = { item: 'p-1', item_kind: 'permission', tool: 'Bash', answerable: true } as const;
+const elsewhere = (state: NeedCard['state'], station?: string) => {
+  ships.value = [live(), live({ station: STUDIO })];
+  serve(() => [entry('need-1', 'Calm Otter asks to run a tool', { ...farStop, state, station })]);
+};
+
+test.each(['open', 'moved_on'] as const)("a %s card names its ship's station, this one for a ship here", async (state) => {
+  await pair(both);
+  elsewhere(state, STUDIO);
+  expect(pills(await shown())).toEqual(['Studio']);
+  cleanup();
+  elsewhere(state);
+  expect(pills(await shown())).toEqual(['MacBook Pro']);
+});
+
+test.each(['open', 'moved_on'] as const)('a %s card names no station until one is paired', async (state) => {
+  await pair({});
+  elsewhere(state);
+  expect(pills(await shown())).toEqual([]);
+});
+
+test('a card of a ship on an offline station says so', async () => {
+  await pair(both);
+  offline.value = { [STUDIO]: {} };
+  elsewhere('open', STUDIO);
+  expect(pills(await shown())).toEqual(['Studiooffline']);
+});
+
+test("a card for the fleet's own item names no station", async () => {
+  await pair(both);
+  serve(() => [{ id: 'need-1', kind: 'need_card', text: 'Run this routine?', at: '2026-01-02T03:04:05Z', card: { item: 'r-1', item_kind: 'routine_proposal', action: 'run', reason: 'due', state: 'open' } }]);
+  expect(pills(await shown())).toEqual([]);
+});
+
+// The opened fleet is Studio's, and the ship runs on `station`.
+const opened = (station: string, c: Partial<NeedCard>) => {
+  fleets.value = [{ ...alpha, station: STUDIO }];
+  loc.value = { path: '/app/chat', search: `?fleet=${STUDIO}:alpha` };
+  ships.value = [live({ station })];
+  serve(() => [entry('need-1', 'Calm Otter needs an answer', { ...c, station })]);
+};
+const controls = () => ['Allow once', 'Deny', 'Send answers'].filter((name) => screen.queryByRole('button', { name }));
+
+test.each([
+  ['permission', farStop as Partial<NeedCard>],
+  ['question', {} as Partial<NeedCard>],
+])("a third station's %s card says where to answer and offers no answer", async (_, c) => {
+  await pair(both);
+  opened(HARBOR, c);
+  const el = await shown();
+  expect(el.textContent).toContain('Answer this on Harbor Mac or Studio');
+  expect(controls()).toEqual([]);
+  expect(screen.queryByRole('radio')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Open ship Calm Otter' }).getAttribute('href')).toContain(`/app/stations/${HARBOR}/ships/calm-otter`);
+  expect(screen.getByRole('textbox', { name: 'Reply to AdmiralBot' })).not.toBeNull();
+  expect(pills(el)).toEqual(['Harbor Mac']);
+});
+
+test("the ship's own station answers a card in another station's chat", async () => {
+  await pair(both);
+  opened(SELF, farStop);
+  await shown();
+  expect(controls()).toEqual(['Allow once', 'Deny']);
+  expect(off('Allow once')).toBe(false);
+});
+
+test('the launching station answers a card for a ship elsewhere', async () => {
+  await pair(both);
+  elsewhere('open', STUDIO);
+  await shown();
+  expect(controls()).toEqual(['Allow once', 'Deny']);
+  expect(off('Allow once')).toBe(false);
+});
+
+// The composer has a Send of its own, so a button is looked for in the card.
+const inCard = (name: string) => within(document.querySelector<HTMLElement>('.chat-card')!).getByRole('button', { name });
+const off = (name: string) => inCard(name).getAttribute('aria-disabled') === 'true';
+const replyOn = () => {
+  fireEvent.input(screen.getByRole('textbox', { name: 'Reply to AdmiralBot' }), { target: { value: 'wait' } });
+  return !off('Send reply') && !inCard('Send reply').hasAttribute('disabled');
+};
+const finding = { id: 'c1', source: 'alice', quote: 'Rename this.', verdict: 'agree', reason: 'Clearer.', proposal: { kind: 'diff', content: '-a\n+b' }, evidence: [] };
+
+test.each([
+  ['permission', farStop as Partial<NeedCard>, ['Allow once', 'Deny']],
+  ['review', { item_kind: 'review', pr_url: 'https://github.com/o/r/pull/1' } as Partial<NeedCard>, ['Submit', 'Discard']],
+  ['findings', { item_kind: 'findings', cards: [finding] } as Partial<NeedCard>, ['Send']],
+])("a %s card's answers are off while its ship's station is offline", async (_, c, names) => {
+  await pair(both);
+  offline.value = { [STUDIO]: {} };
+  ships.value = [live({ station: STUDIO })];
+  serve(() => [entry('need-1', 'Calm Otter needs an answer', { ...c, station: STUDIO })]);
+  await shown();
+  if (names.includes('Send')) fireEvent.click(inCard('Approve'));
+  expect(names.map(off)).toEqual(names.map(() => true));
+  fireEvent.click(inCard(names[0]));
+  expect(screen.getByRole('tooltip').textContent).toBe('Studio is offline');
+  expect(replyOn()).toBe(true);
+});
+
+test("a question card keeps its typed answer and can send once the ship's station is back", async () => {
+  await pair(both);
+  ships.value = [live({ station: STUDIO })];
+  serve(() => [entry('need-1', 'Which port?', { station: STUDIO })]);
+  await shown();
+  fireEvent.click(screen.getByRole('radio', { name: /Other/ }));
+  fireEvent.input(screen.getByRole('textbox', { name: 'Your answer to question 1' }), { target: { value: '9090' } });
+  await act(async () => void (offline.value = { [STUDIO]: {} }));
+  expect(off('Send answers')).toBe(true);
+  await act(async () => void (offline.value = {}));
+  expect(off('Send answers')).toBe(false);
+  expect(inCard('Send answers').hasAttribute('disabled')).toBe(false);
+  expect((screen.getByRole('textbox', { name: 'Your answer to question 1' }) as HTMLInputElement).value).toBe('9090');
 });
