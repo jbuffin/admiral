@@ -272,6 +272,7 @@ func TestTheLaunchingFleetsBriefListsCrossedShipsThatNeedTheEngineerWithTheirSta
 	waiting := func(name, fleet string) ships.Ship {
 		s := crossed(ships.Ship{Session: name, Name: name, Fleet: "theirs", Status: ships.StatusNeedsYou, Reason: "stop"}, hereStation, fleet)
 		s.Station = thereStation
+		s.Via = "admiralbot" // the far station's claim, which this station must not repeat
 		return s
 	}
 	busy := waiting("far-busy", "home")

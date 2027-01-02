@@ -45,15 +45,16 @@ func (d *ShipCards) Crossed(sh ships.Ship) bool {
 	return ok
 }
 
-// OpenCrossed is the sessions, by station, of the crossed voyages whose records can still post a card.
+// OpenCrossed is the sessions, by station, of the crossed voyages whose records can still post a card. An anchored or
+// lost ship can be resumed, so neither card is its last.
 func (d *ShipCards) OpenCrossed() map[string][]string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	out := map[string][]string{}
 	for _, v := range d.st.Voyages {
-		// A plain Stop ends a ship with no card, so nothing more is read of it.
-		stopped := !v.Scout && !v.StoppedAt.IsZero() && !v.EndSeen.IsZero() && v.EndedAt.Before(v.StoppedAt)
-		closed := v.endCarded() || v.Done[ShipDone] || v.Done[ShipReturned] || stopped
+		// A Stop ends a ship with no card, and a scout's Stop after its card posts no second one.
+		stopped := !v.StoppedAt.IsZero() && !v.EndSeen.IsZero() && v.EndedAt.Before(v.StoppedAt) && (!v.Scout || v.endCarded())
+		closed := v.Done[ShipSailedOff] || v.Done[ShipFailed] || v.Done[ShipDone] || v.Done[ShipReturned] || stopped
 		if v.Station != "" && !closed && !slices.Contains(out[v.Station], v.Ship) {
 			out[v.Station] = append(out[v.Station], v.Ship)
 		}
@@ -123,6 +124,12 @@ func (d *ShipCards) observeCrossed(local []ships.Ship, crossed []CrossedStation,
 		seeding := !d.st.Stations[st.ID]
 		whole[st.ID] = !seeding
 		d.st.Stations[st.ID] = true
+		// Every listed ship has its voyage before any record is routed, so a new one takes its own.
+		type listedShip struct {
+			v  *voyage
+			sh ships.Ship
+		}
+		var listed []listedShip
 		for _, sh := range st.Ships {
 			fleet, ok := d.far.farFleet(sh)
 			if !ok {
@@ -133,11 +140,13 @@ func (d *ShipCards) observeCrossed(local []ships.Ship, crossed []CrossedStation,
 				continue
 			}
 			inSnap[v], v.EndSeen, v.StationName = true, time.Time{}, farText(st.Name, maxFarName)
-			recs, read := st.Records[sh.Session]
-			v.applyFar(recs)
+			listed = append(listed, listedShip{v, sh})
+		}
+		d.applyFar(st)
+		for _, l := range listed {
 			// A card posted before the records would miss the report's result.
-			if read || seeding {
-				errs = append(errs, d.observeStatus(v, sh, seeding, mooredNow))
+			if _, read := st.Records[l.sh.Session]; read || seeding {
+				errs = append(errs, d.observeStatus(l.v, l.sh, seeding, mooredNow))
 			}
 		}
 	}
@@ -149,7 +158,6 @@ func (d *ShipCards) observeCrossed(local []ships.Ship, crossed []CrossedStation,
 			if v.Station != st.ID || inSnap[v] {
 				continue
 			}
-			v.applyFar(st.Records[v.Ship])
 			if v.EndSeen.IsZero() && (!v.EndedAt.IsZero() || !v.StoppedAt.IsZero() || !v.ScoutEndedAt.IsZero()) {
 				v.EndSeen = now
 			}
@@ -166,13 +174,20 @@ func (d *ShipCards) observeCrossed(local []ships.Ship, crossed []CrossedStation,
 	return errors.Join(errs...)
 }
 
-// applyFar applies the ship's records that belong to this voyage; a name is reused, so a record before its launch does not.
-func (v *voyage) applyFar(recs []ShipRecord) {
-	start, _ := time.Parse(time.RFC3339, v.FirstLaunched)
-	recs = slices.Clone(recs)
+// applyFar applies each of the station's records to the one voyage it belongs to, since a name is reused.
+func (d *ShipCards) applyFar(st CrossedStation) {
+	var recs []ShipRecord
+	for session, rs := range st.Records {
+		for _, r := range rs {
+			if r.Ship == session {
+				recs = append(recs, r)
+			}
+		}
+	}
 	slices.SortStableFunc(recs, func(a, b ShipRecord) int { return a.At.Compare(b.At) })
 	for _, r := range recs {
-		if r.Ship != v.Ship || r.At.Before(start) {
+		v := d.voyageAt(st.ID, r.Ship, r.At)
+		if v == nil {
 			continue
 		}
 		if r.Event == "ended" && r.ReportResult != "" {

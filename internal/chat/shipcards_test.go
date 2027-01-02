@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -1105,5 +1106,95 @@ func TestACrossedShipWithNoFirstLaunchStampIsKeyedByItsLaunch(t *testing.T) {
 	x.wantFar("far-gull:moored")
 	if cards := servedCards(t, x.r, "home"); len(cards) == 1 && cards[0]["first_launched"] != s.Launched {
 		t.Errorf("first_launched = %v, want %s", cards[0]["first_launched"], s.Launched)
+	}
+}
+
+// voyageCards is "<result>@<first_launched>" of each ship card in home's chat.
+func (x farDetector) voyageCards() []string {
+	x.t.Helper()
+	var out []string
+	for _, c := range servedCards(x.t, x.r, "home") {
+		out = append(out, fmt.Sprintf("%v@%v", c["result"], c["first_launched"]))
+	}
+	return out
+}
+
+// reused is a second far-gull, launched there two hours after the first.
+func reused(status string) ships.Ship {
+	s := far("far-gull", status)
+	s.FirstLaunched = t0.Add(2 * time.Hour).Format(time.RFC3339)
+	return s
+}
+
+func TestEachRecordOfAReusedCrossedNameGoesToOneVoyage(t *testing.T) {
+	t.Parallel()
+	const first, second = "2026-11-17T10:00:00Z", "2026-11-17T12:00:00Z"
+	stopped := ShipRecord{At: t0.Add(2 * time.Minute), Ship: "far-gull", Event: "stopped"}
+	for name, tc := range map[string]struct {
+		firstEnd, secondEnd ShipRecord
+		want                []string
+	}{
+		"the first was stopped, the second ends": {stopped, cleanEnd("far-gull", 125*time.Minute), []string{"sailed_off@" + second}},
+		"the first sailed off, the second returns to port": {
+			cleanEnd("far-gull", 2*time.Minute),
+			ShipRecord{At: t0.Add(125 * time.Minute), Ship: "far-gull", Event: "stopped", Returned: true},
+			[]string{"sailed_off@" + first, "returned@" + second},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newFarDetector(t)
+			x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+			x.observeFar(3*time.Minute, there(nil, tc.firstEnd))
+			x.observeFar(time.Hour, there(nil, tc.firstEnd))
+			x.observeFar(121*time.Minute, there([]ships.Ship{reused(ships.StatusUnderway)}, tc.firstEnd))
+			gone := there(nil, tc.firstEnd, tc.secondEnd)
+			x.observeFar(126*time.Minute, gone)
+			x.observeFar(3*time.Hour, gone)
+			if got := x.voyageCards(); !slices.Equal(got, tc.want) {
+				t.Errorf("cards = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSameNamedShipsOfTwoStationsEndingInOneSecondPostInStationOrder(t *testing.T) {
+	t.Parallel()
+	const other = "33333333333333333333333333333333"
+	x := newFarDetector(t)
+	names := []string{"far-auk", "far-gull", "far-skua", "far-tern"}
+	both := func(listed bool) []CrossedStation {
+		var out []CrossedStation
+		for _, id := range []string{other, thereStation} {
+			var list []ships.Ship
+			var recs []ShipRecord
+			for _, n := range names {
+				if listed {
+					s := far(n, ships.StatusUnderway)
+					s.Station = id
+					list = append(list, s)
+				} else {
+					recs = append(recs, cleanEnd(n, 2*time.Minute))
+				}
+			}
+			st := there(list, recs...)
+			st.ID = id
+			out = append(out, st)
+		}
+		return out
+	}
+	x.observeFar(0, CrossedStation{ID: thereStation, Whole: true}, CrossedStation{ID: other, Whole: true})
+	x.observeFar(time.Minute, both(true)...)
+	x.observeFar(3*time.Minute, both(false)...)
+	x.observeFar(time.Hour, both(false)...)
+	var got, want []string
+	for _, c := range servedCards(t, x.r, "home") {
+		got = append(got, fmt.Sprintf("%v@%v", c["ship"], c["station"]))
+	}
+	for _, n := range names {
+		want = append(want, n+"@"+thereStation, n+"@"+other)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("cards = %v, want %v", got, want)
 	}
 }

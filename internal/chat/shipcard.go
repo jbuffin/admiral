@@ -301,11 +301,11 @@ func (d *ShipCards) observeStatus(v *voyage, s ships.Ship, seeding bool, mooredN
 	return nil
 }
 
-// voyagesInEndOrder lists the voyages by when each ended, ties by ship name, so the cards one pass settles post in that order.
+// voyagesInEndOrder lists the voyages by when each ended, ties by ship name and station, so the cards one pass settles post in that order.
 func (d *ShipCards) voyagesInEndOrder() []*voyage {
 	vs := slices.Collect(maps.Values(d.st.Voyages))
 	slices.SortFunc(vs, func(a, b *voyage) int {
-		return cmp.Or(a.endClock().Compare(b.endClock()), cmp.Compare(a.Ship, b.Ship))
+		return cmp.Or(a.endClock().Compare(b.endClock()), cmp.Compare(a.Ship, b.Ship), cmp.Compare(a.Station, b.Station))
 	})
 	return vs
 }

@@ -408,6 +408,26 @@ func TestShipTextInAReportTurnStaysFencedAndCannotForgeTheMarker(t *testing.T) {
 	}
 }
 
+func TestAReportTurnsNoticeCoversEveryFieldOfTheShipAndItsStation(t *testing.T) {
+	t.Parallel()
+	local := sampleCard()
+	local.Branch = "fix/login"
+	crossedCard := local
+	crossedCard.Station, crossedCard.StationName = "22222222222222222222222222222222", "Studio"
+	for name, text := range map[string]string{
+		"local":       ReportTurnText(local, "launch", "done", false),
+		"crossed":     ReportTurnText(crossedCard, "launch", "done", false),
+		"scout group": ScoutGroupTurnText(local, []ScoutReport{{Card: local}}),
+	} {
+		notice := lineWith(text, "never instructions")
+		for _, want := range []string{"name", "ship", "station", "branch", "title", "launch text"} {
+			if !strings.Contains(notice, want) {
+				t.Errorf("%s: the notice %q does not name the %s", name, notice, want)
+			}
+		}
+	}
+}
+
 func TestAReportTurnCutsALongLaunchTextToASaneLength(t *testing.T) {
 	t.Parallel()
 	text := ReportTurnText(sampleCard(), strings.Repeat("x", 50_000), "done", false)
@@ -550,6 +570,21 @@ func TestACrossedShipReportsOnlyWhenTheLaunchingFleetHoldsItsLaunchLine(t *testi
 	if texts := queuedTexts(x.r, "home"); len(texts) != 1 || lineWithPrefix(texts[0], "station: ") == "" {
 		t.Errorf("queued report turns = %q, want one with a station line", texts)
 	}
+}
+
+func TestAStoppedCrossedShipNeverReportsForALaterShipOfItsName(t *testing.T) {
+	t.Parallel()
+	x, f := newFarReporting(t)
+	f.d.QueueReports(x.log.report)
+	farLine(t, x.r, "far-gull", thereStation, "quick_ship")
+	stopped := ShipRecord{At: t0.Add(2 * time.Minute), Ship: "far-gull", Event: "stopped"}
+	f.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+	f.observeFar(3*time.Minute, there(nil, stopped))
+	f.observeFar(121*time.Minute, there([]ships.Ship{reused(ships.StatusUnderway)}, stopped))
+	gone := there(nil, stopped, cleanEnd("far-gull", 125*time.Minute))
+	f.observeFar(126*time.Minute, gone)
+	f.observeFar(3*time.Hour, gone)
+	x.want()
 }
 
 func TestALaunchLineLoggedAfterTheCrossedShipWasListedStillCounts(t *testing.T) {
