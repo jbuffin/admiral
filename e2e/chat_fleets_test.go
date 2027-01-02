@@ -244,6 +244,8 @@ func TestChatHistory_IsKeptInTheFleetsLog(t *testing.T) {
 		userLine("u-1", "Where are the ships", nil),
 		assistantLine("a-1", "msg_1", map[string]any{"type": "text", "text": "Two are afloat."}),
 	)
+	// An idle chat gets a flush before New chat clears it, and the fake never ends one.
+	w.extra = append(w.extra, "ADMIRAL_CHAT_FLUSH_WAIT=500ms")
 	w.start()
 	f.start()
 	want := []string{"user: Where are the ships", "assistant: Two are afloat."}
