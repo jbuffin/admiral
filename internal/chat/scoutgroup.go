@@ -47,7 +47,7 @@ func (d *ShipCards) KeptFindings(kept func(ship, firstLaunched string) bool) {
 
 // inScoutGroup says whether the voyage is a scout AdmiralBot launched that still waits for its report turn; a woken scout, like any ship it woke, reports no more.
 func (v *voyage) inScoutGroup() bool {
-	return v.Scout && !v.Reported && v.Via == "admiralbot" && v.Commitment == "" && v.Routine == "" && v.Round == 0
+	return v.Station == "" && v.Scout && !v.Reported && v.Via == "admiralbot" && v.Commitment == "" && v.Routine == "" && v.Round == 0
 }
 
 func (v *voyage) endResult() string {
@@ -60,7 +60,7 @@ func (v *voyage) endResult() string {
 }
 
 func (v *voyage) endCard() ShipCard {
-	return ShipCard{Ship: v.Ship, Name: v.Name, Title: v.Title, FirstLaunched: v.FirstLaunched, Skill: v.Skill, SkillKind: v.cardKind(), Result: v.endResult(), PRs: v.PRs, ReportResult: v.ReportResult}
+	return ShipCard{Ship: v.Ship, Name: v.Name, Title: v.Title, FirstLaunched: v.FirstLaunched, Skill: v.Skill, SkillKind: v.cardKind(v.Via, v.Scout), Result: v.endResult(), PRs: v.PRs, ReportResult: v.ReportResult}
 }
 
 // reportScoutGroups queues one report turn for each group whose scouts have all ended once its engineer turn is over; a failed queue is tried again next pass.

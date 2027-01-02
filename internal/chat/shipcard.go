@@ -53,6 +53,9 @@ type ShipCard struct {
 	PRs           []ShipCardPR
 	Branch        string // the branch a local-only ship committed its work on
 	ReportResult  string // the Admiral report's result when its ended record carried one; not part of the posted card
+	Station       string // the paired station a crossed ship runs on
+	// A crossed ship's station name and launch text, for its report turn only.
+	StationName, LaunchText string
 }
 
 // PostShipCard appends the card to the fleet's chat log, once per voyage and result. It starts no turn.
@@ -73,6 +76,9 @@ func (s *Service) PostShipCard(fleet string, c ShipCard) error {
 	}
 	if c.Branch != "" {
 		body["branch"] = c.Branch
+	}
+	if c.Station != "" {
+		body["station"] = c.Station
 	}
 	card, err := json.Marshal(body)
 	if err != nil {
@@ -134,9 +140,14 @@ type voyage struct {
 	ReturningAt   time.Time
 	ReadyHeld     bool // moored at the seed: its first answered poll is not news
 	LastSeen      time.Time
+	Station       string // the paired station a crossed ship runs on
+	StationName   string
+	// EndSeen is when this station first saw a crossed ship both gone and ended: the other station's clock may differ.
+	EndSeen time.Time
 }
 
 type shipCardState struct {
+	Stations map[string]bool // the paired stations whose first whole list has been read
 	Seeded   bool
 	Scouts   bool // saved by a build that reads a scout's stop
 	Groups   bool // saved by a build that reports scout groups
@@ -155,7 +166,10 @@ type ShipCards struct {
 	over   func(fleet, promptKey string) bool
 	kept   func(ship, firstLaunched string) bool
 	host   func() (lost bool, unreadable []string)
-	st     shipCardState
+	far    *Service // the launching station's chat, which says whose crossed ships these are
+	// localShips is this pass's ships by session and stamp.
+	localShips map[string]bool
+	st         shipCardState
 }
 
 // NewShipCards reads its seen state from home, so a restart repeats nothing.
@@ -163,17 +177,22 @@ func NewShipCards(home string, post func(fleet string, c ShipCard) error) *ShipC
 	d := &ShipCards{path: filepath.Join(home, "ship-cards.json"), post: post}
 	if b, err := savefile.ReadFile(d.path); err == nil {
 		var saved struct {
-			Seeded  bool
-			Scouts  bool
-			Groups  bool
-			Voyages map[string]*voyage
+			Seeded   bool
+			Scouts   bool
+			Groups   bool
+			Stations map[string]bool
+			Voyages  map[string]*voyage
 		}
 		if json.Unmarshal(b, &saved) == nil {
 			d.st.Seeded, d.st.Scouts, d.st.Groups, d.st.Voyages, d.st.lastSent = saved.Seeded, saved.Scouts, saved.Groups, saved.Voyages, b
+			d.st.Stations = saved.Stations
 		}
 	}
 	if d.st.Voyages == nil {
 		d.st.Voyages = map[string]*voyage{}
+	}
+	if d.st.Stations == nil {
+		d.st.Stations = map[string]bool{}
 	}
 	return d
 }
@@ -183,8 +202,8 @@ const voyageKeepFor = 30 * 24 * time.Hour
 var pullNumber = regexp.MustCompile(`/pull/(\d+)`)
 
 // Observe posts the card each event in the snapshot and records is due. On the first pass of a home it posts nothing for
-// ships already moored or anchored.
-func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Time) error {
+// ships already moored or anchored. crossed is every paired station's ships and records; one left out is taken as removed.
+func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Time, crossed ...CrossedStation) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	// A snapshot is this station's own list, so a ship with another owner is a crossed one, and its running fleet stands back.
@@ -205,7 +224,7 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			}
 		}
 		for _, r := range records {
-			if v := d.voyageAt(r.Ship, r.At); v != nil && r.Event == "ended" && r.ReportResult != "" {
+			if v := d.voyageAt("", r.Ship, r.At); v != nil && r.Event == "ended" && r.ReportResult != "" {
 				v.ReportResult = r.ReportResult
 			}
 		}
@@ -219,38 +238,19 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			continue
 		}
 		inSnap[v] = true
-		if s.Status != ships.StatusLost && !s.Resuming {
-			delete(v.Done, ShipLost) // a later loss is news again
-		}
-		switch s.Status {
-		case ships.StatusMoored:
-			mooredNow[v] = true
-			errs = append(errs, d.emit(v, ShipMoored, seeding))
-			if seeding {
-				v.ReadyHeld = true
-			}
-			if s.PolledAt == "" {
-				break
-			}
-			held := v.ReadyHeld
-			v.ReadyHeld = false
-			if s.StackReady {
-				errs = append(errs, d.emit(v, ShipReadyToMerge, seeding || held))
-			}
-		case ships.StatusAnchored:
-			errs = append(errs, d.emit(v, ShipAnchored, seeding))
-		case ships.StatusLost:
-			errs = append(errs, d.emit(v, ShipLost, seeding))
-		}
+		errs = append(errs, d.observeStatus(v, s, seeding, mooredNow))
 	}
 	if !seeding {
 		d.keepHiddenShipsSeen(now)
 		for _, r := range records {
-			if v := d.voyageAt(r.Ship, r.At); v != nil {
+			if v := d.voyageAt("", r.Ship, r.At); v != nil {
 				v.apply(r)
 			}
 		}
 		for _, v := range d.voyagesInEndOrder() {
+			if v.Station != "" {
+				continue
+			}
 			// An older build read a scout's stop as a plain one, so a stop already logged was never news.
 			if !d.st.Scouts && !v.ScoutEndedAt.IsZero() {
 				v.Done[ShipSailedOff], v.Done[ShipFailed] = true, true
@@ -258,6 +258,7 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 			errs = append(errs, d.settle(v, mooredNow[v], inSnap[v], now))
 		}
 	}
+	errs = append(errs, d.observeCrossed(snap, crossed, now))
 	for k, v := range d.st.Voyages {
 		if now.Sub(v.LastSeen) > voyageKeepFor {
 			delete(d.st.Voyages, k)
@@ -269,6 +270,35 @@ func (d *ShipCards) Observe(snap []ships.Ship, records []ShipRecord, now time.Ti
 	d.st.Seeded, d.st.Scouts, d.st.Groups = true, true, true
 	errs = append(errs, d.save())
 	return errors.Join(errs...)
+}
+
+// observeStatus posts the cards a listed ship's status makes due.
+func (d *ShipCards) observeStatus(v *voyage, s ships.Ship, seeding bool, mooredNow map[*voyage]bool) error {
+	if s.Status != ships.StatusLost && !s.Resuming {
+		delete(v.Done, ShipLost) // a later loss is news again
+	}
+	switch s.Status {
+	case ships.StatusMoored:
+		mooredNow[v] = true
+		err := d.emit(v, ShipMoored, seeding)
+		if seeding {
+			v.ReadyHeld = true
+		}
+		if s.PolledAt == "" {
+			return err
+		}
+		held := v.ReadyHeld
+		v.ReadyHeld = false
+		if s.StackReady {
+			return errors.Join(err, d.emit(v, ShipReadyToMerge, seeding || held))
+		}
+		return err
+	case ships.StatusAnchored:
+		return d.emit(v, ShipAnchored, seeding)
+	case ships.StatusLost:
+		return d.emit(v, ShipLost, seeding)
+	}
+	return nil
 }
 
 // voyagesInEndOrder lists the voyages by when each ended, ties by ship name, so the cards one pass settles post in that order.
@@ -295,7 +325,7 @@ func (d *ShipCards) keepHiddenShipsSeen(now time.Time) {
 	}
 	lost, unreadable := d.host()
 	for _, v := range d.st.Voyages {
-		if lost || slices.Contains(unreadable, v.Ship) {
+		if v.Station == "" && (lost || slices.Contains(unreadable, v.Ship)) {
 			v.LastSeen = now
 		}
 	}
@@ -308,7 +338,7 @@ func (d *ShipCards) settleScoutsOfOlderBuild(snap []ships.Ship) {
 		listed[s.Session+"|"+cmp.Or(s.FirstLaunched, s.Launched)] = true
 	}
 	for k, v := range d.st.Voyages {
-		if !v.Scout {
+		if !v.Scout || v.Station != "" {
 			continue
 		}
 		if !v.endCarded() && !listed[k] {
@@ -321,6 +351,11 @@ func (d *ShipCards) settleScoutsOfOlderBuild(snap []ships.Ship) {
 }
 
 func (d *ShipCards) voyageOf(s ships.Ship, now time.Time) *voyage {
+	return d.voyageKeyed("", s, now)
+}
+
+// voyageKeyed is the voyage of a ship listed by this station, or by the paired station with the ID.
+func (d *ShipCards) voyageKeyed(station string, s ships.Ship, now time.Time) *voyage {
 	stamp := s.FirstLaunched
 	if stamp == "" {
 		stamp = s.Launched
@@ -329,13 +364,16 @@ func (d *ShipCards) voyageOf(s ships.Ship, now time.Time) *voyage {
 		return nil
 	}
 	key := s.Session + "|" + stamp
+	if station != "" {
+		key = station + "/" + key
+	}
 	v := d.st.Voyages[key]
 	if v == nil {
 		// Fixed at first sighting: another ship rewriting the option must not move a scout between groups.
-		v = &voyage{Ship: s.Session, Name: s.Name, FirstLaunched: stamp, PromptKey: s.PromptKey, Done: map[string]bool{}}
+		v = &voyage{Ship: s.Session, Station: station, Name: s.Name, FirstLaunched: stamp, PromptKey: s.PromptKey, Done: map[string]bool{}}
 		d.st.Voyages[key] = v
 	}
-	v.Name, v.Fleet, v.Via, v.SkillKind, v.Scout, v.LastSeen = s.Name, s.Fleet, s.Via, s.SkillKind, s.Scout, now
+	v.Name, v.Fleet, v.Via, v.SkillKind, v.Scout, v.LastSeen = s.Name, s.Fleet, s.Via, s.SkillKind, s.Scout || station != "" && v.Scout, now
 	if s.LocalOnly {
 		v.LocalOnly = true
 		v.Branch = cmp.Or(s.Branch, v.Branch)
@@ -357,11 +395,11 @@ func (d *ShipCards) voyageOf(s ships.Ship, now time.Time) *voyage {
 }
 
 // voyageAt is the voyage of the ship that a record at the time belongs to: the latest one launched by then, since a name is reused.
-func (d *ShipCards) voyageAt(ship string, at time.Time) *voyage {
+func (d *ShipCards) voyageAt(station, ship string, at time.Time) *voyage {
 	var best *voyage
 	var bestStart time.Time
 	for _, v := range d.st.Voyages {
-		if v.Ship != ship {
+		if v.Station != station || v.Ship != ship {
 			continue
 		}
 		start, _ := time.Parse(time.RFC3339, v.FirstLaunched)
@@ -432,15 +470,15 @@ func (d *ShipCards) settle(v *voyage, mooredNow, inSnap bool, now time.Time) err
 		errs = append(errs, d.emit(v, ShipDone, false))
 	case !v.ScoutEndedAt.IsZero():
 		// A scout's end is a kill, so only its own `stopped` mark tells it from an engineer's Stop ship.
-		if !inSnap && now.Sub(v.ScoutEndedAt) >= ShipSettleGrace {
+		if !inSnap && v.graceOver(v.ScoutEndedAt, now) {
 			errs = append(errs, d.emit(v, v.offResult(), false))
 		}
 	case v.Scout && !inSnap && !v.endCarded() && !v.StoppedAt.IsZero():
 		// An engineer's Stop kills the scout without its own mark.
-		if now.Sub(v.StoppedAt) >= ShipSettleGrace {
+		if v.graceOver(v.StoppedAt, now) {
 			errs = append(errs, d.emit(v, d.scoutResult(v), false))
 		}
-	case v.Scout && !inSnap && !v.endCarded() && v.EndedAt.IsZero() && v.FailedAt.IsZero() && now.Sub(v.LastSeen) >= ShipSettleGrace:
+	case v.Station == "" && v.Scout && !inSnap && !v.endCarded() && v.EndedAt.IsZero() && v.FailedAt.IsZero() && now.Sub(v.LastSeen) >= ShipSettleGrace:
 		// Gone from the snapshot with no end record: lost.
 		errs = append(errs, d.emit(v, d.scoutResult(v), false))
 	case !v.UnmooredAt.IsZero():
@@ -450,17 +488,28 @@ func (d *ShipCards) settle(v *voyage, mooredNow, inSnap bool, now time.Time) err
 		}
 	case !v.EndedAt.IsZero() && v.MooredAt.Before(v.EndedAt) && !mooredNow && !inSnap && (v.StoppedAt.IsZero() || v.StoppedAt.Before(v.EndedAt)):
 		// A clean-ended ship stays in the snapshot until settle has moored it or let it sail off.
-		returning := !v.ReturningAt.IsZero() && now.Sub(v.ReturningAt) < ShipSettleGrace
-		if now.Sub(v.EndedAt) >= ShipSettleGrace && !returning {
+		returning := v.Station == "" && !v.ReturningAt.IsZero() && now.Sub(v.ReturningAt) < ShipSettleGrace
+		if v.graceOver(v.EndedAt, now) && !returning {
 			errs = append(errs, d.emit(v, v.offResult(), false))
 		}
 	}
 	return errors.Join(errs...)
 }
 
+// graceOver says whether ShipSettleGrace has passed since the end, timing a crossed ship's by this station's clock.
+func (v *voyage) graceOver(ended, now time.Time) bool {
+	if v.Station != "" {
+		ended = v.EndSeen
+		if ended.IsZero() {
+			return false
+		}
+	}
+	return now.Sub(ended) >= ShipSettleGrace
+}
+
 // scoutResult is the card a scout's Stop or loss posts: failed when it kept no findings. The ended record's failed result stands in where findings can't be read.
 func (d *ShipCards) scoutResult(v *voyage) string {
-	if d.kept != nil {
+	if d.kept != nil && v.Station == "" {
 		if d.kept(v.Ship, v.FirstLaunched) {
 			return ShipSailedOff
 		}
@@ -491,18 +540,22 @@ func (d *ShipCards) emit(v *voyage, result string, silent bool) error {
 	if v.Done[result] || v.endSlot(result) && (v.Done[ShipSailedOff] || v.Done[ShipFailed] || v.Done[ShipDone]) {
 		return nil
 	}
-	reports := v.reportsOn(result)
-	scoutEnd := v.Scout && (result == ShipSailedOff || result == ShipFailed || result == ShipAnchored || result == ShipLost)
-	if (reports || scoutEnd) && silent {
-		v.Reported = true
-	}
-	if !silent {
-		card := ShipCard{Ship: v.Ship, Name: v.Name, Title: v.Title, FirstLaunched: v.FirstLaunched, Skill: v.Skill, SkillKind: v.cardKind(), Result: result, PRs: v.PRs, ReportResult: v.ReportResult}
+	scoutEnd := v.Scout && endResult(result)
+	if silent {
+		if scoutEnd || v.reportsOn(result, v.Via, v.Scout) || v.Station != "" {
+			v.Reported = true
+		}
+	} else {
+		card := ShipCard{Ship: v.Ship, Name: v.Name, Title: v.Title, FirstLaunched: v.FirstLaunched, Skill: v.Skill, SkillKind: v.cardKind(v.Via, v.Scout), Result: result, PRs: v.PRs, ReportResult: v.ReportResult}
 		if result == ShipLost {
 			card.Loss = v.Losses + 1
 		}
 		if result == ShipDone {
 			card.Branch = v.Branch
+		}
+		reports := v.reportsOn(result, v.Via, v.Scout)
+		if v.Station != "" {
+			reports = d.crossedCard(v, &card)
 		}
 		if reports && d.report != nil {
 			if err := d.report(v.Fleet, card); err != nil {
@@ -528,6 +581,10 @@ func (*voyage) endSlot(result string) bool {
 	return result == ShipSailedOff || result == ShipFailed || result == ShipDone
 }
 
+func endResult(result string) bool {
+	return result == ShipSailedOff || result == ShipFailed || result == ShipAnchored || result == ShipLost
+}
+
 func latest(ts ...time.Time) time.Time {
 	var out time.Time
 	for _, t := range ts {
@@ -540,8 +597,8 @@ func latest(ts ...time.Time) time.Time {
 
 // reportsOn says whether the result is a voyage's first reporting event. Only the ships AdmiralBot launched from the
 // chat report (scouts report with their group), and a sail-off after a moor is the end, which posts its card only.
-func (v *voyage) reportsOn(result string) bool {
-	if v.Reported || v.Done[ShipAnchored] || v.Done[ShipMoored] || v.Done[ShipSailedOff] || v.Done[ShipDone] || v.Via != "admiralbot" || v.Commitment != "" || v.Routine != "" || v.Scout || v.Round > 0 {
+func (v *voyage) reportsOn(result, via string, scout bool) bool {
+	if v.Reported || v.Done[ShipAnchored] || v.Done[ShipMoored] || v.Done[ShipSailedOff] || v.Done[ShipDone] || via != "admiralbot" || v.Commitment != "" || v.Routine != "" || scout || v.Round > 0 {
 		return false
 	}
 	switch result {
@@ -556,13 +613,13 @@ func (v *voyage) reportsOn(result string) bool {
 }
 
 // cardKind is the kind the card reads, decided here so every client agrees.
-func (v *voyage) cardKind() string {
+func (v *voyage) cardKind(via string, scout bool) string {
 	switch {
-	case v.Scout:
+	case scout:
 		return "scout"
 	case v.SkillKind == "commodore":
 		return v.SkillKind
-	case v.Via == "admiralbot" && v.Skill == "":
+	case via == "admiralbot" && v.Skill == "":
 		return "quick"
 	case v.SkillKind == "":
 		if v.Skill != "" {
@@ -575,11 +632,12 @@ func (v *voyage) cardKind() string {
 
 func (d *ShipCards) save() error {
 	b, err := json.Marshal(struct {
-		Seeded  bool
-		Scouts  bool
-		Groups  bool
-		Voyages map[string]*voyage
-	}{d.st.Seeded, d.st.Scouts, d.st.Groups, d.st.Voyages})
+		Seeded   bool
+		Scouts   bool
+		Groups   bool
+		Stations map[string]bool
+		Voyages  map[string]*voyage
+	}{d.st.Seeded, d.st.Scouts, d.st.Groups, d.st.Stations, d.st.Voyages})
 	if err != nil || slices.Equal(b, d.st.lastSent) {
 		return err
 	}
