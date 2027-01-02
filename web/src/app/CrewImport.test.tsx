@@ -105,6 +105,23 @@ test('a hit in the file shows a warning with the line and rule, never the secret
   expect(within(panel).getByRole('button', { name: 'Import' })).toBeTruthy();
 });
 
+test('a refused import brings its message into view with the focus on it', async () => {
+  const error = 'A crew member with this name was just added. Nothing changed.';
+  server([member('bosun')], (c) => (to(c, '/imports/preview') ? json(pv) : to(c, '/imports') && c.method === 'POST' ? json({ error }, 409) : undefined));
+  const shown: (string | null)[] = [];
+  Element.prototype.scrollIntoView = function (this: Element) {
+    shown.push(this.textContent);
+  };
+  page();
+  await previewOf();
+  fireEvent.click(await within(await screen.findByRole('region', { name: 'Import' })).findByRole('button', { name: 'Import' }));
+
+  const alert = await screen.findByRole('alert');
+  await waitFor(() => expect(document.activeElement).toBe(alert));
+  expect(shown).toContain(error);
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
 test('a refused file shows the refusal in place of Import', async () => {
   server([member('bosun')], (c) => (to(c, '/imports/preview') ? json({ error: 'U+202E on line 8: a published file can\'t hold a character a reader can\'t see' }, 422) : undefined));
   page();
