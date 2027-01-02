@@ -57,6 +57,7 @@ func TestAShipThatIsNotDoneOrNotLocalOnlyIsNotFinishedByItsTurnEnding(t *testing
 	}{
 		{"a local-only ship with a partial report", true, "partial", true, "needs_you"},
 		{"a local-only ship with no report", true, "", false, "standing_by"},
+		{"a local-only ship with a report that has no result", true, "", true, "standing_by"},
 		{"a GitHub ship with a done report and no PR", false, "done", true, "standing_by"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

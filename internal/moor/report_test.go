@@ -3,6 +3,7 @@ package moor
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -101,6 +102,40 @@ func TestParseReportReadsTheResultOfAVersionTwoReport(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			if got := ParseReport([]byte(c.raw)).Result; got != c.want {
 				t.Errorf("Result = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestParseReportReadsTheInboxOfAVersionTwoReport(t *testing.T) {
+	const pr = "https://github.com/acme/widgets/pull/12"
+	v2 := func(inbox string) string {
+		return `{"version":2,"result":"partial","why":"x","prs":[{"url":"` + pr + `"}],"resume":"/commodore resume run-2"` + inbox + `}`
+	}
+	for name, c := range map[string]struct {
+		raw  string
+		want []string
+	}{
+		"a list of ids":        {v2(`,"inbox":["q-1","q-2"]`), []string{"q-1", "q-2"}},
+		"no inbox":             {v2(``), nil},
+		"an empty list":        {v2(`,"inbox":[]`), nil},
+		"a list at the cap":    {v2(`,"inbox":[` + strings.Repeat(`"q-1",`, 99) + `"q-1"]`), slices.Repeat([]string{"q-1"}, 100)},
+		"a list over the cap":  {v2(`,"inbox":[` + strings.Repeat(`"q-1",`, 100) + `"q-1"]`), nil},
+		"a string":             {v2(`,"inbox":"q-1"`), nil},
+		"an object":            {v2(`,"inbox":{"id":"q-1"}`), nil},
+		"a list with a number": {v2(`,"inbox":["q-1",2]`), nil},
+		"version 1 has none":   {`{"version":1,"prs":["` + pr + `"],"resume":"/commodore resume run-2","inbox":["q-1"]}`, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := ParseReport([]byte(c.raw))
+			if len(got.Inbox) != len(c.want) || len(c.want) > 0 && !reflect.DeepEqual(got.Inbox, c.want) {
+				t.Errorf("Inbox = %v, want %v", got.Inbox, c.want)
+			}
+			if !reflect.DeepEqual(got.PRs, []string{pr}) || got.Resume != "/commodore resume run-2" {
+				t.Errorf("PRs = %v, Resume = %q, want the rest of the report read whatever the inbox", got.PRs, got.Resume)
+			}
+			if strings.Contains(c.raw, `"result"`) && got.Result != "partial" {
+				t.Errorf("Result = %q, want partial whatever the inbox", got.Result)
 			}
 		})
 	}

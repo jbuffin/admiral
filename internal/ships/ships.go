@@ -572,7 +572,7 @@ func (s *Service) ship(sess sessionhost.Session) Ship {
 	if _, reason, since, ok := wireStatus(sh.Status, sh.Crew); ok {
 		sh.Status, sh.Reason, sh.StopSince = StatusNeedsYou, reason, since
 	}
-	if StandsBy(sh.Status, sh.Reason, s.reportResult(sess.Name), sh.Crew) {
+	if StandsBy(sh.Status, sh.Reason, s.escalation(sess.Name), sh.Crew) {
 		sh.Status = StatusStandingBy
 	}
 	if p, ok := s.State.Position(sess.Name); ok {

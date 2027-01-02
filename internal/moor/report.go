@@ -11,12 +11,17 @@ import (
 // maxReport is the largest report the ships package reads; a parser handed more reads none.
 const maxReport = 1 << 20
 
+// Every listed id costs a file check on each status read, and the ship writes the list.
+const maxInbox = 100
+
 // Report is what Admiral takes from a ship's report file.
 type Report struct {
 	PRs    []string
 	Resume string
 	// Result is the report's own verdict: done, partial or failed. Version 1 has none, and so does anything else.
 	Result string
+	// Inbox is the ids of the Inbox items a version 2 report lists.
+	Inbox []string
 }
 
 // A PR URL on any host, since the client's host decides which counts.
@@ -41,6 +46,7 @@ func ParseReport(raw []byte) Report {
 		PRs     json.RawMessage `json:"prs"`
 		Resume  string          `json:"resume"`
 		Result  any             `json:"result"`
+		Inbox   json.RawMessage `json:"inbox"`
 	}
 	if json.Unmarshal(raw, &head) != nil {
 		return Report{}
@@ -73,10 +79,15 @@ func ParseReport(raw []byte) Report {
 		head.Resume = ""
 	}
 	var result string
+	var ids []string
 	if head.Version == 2 {
+		// A list of another shape or too long is no list, and costs the report nothing else.
+		if json.Unmarshal(head.Inbox, &ids) != nil || len(ids) > maxInbox {
+			ids = nil
+		}
 		if r, ok := head.Result.(string); ok && (r == "done" || r == "partial" || r == "failed") {
 			result = r
 		}
 	}
-	return Report{PRs: urls, Resume: head.Resume, Result: result}
+	return Report{PRs: urls, Resume: head.Resume, Result: result, Inbox: ids}
 }

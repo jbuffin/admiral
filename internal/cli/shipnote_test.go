@@ -7,6 +7,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -315,4 +317,31 @@ func TestShipNotePointsAShipAtOneReadForItsPRsAndAtTheLimitWait(t *testing.T) {
 	if len(lines) > 2 {
 		t.Errorf("%d lines name admiral github, want two at most: %q", len(lines), lines)
 	}
+}
+
+// wantSentence fails unless one sentence of the note holds every word and, when any are given, one of the alternatives.
+func wantSentence(t *testing.T, note, what string, words []string, alternatives ...string) {
+	t.Helper()
+	for _, line := range strings.Split(strings.ToLower(note), "\n") {
+		for _, sentence := range strings.Split(line, ". ") {
+			has := regexp.MustCompile(`[a-z']+`).FindAllString(sentence, -1)
+			among := func(w string) bool { return slices.Contains(has, w) }
+			if !slices.ContainsFunc(words, func(w string) bool { return !among(w) }) &&
+				(len(alternatives) == 0 || slices.ContainsFunc(alternatives, among)) {
+				return
+			}
+		}
+	}
+	t.Errorf("no sentence of the note %s (none holds all of %q and any of %q): %q", what, words, alternatives, note)
+}
+
+func TestShipNoteTellsAnAnsweredShipToRemoveItsResultAndNotToSayDoneYet(t *testing.T) {
+	note := shipNoteContext(t, newShipNoteRig(t, "saltpaw-ii").run(t, sessionStartPayload))
+	wantSentence(t, note, "tells an answered ship to remove result", []string{"answered", "remove", "result"})
+	wantSentence(t, note, "holds done back until the ship finishes", []string{"done"}, "not", "don't", "never", "only")
+}
+
+func TestShipNoteTellsAShipToListInANewPartialOnlyTheItemsItStillWaitsOn(t *testing.T) {
+	note := shipNoteContext(t, newShipNoteRig(t, "saltpaw-ii").run(t, sessionStartPayload))
+	wantSentence(t, note, "limits a new partial's inbox to the items still waited on", []string{"partial", "inbox", "only", "still"})
 }
