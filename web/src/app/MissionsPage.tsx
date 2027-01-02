@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useCallback, useMemo, useRef, useState } from 'preact/hooks';
 import { call, relayBudget, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
 import { CrewImport } from './CrewImport';
@@ -311,6 +311,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const [importing, setImporting] = useState(false);
   // The station that turned out to have no import route.
   const [cannotImport, setCannotImport] = useState('');
+  const onMissing = useCallback(() => setCannotImport(address.station ?? ''), [address]);
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
   // Null until asked.
@@ -487,7 +488,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                   setImporting(false);
                   return open(to);
                 }}
-                onMissing={() => setCannotImport(address.station ?? '')}
+                onMissing={onMissing}
                 onClose={() => setImporting(false)}
               />
             ) : adding && seed ? (

@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'preact/hooks';
+import { useCallback, useId, useRef, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
@@ -128,10 +128,13 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
   useShowRefusal(error && !busy ? 1 : 0, () => alert.current);
 
   // A missing file or fleet is a 404 too; only a missing route answers with these words.
-  const refuse = (r: { status?: number; error: string }) => {
-    if (onMissing && fleet.station && r.status === 404 && r.error === 'not found') onMissing();
-    else setError(r.error);
-  };
+  const refuse = useCallback(
+    (r: { status?: number; error: string }) => {
+      if (onMissing && fleet.station && r.status === 404 && r.error === 'not found') onMissing();
+      else setError(r.error);
+    },
+    [onMissing, fleet],
+  );
 
   usePollUntil(
     async (isLive) => {
@@ -144,7 +147,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
       }
       return true;
     },
-    [kind, fleet, harness],
+    [kind, fleet, harness, refuse],
     { everyMs: 1000 },
   );
 
