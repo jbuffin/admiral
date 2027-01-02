@@ -158,17 +158,21 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 		change  func(d *discovery, dns string, o *otherStation)
 		reasons []string
 		called  bool
+		unnamed bool // the reason names no DNS name
 	}{
 		{"tagged", func(d *discovery, dns string, _ *otherStation) {
 			d.node(dns, func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} })
-		}, []string{"tagged"}, false},
+		}, []string{"tagged"}, false, false},
 		{"a login not allowed here", func(d *discovery, dns string, _ *otherStation) {
 			d.node(dns, func(n *auth.TailnetNode) { n.Login = "carol@example.com" })
-		}, []string{"login", "carol@example.com"}, false},
-		{"offline", func(d *discovery, dns string, _ *otherStation) { d.peer(dns).Online = false }, []string{"Tailscale shows", "offline"}, false},
-		{"no shared API version", func(_ *discovery, _ string, o *otherStation) { o.versions = []int{2} }, []string{"API version", "update"}, true},
-		{"no stations capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"ships"} }, []string{"does not pair stations"}, true},
-		{"no station-groups capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"stations"} }, []string{"does not join a group"}, true},
+		}, []string{"login", "carol@example.com"}, false, false},
+		{"offline", func(d *discovery, dns string, _ *otherStation) { d.peer(dns).Online = false }, []string{"Tailscale shows", "offline"}, false, false},
+		{"no shared API version", func(_ *discovery, _ string, o *otherStation) { o.versions = []int{2} }, []string{"API version", "update"}, true, false},
+		{"no stations capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"ships"} }, []string{"does not pair stations"}, true, false},
+		{"no station-groups capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"stations"} }, []string{"does not join a group"}, true, false},
+		{"a name the group already has", func(_ *discovery, _ string, o *otherStation) {
+			o.identity = map[string]string{"id": stationAID, "name": "station b"}
+		}, []string{"another station is already named station b; rename one of them first"}, true, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,7 +189,11 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 			if e.OK || e.ShortName != "bad" {
 				t.Errorf("entry %+v, want it grayed out", e)
 			}
-			for _, r := range append(c.reasons, bad) {
+			reasons := c.reasons
+			if !c.unnamed {
+				reasons = append(reasons, bad)
+			}
+			for _, r := range reasons {
 				if !strings.Contains(e.Reason, r) {
 					t.Errorf("reason %q does not say %q", e.Reason, r)
 				}

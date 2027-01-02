@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
@@ -45,6 +46,7 @@ type otherStation struct {
 	pairBody      string
 	redirect      map[string]string // path to the URL it redirects to
 	holdPair      func()
+	identity      map[string]string // the version answer's station; nil is Station A
 }
 
 func (o *otherStation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,8 +63,12 @@ func (o *otherStation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v1/version":
 		w.WriteHeader(o.versionStatus)
+		identity := o.identity
+		if identity == nil {
+			identity = map[string]string{"id": stationAID, "name": "Station A"}
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": o.version, "api_versions": o.versions, "capabilities": o.capabilities,
-			"station": map[string]string{"id": stationAID, "name": "Station A"}})
+			"station": identity})
 	case "POST /api/v1/stations/pair":
 		if hold != nil {
 			hold()
@@ -346,6 +352,90 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 			b.wantNeverRedeemed()
 		})
 	}
+}
+
+// seedMember records a station of another ID than the one being added.
+func (b *adder) seedMember(name, nodeID string) string {
+	b.t.Helper()
+	id := strings.Repeat("d", 32)
+	err := b.a.AddStation(auth.NewStation{
+		Station: station.Identity{ID: id, Name: name},
+		Node:    auth.TailnetNode{StableID: nodeID, Name: "station-c.tailnet.ts.net", Login: alice},
+		Token:   "fake-token-for-d", PeerToken: "fake-token-from-d",
+	})
+	if err != nil {
+		b.t.Fatalf("AddStation: %v", err)
+	}
+	return id
+}
+
+func TestAddStationRefusesATakenNameBeforeItSpendsTheCode(t *testing.T) {
+	const taken = "another station is already named %s; rename one of them first"
+	cases := []struct {
+		name         string
+		theirs       string
+		member, node string // a station already in the group
+		want         string
+	}{
+		{"this station's name", "Station B", "", "", fmt.Sprintf(taken, "Station B")},
+		{"in other case", "STATION b", "", "", fmt.Sprintf(taken, "STATION b")},
+		{"behind invisible characters", "\u202eStation B\u200b", "", "", fmt.Sprintf(taken, "Station B")},
+		{"a member's name", "station c", "Station C", "nStationC", fmt.Sprintf(taken, "station c")},
+		{"the name of the same computer's old station", "Studio", "Studio", nodeA.StableID,
+			"another station is already named Studio, paired from this same computer; if it was reinstalled, remove the old station first"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) { b.other.identity = map[string]string{"id": stationAID, "name": c.theirs} })
+			old := ""
+			if c.member != "" {
+				old = b.seedMember(c.member, c.node)
+			}
+			before, _ := b.stations()
+			rec := b.add("station-a")
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status %d %s, want 400", rec.Code, rec.Body)
+			} else if got := errorText(t, rec); got != c.want {
+				t.Errorf("reason %q, want %q", got, c.want)
+			}
+			b.wantNeverRedeemed()
+			if after, raw := b.stations(); len(after.Stations) != len(before.Stations) {
+				t.Errorf("a refused add changed the stations: %s", raw)
+			}
+			if c.node != nodeA.StableID {
+				return
+			}
+			if rec := b.local("DELETE", "/api/stations/"+old, ""); rec.Code != http.StatusNoContent {
+				t.Fatalf("remove the old station: %d %s", rec.Code, rec.Body)
+			}
+			b.wantAdded(b.add("station-a"))
+		})
+	}
+}
+
+// An answer that names no usable station says nothing about its name.
+func TestAddStationLetsThroughAStationThatNamesItselfUnusably(t *testing.T) {
+	for name, identity := range map[string]map[string]string{
+		"no id":                     {"name": "Station B"},
+		"only invisible characters": {"id": stationAID, "name": "\u200b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) { b.other.identity = identity })
+			b.wantAdded(b.add("station-a"))
+		})
+	}
+}
+
+// A record a removal could not clear is gone by the time the pairing saves, so its name takes nothing.
+func TestAddStationIgnoresTheNameOfARecordARemovalLeft(t *testing.T) {
+	b := newAdder(t, func(b *adder) { b.other.identity = map[string]string{"id": stationAID, "name": "Studio"} })
+	b.seedMember("Studio", "nStationC")
+	mark := []byte(`{"by":"Station C","at":"2026-01-01T11:00:00Z"}`)
+	if err := os.WriteFile(filepath.Join(b.home, "station-removed.json"), mark, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.rig = b.open(t, b.home, auth.WithWhois(b.net.whois))
+	b.wantAdded(b.add("station-a"))
 }
 
 func TestAddStationInLANModeSaysStationsPairOnlyOverTailscale(t *testing.T) {

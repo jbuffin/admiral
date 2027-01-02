@@ -45,7 +45,7 @@ export const servedAttention = signal<number | null>(null);
 export const servedBadge = signal<number | null>(null);
 export const shipsLink = signal<'connecting' | 'open' | 'reconnecting' | 'signed-out' | 'unreachable'>('connecting');
 
-type Listener = (msg: { type: string; ship?: string; station?: string; crew?: string; items?: unknown[]; reset?: boolean }) => void;
+type Listener = (msg: { type: string; ship?: string; station?: string; crew?: string; items?: unknown[]; reset?: boolean; stations_rev?: number }) => void;
 const listeners = new Set<Listener>();
 const openers = new Set<() => void>();
 let current: WebSocket | undefined;

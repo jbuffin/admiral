@@ -458,6 +458,8 @@ type Service struct {
 	drops map[string]int
 	// keepDue: a launch record has gone, or keep could not finish, so state is still to be pruned.
 	keepDue atomic.Bool
+	// stationsRev moves when GET /api/stations may answer differently.
+	stationsRev atomic.Uint64
 	// unlogged holds the sessions whose lost `ended` failed to write.
 	unlogged sync.Map
 	// started is closed by markStarted; made on first use under mu.
@@ -709,6 +711,7 @@ func (s *Service) messageFor(c *server.Client) any {
 	if !c.Versioned() || s.StationShips == nil {
 		return s.message()
 	}
+	rev := s.stationsRev.Load()
 	// Read before the ships, which are then at least as new as what it says of them.
 	whole := []string{}
 	if s.StationComplete != nil {
@@ -721,7 +724,7 @@ func (s *Service) messageFor(c *server.Client) any {
 	for _, sh := range s.StationShips() {
 		all = append(all, sh)
 	}
-	m := map[string]any{"type": "ships", "ships": all, "complete_stations": whole}
+	m := map[string]any{"type": "ships", "ships": all, "complete_stations": whole, "stations_rev": rev}
 	if s.PairedStations != nil {
 		// Never null: an empty list is how an open page learns this station left its group.
 		m["paired"] = append([]string{}, slices.Sorted(maps.Keys(s.PairedStations()))...)
@@ -737,6 +740,9 @@ func (s *Service) messageFor(c *server.Client) any {
 	}
 	return encoded
 }
+
+// BumpStationsRev makes open pages read the stations again with the next ships message.
+func (s *Service) BumpStationsRev() { s.stationsRev.Add(1) }
 
 // StationShipsChanged sends the sockets that list stations' ships the new list.
 func (s *Service) StationShipsChanged() {

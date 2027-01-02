@@ -7,8 +7,10 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/station"
@@ -237,6 +239,19 @@ func TestReceivedRenameIsAppliedEvenWhenTheNameIsTaken(t *testing.T) {
 	wantName(t, g, "b", "c", "Station a")
 }
 
+func TestAGroupThatAlreadyHasTwoOfOneNameLoadsAndCanRenameOneOut(t *testing.T) {
+	g := namedGroup(t)
+	if err := g.auth("a").SendChange(g.members["b"].id, nameChange, map[string]string{"id": g.members["c"].id, "name": "Station a"}); err != nil {
+		t.Fatalf("SendChange: %v", err)
+	}
+	g.deliver("a")
+	g.open("b")
+	wantName(t, g, "b", "a", "Station a")
+	wantName(t, g, "b", "c", "Station a")
+	wantRenamed(t, g.rename("b", "c", "Shed"), g.members["c"].id, "Shed")
+	wantName(t, g, "b", "c", "Shed")
+}
+
 // Bites under -race: readers of this station's identity run while renames replace it.
 func TestRenamingThisStationWhileItIsRead(t *testing.T) {
 	g := namedGroup(t)
@@ -296,5 +311,59 @@ func TestOnlyAPersonsCallerMayRename(t *testing.T) {
 	}
 	if l := p.list(); l.Stations[0].Name != "Cookie" {
 		t.Errorf("listed as %q, want Cookie", l.Stations[0].Name)
+	}
+}
+
+// listedName is station of's name as station on's listener would read it.
+func (g *group) listedName(on, of string) string {
+	a := g.auth(on)
+	if on == of {
+		return a.Self().Name
+	}
+	for _, s := range a.PairedStations() {
+		if s.ID == g.members[of].id {
+			return s.Name
+		}
+	}
+	return ""
+}
+
+func TestARenameTellsWhatListensForStationChanges(t *testing.T) {
+	for name, c := range map[string]struct{ on, target, listener string }{
+		"another station, where it is made": {"a", "c", "a"},
+		"this station, where it is made":    {"a", "a", "a"},
+		"another station, received":         {"a", "c", "b"},
+		"its own name, received":            {"a", "c", "c"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := namedGroup(t)
+			var mu sync.Mutex
+			var seen []string
+			g.auth(c.listener).OnStationsChanged(func() {
+				got := g.listedName(c.listener, c.target)
+				mu.Lock()
+				defer mu.Unlock()
+				seen = append(seen, got)
+			})
+			g.mustRename(c.on, c.target, "Studio")
+			g.deliver(c.on)
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Contains(seen, "Studio") {
+				t.Errorf("%s's listener read %q, want it told once %s is Studio", c.listener, seen, c.target)
+			}
+		})
+	}
+}
+
+// A dashboard reloads the list on this signal, and reading the list must not raise it again.
+func TestListingTheStationsIsNoStationChange(t *testing.T) {
+	g := namedGroup(t)
+	var told atomic.Int32
+	g.auth("a").OnStationsChanged(func() { told.Add(1) })
+	g.clk.advance(longestWait)
+	g.names("a")
+	if n := told.Load(); n != 0 {
+		t.Errorf("listing the stations told of %d changes, want none", n)
 	}
 }

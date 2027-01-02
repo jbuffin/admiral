@@ -5,7 +5,7 @@ import { fleetAddress, fleetRef, localFleet, refOf } from './fleetAddress';
 import { capabilitiesOf, loadCapabilities } from './capabilities';
 import { NewStandingOrder } from './FilingForms';
 import { joinGuidance, type Kept } from './filing';
-import { fleetGone, fleets, fleetSearch, loadFleets, loadRemoteConfig, remoteFleets, settingsReason } from './fleets';
+import { fleetGone, fleets, fleetSearch, loadFleets, loadRemoteConfig, remoteFleets, settingsReason, type ShownFleet } from './fleets';
 import { harnessName } from './harnessName';
 import { JudgeLine } from './HarnessCapabilities';
 import { MissingCapability } from './MissingCapability';
@@ -129,7 +129,7 @@ function CopyTo({ fleet, onCopied }: { fleet: Fleet; onCopied: () => void }) {
 }
 
 /** The Routines screen's Standing orders tab: the active fleet's Limits as sentences, its Checks and its Guidance. */
-export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: boolean }) {
+export function StandingOrdersPage({ fleet, title }: { fleet: ShownFleet; title: boolean }) {
   const [shown, setShown] = useState<Orders | null>(null);
   const [checks, setChecks] = useState<string[]>([]);
   const [guidance, setGuidance] = useState('');
@@ -137,6 +137,9 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
   const [failed, setFailed] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const lost = fleet.unavailable;
+  const held = !!lost;
+  const off = busy || held;
 
   const adopt = (o: Orders, keep?: Partial<{ checks: boolean; guidance: boolean }>) => {
     setShown(o);
@@ -156,7 +159,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     const mine = ++latest.current;
     owed.current = true;
     setFailed('');
-    if (fleetGone.value) return;
+    if (fleetGone.value || lost) return;
     const r = await fetchStandingOrders<Orders>(fleetAddress(fleet));
     if (mine !== latest.current) return;
     if (!r.ok) return setFailed(r.error);
@@ -176,12 +179,12 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     void load();
   };
   useEffect(() => {
-    if (gone) return;
+    if (gone || held) return;
     if (owed.current) void load();
     void loadCapabilities(fleet.station);
     const loads = latest;
     return () => void loads.current++;
-  }, [fleet.key, fleet.station, gone]);
+  }, [fleet.key, fleet.station, gone, held]);
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const save = async (only: 'checks' | 'guidance', nextChecks: string[], nextGuidance: string) => {
@@ -221,11 +224,11 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
           <span class="pill">{fleet.name} fleet only</span>
         </div>
         <RoutineTabs current="standing-orders" />
-        <OfflineLine />
+        {lost ? <p class="line">{lost}</p> : <OfflineLine />}
         <p class="line">Standing orders apply only to work started by outside events: a Limit Admiral enforces, a Check a reviewer judges, or Guidance added to a ship’s prompt.</p>
         {judge ? <JudgeLine judge={judge} /> : null}
         {judgeOff(capabilitiesOf(fleetAddress(fleet))) ? <NeedsJudge fleet={fleet} /> : null}
-        {failed && !gone ? (
+        {failed && !gone && !lost ? (
           <p class="alert" role="alert">
             {failed}
           </p>
@@ -235,10 +238,10 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
             {message}
           </p>
         ) : null}
-        {!shown && !failed && !gone ? <p class="line">Loading…</p> : null}
+        {!shown && !failed && !gone && !lost ? <p class="line">Loading…</p> : null}
         {shown ? (
           <>
-            <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={filed} />
+            {lost ? null : <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={filed} />}
             <section class="orders-group" aria-labelledby="orders-limits">
               <h2 id="orders-limits" class="section-title">
                 Limits
@@ -270,7 +273,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                   </li>
                 ))}
               </ul>
-              {blocked && !gone && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
+              {blocked && !gone && !lost && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
             </section>
 
             <section class="orders-group" aria-labelledby="orders-checks">
@@ -286,11 +289,11 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
               <ul class="limit-list">
                 {checks.map((c, i) => (
                   <li key={i} class="row-field">
-                    <input type="text" aria-label={`Check ${i + 1}`} value={c} disabled={busy} onInput={(e) => setChecks(checks.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)))} />
+                    <input type="text" aria-label={`Check ${i + 1}`} value={c} disabled={off} onInput={(e) => setChecks(checks.map((x, j) => (j === i ? (e.target as HTMLInputElement).value : x)))} />
                     <span class={checkTooLong(c) ? 'note error' : 'note'}>
                       {runes(c)}/{MAX_CHECK_RUNES}
                     </span>
-                    <Button label={`Remove Check ${i + 1}`} disabled={busy} pending={['fleet', fleet.key, 'remove-check', c]} onClick={() => save('checks', checks.filter((_, j) => j !== i), guidance)}>
+                    <Button label={`Remove Check ${i + 1}`} disabled={off} pending={['fleet', fleet.key, 'remove-check', c]} onClick={() => save('checks', checks.filter((_, j) => j !== i), guidance)}>
                       Remove
                     </Button>
                     {target?.kind === 'check' && target.index === i ? (
@@ -302,10 +305,10 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                 ))}
               </ul>
               {checksDirty ? (
-                <Button label="Save Checks" variant="primary" disabled={busy || checks.some(checkTooLong)} pending={['fleet', fleet.key, 'save-checks']} onClick={() => save('checks', checks, guidance)} />
+                <Button label="Save Checks" variant="primary" disabled={off || checks.some(checkTooLong)} pending={['fleet', fleet.key, 'save-checks']} onClick={() => save('checks', checks, guidance)} />
               ) : null}
               <div class="row-field">
-                <input type="text" aria-label="New Check" value={newCheck} disabled={busy} onInput={(e) => setNewCheck((e.target as HTMLInputElement).value)} />
+                <input type="text" aria-label="New Check" value={newCheck} disabled={off} onInput={(e) => setNewCheck((e.target as HTMLInputElement).value)} />
                 <span class={checkTooLong(newCheck) ? 'note error' : 'note'}>
                   {runes(newCheck)}/{MAX_CHECK_RUNES}
                 </span>
@@ -314,7 +317,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                     {message}
                   </p>
                 ) : null}
-                <Button label="Add" disabled={busy || !adding || checkTooLong(newCheck) || !canAddCheck(checks.length)} pending={['fleet', fleet.key, 'add-check']} onClick={() => save('checks', [...checks, adding], guidance)} />
+                <Button label="Add" disabled={off || !adding || checkTooLong(newCheck) || !canAddCheck(checks.length)} pending={['fleet', fleet.key, 'add-check']} onClick={() => save('checks', [...checks, adding], guidance)} />
               </div>
             </section>
 
@@ -323,7 +326,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                 Guidance
               </h2>
               <p class="note">Added to the prompts of ships launched for outside events.</p>
-              <textarea aria-label="Guidance" rows={5} value={guidance} disabled={busy} onInput={(e) => setGuidance((e.target as HTMLTextAreaElement).value)} />
+              <textarea aria-label="Guidance" rows={5} value={guidance} disabled={off} onInput={(e) => setGuidance((e.target as HTMLTextAreaElement).value)} />
               <span class={guidanceTooLong(guidance) ? 'note error' : 'note'}>
                 {runes(guidance)}/{MAX_GUIDANCE_RUNES}
               </span>
@@ -333,11 +336,11 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                 </p>
               ) : null}
               <div class="routine-actions">
-                <Button label="Save" variant="primary" disabled={busy || !guidanceDirty || guidanceTooLong(guidance)} pending={['fleet', fleet.key, 'save-guidance']} onClick={() => save('guidance', checks, guidance)} />
+                <Button label="Save" variant="primary" disabled={off || !guidanceDirty || guidanceTooLong(guidance)} pending={['fleet', fleet.key, 'save-guidance']} onClick={() => save('guidance', checks, guidance)} />
               </div>
             </section>
 
-            <CopyTo fleet={fleet} onCopied={() => void load()} />
+            {lost ? null : <CopyTo fleet={fleet} onCopied={() => void load()} />}
           </>
         ) : null}
       </main>

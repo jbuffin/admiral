@@ -40,6 +40,8 @@ On a socket opened on `/ws/v1` by anything but a paired station, the `ships` mes
 
 The merged message also has `paired`, the ids of the paired stations, `[]` when there are none. An open page reads its station list again when a station it lists is no longer among them.
 
+The merged `ships` message also has `stations_rev`, a number that changes whenever `GET /api/stations` may answer differently: a station's record was added, changed or removed, any station, this one included, was renamed, or a new connection to a station gave its first list. A page reads its station list again when the number differs from the last one it saw, and forgets that one when its socket opens, since a restarted Admiral counts from the start. Only a browser or device on `/ws/v1` is sent it, not a paired station; an older Admiral sends none.
+
 The merged `ships` and `inbox` messages also have `complete_stations`, `[]` when there are none: the ids of the paired stations whose list of that kind this Admiral holds whole, over the current connection. A ship or item of such a station that is not listed is gone; an empty list alone does not say that, since it may not have arrived. A page closes another station's notification once its item is missing from an Inbox held whole (a ship's needs-you stop also waits for the ships), or once the station is no longer in `paired`. A station that is disconnected, or not heard from since a restart, is not held whole, so its notifications stay.
 
 A paired station is sent its own ships with `complete` (boolean): whether this Admiral has read every terminal server, so the list is whole. Its `inbox` message's `complete` is true once the Inbox has been scanned and no item is left out.
@@ -1704,7 +1706,7 @@ Answers `{"station":{"id","name"},"token","tokens":{"<member id>":"…"}}`: this
 | --- | --- |
 | 403 | Tailscale mode is off or the request did not come over Tailscale; the login is not allowed; the caller's tailnet node is tagged, whois can't name it or gives it another login, or `X-Forwarded-For` is not one address; a foreign `Origin` (plain text) |
 | 400 | The body is incomplete, carries this station's own ID or has an unusable or too long `members`, or the code is wrong, used or expired |
-| 409 | This station is in another group: it holds a station that is neither the caller nor one of `members` (same ID and tailnet node). It must remove it first. Or a member's login is not one this station allows; `error` names the station |
+| 409 | This station is in another group: it holds a station that is neither the caller nor one of `members` (same ID and tailnet node). It must remove it first. Or a member's login is not one this station allows; `error` names the station. Or the caller or one of `members` has this station's own name, in any letter case: "another station is already named …; rename one of them first". A caller this station already holds, or one that says `listed`, is not checked for a name |
 | 429 | Ten wrong codes in 5 minutes, counted with device pairing; has `Retry-After` |
 
 A 403, a 409, or a 400 for the body or the ID, spends no code.
@@ -1725,7 +1727,7 @@ This Mac pairs with another station. A request from this Mac or from a paired de
 
 `name` is the other Mac's MagicDNS short name, full DNS name or host name, and `code` is the one it shows. Success answers `{"station":{"id","name"}}`, never a token. This Mac then queues a `station-join` for each other station it holds, so every pair of the group ends up with a token each way; an offline one gets it when it returns. It also queues its links and its recent launch stations, an empty set of either included, as a `station-links` and a `station-recents` change for the station it added.
 
-Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`. A refusal here is 400 `{"error"}` and spends no code. A version call whose name [can't be looked up](#reaching-another-station-by-name) is refused with the lookup reason alone, and so is a pair call, with 502.
+Before the code is sent, in this order: Tailscale mode is on; the name matches exactly one machine in `tailscale status` (a machine whose full DNS name it is wins over short and host name matches); Tailscale shows the machine online (else `Tailscale shows <DNS name> offline`); whois of its address names an untagged tailnet node under an allowed login; its `GET /api/v1/version` answers without a token, shares an API version and lists `stations` and `station-groups`; and the name in that answer's `station` is not one the group already uses, in any letter case, unless the group already holds the ID it gives. A name clash reads "another station is already named …; rename one of them first", or, when the station with the name was paired from that same computer, "another station is already named …, paired from this same computer; if it was reinstalled, remove the old station first". A version answer with no usable ID or name is not checked for a name. A refusal here is 400 `{"error"}` and spends no code. A version call whose name [can't be looked up](#reaching-another-station-by-name) is refused with the lookup reason alone, and so is a pair call, with 502.
 
 Then this Mac calls the other's `POST /api/v1/stations/pair`. Its 4xx with an `error` passes through, with the reason labeled `<DNS name> refused:`. No answer, a redirect, a 5xx, a 4xx without an `error` or an unusable answer is 502; after no answer or an unusable one the other Mac may hold a record, and `error` says how to remove it. If it answers with the ID of a station this Mac holds from another tailnet node, that is 409: this Mac keeps its record, and `error` says how to remove it here and on the other Mac. A failed save here is 500 and also says what to remove there; if the pairing saved but a `station-join`, the links or the recent stations for the new station could not be queued, the 500 says to add the station again. Once the code is sent, the exchange finishes even if the caller goes away. The whole request is bounded at 20 seconds.
 
@@ -1751,7 +1753,7 @@ The machines on the tailnet that could be added, for a picker. A machine here is
 Each machine gets the checks `POST /api/v1/stations` makes before it sends a code, in the same order. No token and no code is sent. The list holds:
 
 - `ok: true`: a machine that passes every check.
-- `ok: false`: one whose version answer shares no API version or lacks `stations` or `station-groups`, and one that is offline or fails a whois check, since nobody can tell whether it runs Admiral.
+- `ok: false`: one whose version answer shares no API version, lacks `stations` or `station-groups` or names a station with a name the group already uses, and one that is offline or fails a whois check, since nobody can tell whether it runs Admiral.
 
 Left out: this Mac, a machine whose tailnet node is already paired, one whose version call fails or answers anything but 200 with JSON, one with no usable DNS name, and one not answered within 10 seconds. A typed name still reaches a left-out machine through `POST /api/v1/stations`, which says why it is refused. At most 200 entries, sorted by `dnsName`; none is `[]`.
 
@@ -1920,6 +1922,7 @@ Limits of renaming:
 - Two renames of one station made at the same time on different stations can leave members with different names: each keeps the one it applied last. Renaming again settles it.
 - A station too old to know `station-name` answers 422, and the sender's queue for it, later changes included, waits until it updates.
 - A rename of a station that is offline reaches it when it returns.
+- A station's version-mismatch reason can show its old name until the next probe, up to about a minute, and an offline notification already sent keeps it.
 
 ### Linked fleets
 

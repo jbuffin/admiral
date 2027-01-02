@@ -552,3 +552,136 @@ func TestAFailedProbeDoesNotForgetAnotherAPIVersion(t *testing.T) {
 	}
 	rig.wantShips("another API version, probe failing")
 }
+
+// send writes one more frame on the subscription the relay is reading.
+func (m *mac) send(t *testing.T, frame string) {
+	t.Helper()
+	m.mu.Lock()
+	conns := slices.Clone(m.conns)
+	m.mu.Unlock()
+	for _, c := range conns {
+		if err := c.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+	}
+}
+
+// rename renames the station and returns once the relay has read its stations again: the second one it is given at the
+// same time cannot be subscribed to before that.
+func (rig *offlineRig) rename(name string) {
+	rig.t.Helper()
+	other := newMac(rig.t, shipsFrame(bID+"/other"))
+	rig.stations.set(auth.PairedStation{ID: aID, Name: name, URL: rig.mac.url, Token: "fake-token-call-a"},
+		auth.PairedStation{ID: bID, Name: "Station B", URL: other.url, Token: "fake-token-call-b"})
+	rig.eventually("the second station subscribed", other.subscribed)
+}
+
+func TestARenamedStationKeepsItsConnectionAndGoesOfflineByItsNewName(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var lines []string
+	rig := newOfflineRig(t, nil, func(r *relay.Relay) {
+		r.WentOffline = func(_, name string, _ time.Time) {
+			mu.Lock()
+			defer mu.Unlock()
+			lines = append(lines, name)
+		}
+	})
+	rig.waitHeld(aID + "/saltpaw")
+
+	rig.rename("Studio")
+	if n := rig.mac.dials.Load(); n != 1 {
+		t.Fatalf("dialed %d times, want the rename to keep the one connection", n)
+	}
+
+	rig.mac.goDark()
+	rig.at(time.Minute)
+	rig.wantOffline("a minute unreachable")
+	rig.eventually("the went offline line", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(lines) > 0
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(lines, []string{"Studio"}) {
+		t.Errorf("went offline lines name %q, want the new name once", lines)
+	}
+	for _, s := range rig.history() {
+		if !slices.Contains(s.ships, aID+"/saltpaw") {
+			t.Fatalf("the renamed station's ships were dropped: %+v", rig.history())
+		}
+	}
+}
+
+func TestAVersionReasonNamesARenamedStationByItsNextProbe(t *testing.T) {
+	t.Parallel()
+	rig := newOfflineRig(t, nil)
+	rig.waitHeld(aID + "/saltpaw")
+	rig.mac.set(func(m *mac) { m.versions = []int{0} })
+	rig.mac.cut()
+	reason := func() string { return rig.r.Offline()[aID].Reason }
+	rig.at(time.Minute)
+	if got, want := reason(), "on a different API version · update Mac Studio"; got != want {
+		t.Fatalf("before the rename: reason %q, want %q", got, want)
+	}
+
+	rig.rename("Studio")
+	rig.at(5 * time.Minute)
+	if got, want := reason(), "on a different API version · update Studio"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+}
+
+func TestEachNewConnectionThatListsIsReportedOnceBeforeItsShips(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var events []string
+	record := func(e string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, e)
+	}
+	count := func() (n int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, e := range events {
+			if e == "listed" {
+				n++
+			}
+		}
+		return n
+	}
+	rig := newOfflineRig(t, nil, func(r *relay.Relay) {
+		r.Listed = func() { record("listed") }
+		inner := r.Changed
+		r.Changed = func() {
+			if slices.Contains(held(t, r), aID+"/saltpaw") {
+				record("ships")
+			}
+			inner()
+		}
+	})
+	rig.waitHeld(aID + "/saltpaw")
+	rig.eventually("Changed telling of the ships", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(events, "ships")
+	})
+	mu.Lock()
+	first := events[0]
+	mu.Unlock()
+	if first != "listed" || count() != 1 {
+		t.Fatalf("first connection: %q, want it reported once, before its ships", events)
+	}
+
+	rig.mac.send(t, shipsFrame(aID+"/saltpaw", aID+"/brinehook"))
+	rig.waitHeld(aID+"/brinehook", aID+"/saltpaw")
+	if n := count(); n != 1 {
+		t.Errorf("a second list on the connection made %d reports, want 1", n)
+	}
+
+	rig.mac.cut()
+	rig.at(time.Minute)
+	rig.eventually("the next connection reported", func() bool { return count() == 2 })
+}

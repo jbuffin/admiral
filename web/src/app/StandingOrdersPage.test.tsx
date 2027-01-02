@@ -111,6 +111,28 @@ test('the tab names the fleet and judge, shows each Limit as the sentence the se
   expect(location.search).toContain('field=rates.concurrent');
 });
 
+test('a fleet whose station needs an update says why, and what was typed can no longer be saved', async () => {
+  const page = render_();
+  const guidance = await screen.findByRole('textbox', { name: 'Guidance' });
+  fireEvent.input(guidance, { target: { value: 'Prefer small PRs.' } });
+  const save = within(screen.getByRole('region', { name: 'Guidance' })).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+  // A Save from another test keeps this key busy, and a busy button is never marked disabled.
+  await settled(save);
+  await waitFor(() => expect(save.disabled).toBe(false));
+  expect(screen.getByRole('button', { name: 'Copy to another fleet' })).toBeTruthy();
+
+  page.rerender(<StandingOrdersPage fleet={{ ...zulu, unavailable: 'Studio needs an update for this' }} title />);
+  expect(screen.getByText('Studio needs an update for this')).toBeTruthy();
+  expect(save.disabled).toBe(true);
+  expect((guidance as HTMLTextAreaElement).disabled).toBe(true);
+  expect(screen.queryByRole('textbox', { name: 'New standing order' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Copy to another fleet' })).toBeNull();
+
+  page.rerender(<StandingOrdersPage fleet={zulu} title />);
+  await waitFor(() => expect(save.disabled).toBe(false));
+  expect((guidance as HTMLTextAreaElement).value).toBe('Prefer small PRs.');
+});
+
 test('a Check is added and Guidance saved, each sending only its own key, and the fields show what the server stored', async () => {
   render_();
   const checks = await screen.findByRole('region', { name: 'Checks' });

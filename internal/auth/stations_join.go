@@ -95,6 +95,24 @@ func (a *Auth) refuseJoin(members []groupMember, sponsor string, logins []string
 	return ""
 }
 
+// refuseName says why this station's own name keeps it out of the sponsor's group; empty when it doesn't.
+// A station the sponsor or this one already holds is in the group, where a clash is renamed away.
+func (a *Auth) refuseName(members []groupMember, sponsor station.Identity, listed bool) string {
+	self := a.Self()
+	a.mu.Lock()
+	held := a.removed == nil && a.station(sponsor.ID) != nil
+	a.mu.Unlock()
+	if held || listed {
+		return ""
+	}
+	if sameName(sponsor.Name, self.Name) || slices.ContainsFunc(members, func(m groupMember) bool {
+		return sameName(m.Name, self.Name)
+	}) {
+		return fmt.Sprintf(nameTaken, self.Name)
+	}
+	return ""
+}
+
 // recordMembers saves the group with a token for each member.
 func (a *Auth) recordMembers(members []groupMember) (map[string]string, error) {
 	tokens := map[string]string{}

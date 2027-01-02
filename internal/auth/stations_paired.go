@@ -18,7 +18,7 @@ func (a *Auth) PairedStations() []PairedStation {
 	return out
 }
 
-// OnStationsChanged calls changed after a station's record is added, changed or removed.
+// OnStationsChanged calls changed after a station's record is added, changed or removed, and after any station is renamed.
 func (a *Auth) OnStationsChanged(changed func()) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

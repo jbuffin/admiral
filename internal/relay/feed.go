@@ -202,6 +202,9 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			}
 			droppedItems = droppedItems || len(f.items) > 0 || f.itemsWhole
 			delete(r.feeds, id)
+		} else {
+			// A rename keeps the connection.
+			f.station.Name = s.Name
 		}
 	}
 	for id, st := range r.stored {
@@ -253,7 +256,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 	for {
 		r.startOutage(ctx, f)
 		var listed bool
-		reason, err := r.probe(ctx, f.station)
+		reason, err := r.probe(ctx, r.stationOf(f))
 		r.noteProbe(ctx, f, err)
 		if err != nil {
 			// A failed probe says nothing of the version, so a known mismatch stands.
@@ -300,9 +303,10 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 // changes nothing.
 func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, whole bool) {
 	r.mu.Lock()
-	changed, returned := false, false
+	changed, returned, first := false, false, false
 	at := r.clock()
 	if r.feeds[f.station.ID] == f {
+		first = !f.listed
 		f.stopOutage()
 		returned = f.offline
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
@@ -313,6 +317,9 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, whole bool) {
 		r.keep(f, false)
 	}
 	r.mu.Unlock()
+	if first {
+		call(r.Listed)
+	}
 	if returned {
 		if r.CameBack != nil {
 			r.CameBack(f.station.ID, at)
