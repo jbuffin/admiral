@@ -183,6 +183,7 @@ func TestACrossedShipsOwnWakeIsNotRefusedForAPullRequestAMooredShipHereCarries(t
 	r.moored(t, 0) // Saltpaw carries wakePR
 	err := moor.Write(r.home, moor.Record{Name: "Barnacle Bo", Session: "barnacle-bo", Fleet: "work", Harness: "claude", Model: "opus",
 		Skill: moor.Skill{Kind: "skill", Name: "review"}, Checkout: r.checkout, LaunchingStation: thereID, LaunchingFleet: "zulu",
+		SentByStation: thereID, Source: "s", OrderID: "o1", OrderStation: thereID,
 		URL: wakePR, PRs: []string{wakePR}, Resources: r.resources,
 		Resume: "/commodore resume run-8", MooredAt: time.Now().UTC().Truncate(time.Second)})
 	if err != nil {

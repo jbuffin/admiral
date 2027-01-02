@@ -245,3 +245,24 @@ func TestAStationsLaunchOnIssuesHoldsThemHere(t *testing.T) {
 		t.Errorf("launch anyway = %d %s, want 201", rec.Code, rec.Body)
 	}
 }
+
+func TestAStartingShipNamesWhoLaunchedIt(t *testing.T) {
+	t.Parallel()
+	for name, req := range map[string]launcher.Request{
+		"sent by a station":          {LaunchingStation: thereID, LaunchingFleet: "alpha", SentByStation: thereID},
+		"an older crossed ship":      {LaunchingStation: thereID, LaunchingFleet: "alpha"},
+		"sent with no launching end": {SentByStation: thereID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := &Service{Host: newTestHost("tmux", t.TempDir()+"/tmux.sock")}
+			key := OrderKey{OrderID: "ship-1"}
+			s.holdUnlisted(key, "ship-1", "", nil)
+			s.setUnlistedLaunching(key, req)
+			got := s.Pending()
+			if len(got) != 1 || got[0].LaunchingStation != req.LaunchingStation || got[0].LaunchingFleet != req.LaunchingFleet || got[0].SentByStation != req.SentByStation {
+				t.Errorf("Pending = %+v, want the ship naming %+v", got, req)
+			}
+		})
+	}
+}

@@ -1631,7 +1631,7 @@ func (s *Service) setUnlistedOrder(key OrderKey, station, source, orderID string
 
 // setUnlistedLaunching names the station and fleet that launched an unlisted entry's ship.
 func (s *Service) setUnlistedLaunching(key OrderKey, req launcher.Request) {
-	if req.SentByStation == "" {
+	if req.SentByStation == "" && req.LaunchingStation == "" {
 		return
 	}
 	s.mu.Lock()
