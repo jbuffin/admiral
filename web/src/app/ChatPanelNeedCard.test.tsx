@@ -803,6 +803,7 @@ test("the ship's own station answers a card in another station's chat", async ()
   opened(SELF, farStop);
   await shown();
   expect(controls()).toEqual(['Allow once', 'Deny']);
+  expect(off('Allow once')).toBe(false);
 });
 
 test('the launching station answers a card for a ship elsewhere', async () => {
@@ -810,6 +811,7 @@ test('the launching station answers a card for a ship elsewhere', async () => {
   elsewhere('open', STUDIO);
   await shown();
   expect(controls()).toEqual(['Allow once', 'Deny']);
+  expect(off('Allow once')).toBe(false);
 });
 
 // The composer has a Send of its own, so a button is looked for in the card.
