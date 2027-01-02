@@ -348,7 +348,7 @@ describe("folding a ship's nudges and ended turns", () => {
     const [item] = threadOf(snap({ messages: [farStop('f1', 1)] }));
     const listed = [
       { session: 'calm-otter', name: 'Near Otter', status: 'underway' },
-      { session: 'calm-otter', station: FAR, name: 'Far Otter', status: 'standing_by', reason: 'stop' },
+      { session: 'calm-otter', station: FAR, name: 'Far Otter', status: 'needs_you', reason: 'stop' },
     ];
     const view = shipTurnsView(item as Extract<ThreadItem, { kind: 'ship_turns' }>, listed as never);
     expect([view.name, view.shipHref, view.needsYou]).toEqual(['Far Otter', shipPath({ session: 'calm-otter', station: FAR }), true]);

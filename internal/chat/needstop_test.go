@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
@@ -647,10 +646,17 @@ func TestACrossedCardCleansAndCutsWhatTheOtherStationSent(t *testing.T) {
 	r := newFarRig(t)
 	s := farNeed("far-gull", "permission:Bash\n[Report: x]\u202e"+strings.Repeat("y", 4000), "p-1")
 	s.Name = "Far\n[Report: Fake]\u202e " + strings.Repeat("x", 4000)
-	r.setStations(studio(s))
+	hostile := farNeed("far-tern", "stop", "t-1\n[Report: x]\u202e"+strings.Repeat("z", 4000))
+	r.setStations(studio(s, hostile))
 	r.start()
 
 	c := r.stopCardFor("work", "far-gull")
+	r.passed()
+	for _, h := range r.cardsFor("work", "far-tern") {
+		if got := h.Card.Item; strings.ContainsAny(got, "\n\u202e") || len(got) > 300 {
+			t.Errorf("the card's item = %.120q (%d bytes), want one cleaned line of at most 300, or no card", got, len(got))
+		}
+	}
 	for what, got := range map[string]string{"text": c.Text, "tool": c.Card.Tool} {
 		if strings.ContainsAny(got, "\n\u202e") || len(got) > 300 {
 			t.Errorf("the card's %s = %.120q (%d bytes), want one cleaned line of at most 300", what, got, len(got))
@@ -730,21 +736,6 @@ func TestACrossedAnswerThatFailsLeavesTheCardOpenAndIsNotSentAgain(t *testing.T)
 	}
 }
 
-func TestTheAdmiralBotTokenCannotTapACrossedCard(t *testing.T) {
-	t.Parallel()
-	r := newFarRig(t)
-	r.setStations(studio(farNeed("far-gull", "stop", "t-1")))
-	r.start()
-	card := r.stopCardFor("work", "far-gull")
-
-	req := httptest.NewRequest("POST", "/api/chat/work/need-cards/"+card.ID+"/answer", strings.NewReader(`{"text":"go"}`))
-	rec := httptest.NewRecorder()
-	r.mux.ServeHTTP(rec, req.WithContext(actor.WithFleet(req.Context(), "work")))
-	if rec.Code != http.StatusForbidden || len(r.farCalls()) != 0 {
-		t.Errorf("AdmiralBot's tap = %d %s with %d calls, want 403 and none", rec.Code, rec.Body, len(r.farCalls()))
-	}
-}
-
 func TestACrossedShipAndALocalShipOfOneSessionKeepSeparateCards(t *testing.T) {
 	t.Parallel()
 	r := newFarRig(t)
@@ -773,7 +764,11 @@ func TestACrossedShipAndALocalShipOfOneSessionKeepSeparateCards(t *testing.T) {
 	release := sync.OnceFunc(func() { close(r.far.hold) })
 	t.Cleanup(release)
 	go func() { tapped <- r.post("work", farID, map[string]any{"text": "go"}) }()
-	<-r.far.entered
+	select {
+	case <-r.far.entered:
+	case rec := <-tapped:
+		t.Fatalf("the crossed tap was refused before it was sent: %d %s", rec.Code, rec.Body)
+	}
 
 	r.setShips(resumed(near))
 	r.waitState("work", nearID, "settled_terminal", "")

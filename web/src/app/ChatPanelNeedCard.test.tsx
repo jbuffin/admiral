@@ -84,7 +84,7 @@ test("a crossed ship's card names it and opens it on its own station", async () 
 
 test("a crossed ship's settled card names that ship", async () => {
   ships.value = farOtter();
-  serve(() => [entry('need-1', 'It finished its turn', { item: 't-1', item_kind: 'stop', state: 'moved_on', station: FAR })]);
+  serve(() => [entry('need-1', 'Far Otter asks to run a tool', { item: 'p-1', item_kind: 'permission', tool: 'Bash', answerable: true, state: 'moved_on', station: FAR })]);
   const el = await shown();
   expect(el.textContent).toContain('Far Otter ·');
 });
