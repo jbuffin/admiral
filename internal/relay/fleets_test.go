@@ -87,6 +87,7 @@ func fleetCalls() []fleetCall {
 		get("fleets/their-work/missions/sharing"), post("fleets/their-work/missions/sharing/repo"),
 		act("fleets/their-work/missions/sweep/share/preview"), post("fleets/their-work/missions/sweep/share"),
 		act("fleets/their-work/missions/sweep/make-mine"),
+		get("fleets/their-work/missions/updates"), act("fleets/their-work/missions/sweep/update/preview"), post("fleets/their-work/missions/sweep/update"),
 		get("fleets/their-work/missions/published/sweep"), delWith("fleets/their-work/missions/published/sweep"),
 
 		get("fleets/their-work/missions"), post("fleets/their-work/missions"), put("fleets/their-work/missions/sweep"),
@@ -373,6 +374,9 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodGet, "fleets/w/crew/updates", ""},
 		{http.MethodPost, "fleets/w/crew/members/ada/update/preview", ""},
 		{http.MethodPost, "fleets/w/crew/members/ada/update", `{}`},
+		{http.MethodGet, "fleets/w/missions/updates", ""},
+		{http.MethodPost, "fleets/w/missions/sweep/update/preview", ""},
+		{http.MethodPost, "fleets/w/missions/sweep/update", `{}`},
 		{http.MethodGet, "fleets/w/crew/sharing", ""},
 		{http.MethodPost, "fleets/w/crew/sharing/repo", `{}`},
 		{http.MethodPost, "fleets/w/crew/members/ada/share/preview", ""},
