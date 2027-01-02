@@ -138,7 +138,8 @@ export function StandingOrdersPage({ fleet, title }: { fleet: ShownFleet; title:
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const lost = fleet.unavailable;
-  const off = busy || !!lost;
+  const held = !!lost;
+  const off = busy || held;
 
   const adopt = (o: Orders, keep?: Partial<{ checks: boolean; guidance: boolean }>) => {
     setShown(o);
@@ -178,12 +179,12 @@ export function StandingOrdersPage({ fleet, title }: { fleet: ShownFleet; title:
     void load();
   };
   useEffect(() => {
-    if (gone || lost) return;
+    if (gone || held) return;
     if (owed.current) void load();
     void loadCapabilities(fleet.station);
     const loads = latest;
     return () => void loads.current++;
-  }, [fleet.key, fleet.station, gone, !!lost]);
+  }, [fleet.key, fleet.station, gone, held]);
 
   const judge = capabilitiesOf(fleetAddress(fleet))?.judge;
   const save = async (only: 'checks' | 'guidance', nextChecks: string[], nextGuidance: string) => {
