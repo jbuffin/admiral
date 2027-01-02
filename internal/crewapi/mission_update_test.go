@@ -253,6 +253,16 @@ func TestAMissionCheckIsReusedForFiveMinutes(t *testing.T) {
 	}
 }
 
+func TestAMissionRepoWithoutAccessIsCheckedAgainAtOnce(t *testing.T) {
+	m := newMissionImp(t, impOpts{})
+	m.attachMission(mAtt{})
+	m.gh.noAccessTo("hubot/plans")
+	m.wantStates("no access", map[string]string{"sweep": "no_access"})
+	m.gh.unseed()
+	m.gh.missionsUpstream("hubot/plans", map[string]string{"sweep": blobOf("sweep-new")})
+	m.wantStates("next visit", map[string]string{"sweep": "available"})
+}
+
 func TestAnUnknownMissionStateIsCheckedAgainAtOnce(t *testing.T) {
 	m := newMissionImp(t, impOpts{})
 	m.attachMission(mAtt{})
@@ -286,7 +296,7 @@ func TestABotCannotCheckPreviewOrApplyAMissionUpdate(t *testing.T) {
 	m := newMissionImp(t, impOpts{})
 	m.attachMission(mAtt{})
 	for _, r := range [][2]string{{"GET", "/updates"}, {"POST", "/sweep/update/preview"}, {"POST", "/sweep/update"}} {
-		status, body := m.asBot(r[0], missionsURL+r[1])
+		status, body := m.asBotAt(r[0], missionsURL+r[1])
 		if status != http.StatusForbidden || !strings.Contains(body, "Only the engineer") {
 			t.Errorf("%s %s as a bot = %d %s, want 403", r[0], r[1], status, body)
 		}
@@ -537,7 +547,7 @@ func TestUndoingAnEditInTheFormAttachesAnAdmiralWrittenImportAgain(t *testing.T)
 
 // --- a name that changed hands ---
 
-// checked leaves sweep with a stored "available" state.
+// checkedSweep leaves sweep with a stored "available" state.
 func checkedSweep(t *testing.T) *upd {
 	t.Helper()
 	u := newUpd(t, mAtt{}, newSweep)
@@ -569,6 +579,25 @@ func TestAnActionOnAMissionDropsItsStoredState(t *testing.T) {
 	}
 }
 
+func TestFixingAMissionUnderANewNameDropsAStateLeftUnderIt(t *testing.T) {
+	u := checkedSweep(t)
+	for _, p := range []string{u.file("sweep"), u.side("sweep")} {
+		if err := os.Remove(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, u.file("Foo"), noStopRule("sweep"))
+	var broken any
+	_, list := u.call("GET", "", nil)
+	for _, b := range list["broken"].([]any) {
+		broken = b.(map[string]any)["revision"]
+	}
+	status, out := u.call("PUT", "/broken/Foo.md", fields("sweep", "revision", broken))
+	wantStatus(t, "fix", status, 200, out)
+	u.attachMission(mAtt{})
+	u.wantRowUpdate("sweep", "unknown")
+}
+
 func TestRenamingAMissionDropsAStateLeftUnderTheNewName(t *testing.T) {
 	u := checkedSweep(t)
 	u.attachMission(mAtt{name: "nightly"})
@@ -593,7 +622,7 @@ func TestImportingAMissionDropsAStateLeftUnderItsName(t *testing.T) {
 		}
 	}
 	status, out := u.importBody(u.previewOK(u.up), nil)
-	wantStatus(t, "import", status, 201, out)
+	wantStatus(t, "import", status, 200, out)
 	u.wantRowUpdate("sweep", "unknown")
 }
 

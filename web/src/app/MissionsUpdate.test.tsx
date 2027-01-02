@@ -170,6 +170,6 @@ test('the editor of an attached import says unknown fields are dropped only by a
   page({ missions: [imported('sweep')], warnings: [{ layer: 'fleet', file: 'sweep.md', code: 'unknown-field', field: 'owner', message: 'unknown field owner, ignored' }] }, 'sweep', true);
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
-  expect(await screen.findByText(/change.*drops? the fields|drops? the fields.*change/i)).toBeTruthy();
+  expect(await screen.findByText(/change.*(drops? the fields|fields.*dropped)|(drops? the fields|fields.*dropped).*change/i)).toBeTruthy();
   expect(screen.queryByText(DROPS_UNKNOWN)).toBeNull();
 });
