@@ -401,7 +401,7 @@ test('a station too old to be updated from here says why once, with the way ther
   await open();
   wantByHand(TOO_OLD);
   for (const c of commands) expect(command(c.command)).not.toBeNull();
-  expect(said()).not.toContain('Needs update');
+  expect(said().split(TOO_OLD)).toHaveLength(2);
   expect(said()).not.toContain('station-update');
 });
 
