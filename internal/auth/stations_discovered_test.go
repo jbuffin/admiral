@@ -99,6 +99,7 @@ type discovered struct {
 	HostName  string `json:"hostName"`
 	OK        bool   `json:"ok"`
 	Reason    string `json:"reason"`
+	Warning   string `json:"warning"`
 }
 
 func (d *discovery) get() *httptest.ResponseRecorder {
@@ -470,5 +471,30 @@ func TestDiscoveredRefusesACrossSiteRequest(t *testing.T) {
 				t.Errorf("read tailscale status = %v", looked)
 			}
 		})
+	}
+}
+
+func TestDiscoveredWarnsOnAComputerWhoseKeyWillExpireAndStillOffersIt(t *testing.T) {
+	d := newDiscovery(t)
+	expiring, _ := d.mac("expiring")
+	lasting, _ := d.mac("lasting")
+	expired, _ := d.mac("expired")
+	d.peer(expiring).KeyExpiry = localNoon(2026, time.March, 3)
+	d.peer(expired).KeyExpiry = localNoon(2025, time.December, 1)
+	got := d.list()
+	wantOnly(t, got, expiring, lasting, expired)
+	if e, want := got[expiring], keyWarning(expiring, "March 3, 2026"); !e.OK || e.Reason != "" || e.Warning != want {
+		t.Errorf("entry %+v, want it offered with the warning %q", e, want)
+	}
+	var raw struct {
+		Discovered []map[string]any `json:"discovered"`
+	}
+	if rec := d.get(); json.Unmarshal(rec.Body.Bytes(), &raw) != nil {
+		t.Fatalf("answer %s", rec.Body)
+	}
+	for _, e := range raw.Discovered {
+		if _, has := e["warning"]; has && e["dnsName"] != expiring {
+			t.Errorf("entry %v has a warning", e)
+		}
 	}
 }
