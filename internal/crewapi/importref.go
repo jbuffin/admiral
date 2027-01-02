@@ -17,6 +17,7 @@ type ImportRef struct {
 	Owner, Repo string
 	Name, Ref   string // Name is empty for a source; Ref is empty for the default branch
 	Source      bool
+	Mission     bool
 }
 
 const githubPrefix = "https://github.com/"
@@ -25,8 +26,24 @@ const importForms = "use owner/repo/name, owner/repo/name@ref (a branch, tag or 
 	"a GitHub file URL, or a crew repo URL, such as octocat/admiral-crew/reviewer@v1, " +
 	"https://github.com/octocat/admiral-crew/blob/main/crew/reviewer.md or https://github.com/octocat/admiral-crew"
 
+const missionForms = "use <owner>/<repo>/missions/<name>, <owner>/<repo>/missions/<name>@<ref> (a branch, tag or commit), " +
+	"a GitHub file URL, or a repo URL, such as octocat/admiral-crew/missions/sweep@v1, " +
+	"https://github.com/octocat/admiral-crew/blob/main/missions/sweep.md or https://github.com/octocat/admiral-crew"
+
 func badImportRef(text string) error {
 	return fmt.Errorf("%q is not a crew member to import: %s", text, importForms)
+}
+
+func badMissionRef(text string) error {
+	return fmt.Errorf("%q is not a mission to import: %s", text, missionForms)
+}
+
+// otherPageText sends a ref of the other kind to its own page.
+func otherPageText(text string, mission bool) string {
+	if mission {
+		return fmt.Sprintf("%q is a mission. Import it from the Missions page.", text)
+	}
+	return fmt.Sprintf("%q is a crew member. Import it from the Crew page.", text)
 }
 
 var refPattern = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
@@ -67,14 +84,15 @@ func parseShortRef(text string) (ImportRef, bool) {
 		return ImportRef{}, false
 	}
 	parts := strings.Split(path, "/")
-	if len(parts) != 3 || !github.ValidSegment(parts[0]) || !github.ValidSegment(parts[1]) {
+	mission := len(parts) == 4 && parts[2] == missionsFolder
+	if (len(parts) != 3 && !mission) || !github.ValidSegment(parts[0]) || !github.ValidSegment(parts[1]) {
 		return ImportRef{}, false
 	}
-	name := strings.TrimSuffix(parts[2], ".md")
+	name := strings.TrimSuffix(parts[len(parts)-1], ".md")
 	if !crew.ValidName(name) {
 		return ImportRef{}, false
 	}
-	return ImportRef{Owner: parts[0], Repo: parts[1], Name: name, Ref: ref}, true
+	return ImportRef{Owner: parts[0], Repo: parts[1], Name: name, Ref: ref, Mission: mission}, true
 }
 
 func parseGitHubURL(path string) (ImportRef, bool) {
@@ -92,28 +110,35 @@ func parseGitHubURL(path string) (ImportRef, bool) {
 	switch {
 	case len(parts) == 2:
 		return ImportRef{Owner: owner, Repo: repo, Source: true}, true
-	case parts[2] == "tree" && len(parts) >= 5 && parts[len(parts)-1] == crewDir:
+	case parts[2] == "tree" && len(parts) >= 5 && isSharedFolder(parts[len(parts)-1]):
 		return ImportRef{Owner: owner, Repo: repo, Source: true}, validImportRef(strings.Join(parts[3:len(parts)-1], "/"))
-	case parts[2] == "blob" && len(parts) >= 6 && parts[len(parts)-2] == crewDir:
+	case parts[2] == "blob" && len(parts) >= 6 && isSharedFolder(parts[len(parts)-2]):
 		ref := strings.Join(parts[3:len(parts)-2], "/")
 		name, isMd := strings.CutSuffix(parts[len(parts)-1], ".md")
-		return ImportRef{Owner: owner, Repo: repo, Name: name, Ref: ref}, isMd && crew.ValidName(name) && validImportRef(ref)
+		return ImportRef{Owner: owner, Repo: repo, Name: name, Ref: ref, Mission: parts[len(parts)-2] == missionsFolder}, isMd && crew.ValidName(name) && validImportRef(ref)
 	}
 	return ImportRef{}, false
 }
+
+func isSharedFolder(name string) bool { return name == crewDir || name == missionsFolder }
 
 // ErrNameTaken means a file already stands at the member's name, so nothing was written.
 var ErrNameTaken = errors.New("a file with that name is already in the fleet's crew directory")
 
 // WriteImported writes <name>.md into the fleet's crew directory once: a file already there, whatever its bytes, is ErrNameTaken and stays as it is.
 func WriteImported(home, key, name, text string) error {
+	return writeImported(home, key, crewDir, name, text)
+}
+
+// writeImported is WriteImported for either of the fleet's shared folders.
+func writeImported(home, key, folder, name, text string) error {
 	if !safeKey(key) || !crew.ValidName(name) {
-		return errors.New("not a crew member name")
+		return errors.New("not a name a shared file can have")
 	}
 	if crew.ReservedName(name) {
 		return errors.New(name + " " + reservedText)
 	}
-	dir, _, err := walk(home, true, "fleets", key, crewDir)
+	dir, _, err := walk(home, true, "fleets", key, folder)
 	if err != nil {
 		return unsafePath(err)
 	}

@@ -26,12 +26,17 @@ export interface Scan {
 export interface ShareKind {
   folder: 'crew' | 'missions';
   noun: 'member' | 'mission';
+  plural: 'crew members' | 'missions';
   api: (fleet: FleetAddress, harness: string, tail: string) => string;
   item: (name: string) => string;
+  /** A ref to one file: what a Browse row asks for, and the import box shows as an example. */
+  refOf: (repo: string, name: string) => string;
+  addSource: string;
+  card: string;
 }
 
-export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
-export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
+export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', plural: 'crew members', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}`, refOf: (repo, name) => `${repo}/${name}`, addSource: 'Add as a crew source', card: 'Member card' };
+export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', plural: 'missions', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}`, refOf: (repo, name) => `${repo}/missions/${name}`, addSource: 'Add as a source', card: 'Mission card' };
 
 interface Preview {
   /** A mission's only: the fleet's own members and skills its text names. */

@@ -27,7 +27,7 @@ async function draftMission(fleet: FleetAddress, harness: string, description: s
   return r;
 }
 
-export function MissionDraft({ fleet, harness, described, onDescribe, save, onSaved, onWrite, onClose }: { fleet: FleetAddress; harness: string; described: string; onDescribe: (description: string) => void; save: (d: Draft) => Promise<Result<{ name: string }>>; onSaved: (name: string) => Promise<void>; onWrite: () => void; onClose: () => void }) {
+export function MissionDraft({ fleet, harness, described, onDescribe, save, onSaved, onWrite, onImport, onClose }: { fleet: FleetAddress; harness: string; described: string; onDescribe: (description: string) => void; save: (d: Draft) => Promise<Result<{ name: string }>>; onSaved: (name: string) => Promise<void>; onWrite: () => void; onImport?: () => void; onClose: () => void }) {
   const d = useDescribeDraft(step, { ...DESCRIBE_START, description: described } as Describing & Partial<Drafted>, (description, signal) => draftMission(fleet, harness, description, signal));
   const { s, send } = d;
   // The page keeps the description: a change of dock on a phone closes the panel.
@@ -65,6 +65,7 @@ export function MissionDraft({ fleet, harness, described, onDescribe, save, onSa
       ) : (
         <DescribeBox d={{ ...d, send: typing }} label="Describe the mission">
           <Button local label="Write it yourself" onClick={onWrite} />
+          {onImport ? <Button local label="Import" onClick={onImport} /> : null}
           <Button local label="Cancel" onClick={onClose} />
         </DescribeBox>
       )}

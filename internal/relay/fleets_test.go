@@ -78,7 +78,8 @@ func fleetCalls() []fleetCall {
 		act("fleets/their-work/crew/notes/consolidate"), get("fleets/their-work/crew/notes/change"),
 
 		post("fleets/their-work/crew/imports/preview"), post("fleets/their-work/crew/imports"), put("fleets/their-work/crew/sources"),
-		get("fleets/their-work/crew/sources/acme/crew"), get("fleets/their-work/crew/updates"),
+		get("fleets/their-work/crew/sources/acme/crew"),
+		post("fleets/their-work/missions/imports/preview"), post("fleets/their-work/missions/imports"), get("fleets/their-work/missions/sources/acme/plans"), get("fleets/their-work/crew/updates"),
 		act("fleets/their-work/crew/members/ada/update/preview"), post("fleets/their-work/crew/members/ada/update"),
 		get("fleets/their-work/crew/sharing"), post("fleets/their-work/crew/sharing/repo"),
 		act("fleets/their-work/crew/members/ada/share/preview"), post("fleets/their-work/crew/members/ada/share"),
@@ -368,6 +369,7 @@ func TestASlowFleetRouteDoesNotUseTheShortTimeout(t *testing.T) {
 		{http.MethodPost, "fleets/w/crew/imports/preview", `{}`},
 		{http.MethodPost, "fleets/w/crew/imports", `{}`},
 		{http.MethodGet, "fleets/w/crew/sources/acme/crew", ""},
+		{http.MethodPost, "fleets/w/missions/imports/preview", `{}`}, {http.MethodPost, "fleets/w/missions/imports", `{}`}, {http.MethodGet, "fleets/w/missions/sources/acme/plans", ""},
 		{http.MethodGet, "fleets/w/crew/updates", ""},
 		{http.MethodPost, "fleets/w/crew/members/ada/update/preview", ""},
 		{http.MethodPost, "fleets/w/crew/members/ada/update", `{}`},

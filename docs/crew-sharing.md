@@ -2,9 +2,9 @@
 
 Status: agreed by the engineer on 2026-11-24 ([ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md), accepted).
 
-How an engineer publishes a crew member or a mission to a GitHub repo they own, public or private, and takes it back down; and imports a member someone else published and keeps it up to date. The decision and its trade-offs are in [ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md); this file is the build spec. Read it before changing crew sharing, the crew directory's file rules, the Crew page's Share, Import and Unpublish flows, or the Missions page's Share and Unpublish. The sections describe crew members; [Missions](#missions) says what differs for a mission.
+How an engineer publishes a crew member or a mission to a GitHub repo they own, public or private, and takes it back down; and imports a member someone else published and keeps it up to date. The decision and its trade-offs are in [ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md); this file is the build spec. Read it before changing crew sharing, the crew directory's file rules, the Crew page's Share, Import and Unpublish flows, or the Missions page's Share, Import and Unpublish. The sections describe crew members; [Missions](#missions) says what differs for a mission.
 
-The member file format belongs to Commodore (`jbuffin/skills`, `skills/engineering/commodore/references/crew-members.md`). Admiral publishes and imports that format as it is and adds nothing to it. Provenance lives in a separate file, the sidecar, whose schema Commodore also owns (see [Commodore and the sidecar](#commodore-and-the-sidecar)). Importing a mission is not built (see [Future work](#future-work)).
+The member file format belongs to Commodore (`jbuffin/skills`, `skills/engineering/commodore/references/crew-members.md`). Admiral publishes and imports that format as it is and adds nothing to it. Provenance lives in a separate file, the sidecar, whose schema Commodore also owns (see [Commodore and the sidecar](#commodore-and-the-sidecar)).
 
 ## Words
 
@@ -38,8 +38,8 @@ A ref names one member in a crew source:
 
 The import box also takes these GitHub URLs:
 
-- `https://github.com/<owner>/<repo>/blob/<ref>/crew/<name>.md`: one member at `<ref>`.
-- `https://github.com/<owner>/<repo>/tree/<ref>/crew` and `https://github.com/<owner>/<repo>`: no member named, so the box offers to add the repo as a crew source and opens its browse list.
+- `https://github.com/<owner>/<repo>/blob/<ref>/crew/<name>.md`: one member at `<ref>`; with `missions/` for `crew/`, one mission.
+- `https://github.com/<owner>/<repo>/tree/<ref>/crew`, `.../tree/<ref>/missions` and `https://github.com/<owner>/<repo>`: no file named, so the box offers to add the repo as a crew source and opens its browse list.
 
 `<owner>` and `<repo>` follow GitHub's rules. The build adds one owner/repo segment validator in `internal/github` (pattern `[A-Za-z0-9_.-]+`, as in `internal/campaigns/follow/routes.go:542`) and uses it for every GitHub endpoint segment. `<name>` must pass `crew.ValidName`. The Windows device names (`con`, `nul`, `aux`, `prn`, `com1` to `com9`, `lpt1` to `lpt9`) are refused at the import preview and on import, under either the upstream name or a new one, on every platform. A `.md` suffix on `<name>` is dropped. Anything else is a 400 that names the form, for example `octocat/admiral-crew/reviewer@v1`.
 
@@ -159,6 +159,7 @@ GitHub answers 404, not 403, when a token can't see a private repo, and also whe
 | `GET` and `DELETE .../crew/published/{name}` | `gh.Repo` after a file 404 | 404 |
 | `POST .../imports/preview` | the `gh.Repo` that opens it | 404 naming the repo |
 | `PUT .../crew/sources` | `checkSource`'s `gh.Repo` | 404 |
+| `GET .../missions/sources/{owner}/{repo}` (browse) | `gh.Repo` after a `missions/` 404 | none |
 | `GET .../crew/sources/{owner}/{repo}` (browse) | `gh.Repo` after a `crew/` 404 | 404 "has no `crew/` folder" |
 | `GET .../crew/updates` (the update check) | `gh.Repo` after a `crew/` 404 | `unknown` state |
 | `POST .../members/{name}/update/preview` | the `gh.Repo` that opens it | 404 naming the repo |
@@ -167,7 +168,7 @@ GitHub answers 404, not 403, when a token can't see a private repo, and also whe
 
 The update check never fails as a whole: it records the state `no_access` for the members of that repo (see [Updates](#updates)).
 
-**When it is shown and when it isn't.** Two cases decide it. A repo `gh.Repo` can't read answers 403 `no_access`. A repo it can read but that has no `crew/` folder gives 404 "`<owner>/<repo>` has no `crew/` folder." (browse, adding a source), and one with no such member or ref gives 404 naming the file or ref. A 404 on a file inside a readable repo is never `no_access`: reading a member (import preview, update preview), update apply, import, unpublishing a file that is gone and `GET .../crew/published/{name}` for a name that isn't published keep today's 404s.
+**When it is shown and when it isn't.** Two cases decide it. A repo `gh.Repo` can't read answers 403 `no_access`. A repo it can read but that has no `crew/` folder gives 404 "`<owner>/<repo>` has no `crew/` folder." (browse; adding a source, when it has no `missions/` either, says "has no `crew/` or `missions/` folder."), and one with no such member or ref gives 404 naming the file or ref. A 404 on a file inside a readable repo is never `no_access`: reading a member (import preview, update preview), update apply, import, unpublishing a file that is gone and `GET .../crew/published/{name}` for a name that isn't published keep today's 404s.
 
 A 403 from `gh.Repo` itself (an organization's SAML SSO) is not `no_access`: it keeps today's 502 with `gh`'s message, so a real authorization problem isn't called "ask the owner" (see [Known limits](#known-limits)).
 
@@ -217,7 +218,7 @@ The member file and sidecar are written under the crew write lock; the member fi
 
 ## Crew sources and browsing
 
-- **Add a source** from the Crew page's Import dialog (a repo URL or `<owner>/<repo>`). Admiral checks the repo is reachable and has a `crew/` folder, then appends it to `crew_sharing.sources`.
+- **Add a source** from the Crew page's Import dialog (a repo URL or `<owner>/<repo>`). Admiral checks the repo is reachable and has a `crew/` or `missions/` folder, then appends it to `crew_sharing.sources`.
 - **Browse** lists a source's members from one contents listing call, then reads each file only when the engineer opens it. Each row shows the name and, once read, the role. A member already imported from this source and path shows "Imported" (and its update state) instead of Import.
 - **Remove a source** removes it from the list. Members imported from it stay, still pinned, and still get update checks (the checker covers every repo a sidecar names).
 
@@ -292,7 +293,7 @@ All under `/api/fleets/{key}/crew/`, JSON in and out, the `?harness=` dock query
 | `POST .../crew/imports/preview` | `{"ref"}` (a ref or URL). Returns `bytes` (the raw file), `card` (the parsed member), `owner`, `repo`, `path`, `commit`, `tag`, `blob`, `sha256`, `clash` (`{"name", "suggested"}`, or null), `missing_skills` (skills no dock of the fleet has) and `scan` (as in the Share preview; a failed scan is a warning here and never blocks). A URL with no member returns `{"source": "owner/repo"}` instead. 409 when the fleet has no github.com client; 404 naming the ref or file that wasn't found in a readable repo; 403 `no_access` when the repo can't be read; 422 for a Windows device name; 403 for a bot. |
 | `POST .../crew/imports` | `{"repo", "path", "commit", "sha256", "name"?}`. Rereads the file at that commit, checks the hash (409 "The file changed since the preview. Preview it again."), rechecks the file, then writes the member and its sidecar without replacing anything. A file 404 is checked against `gh.Repo` first: a repo 404 is 403 `no_access`, and a readable repo keeps the 404 naming the file. Returns `{"name", "missing_skills", "scan"}`. 409 on a clash, with a top-level `suggested`. 422 when the upstream or the new name is one Windows reserves for a device. |
 | `GET  .../crew/sources/{owner}/{repo}` | 403 `no_access` when the repo can't be read; 404 "has no `crew/` folder" when it is readable without one. `{"members": [{"name", "path", "blob", "imported", "update", "published"}]}`: `imported` is the fleet member's name when one came from that file, else null; `update` is that member's update state from the checker's last result (`"none"` for an edited-here member), null when `imported` is; `published` is true for a file in the fleet's share repo. |
-| `PUT  .../crew/sources` | `{"sources": [...]}`, the whole list. Only entries new to the list are checked (the repo is readable and has a `crew/` folder; 403 `no_access` when it can't be read, 404 when it is readable but has no `crew/`). Returns `{"sources": [...]}`. |
+| `PUT  .../crew/sources` | `{"sources": [...]}`, the whole list. Only entries new to the list are checked (the repo is readable and has a `crew/` or `missions/` folder; 403 `no_access` when it can't be read, 404 when it is readable with neither). Returns `{"sources": [...]}`. |
 | `GET  .../crew/updates` | `{"updates": {"<name>": "none" \| "available" \| "removed" \| "unknown" \| "no_access"}}` for each attached shared member. Each state is defined in [Update states](#update-states). The check is per repo (one call per repo), so every attached member from an unreadable repo shows `no_access` and the other repos are still checked. Runs the page-open check, or reuses a result younger than five minutes that covers every attached member and holds neither `"unknown"` nor `"no_access"`. With no attached member the answer is `{"updates": {}}` and nothing is called. 409 only when the fleet has attached members and no github.com client; 403 for a bot. `GET .../crew` never calls GitHub; it shows the last stored result. |
 | `POST .../crew/members/{name}/update/preview` | No body: the repo and path come from the sidecar. Returns `name`, `repo`, `path`, `current_bytes`, `current_sha256`, `bytes` (the new file, under the local name), `sha256` (of the raw upstream bytes, before any rename), `commit`, `tag`, `blob`, `card`, `missing_skills`, `scan` (as in the Import preview) and `up_to_date` (true when the upstream blob equals the sidecar's `upstream_blob`). A file that fails an import check is a 422. 409 for a detached member or an unusable sidecar, with no GitHub call; 404 naming the repo when the file is gone from a readable repo; 403 `no_access` when the repo can't be read; 403 for a bot. |
 | `POST .../crew/members/{name}/update` | `{"commit", "sha256", "current_sha256"}` from the preview. Rereads the file at that commit and answers 409 `{"kind": "changed"}` when its hash is not `sha256` or the member's bytes are not `current_sha256`, then writes the member and rewrites the sidecar. When the sidecar write fails the old member bytes are put back and the answer is a 500 saying nothing changed. Also 409 `changed` when the sidecar names another repo, path or stem by the time the write lock is taken. Returns `{"name", "commit", "tag", "missing_skills"}`. 409 for a detached member, with no GitHub call. 403 `no_access` when the repo can't be read at apply time. |
@@ -306,13 +307,23 @@ Rename and Delete change as well: Rename moves `<name>.shared.json` with the mem
 A fleet's own mission is shared as `missions/<name>.md` in the same share repo, behind the same `enabled` switch. Share, the privacy checks, the secret scan, preview equals commit, Make mine, Unpublish and the errors work as they do for a member, with these differences. The routes are in [the API](api.md#sharing-missions).
 
 - **Calls, listing and access.** Where the calls under [GitHub access](#github-access), [No access](#no-access) and Unpublish name `crew/<name>.md` or the `crew/` listing, a mission uses `missions/<name>.md` and the `missions/` listing. A readable repo with no `missions/` folder has published none.
-- **Acceptance criteria.** AC1 to AC11b, AC22 to AC27, AC32, AC33, AC39 and AC40 hold for a mission too, read with its routes, page and folder; the parts about importing don't apply yet.
+- **Acceptance criteria.** AC1 to AC11b, AC22 to AC27, AC32, AC33, AC39 and AC40 hold for a mission too, read with its routes, page and folder; the parts about importing hold as [Importing a mission](#importing-a-mission) says, and the parts about updates don't apply yet.
 - **Canonical bytes** are the file a save would write ([fleet missions](api.md#fleet-missions)): fields Commodore doesn't know are left out, and the preview says so above Publish: "The published file leaves out the fields Commodore doesn't know."
-- **Never shared:** a built-in mission, a broken one, and one with a sidecar (`missions/<name>.shared.json`, [the member schema](#the-sidecar) with `path` under `missions/`). Admiral writes no mission sidecar itself, since it imports no mission; Rename moves one that is there; Make mine and Delete remove it.
+- **Never shared:** a built-in mission, a broken one, and one with a sidecar (`missions/<name>.shared.json`, [the member schema](#the-sidecar) with `path` under `missions/`). Import writes one; Rename moves it; Make mine and Delete remove it.
 - **Mentions.** The preview lists the fleet's own members and skills the text names, and the page shows "This mission names `<name>`. People who import it may not have it." for each. Publish stays enabled.
 - **Marks.** The Missions page shows Published, "Shared by `<owner>`" with the short SHA and tag, and the "Edited here" and sidecar-unreadable states, as the Crew page does.
 - **Wording.** The detach and Make mine questions, the Published link and the Unpublish confirm say "mission" and `missions/`.
-- **Older station.** A station without these routes shows no Share and no marks.
+- **Older station.** A station without these routes shows no Share and no marks, and one without the import routes shows no Import.
+
+### Importing a mission
+
+Import works as [Import](#import) does, from the Missions page's Add mission, with the same refs, sources and clash rules. The differences:
+
+- The preview shows the mission card (when to pick it, source of truth, task force, builder, checker, stop rule, delivery and procedure) and the raw file. Only the procedure is rendered as markdown.
+- The file must pass `crew.CheckMission`. It is written byte for byte (a clash rename changes the `name` field), so a field Commodore doesn't know stays and is a warning. No skills are checked.
+- The sidecar is `missions/<name>.shared.json` with `path` under `missions/`. When it can't be written, the mission stays as a plain fleet mission and the answer is a 500.
+- The sources are the fleet's `crew_sharing.sources`. A repo may hold either folder or both.
+- A mission gets no update check yet.
 
 ## Crew page
 
@@ -453,7 +464,7 @@ None. The engineer answered the last ones on 2026-11-24.
 
 - GitHub Enterprise hosts.
 - Creating a share repo under an organization, public or private.
-- Importing missions: sources, browsing and update checks.
+- Update checks for imported missions.
 - A search across sources.
 
 ## Suggested build order

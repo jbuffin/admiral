@@ -21,23 +21,29 @@ import (
 	"github.com/jbuffin/admiral/internal/github"
 )
 
-const botImportText = "Only the engineer can import crew members."
-
 // writeSidecar is WriteSidecar, a variable so a test can fail it: nothing outside can, once the member is written under the lock.
 var writeSidecar = WriteSidecar
 
 // importRoutes registers the import, crew source and browse routes.
 func (s *Service) importRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /api/fleets/{key}/crew/imports/preview", s.servePreviewImport)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/imports", s.serveImport)
+	s.importKindRoutes(mux, "/api/fleets/{key}/crew", members)
+	// One source list serves both kinds.
 	mux.HandleFunc("PUT /api/fleets/{key}/crew/sources", s.servePutSources)
-	mux.HandleFunc("GET /api/fleets/{key}/crew/sources/{owner}/{repo}", s.serveBrowse)
+}
+
+func (s *Service) importKindRoutes(mux *http.ServeMux, root string, k *sharedKind) {
+	handle := func(pattern string, h func(*sharedKind, http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { h(k, w, r) })
+	}
+	handle("POST "+root+"/imports/preview", s.servePreviewImport)
+	handle("POST "+root+"/imports", s.serveImport)
+	handle("GET "+root+"/sources/{owner}/{repo}", s.serveBrowse)
 }
 
 // importFleet resolves the fleet for an import route, which works with sharing on or off. needClient answers 409 when the fleet has no github.com client.
-func (s *Service) importFleet(w http.ResponseWriter, r *http.Request, needClient bool) (*sharing, bool) {
+func (s *Service) importFleet(k *sharedKind, w http.ResponseWriter, r *http.Request, needClient bool) (*sharing, bool) {
 	if _, bot := actor.FleetOf(r.Context()); bot {
-		writeError(w, http.StatusForbidden, botImportText)
+		writeError(w, http.StatusForbidden, "Only the engineer can import "+k.noun+"s.")
 		return nil, false
 	}
 	c, ok := s.fleetCrew(w, r)
@@ -53,17 +59,37 @@ func (s *Service) importFleet(w http.ResponseWriter, r *http.Request, needClient
 	return sh, true
 }
 
-// checkImported is the rules an imported file meets, on preview and again on import: the text of the first it breaks, or "" with the member it holds.
-func checkImported(data []byte, stem string) (crew.Member, string) {
-	var none crew.Member
-	lines := strings.Split(string(data), "\n")
+// unreadableText is the rules every imported file meets before its format is read, on the whole raw file.
+func unreadableText(lines []string) string {
 	for i, line := range lines {
 		if !utf8.ValidString(line) {
-			return none, fmt.Sprintf("The file isn't valid UTF-8 on line %d, so Admiral won't import it.", i+1)
+			return fmt.Sprintf("The file isn't valid UTF-8 on line %d, so Admiral won't import it.", i+1)
 		}
 	}
 	if r, line := firstHidden(lines); line > 0 {
-		return none, fmt.Sprintf("U+%04X on line %d: Admiral won't import a file with a character a reader can't see.", r, line)
+		return fmt.Sprintf("U+%04X on line %d: Admiral won't import a file with a character a reader can't see.", r, line)
+	}
+	return ""
+}
+
+// importedFile is what a kind's rules read from a file.
+type importedFile struct {
+	card     any
+	skills   []string
+	warnings []string
+}
+
+func checkImportedMember(data []byte, stem string) (importedFile, string) {
+	m, problem := checkImported(data, stem)
+	return importedFile{card: cardOf(m), skills: m.Skills}, problem
+}
+
+// checkImported is the rules an imported member meets, on preview and again on import: the text of the first it breaks, or "" with the member it holds.
+func checkImported(data []byte, stem string) (crew.Member, string) {
+	var none crew.Member
+	lines := strings.Split(string(data), "\n")
+	if problem := unreadableText(lines); problem != "" {
+		return none, problem
 	}
 	for i := 1; i < len(lines) && strings.TrimRight(lines[i], "\r") != "---"; i++ {
 		for _, key := range []string{"ad-hoc", "ad-hoc-run"} {
@@ -107,8 +133,8 @@ func (c fleetCrew) memberTaken(name string) (bool, error) {
 
 var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 
-// suggestedName is <name>-<owner> as a crew slug, or nil when that is invalid or taken.
-func suggestedName(c fleetCrew, name, owner string) any {
+// suggestedName is <name>-<owner> as a slug, or nil when that is invalid or taken.
+func suggestedName(k *sharedKind, c fleetCrew, name, owner string) any {
 	suffix := strings.Trim(nonSlug.ReplaceAllString(strings.ToLower(owner), "-"), "-")
 	if suffix == "" {
 		return nil
@@ -117,7 +143,10 @@ func suggestedName(c fleetCrew, name, owner string) any {
 	if len(sug) > 64 {
 		sug = strings.TrimRight(sug[:64], "-")
 	}
-	if taken, err := c.memberTaken(sug); !crew.ValidName(sug) || taken || err != nil {
+	if !crew.ValidName(sug) {
+		return nil
+	}
+	if taken, err := k.taken(c, sug); taken || err != nil {
 		return nil
 	}
 	return sug
@@ -141,22 +170,31 @@ func missingSkills(fleet config.Fleet, harness string, skills []string) []string
 	return out
 }
 
-// readImportable reads path of owner/repo at commit and runs the import rules over it, answering the refusal itself; ok is false once it has. what names the file in a not-found answer.
-func readImportable(w http.ResponseWriter, ctx context.Context, gh *github.Client, owner, repo, path, commit, what, stem, wantSum string) (file github.File, member crew.Member, ok bool) {
+// readShared reads path of owner/repo at commit, answering the refusal itself; ok is false once it has. what names the file in a not-found answer.
+func readShared(w http.ResponseWriter, ctx context.Context, gh *github.Client, owner, repo, path, commit, what, wantSum string) (file github.File, ok bool) {
 	full := owner + "/" + repo
 	file, err := gh.ReadFileAt(ctx, owner, repo, path, commit)
 	switch {
 	case errors.Is(err, github.ErrTooLarge):
 		writeError(w, http.StatusUnprocessableEntity, path+" in "+full+" is over 64 KiB, so Admiral won't import it.")
-		return file, member, false
+		return file, false
 	case github.HTTPStatus(err) == http.StatusNotFound && repoUnreadable(w, ctx, gh, owner, repo):
-		return file, member, false
+		return file, false
 	case err != nil:
 		notFoundIn(w, "Reading "+path, full, what, err)
-		return file, member, false
+		return file, false
 	}
 	if wantSum != "" && sumOf(file.Bytes) != wantSum {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "The file changed since the preview. Preview it again.", "kind": "changed"})
+		return file, false
+	}
+	return file, true
+}
+
+// readImportable is readShared for a member, checked by the import rules.
+func readImportable(w http.ResponseWriter, ctx context.Context, gh *github.Client, owner, repo, path, commit, what, stem, wantSum string) (file github.File, member crew.Member, ok bool) {
+	file, ok = readShared(w, ctx, gh, owner, repo, path, commit, what, wantSum)
+	if !ok {
 		return file, member, false
 	}
 	member, problem := checkImported(file.Bytes, stem)
@@ -193,8 +231,8 @@ func notFoundIn(w http.ResponseWriter, step, repo, what string, err error) {
 	ghFailed(w, step, repo, err)
 }
 
-func (s *Service) servePreviewImport(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+func (s *Service) servePreviewImport(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, false)
 	if !ok {
 		return
 	}
@@ -206,7 +244,11 @@ func (s *Service) servePreviewImport(w http.ResponseWriter, r *http.Request) {
 	}
 	ref, err := ParseImportRef(body.Ref)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		writeError(w, http.StatusBadRequest, k.badRef(strings.TrimSpace(body.Ref)).Error())
+		return
+	}
+	if !ref.Source && ref.Mission != (k.folder == missionsFolder) {
+		writeError(w, http.StatusBadRequest, otherPageText(strings.TrimSpace(body.Ref), ref.Mission))
 		return
 	}
 	if sh.gh == nil {
@@ -245,9 +287,14 @@ func (s *Service) servePreviewImport(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnprocessableEntity, ref.Name+" "+reservedText)
 		return
 	}
-	path := crewDir + "/" + ref.Name + ".md"
-	file, member, ok := readImportable(w, ctx, sh.gh, ref.Owner, ref.Repo, path, commit, path+" ("+at+")", ref.Name, "")
+	path := k.folder + "/" + ref.Name + ".md"
+	file, ok := readShared(w, ctx, sh.gh, ref.Owner, ref.Repo, path, commit, path+" ("+at+")", "")
 	if !ok {
+		return
+	}
+	found, problem := k.check(file.Bytes, ref.Name)
+	if problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
 	tag, err := sh.gh.TagAt(ctx, ref.Owner, ref.Repo, commit)
@@ -257,27 +304,32 @@ func (s *Service) servePreviewImport(w http.ResponseWriter, r *http.Request) {
 	}
 	tag = usableTag(tag)
 	var clash any
-	taken, err := sh.c.memberTaken(ref.Name)
+	taken, err := k.taken(sh.c, ref.Name)
 	switch {
 	case err != nil:
 		refuse(w, err)
 		return
 	case taken:
-		clash = map[string]any{"name": ref.Name, "suggested": suggestedName(sh.c, ref.Name, ref.Owner)}
+		clash = map[string]any{"name": ref.Name, "suggested": suggestedName(k, sh.c, ref.Name, ref.Owner)}
 	}
 	var tagOut any
 	if tag != "" {
 		tagOut = tag
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"owner": ref.Owner, "repo": ref.Repo, "path": path, "commit": commit, "tag": tagOut, "blob": file.Blob,
-		"sha256": sumOf(file.Bytes), "bytes": string(file.Bytes), "card": cardOf(member), "clash": clash,
-		"missing_skills": missingSkills(sh.fleet, r.URL.Query().Get("harness"), member.Skills), "scan": s.scan(ctx, sh, file.Bytes),
-	})
+		"sha256": sumOf(file.Bytes), "bytes": string(file.Bytes), "card": found.card, "clash": clash, "scan": s.scan(ctx, sh, file.Bytes),
+	}
+	if k.listsSkills {
+		out["missing_skills"] = missingSkills(sh.fleet, r.URL.Query().Get("harness"), found.skills)
+	} else {
+		out["warnings"] = found.warnings
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+func (s *Service) serveImport(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, false)
 	if !ok {
 		return
 	}
@@ -291,13 +343,13 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	stem, isMd := strings.CutSuffix(strings.TrimPrefix(body.Path, crewDir+"/"), ".md")
+	stem, isMd := strings.CutSuffix(strings.TrimPrefix(body.Path, k.folder+"/"), ".md")
 	switch {
 	case !github.ValidRepo(body.Repo):
 		writeError(w, http.StatusBadRequest, "repo must be <owner>/<name>")
 		return
-	case !strings.HasPrefix(body.Path, crewDir+"/") || !isMd || !crew.ValidName(stem):
-		writeError(w, http.StatusBadRequest, "path must be crew/<name>.md")
+	case !strings.HasPrefix(body.Path, k.folder+"/") || !isMd || !crew.ValidName(stem):
+		writeError(w, http.StatusBadRequest, "path must be "+k.folder+"/<name>.md")
 		return
 	case !blobPattern.MatchString(body.Commit):
 		writeError(w, http.StatusBadRequest, "commit must come from a preview")
@@ -325,8 +377,13 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 	}
 	owner, repo, _ := strings.Cut(body.Repo, "/")
 	ctx := r.Context()
-	file, member, ok := readImportable(w, ctx, sh.gh, owner, repo, body.Path, body.Commit, body.Path, stem, body.SHA256)
+	file, ok := readShared(w, ctx, sh.gh, owner, repo, body.Path, body.Commit, body.Path, body.SHA256)
 	if !ok {
+		return
+	}
+	found, problem := k.check(file.Bytes, stem)
+	if problem != "" {
+		writeError(w, http.StatusUnprocessableEntity, problem)
 		return
 	}
 	tag, err := sh.gh.TagAt(ctx, owner, repo, body.Commit)
@@ -338,7 +395,7 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 	data := file.Bytes
 	if name != stem {
 		data = renamed(data, name)
-		if _, problem := checkImported(data, name); problem != "" {
+		if _, problem := k.check(data, name); problem != "" {
 			writeError(w, http.StatusUnprocessableEntity, problem)
 			return
 		}
@@ -346,14 +403,14 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 
 	writeMu.Lock()
 	defer writeMu.Unlock()
-	taken, err := sh.c.memberTaken(name)
+	taken, err := k.taken(sh.c, name)
 	if err == nil && !taken {
-		err = WriteImported(sh.c.home, sh.c.key, name, string(data))
+		err = writeImported(sh.c.home, sh.c.key, k.folder, name, string(data))
 		taken = errors.Is(err, ErrNameTaken)
 	}
 	switch {
 	case taken:
-		writeJSON(w, http.StatusConflict, map[string]any{"error": "A crew member named " + name + " is already in this fleet. Choose another name.", "suggested": suggestedName(sh.c, stem, owner)})
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "A " + k.noun + " named " + name + " is already in this fleet. Choose another name.", "suggested": suggestedName(k, sh.c, stem, owner)})
 		return
 	case err != nil:
 		refuseImport(w, err)
@@ -364,14 +421,18 @@ func (s *Service) serveImport(w http.ResponseWriter, r *http.Request) {
 		tagPtr = &tag
 	}
 	now := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-	err = writeSidecar(sh.c.crewDir(), name, Sidecar{Version: 1, Host: github.DefaultHost, Repo: body.Repo, Path: body.Path, UpstreamName: stem,
+	err = writeSidecar(filepath.Join(sh.c.home, "fleets", sh.c.key, k.folder), name, Sidecar{Version: 1, Host: github.DefaultHost, Repo: body.Repo, Path: body.Path, UpstreamName: stem,
 		Commit: body.Commit, Tag: tagPtr, UpstreamBlob: file.Blob, ContentSHA256: sumOf(data), ImportedAt: now, UpdatedAt: now})
 	if err != nil {
-		// The member stays as a plain fleet member the Crew page shows as one.
-		refuse(w, err)
+		// The file stays as a plain fleet one, which its page shows as one.
+		k.sidecarFailed(w, name, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"name": name, "missing_skills": missingSkills(sh.fleet, r.URL.Query().Get("harness"), member.Skills), "scan": s.scan(ctx, sh, data)})
+	out := map[string]any{"name": name, "scan": s.scan(ctx, sh, data)}
+	if k.listsSkills {
+		out["missing_skills"] = missingSkills(sh.fleet, r.URL.Query().Get("harness"), found.skills)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // refuseImport answers a failed import write: a refusal from the path guard is a conflict, and anything else goes through refuse.
@@ -397,7 +458,7 @@ func sourceRepo(entry string) (string, bool) {
 }
 
 func (s *Service) servePutSources(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+	sh, ok := s.importFleet(members, w, r, false)
 	if !ok {
 		return
 	}
@@ -445,7 +506,7 @@ func (s *Service) servePutSources(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// checkSource answers for a repo that is missing or has no crew/ folder.
+// checkSource answers for a repo that is missing or holds neither shared folder.
 func (s *Service) checkSource(w http.ResponseWriter, ctx context.Context, gh *github.Client, repo string) bool {
 	owner, name, _ := strings.Cut(repo, "/")
 	if _, err := gh.Repo(ctx, owner, name); github.HTTPStatus(err) == http.StatusNotFound {
@@ -455,15 +516,18 @@ func (s *Service) checkSource(w http.ResponseWriter, ctx context.Context, gh *gi
 		ghFailed(w, "Checking "+repo, repo, err)
 		return false
 	}
-	if _, err := gh.ListDir(ctx, owner, name, crewDir); err != nil {
-		if github.HTTPStatus(err) == http.StatusNotFound {
-			writeError(w, http.StatusNotFound, repo+" has no "+crewDir+"/ folder.")
-		} else {
-			ghFailed(w, "Reading "+repo, repo, err)
+	for _, folder := range []string{crewDir, missionsFolder} {
+		_, err := gh.ListDir(ctx, owner, name, folder)
+		if err == nil {
+			return true
 		}
-		return false
+		if github.HTTPStatus(err) != http.StatusNotFound {
+			ghFailed(w, "Reading "+repo, repo, err)
+			return false
+		}
 	}
-	return true
+	writeError(w, http.StatusNotFound, repo+" has no "+crewDir+"/ or "+missionsFolder+"/ folder.")
+	return false
 }
 
 type browseRow struct {
@@ -475,8 +539,8 @@ type browseRow struct {
 	Published bool    `json:"published"`
 }
 
-func (s *Service) serveBrowse(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, true)
+func (s *Service) serveBrowse(k *sharedKind, w http.ResponseWriter, r *http.Request) {
+	sh, ok := s.importFleet(k, w, r, true)
 	if !ok {
 		return
 	}
@@ -486,44 +550,57 @@ func (s *Service) serveBrowse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	full := owner + "/" + repo
-	entries, err := sh.gh.ListDir(r.Context(), owner, repo, crewDir)
+	entries, err := sh.gh.ListDir(r.Context(), owner, repo, k.folder)
 	if err != nil {
 		switch {
-		case github.HTTPStatus(err) == http.StatusNotFound && repoUnreadable(w, r.Context(), sh.gh, owner, repo):
-		case github.HTTPStatus(err) == http.StatusNotFound:
-			writeError(w, http.StatusNotFound, full+" has no "+crewDir+"/ folder.")
-		default:
+		case github.HTTPStatus(err) != http.StatusNotFound:
 			ghFailed(w, "Reading "+full, full, err)
+			return
+		case k.emptyBrowse:
+			// An empty list is only true of a repo GitHub shows.
+			if _, err := sh.gh.Repo(r.Context(), owner, repo); github.HTTPStatus(err) == http.StatusNotFound {
+				writeNoAccess(w, full)
+				return
+			} else if err != nil {
+				ghFailed(w, "Reading "+full, full, err)
+				return
+			}
+		default:
+			if !repoUnreadable(w, r.Context(), sh.gh, owner, repo) {
+				writeError(w, http.StatusNotFound, full+" has no "+k.folder+"/ folder.")
+			}
+			return
 		}
-		return
 	}
-	imported := importedFrom(sh.c.crewDir(), full)
+	imported := importedFrom(k.folder, filepath.Join(sh.c.home, "fleets", sh.c.key, k.folder), full)
 	rows := []browseRow{}
 	for _, e := range entries {
 		stem, isMd := strings.CutSuffix(e.Name, ".md")
 		if !isMd || !crew.ValidName(stem) {
 			continue
 		}
-		path := crewDir + "/" + e.Name
+		path := k.folder + "/" + e.Name
 		row := browseRow{Name: stem, Path: path, Blob: e.Blob, Published: strings.EqualFold(full, sh.repo)}
 		if m, ok := imported[path]; ok {
 			row.Imported = &m.name
-			state := updateNone
-			if !m.side.shared.Detached {
-				state = s.updates.state(sh.c.key, m.name)
+			if k.checksUpdates {
+				state := updateNone
+				if !m.side.shared.Detached {
+					state = s.updates.state(sh.c.key, m.name)
+				}
+				row.Update = &state
 			}
-			row.Update = &state
 		}
 		rows = append(rows, row)
 	}
-	writeJSON(w, http.StatusOK, map[string][]browseRow{"members": rows})
+	writeJSON(w, http.StatusOK, map[string][]browseRow{k.browseKey: rows})
 }
 
-// importedFrom maps each upstream path of repo that a usable sidecar in dir records to the member's local name and sidecar.
-func importedFrom(dir, repo string) map[string]importedMember {
+// importedFrom maps each upstream path of repo that a usable sidecar in dir records to the local name and sidecar.
+func importedFrom(folder, dir, repo string) map[string]importedMember {
 	out := map[string]importedMember{}
 	for _, name := range sidecarStems(dir) {
-		side := readSidecar(crewDir, dir, name)
+		side := readSidecar(folder, dir, name)
 		if side.kind != usableSidecar || !strings.EqualFold(side.repo, repo) {
 			continue
 		}

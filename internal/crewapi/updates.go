@@ -250,7 +250,7 @@ func (s *Service) updateRoutes(mux *http.ServeMux) {
 
 // serveUpdates checks the fleet as the page opens, reusing a result younger than resultTTL that covers every attached member.
 func (s *Service) serveUpdates(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+	sh, ok := s.importFleet(members, w, r, false)
 	if !ok {
 		return
 	}
@@ -336,7 +336,7 @@ func (s *Service) readUpdate(w http.ResponseWriter, ctx context.Context, sh *sha
 }
 
 func (s *Service) servePreviewUpdate(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+	sh, ok := s.importFleet(members, w, r, false)
 	if !ok {
 		return
 	}
@@ -382,7 +382,7 @@ func (s *Service) servePreviewUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Service) serveApplyUpdate(w http.ResponseWriter, r *http.Request) {
-	sh, ok := s.importFleet(w, r, false)
+	sh, ok := s.importFleet(members, w, r, false)
 	if !ok {
 		return
 	}

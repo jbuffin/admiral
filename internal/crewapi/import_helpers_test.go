@@ -93,7 +93,7 @@ func newImp(t *testing.T, o impOpts) *pubFixture {
 	return &pubFixture{fixture: f, gh: g, leaks: leaks, builtIns: builtIns, svc: svc}
 }
 
-// upstream is one member in a source repo, as the fake GitHub answers for it.
+// upstream is one shared file in a source repo, as the fake GitHub answers for it.
 type upstream struct {
 	owner, repo, name string
 	text              string
@@ -101,7 +101,16 @@ type upstream struct {
 	branch            string // the repo's default branch; "main" when empty
 	commit            string // "" means commitSHA
 	tags              []string
-	private           bool // the repo is private
+	private           bool   // the repo is private
+	folder            string // "crew" when empty
+}
+
+func (u upstream) path() string {
+	folder := u.folder
+	if folder == "" {
+		folder = "crew"
+	}
+	return folder + "/" + u.name + ".md"
 }
 
 func (u upstream) sha() string {
@@ -138,7 +147,7 @@ func (g *ghFake) seed(u upstream) {
 	}
 	g.ok("GET", "repos/"+u.full(), repo)
 	g.ok("GET", "repos/"+u.full()+"/commits/"+strings.ReplaceAll(url.PathEscape(ref), "/", "%2F"), map[string]any{"sha": u.sha()})
-	g.ok("GET", "repos/"+u.full()+"/contents/crew/"+u.name+".md?ref="+u.sha(), map[string]any{"name": u.name + ".md", "sha": u.blob(), "size": len(u.text), "encoding": "base64", "content": b64(u.text)})
+	g.ok("GET", "repos/"+u.full()+"/contents/"+u.path()+"?ref="+u.sha(), map[string]any{"name": u.name + ".md", "sha": u.blob(), "size": len(u.text), "encoding": "base64", "content": b64(u.text)})
 	var tags []map[string]any
 	for _, t := range u.tags {
 		tags = append(tags, map[string]any{"name": t, "commit": map[string]any{"sha": u.sha()}})
