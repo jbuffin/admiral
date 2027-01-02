@@ -243,7 +243,7 @@ A ship launched from one station that runs on another, across a link between lin
 _Avoid_: remote ship, cross-station ship
 
 **Launching fleet**:
-The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list, gets its ship cards and report turns in its chat, and can promise on it sailing off or anchoring; the ship's outcome log stays on the station it runs on, which answers the launching station with that ship's records.
+The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list, gets its ship cards, report turns and the need cards for its stops in its chat, and can promise on it sailing off or anchoring; the ship's outcome log stays on the station it runs on, which answers the launching station with that ship's records.
 _Avoid_: origin fleet, source fleet
 
 **Usage**:
