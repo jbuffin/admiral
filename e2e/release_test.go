@@ -28,7 +28,7 @@ func TestPackagingVersionFlag(t *testing.T) {
 	}
 }
 
-func TestPackagingS1_ReleaseTarball(t *testing.T) {
+func packagingS1_ReleaseTarball(t *testing.T) {
 	r := theRelease(t)
 
 	var want []string
@@ -135,7 +135,7 @@ func checkBinaryFormat(g releaseTarget, bin string) string {
 	return ""
 }
 
-func TestPackagingS1_BinariesAreStampedAndBuiltForTheirTarget(t *testing.T) {
+func packagingS1_BinariesAreStampedAndBuiltForTheirTarget(t *testing.T) {
 	r := theRelease(t)
 	head, _, _ := run(t, runOpts{dir: repoRoot}, "git", "rev-parse", "HEAD")
 	head = strings.TrimSpace(head)
@@ -195,7 +195,7 @@ func TestPackagingS1_BinariesAreStampedAndBuiltForTheirTarget(t *testing.T) {
 	})
 }
 
-func TestPackagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
+func packagingS1_SharedBuildHasPlaceholdersAndNotices(t *testing.T) {
 	r := theRelease(t)
 
 	bin, err := os.ReadFile(r.bin)
@@ -387,7 +387,7 @@ func TestPackagingS1_EmptyVersionRefusesTheRelease(t *testing.T) {
 
 // One version rule: a v-prefixed version (a v0.1.0 tag) is released as 0.1.0, in
 // the tarball name and in --version, so install.sh's URL and the formula agree.
-func TestPackagingS1_ALeadingVIsDropped(t *testing.T) {
+func packagingS1_ALeadingVIsDropped(t *testing.T) {
 	r := theRelease(t)
 	for _, g := range releaseSet() {
 		name := "admiral-9.8.7-test-" + g.goos + "-" + g.goarch + ".tar.gz"

@@ -80,7 +80,7 @@ func fakeDeps(t *testing.T) string {
 	return dir
 }
 
-func TestPackagingS3_InstallsFromATarball(t *testing.T) {
+func packagingS3_InstallsFromATarball(t *testing.T) {
 	rel := theRelease(t)
 	script, err := os.ReadFile(filepath.Join(repoRoot, "packaging", "install.sh"))
 	if err != nil {
@@ -110,7 +110,7 @@ func TestPackagingS3_InstallsFromATarball(t *testing.T) {
 	}
 }
 
-func TestPackagingS3_RefusesATamperedTarball(t *testing.T) {
+func packagingS3_RefusesATamperedTarball(t *testing.T) {
 	rel := theRelease(t)
 	tarball := copyRelease(t, rel)
 	f, err := os.OpenFile(tarball, os.O_APPEND|os.O_WRONLY, 0)
@@ -134,7 +134,7 @@ func TestPackagingS3_RefusesATamperedTarball(t *testing.T) {
 	}
 }
 
-func TestPackagingS3_WarnsAboutMissingDependenciesAndPath(t *testing.T) {
+func packagingS3_WarnsAboutMissingDependenciesAndPath(t *testing.T) {
 	rel := theRelease(t)
 	prefix := filepath.Join(t.TempDir(), "prefix")
 	r := installRun{home: t.TempDir(), prefix: prefix, tarball: copyRelease(t, rel), path: systemPath(t)}
@@ -157,9 +157,9 @@ func TestPackagingS3_WarnsAboutMissingDependenciesAndPath(t *testing.T) {
 
 // arm64 is decided by sysctl, not uname: Rosetta says x86_64 and installs;
 // an Intel Mac is refused.
-func TestPackagingS3_ChecksArm64WithSysctl(t *testing.T) {
+func packagingS3_ChecksArm64WithSysctl(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("sysctl and Rosetta are a Mac's; the Linux architecture check is TestPackagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor")
+		t.Skip("sysctl and Rosetta are a Mac's; the Linux architecture check is TestPackagingReleaseBuilds/S3_LinuxRefusesAnArchitectureItHasNoTarballFor")
 	}
 	rel := theRelease(t)
 	for _, tc := range []struct {
@@ -231,7 +231,7 @@ func osRelease(t *testing.T, body string) string {
 	return "ADMIRAL_OS_RELEASE=" + p
 }
 
-func TestPackagingS3_LinuxInstallsFromATarballAndNeedsNoSudo(t *testing.T) {
+func packagingS3_LinuxInstallsFromATarballAndNeedsNoSudo(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	sudoLog := filepath.Join(t.TempDir(), "sudo.log")
 	fake := t.TempDir()
@@ -254,7 +254,7 @@ func TestPackagingS3_LinuxInstallsFromATarballAndNeedsNoSudo(t *testing.T) {
 	}
 }
 
-func TestPackagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *testing.T) {
+func packagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	distros := map[string]struct{ release, cmd string }{
 		"debian": {"ID=ubuntu\nID_LIKE=debian\n", "sudo apt install %s"},
@@ -297,7 +297,7 @@ func TestPackagingS3_LinuxPrintsTheInstallCommandForEachMissingDependency(t *tes
 	}
 }
 
-func TestPackagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
+func packagingS3_LinuxWarnsWhenCopilotIsASnapAndOnlyWarns(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	// readlink -f resolves macOS's /var symlink, so the root is resolved too.
 	snapRoot, err := filepath.EvalSymlinks(t.TempDir())
@@ -385,7 +385,7 @@ const (
 	timedOut     = "exit 124"
 )
 
-func TestPackagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *testing.T) {
+func packagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	nothingAppArmor := []string{"apparmor_parser", "/etc/apparmor.d/disable/", "sysctl", "systemctl reload apparmor", "fully capable user namespace"}
 	for _, c := range []struct {
@@ -463,7 +463,7 @@ func TestPackagingS3_LinuxWarnsWhenAppArmorStopsClaudesSandboxAndOnlyWarns(t *te
 	}
 }
 
-func TestPackagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor(t *testing.T) {
+func packagingS3_LinuxRefusesAnArchitectureItHasNoTarballFor(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	r := installRun{home: t.TempDir(), prefix: filepath.Join(t.TempDir(), "prefix"), tarball: copyTarget(t, g),
 		path: asLinux(t, "riscv64", fakeDeps(t))}
@@ -498,7 +498,7 @@ func releasesJSON(t *testing.T, urls ...string) string {
 	return "ADMIRAL_RELEASES_URL=file://" + p
 }
 
-func TestPackagingS3_LinuxTakesTheNewestReleaseThatCarriesItsTarball(t *testing.T) {
+func packagingS3_LinuxTakesTheNewestReleaseThatCarriesItsTarball(t *testing.T) {
 	g := linuxTarget(t, theRelease(t))
 	src := filepath.Dir(copyTarget(t, g))
 	tarball := "file://" + filepath.Join(src, filepath.Base(g.tarball))

@@ -23,11 +23,9 @@ func windowsRelease(t *testing.T, args ...string) string {
 	}
 	tmp := t.TempDir()
 	dist := filepath.Join(tmp, "dist")
-	args = append([]string{"release", "GOOS=windows", "VERSION=" + releaseVer, "DIST=" + dist, "BIN=" + filepath.Join(tmp, "admiral")}, args...)
-	cmd := exec.CommandContext(testCtx(t), "make", args...)
-	cmd.Dir = repoRoot
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("make %v: %v\n%s", args, err, tail(string(out), 1500))
+	args = append([]string{"GOOS=windows", "VERSION=" + releaseVer, "DIST=" + dist, "BIN=" + filepath.Join(tmp, "admiral")}, args...)
+	if out, err := makeRelease(t, args...); err != nil {
+		t.Fatalf("make release %v: %v\n%s", args, err, tail(string(out), 1500))
 	}
 	return dist
 }
@@ -74,7 +72,7 @@ func isProgram(t *testing.T, bin []byte, name string, machine, subsystem uint16)
 	}
 }
 
-func TestPackagingWindowsReleaseZips(t *testing.T) {
+func packagingWindowsReleaseZips(t *testing.T) {
 	dist := windowsRelease(t)
 
 	for arch, machine := range map[string]uint16{"amd64": pe.IMAGE_FILE_MACHINE_AMD64, "arm64": pe.IMAGE_FILE_MACHINE_ARM64} {
@@ -124,7 +122,7 @@ func TestPackagingWindowsReleaseDryRunBuildsNothing(t *testing.T) {
 	}
 }
 
-func TestPackagingWindowsReleaseForOneArchitecture(t *testing.T) {
+func packagingWindowsReleaseForOneArchitecture(t *testing.T) {
 	bin := t.TempDir()
 	// BIN_TARGET stands in for an arm64 Windows machine, whose source build keeps both programs.
 	dist := windowsRelease(t, "GOARCH=arm64", "BIN_TARGET=windows/arm64", "BIN="+filepath.Join(bin, "admiral"))

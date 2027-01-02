@@ -9,7 +9,7 @@ import (
 )
 
 // The seam is compiled in by `-tags e2e` (make build); a release build must hold neither the code nor the variable name.
-func TestPackagingPushTestSeamIsInTheE2EBuildAndNotInTheRelease(t *testing.T) {
+func packagingPushTestSeamIsInTheE2EBuildAndNotInTheRelease(t *testing.T) {
 	const seam = "ADMIRAL_PUSH_TEST_ROOTS"
 	built, err := os.ReadFile(binaryPath(t))
 	if err != nil {

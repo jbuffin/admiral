@@ -93,6 +93,7 @@ func TestPackagingS2_RenderFillsInAllThreeTarballs(t *testing.T) {
 
 // The release runs brew style and audit on the rendered formula, so a PR must too.
 func TestPackagingS2_RenderedFormulaPassesBrewStyleAndAudit(t *testing.T) {
+	t.Parallel()
 	brew, err := exec.LookPath("brew")
 	if err != nil {
 		if testing.Short() || runtime.GOOS != "darwin" {

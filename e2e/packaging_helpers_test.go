@@ -114,6 +114,18 @@ func officialLogoFiles() []string {
 	return names
 }
 
+var releaseBuildMu sync.Mutex
+
+// makeRelease runs one `make release` at a time: each rebuilds web/dist in the checkout.
+func makeRelease(t *testing.T, args ...string) ([]byte, error) {
+	t.Helper()
+	releaseBuildMu.Lock()
+	defer releaseBuildMu.Unlock()
+	cmd := exec.CommandContext(testCtx(t), "make", append([]string{"release"}, args...)...)
+	cmd.Dir = repoRoot
+	return cmd.CombinedOutput()
+}
+
 // theRelease runs `make release` once for the whole test binary: it is slow
 // (it rebuilds the UI) and every release check reads the same output.
 func theRelease(t *testing.T) release {
@@ -132,9 +144,7 @@ func theRelease(t *testing.T) release {
 		rel.dir = filepath.Join(tmp, "dist")
 		rel.bin = filepath.Join(tmp, "admiral")
 		// A leading v, as in a tag, so this one build also shows it is dropped.
-		cmd := exec.CommandContext(testCtx(t), "make", "release", "VERSION=v"+releaseVer, "DIST="+rel.dir, "BIN="+rel.bin)
-		cmd.Dir = repoRoot
-		out, err := cmd.CombinedOutput()
+		out, err := makeRelease(t, "VERSION=v"+releaseVer, "DIST="+rel.dir, "BIN="+rel.bin)
 		rel.makeText = string(out)
 		if err != nil {
 			rel.err = "make release VERSION=v" + releaseVer + ": " + err.Error() + "\n" + tail(string(out), 1500)
