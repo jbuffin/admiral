@@ -96,6 +96,12 @@ func newLiveRig(t *testing.T, woken bool) *liveRig {
 // writeReport puts a version 2 report where the ship's ADMIRAL_REPORT points, with a new mtime each time.
 func (r *liveRig) writeReport(t *testing.T, result string, prs ...string) {
 	t.Helper()
+	r.writeReportListing(t, result, nil, prs...)
+}
+
+// writeReportListing is writeReport with the Inbox items the report lists; a nil list leaves inbox out.
+func (r *liveRig) writeReportListing(t *testing.T, result string, inbox []string, prs ...string) {
+	t.Helper()
 	path, _, _ := launcher.ShipFiles(r.home, "saltpaw")
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
@@ -107,6 +113,9 @@ func (r *liveRig) writeReport(t *testing.T, result string, prs ...string) {
 	rep := map[string]any{"version": 2, "why": "x", "prs": list, "resume": "/commodore resume run-7"}
 	if result != "" {
 		rep["result"] = result
+	}
+	if inbox != nil {
+		rep["inbox"] = inbox
 	}
 	b, _ := json.Marshal(rep)
 	// Stamped before the rename: a pass between a write and its Chtimes would see two reports and ask GitHub twice.

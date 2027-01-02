@@ -17,6 +17,8 @@ type Report struct {
 	Resume string
 	// Result is the report's own verdict: done, partial or failed. Version 1 has none, and so does anything else.
 	Result string
+	// Inbox is the ids of the Inbox items a version 2 report lists.
+	Inbox []string
 }
 
 // A PR URL on any host, since the client's host decides which counts.
