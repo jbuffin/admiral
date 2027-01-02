@@ -268,7 +268,7 @@ test('a link to the Standing orders of a fleet on a station that needs an update
 
   await vi.waitFor(() => expect(screen.getAllByText('Studio needs an update for this').length).toBeGreaterThan(0));
   const save = screen.queryByRole('button', { name: 'Save' });
-  if (save) expect(save).toBeDisabled();
+  if (save) expect((save as HTMLButtonElement).disabled).toBe(true);
   expect(urlRef()).toBe(AWAY);
   expect(server.sent.filter((s) => !s.startsWith('GET ') && s.includes('standing-orders'))).toEqual([]);
 });

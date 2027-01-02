@@ -9,7 +9,7 @@ import { needsUpdate, needsUpdateReason, offlineReason, onlyOn, pairedStations, 
 import type { Limits } from './limitsForm';
 
 export { fleetPaint };
-type ShownFleet = Fleet & { unavailable?: string };
+export type ShownFleet = Fleet & { unavailable?: string };
 /** This station's fleets only; settings pages replace the whole list. */
 export const fleets = signal<ShownFleet[]>([]);
 export const loaded = signal(false);
