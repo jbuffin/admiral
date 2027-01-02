@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
 import { fleetAddress, isLocalFleet, localFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
@@ -373,11 +373,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (away) {
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
-    // The relay gives a launch across the same 3 minutes, a clone included.
-    const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
-    const opts = timeoutMs ? { timeoutMs } : undefined;
+    const opts = cloning ? { timeoutMs: LAUNCH_TIMEOUT_MS } : undefined;
     type Launched = { ship: { session: string }; link_error?: string };
-    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
+    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, opts) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
     setBusy(false);
     // Cancel on the Accept sheet leaves the form as it was, with no error line.
     if (!r) return;

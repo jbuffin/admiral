@@ -217,15 +217,15 @@ func prepareCopilotChat(home, fleet, nonce string) *Error {
 	return nil
 }
 
-// Copilot's default of 3 minutes would cut off a launch on another station while it can still succeed.
-const copilotToolTimeout = 5 * time.Minute
+// ChatToolTimeout outlasts every AdmiralBot tool's wait, the longest being a launch that clones on another station.
+const ChatToolTimeout = CloneTimeout + 5*time.Minute
 
 // copilotMCPConfig is the admiral server as --additional-mcp-config takes it inline. Its env names the token's file and
 // never the token, so argv shows nothing secret.
 func copilotMCPConfig(self string, serverEnv map[string]string) string {
 	raw, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{ChatServer: map[string]any{
 		"type": "local", "command": self, "args": []string{"mcp"}, "tools": []string{"*"}, "env": serverEnv,
-		"timeout": copilotToolTimeout.Milliseconds()}}})
+		"timeout": ChatToolTimeout.Milliseconds()}}})
 	return string(raw)
 }
 

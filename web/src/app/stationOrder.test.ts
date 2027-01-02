@@ -23,7 +23,7 @@ test('a given home station comes first and is not listed again as a recent one',
   expect(got).toEqual(['Dory', 'Echo', 'Cove', 'Anvil', 'Barnacle']);
 });
 
-test.each(['Offline', 'Not linked there'])('a home station that is grayed as %s still comes first', (why) => {
+test.each(['Offline', 'All fleets linked'])('a home station that is grayed as %s still comes first', (why) => {
   expect(names(orderStations(self, [station('Anvil'), station('Echo', why)], [], 'echo'))[0]).toBe('Echo');
 });
 

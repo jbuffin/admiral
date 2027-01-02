@@ -3,6 +3,7 @@ package relay_test
 // A launch on another station goes to it with that station's own fleet, and the link is made only once it worked.
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ type links struct {
 	list     [][]auth.FleetRef
 	refuse   string // why CheckLink refuses
 	fail     string // why MakeLink fails
+	checked  [][]auth.FleetRef
 	made     [][]auth.FleetRef
 	attempts int
 }
@@ -44,7 +46,10 @@ func (l *links) LinkedFleet(station, fleet, other string) (string, []auth.FleetR
 	return "", nil, false
 }
 
-func (l *links) CheckLink([]auth.FleetRef) (int, string) {
+func (l *links) CheckLink(fleets []auth.FleetRef) (int, string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.checked = append(l.checked, slices.Clone(fleets))
 	if l.refuse != "" {
 		return http.StatusConflict, l.refuse
 	}
@@ -68,14 +73,24 @@ func (l *links) tries() int {
 	return l.attempts
 }
 
+func sameFleets(a, b []auth.FleetRef) bool {
+	return len(a) == len(b) && !slices.ContainsFunc(a, func(f auth.FleetRef) bool { return !slices.Contains(b, f) })
+}
+
+func (l *links) wantChecked(t *testing.T, want ...[]auth.FleetRef) {
+	t.Helper()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !slices.EqualFunc(l.checked, want, sameFleets) {
+		t.Errorf("links checked = %v, want %v", l.checked, want)
+	}
+}
+
 func (l *links) wantMade(t *testing.T, want ...[]auth.FleetRef) {
 	t.Helper()
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	same := func(a, b []auth.FleetRef) bool {
-		return len(a) == len(b) && !slices.ContainsFunc(a, func(f auth.FleetRef) bool { return !slices.Contains(b, f) })
-	}
-	if !slices.EqualFunc(l.made, want, same) {
+	if !slices.EqualFunc(l.made, want, sameFleets) {
 		t.Errorf("links made = %v, want %v", l.made, want)
 	}
 }
@@ -86,6 +101,17 @@ func fleetOn(station, fleet string) auth.FleetRef {
 
 func linkedToBarnacle() *links {
 	return &links{list: [][]auth.FleetRef{{fleetOn(selfID, "alpha"), fleetOn(bID, "beta")}}}
+}
+
+// linkedElsewhere holds alpha in a link with no fleet on Barnacle.
+func linkedElsewhere() *links {
+	return &links{list: [][]auth.FleetRef{{fleetOn(selfID, "alpha"), fleetOn(aID, "delta")}}}
+}
+
+// linkStarts are the states a launch may add Barnacle's fleet from.
+var linkStarts = map[string]func() *links{
+	"no link yet":            func() *links { return &links{} },
+	"linked elsewhere alone": linkedElsewhere,
 }
 
 func launchBoard(t *testing.T, b *station, l *links, set ...func(*relay.Relay)) *board {
@@ -228,9 +254,6 @@ func TestAOneOffStationFleetIsUsedAndLeavesTheLinkUnchanged(t *testing.T) {
 // A launch this station refuses calls no station and makes no link.
 func TestALaunchRefusedHereCallsNoStation(t *testing.T) {
 	t.Parallel()
-	elsewhereOnly := func() *links {
-		return &links{list: [][]auth.FleetRef{{fleetOn(selfID, "alpha"), fleetOn(aID, "delta")}}}
-	}
 	none := func() *links { return &links{} }
 	for name, c := range map[string]struct {
 		links  *links
@@ -242,9 +265,9 @@ func TestALaunchRefusedHereCallsNoStation(t *testing.T) {
 		"no link":                       {none(), nil, http.StatusConflict, "link_needed", []string{"Barnacle"}},
 		"no link and link not asked":    {none(), map[string]any{"station_fleet": "gamma"}, http.StatusConflict, "link_needed", []string{"Barnacle"}},
 		"no link and no fleet chosen":   {none(), map[string]any{"link": true}, http.StatusConflict, "link_needed", []string{"Barnacle"}},
-		"link without a fleet there":    {elsewhereOnly(), nil, http.StatusConflict, "link_conflict", []string{"alpha", "delta", "Settings"}},
-		"link without, one-off asked":   {elsewhereOnly(), map[string]any{"station_fleet": "gamma"}, http.StatusConflict, "link_conflict", []string{"Settings"}},
-		"link without, new link asked":  {elsewhereOnly(), map[string]any{"station_fleet": "gamma", "link": true}, http.StatusConflict, "link_conflict", []string{"Settings"}},
+		"link without a fleet there":    {linkedElsewhere(), nil, http.StatusConflict, "link_needed", []string{"alpha", "Barnacle"}},
+		"link without, one-off asked":   {linkedElsewhere(), map[string]any{"station_fleet": "gamma"}, http.StatusConflict, "link_needed", []string{"alpha", "Barnacle"}},
+		"link without, no fleet chosen": {linkedElsewhere(), map[string]any{"link": true}, http.StatusConflict, "link_needed", []string{"alpha", "Barnacle"}},
 		"new link beside the held one":  {linkedToBarnacle(), map[string]any{"station_fleet": "gamma", "link": true}, http.StatusConflict, "", nil},
 		"station fleet in another link": {&links{refuse: "fleet gamma is already in another link"}, map[string]any{"station_fleet": "gamma", "link": true}, http.StatusConflict, "", []string{"gamma is already in another link"}},
 		"fleet not here":                {linkedToBarnacle(), map[string]any{"fleet": "beta"}, http.StatusNotFound, "", nil},
@@ -277,24 +300,51 @@ func TestALaunchRefusedHereCallsNoStation(t *testing.T) {
 
 func TestAConfirmedLinkIsMadeOnlyAfterTheStationStartedTheShip(t *testing.T) {
 	t.Parallel()
-	l := &links{}
-	triesAtLaunch := make(chan int, 1)
-	b := newStation(t, func(w http.ResponseWriter, r *http.Request) {
-		triesAtLaunch <- l.tries()
-		answers(http.StatusCreated, "application/json", started)(w, r)
-	})
-	rec := launchBoard(t, b, l).launch(t, map[string]any{"station_fleet": "gamma", "link": true})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("answered %d %.200s, want 201", rec.Code, rec.Body)
+	for name, start := range linkStarts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := start()
+			triesAtLaunch := make(chan int, 1)
+			b := newStation(t, func(w http.ResponseWriter, r *http.Request) {
+				triesAtLaunch <- l.tries()
+				answers(http.StatusCreated, "application/json", started)(w, r)
+			})
+			rec := launchBoard(t, b, l).launch(t, map[string]any{"station_fleet": "gamma", "link": true})
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %.200s, want 201", rec.Code, rec.Body)
+			}
+			if n := <-triesAtLaunch; n != 0 {
+				t.Errorf("the link was made %d times before the station answered", n)
+			}
+			wantForwarded(t, b, "gamma")
+			pair := []auth.FleetRef{fleetOn(selfID, "alpha"), fleetOn(bID, "gamma")}
+			l.wantChecked(t, pair)
+			l.wantMade(t, pair)
+			if got := answerFields(t, rec); got["session"] != "saltpaw" || got["link_error"] != nil {
+				t.Errorf("answered %v, want the station's ship and no link_error", got)
+			}
+		})
 	}
-	if n := <-triesAtLaunch; n != 0 {
-		t.Errorf("the link was made %d times before the station answered", n)
+}
+
+// A refusal of the fleet to add comes before anything is sent, and carries no code.
+func TestAFleetInAnotherLinkIsNotAddedToTheHeldLink(t *testing.T) {
+	t.Parallel()
+	b, l := launched(t), linkedElsewhere()
+	l.refuse = "fleet gamma is already in another link"
+	bd := launchBoard(t, b, l)
+	rec := bd.launch(t, map[string]any{"station_fleet": "gamma", "link": true})
+	if msg := wantError(t, rec, http.StatusConflict); msg != "Barnacle: fleet gamma is already in another link" {
+		t.Errorf("error = %q, want Barnacle's fleet named as taken", msg)
 	}
-	wantForwarded(t, b, "gamma")
-	l.wantMade(t, []auth.FleetRef{fleetOn(selfID, "alpha"), fleetOn(bID, "gamma")})
-	if got := answerFields(t, rec); got["session"] != "saltpaw" || got["link_error"] != nil {
-		t.Errorf("answered %v, want the station's ship and no link_error", got)
+	if code, ok := answerFields(t, rec)["code"]; ok {
+		t.Errorf("answered code %v, want none", code)
 	}
+	b.none(t)
+	bd.bystander.none(t)
+	wantNoLocal(t, bd)
+	l.wantChecked(t, []auth.FleetRef{fleetOn(selfID, "alpha"), fleetOn(bID, "gamma")})
+	l.wantMade(t)
 }
 
 func TestAskingToLinkTheFleetAlreadyLinkedLaunchesAndMakesNoLink(t *testing.T) {
@@ -316,37 +366,45 @@ func TestAskingToLinkTheFleetAlreadyLinkedLaunchesAndMakesNoLink(t *testing.T) {
 
 func TestALinkThatFailsAfterTheLaunchStillReportsTheShip(t *testing.T) {
 	t.Parallel()
-	b, l := launched(t), &links{fail: "could not save the links"}
-	rec := launchBoard(t, b, l).launch(t, map[string]any{"station_fleet": "gamma", "link": true})
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("answered %d %.200s, want 201: the ship runs", rec.Code, rec.Body)
-	}
-	got := answerFields(t, rec)
-	if why, _ := got["link_error"].(string); !strings.Contains(why, "could not save the links") || got["session"] != "saltpaw" {
-		t.Errorf("answered %v, want the ship and why the link failed", got)
+	for name, start := range linkStarts {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b, l := launched(t), start()
+			l.fail = "could not save the links"
+			rec := launchBoard(t, b, l).launch(t, map[string]any{"station_fleet": "gamma", "link": true})
+			if rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %.200s, want 201: the ship runs", rec.Code, rec.Body)
+			}
+			got := answerFields(t, rec)
+			if why, _ := got["link_error"].(string); !strings.Contains(why, "could not save the links") || got["session"] != "saltpaw" {
+				t.Errorf("answered %v, want the ship and why the link failed", got)
+			}
+		})
 	}
 }
 
 func TestAStationsRefusalOfALaunchNamesItAndKeepsTheRest(t *testing.T) {
 	t.Parallel()
 	for name, status := range map[string]int{"refused": http.StatusBadRequest, "failed": http.StatusInternalServerError} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			b := newStation(t, answers(status, "application/json", `{"error":"no such directory","detail":"/srv/widget"}`))
-			l := &links{}
-			bd := launchBoard(t, b, l)
-			rec := bd.launch(t, map[string]any{"station_fleet": "gamma", "link": true})
-			if msg := wantError(t, rec, status); msg != "Barnacle: no such directory" {
-				t.Errorf("error = %q, want %q", msg, "Barnacle: no such directory")
-			}
-			if got := answerFields(t, rec); got["detail"] != "/srv/widget" {
-				t.Errorf("answered %v, want the station's other fields kept", got)
-			}
-			calledOnce(t, b)
-			bd.bystander.none(t)
-			wantNoLocal(t, bd)
-			l.wantMade(t)
-		})
+		for from, start := range linkStarts {
+			t.Run(name+", "+from, func(t *testing.T) {
+				t.Parallel()
+				b := newStation(t, answers(status, "application/json", `{"error":"no such directory","detail":"/srv/widget"}`))
+				l := start()
+				bd := launchBoard(t, b, l)
+				rec := bd.launch(t, map[string]any{"station_fleet": "gamma", "link": true})
+				if msg := wantError(t, rec, status); msg != "Barnacle: no such directory" {
+					t.Errorf("error = %q, want %q", msg, "Barnacle: no such directory")
+				}
+				if got := answerFields(t, rec); got["detail"] != "/srv/widget" {
+					t.Errorf("answered %v, want the station's other fields kept", got)
+				}
+				calledOnce(t, b)
+				bd.bystander.none(t)
+				wantNoLocal(t, bd)
+				l.wantMade(t)
+			})
+		}
 	}
 }
 
@@ -381,6 +439,42 @@ func TestALaunchThatTimesOutNamesTheStationAndIsNotRetried(t *testing.T) {
 	bd.bystander.none(t)
 	wantNoLocal(t, bd)
 	l.wantMade(t)
+}
+
+// A clone may take 10 minutes, so a launch that asks for one is waited on for those and the slow limit's 3.
+func TestOnlyALaunchThatClonesIsWaitedOnForTheCloneToo(t *testing.T) {
+	t.Parallel()
+	const slow, cloning = 3 * time.Minute, 13 * time.Minute
+	ships, fleet, campaign := launchPath(bID), fleetLaunch(bID), fleetPath(bID, "campaigns/c1/launch")
+	for name, c := range map[string]struct {
+		path, body string
+		want       time.Duration
+	}{
+		"a crossing launch":               {ships, launchBody(t, nil), slow},
+		"a crossing launch that clones":   {ships, launchBody(t, map[string]any{"clone": true}), cloning},
+		"a fleet's launch":                {fleet, `{"fleet":"their-work","harness":"claude","clone":false}`, slow},
+		"a fleet's launch that clones":    {fleet, `{"fleet":"their-work","harness":"claude","clone":true}`, cloning},
+		"a fleet's launch spelling Clone": {fleet, `{"fleet":"their-work","harness":"claude","Clone":true}`, cloning},
+		"a campaign child":                {campaign, `{"harness":"claude"}`, slow},
+		"a campaign child that clones":    {campaign, `{"harness":"claude","clone":true}`, cloning},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var waited time.Duration
+			bd := launchBoard(t, launched(t), linkedToBarnacle(), func(r *relay.Relay) {
+				r.Deadline = func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+					waited = d
+					return context.WithCancel(parent)
+				}
+			})
+			if rec := bd.send(t, http.MethodPost, c.path, c.body); rec.Code != http.StatusCreated {
+				t.Fatalf("answered %d %.200s, want the station's 201", rec.Code, rec.Body)
+			}
+			if waited != c.want {
+				t.Errorf("waited %v on the station, want %v", waited, c.want)
+			}
+		})
+	}
 }
 
 // A launch may clone, so it has the slow timeout.

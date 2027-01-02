@@ -1936,6 +1936,8 @@ A link allows fleets on different stations to launch ships onto each other's sta
 | `PATCH /api/v1/stations/links/<id>` | Replaces a link's fleets; the id stays | 200 `{"id","fleets"}` |
 | `DELETE /api/v1/stations/links/<id>` | Unlinks | 204 |
 
+A [launch on another station](#launching-on-another-station-post-apiv1stationsidships) with `link: true` can also make a link of its two fleets, or add a fleet to the link that holds its own. `POST` here never adds to a link.
+
 `POST` and `PATCH` take `{"fleets":[{"station":"<station id>","fleet":"<fleet key>"}]}`, at most 64 KiB. Errors are `{"error"}`, and a refused request changes nothing:
 
 | Status | When |
@@ -2039,7 +2041,7 @@ Launches a ship on station `<id>` through the station the client opened. Station
 The body is that of `POST /api/ships` (cap 4 MiB), where `fleet` is the launching fleet on this station, plus two fields that this station reads and does not send on:
 
 - `station_fleet`: a fleet key on station `<id>`.
-- `link`: `true` once the engineer has confirmed a new link between `fleet` and `station_fleet`.
+- `link`: `true` once the engineer has confirmed linking `station_fleet` with `fleet`, in a new link or in the one that holds `fleet`.
 
 ```http
 POST /api/v1/stations/<id>/ships   {"fleet": "work", "harness": "claude", "dir": "/Users/me/widget", "text": "ahoy", "station_fleet": "work", "link": true}
@@ -2050,8 +2052,7 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 | Links | The station's fleet |
 | --- | --- |
 | A link holds `fleet` and a fleet on `<id>` | That fleet, or `station_fleet` for this launch only (the link does not change). `link: true` with a different `station_fleet` is 409 `link_conflict` |
-| A link holds `fleet` but no fleet on `<id>` | None: 409 `link_conflict`. Edit the links in Settings first |
-| No link holds `fleet` | `station_fleet` with `link: true`; without both, 409 `link_needed`. A `station_fleet` that can't join a new link is refused as making that link would be. The link is made only after the station answers 201 |
+| No link joins `fleet` with a fleet on `<id>` | `station_fleet` with `link: true`; without both, 409 `link_needed`. The two are linked only after the station answers 201: `station_fleet` joins the link that holds `fleet`, keeping its id and other fleets, or a new link holds both. A `station_fleet` that is in another link is 409 with no `code`, and links are never merged; one that can't join a link for another reason is refused as [making that link](#linked-fleets) would be |
 
 #### AdmiralBot's launch
 
@@ -2088,7 +2089,7 @@ A name picked for a new ship, here or on the other station, also skips the names
 The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with these changes:
 
 - On a 3xx, 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields, save `unanswered`, are kept.
-- On a 201 whose new link could not be saved or spread, the body gains `link_error`. The ship is running.
+- On a 201 whose link could not be made, joined or spread, the body gains `link_error`. The ship is running.
 
 `unanswered: true` says the launch was sent and no answer says what became of it: the connection broke, the wait ran out, or the answer was over the cap or a redirect. The ship may be running, so an [order](#an-order-of-this-station) it names stays held. Only this station sets it. An answer without it that is not a 201 means this launch started no ship, whatever its status, and any hold it took on an order is released. A client that ignores the field reads the same status and body as before.
 
@@ -2100,11 +2101,11 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 400 | The body is not a JSON object; has non-empty `issues` (a launch claiming `issues` runs only on this station for now); has the source `campaign` (launch a campaign's child through its campaign); or names an order that cannot launch, as [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) refuses it |
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one, this station has no fleet `fleet`, or the order is unknown |
-| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the new link would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
+| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the link or the addition to one would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or gave no usable answer. A connection that broke after the launch was sent and an answer over 1 MiB carry `unanswered`; a failed lookup or connection does not. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
-| 504 | No answer within 3 minutes. With `unanswered`, the launch may still have run there, and the ship then appears in the ship list; without it, the launch was never sent. No link is made |
+| 504 | No answer within 3 minutes, or 13 for a launch with `clone: true`, which the station clones first. With `unanswered`, the launch may still have run there, and the ship then appears in the ship list; without it, the launch was never sent. No link is made |
 
 ### A fleet's routes on another station: `/api/v1/stations/<id>/<route>`
 
@@ -2129,7 +2130,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | --- | --- |
 | Request body cap | 1 MiB; `GET` sends no body |
 | Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for `fleets/<key>/crew`, `GET fleets/<key>/missions`, `GET fleets/<key>/missions/dropped`, the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
-| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), the mission sharing and update routes (all but `make-mine`), the mission import routes, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), the mission sharing and update routes (all but `make-mine`), the mission import routes, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 13 minutes for `campaigns/<id>/launch` with `clone: true`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
 
 | Status | When |
 | --- | --- |
@@ -2168,7 +2169,7 @@ Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/
 
 `POST /api/v1/stations/<id>/fleet-launch/dirs` reads the folders for it, as that station's `POST /api/v1/launch-orders/dirs` does, order included.
 
-A `fleet-launch` for a paired station with `auto_merge: true`, in any letter case, needs this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The body is still forwarded unchanged and the token is not: the owning station lets a paired station's fleet launch past its merge guard. Without `auto_merge` no token is needed. The body cap is 4 MiB; the answer cap is 1 MiB, and 8 MiB for `dirs`; the time to answer is 3 minutes, and 20 seconds for `dirs`. On a 4xx or 5xx from the launch, `error` starts with the station's name. For this station's own `<id>`, the local route answers.
+A `fleet-launch` for a paired station with `auto_merge: true`, in any letter case, needs this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The body is still forwarded unchanged and the token is not: the owning station lets a paired station's fleet launch past its merge guard. Without `auto_merge` no token is needed. The body cap is 4 MiB; the answer cap is 1 MiB, and 8 MiB for `dirs`; the time to answer is 3 minutes (13 for a launch with `clone: true`), and 20 seconds for `dirs`. On a 4xx or 5xx from the launch, `error` starts with the station's name. For this station's own `<id>`, the local route answers.
 
 | Status | When |
 | --- | --- |

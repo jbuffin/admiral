@@ -119,7 +119,7 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodGet, name: "campaigns/{id}", maxAnswer: maxTree, slow: true},
 	{method: http.MethodPost, name: "campaigns", maxAnswer: maxTree, slow: true},
 	{method: http.MethodPost, name: "campaigns/create", maxAnswer: maxTree, slow: true},
-	{method: http.MethodPost, name: "campaigns/{id}/launch", slow: true},
+	{method: http.MethodPost, name: "campaigns/{id}/launch", slow: true, clones: true},
 	{method: http.MethodPost, name: "campaigns/{id}/unfollow", maxAnswer: maxTree},
 	{method: http.MethodPut, name: "campaigns/order", maxAnswer: maxTree},
 	{method: http.MethodPut, name: "campaigns/{id}/max-ships", maxAnswer: maxTree},
@@ -243,12 +243,16 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	asked, ok := asksAutoMerge(w, body)
-	if !ok {
+	merges, clone, err := launchFlags(body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 		return
 	}
 	route := launchRoute
-	route.merges = asked
+	route.merges = merges
+	if clone {
+		route.wait = cloneLaunchWait
+	}
 	forward := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		// A browser that goes away must not cut a launch short.
 		status, _, answer, ok := r.call(w, context.WithoutCancel(req.Context()), station, route, http.MethodPost, "/api/v1/ships?"+launcher.FleetLaunchQuery+"=1", body)
@@ -272,15 +276,13 @@ func (r *Relay) serveFleetDirs(w http.ResponseWriter, req *http.Request) {
 	r.serve(w, req, req.PathValue("station"), fleetDirsRoute, path, path, "this station can't serve its launch orders yet")
 }
 
-// asksAutoMerge says whether a launch body turns auto-merge on, or writes the refusal of one it cannot read.
-func asksAutoMerge(w http.ResponseWriter, body []byte) (asks, ok bool) {
+// launchFlags is what a launch body turns on that changes how it is relayed.
+func launchFlags(body []byte) (autoMerge, clone bool, err error) {
 	// Decoded as the launch route decodes it, so no spelling or repeated key it would read slips past.
 	var launch struct {
 		AutoMerge bool `json:"auto_merge"`
+		Clone     bool `json:"clone"`
 	}
-	if err := json.NewDecoder(bytes.NewReader(body)).Decode(&launch); err != nil {
-		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
-		return false, false
-	}
-	return launch.AutoMerge, true
+	err = json.NewDecoder(bytes.NewReader(body)).Decode(&launch)
+	return launch.AutoMerge, launch.Clone, err
 }

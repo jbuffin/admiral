@@ -75,6 +75,44 @@ const hangUntilAborted = () =>
 
 const timedOut = (limit: string) => ({ ok: false, error: `Admiral didn't answer in ${limit}. It may still finish, so check before trying again.`, timedOut: true });
 
+// The relay waits 13 min on a launch that clones and 3 on any other, and the page outwaits it so its answer arrives.
+describe("a launch's limit", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    hangUntilAborted();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const there = '33333333333333333333333333333333';
+  const routes = {
+    hand: (body: Record<string, unknown>) => launchShip(`/stations/${there}/ships`, body, { timeoutMs: 10 * 60_000 }),
+    fleet: (body: Record<string, unknown>) => launchInFleet({ station: there, key: 'work' }, body),
+    drafting: (body: Record<string, unknown>) => launchInFleet({ station: there, key: 'work' }, body, { timeoutMs: 10 * 60_000 }),
+    campaign: (body: Record<string, unknown>) => launchShip(campaignLaunchPath({ station: there, id: 'c1' }), body),
+  };
+
+  it.each(Object.entries(routes))("gives another station's %s launch that clones 810 s", async (_name, send) => {
+    let got: unknown;
+    void send({ clone: true }).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(810_000);
+    expect(got).toEqual(timedOut('810 s'));
+  });
+
+  it.each(Object.entries(routes))("gives another station's %s launch that doesn't clone 210 s", async (_name, send) => {
+    let got: unknown;
+    void send({}).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(210_000);
+    expect(got).toEqual(timedOut('210 s'));
+  });
+
+  it('leaves a launch on this station the limit its caller asked for', async () => {
+    let got: unknown;
+    void launchShip('/ships', { clone: true }, { timeoutMs: 10 * 60_000 }).then((r) => (got = r));
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(got).toEqual(timedOut('10 min'));
+  });
+});
+
 describe('call timeout', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
@@ -383,14 +421,6 @@ describe('fleet, order source and campaign requests', () => {
   it("launches another station's fleet through that station's fleet-launch", async () => {
     await launchInFleet({ station: OTHER, key: 'work' }, launch);
     expect(seen).toEqual([{ url: `/api/v1/stations/${OTHER}/fleet-launch`, method: 'POST', body: launch }]);
-  });
-
-  it("gives another station's fleet launch the slow limit", async () => {
-    vi.useFakeTimers();
-    vi.stubGlobal('fetch', (_url: string, init: RequestInit) => new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(new Error('aborted')))));
-    const pending = launchInFleet({ station: OTHER, key: 'work' }, launch);
-    await vi.advanceTimersByTimeAsync(3 * 60_000);
-    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('3 min') });
   });
 
   it('launches a local fleet through /ships', async () => {

@@ -47,6 +47,9 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	_ = json.Unmarshal(body, &fields)
 	route := launchRoute
 	route.merges = anyTrue(fields, "auto_merge")
+	if anyTrue(fields, "clone") {
+		route.wait = cloneLaunchWait
+	}
 	// AdmiralBot turns auto-merge on for its fleet's launch with no merge token, as on this station.
 	botFleet, isBot := actor.FleetOf(req.Context())
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -303,15 +306,12 @@ func (r *Relay) fleetOn(w http.ResponseWriter, station auth.PairedStation, fleet
 		writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": code})
 		return "", nil, false
 	}
-	member, held, linked := r.Links.LinkedFleet(r.Self, fleet, station.ID)
+	member, _, _ := r.Links.LinkedFleet(r.Self, fleet, station.ID)
 	switch {
-	case linked && member == "":
-		return refuse("link_conflict", fmt.Sprintf("fleet %s is in a link (%s) with no fleet on %s; edit the links in Settings first",
-			fleet, r.describe(held), station.Name))
-	case linked && makeLink && chosen != "" && chosen != member:
+	case member != "" && makeLink && chosen != "" && chosen != member:
 		return refuse("link_conflict", fmt.Sprintf("fleet %s is already linked with fleet %s on %s; change the link in Settings",
 			fleet, member, station.Name))
-	case linked:
+	case member != "":
 		return cmp.Or(chosen, member), nil, true
 	case chosen == "" || !makeLink:
 		return refuse("link_needed", fmt.Sprintf("no link joins fleet %s with a fleet on %s", fleet, station.Name))
@@ -322,21 +322,6 @@ func (r *Relay) fleetOn(w http.ResponseWriter, station auth.PairedStation, fleet
 		return "", nil, false
 	}
 	return chosen, link, true
-}
-
-// describe names a link's fleets and their stations.
-func (r *Relay) describe(link []auth.FleetRef) string {
-	names := make([]string, len(link))
-	for i, f := range link {
-		on := "this station"
-		if f.Station != r.Self {
-			// A member that is no longer paired has only its ID.
-			other, _ := r.paired(f.Station)
-			on = cmp.Or(other.Name, f.Station)
-		}
-		names[i] = f.Fleet + " on " + on
-	}
-	return strings.Join(names, ", ")
 }
 
 // namedRefusal puts the station's name on its error and keeps whatever else it said.

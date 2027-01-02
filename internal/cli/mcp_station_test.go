@@ -7,9 +7,14 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 const (
@@ -130,6 +135,47 @@ func TestALaunchOnANamedStationGoesThroughItsRelayRoute(t *testing.T) {
 	}
 	if tr.IsError || !strings.Contains(tr.text(), "saltpaw") {
 		t.Errorf("result = %+v, want the launched ship", tr)
+	}
+}
+
+type waitRecorder struct {
+	next http.RoundTripper
+	post time.Duration
+}
+
+func (r *waitRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	if d, ok := req.Context().Deadline(); ok && req.Method == http.MethodPost {
+		r.post = time.Until(d)
+	}
+	return r.next.RoundTrip(req)
+}
+
+// The relay waits 13 minutes on a launch that clones and 3 on any other; AdmiralBot gives up after it.
+func TestALaunchOnAStationIsWaitedOnLongerWhenItClones(t *testing.T) {
+	for _, c := range []struct {
+		name, extra string
+		want        time.Duration
+	}{
+		{"clones", `,"clone":true,"clone_repo":"jbuffin/widget"`, 14 * time.Minute},
+		{"does not clone", "", 4 * time.Minute},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			stationStandIn(t, 201, `{"ship":{"session":"saltpaw"}}`, "Barnacle")
+			rec := &waitRecorder{next: http.DefaultTransport}
+			http.DefaultTransport = rec
+			t.Cleanup(func() { http.DefaultTransport = rec.next })
+			if _, _, err := serve(t, call(1, "launch_ship", launchArgs("none", `,"station":"Barnacle"`+c.extra))); err != nil {
+				t.Fatal(err)
+			}
+			// What is left of the wait when the request leaves, so a little under it.
+			if rec.post > c.want || rec.post < c.want-30*time.Second {
+				t.Errorf("waited %s on the launch, want %s", rec.post.Round(time.Second), c.want)
+			}
+		})
+	}
+	// Past its tool limit a harness drops the answer, so the limit outlasts the longest call.
+	if longest := github.CallTimeout + relayedCloneLaunchTimeout; longest >= launcher.ChatToolTimeout {
+		t.Errorf("a cloning launch can take %s, want less than the %s tool limit", longest, launcher.ChatToolTimeout)
 	}
 }
 

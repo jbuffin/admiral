@@ -402,6 +402,8 @@ const REREQUEST_TIMEOUT_MS = 60_000;
 /** Above the relay's 3 min for another station's slow routes, so its station-named 504 reaches the page. */
 const RELAYED_SLOW_TIMEOUT_MS = SLOW_TIMEOUT_MS + 30_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
+/** Above the relay's wait for a launch that clones first, which is the clone's limit on top of its slow one. */
+const RELAYED_CLONE_TIMEOUT_MS = LAUNCH_TIMEOUT_MS + RELAYED_SLOW_TIMEOUT_MS;
 
 const overLimit = (v: unknown) => {
   const o = v as { scope?: unknown; after?: unknown; limit?: unknown; excess?: unknown } | null | undefined;
@@ -529,8 +531,10 @@ export function setCampaignAutoMerge(fleet: FleetAddress, commitment: string, on
   return withMergeToken((token) => call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, token));
 }
 
-/** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
-export function launchShip<T>(path: string, body: Record<string, unknown>, opts?: Parameters<typeof call>[4]): Promise<Result<T>> {
+/** Launches a ship; only a launch that turns auto-merge on sends the merge token. A launch on another station gets the relayed limit, whatever was asked. */
+export function launchShip<T>(path: string, body: Record<string, unknown>, asked?: CallOptions): Promise<Result<T>> {
+  const station = /^\/stations\/([^/]+)\//.exec(path)?.[1];
+  const opts = otherStation({ station }) ? { ...asked, timeoutMs: body.clone === true ? RELAYED_CLONE_TIMEOUT_MS : RELAYED_SLOW_TIMEOUT_MS } : asked;
   if (body.auto_merge !== true) return call<T>('POST', path, body, undefined, opts);
   return withMergeToken((token) => call<T>('POST', path, body, token, opts));
 }
@@ -825,11 +829,9 @@ export const setCampaignMaxShips = <T>(c: CampaignAddress, max: number | null) =
 /** The path `launchShip` takes for a campaign's child. */
 export const campaignLaunchPath = (c: CampaignAddress): string => campaignRoute(c, '/launch');
 
-/** A launch on another station gets the slow limit, whatever was asked. */
-export const fleetLaunchOptions = (a: FleetAddress, opts?: CallOptions): CallOptions | undefined => (isLocalFleet(a) ? opts : { ...opts, timeoutMs: SLOW_TIMEOUT_MS });
 /** The path `launchShip` takes for a hand or order launch in a fleet. */
 const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships' : fleetApi(a, '/fleet-launch'));
-export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, fleetLaunchOptions(a, opts));
+export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, opts);
 /** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
 export const launchListsPath = (a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string =>
   // launch-orders/dirs reads a named order from this station; another station's fleet has its own, so its dirs go there.

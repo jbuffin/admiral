@@ -9,10 +9,10 @@ import { thisCap, thisOne } from './platform';
 const OTHER_LINKS = 'All fleets linked';
 export const NO_FLEET = 'No fleet there can launch';
 
-/** The fleet on `station` that a link joins with this station's `fleet`: `null` with no link holding it, `''` when that link has no fleet there. */
+/** The fleet on `station` that a link joins with this station's `fleet`; `null` when none does. */
 export function linkedFleet(view: StationsView, fleet: string, station: string): string | null {
   const link = view.links.find((l) => l.fleets.some((f) => f.station === view.self.id && f.fleet === fleet));
-  return link ? (link.fleets.find((f) => f.station === station)?.fleet ?? '') : null;
+  return link?.fleets.find((f) => f.station === station)?.fleet ?? null;
 }
 
 const inALink = (view: StationsView, station: string, fleet: string) => view.links.some((l) => l.fleets.some((f) => f.station === station && f.fleet === fleet));
@@ -23,7 +23,6 @@ export function greyed(view: StationsView, fleet: string, station: string): stri
   if (!s.online) return 'Offline';
   if (lacks(s.missing, 'launchHere')) return LAUNCH_NEEDS_UPDATE;
   const linked = linkedFleet(view, fleet, station);
-  if (linked === '') return 'Not linked there';
   const open = s.fleets.filter((f) => linked !== null || !inALink(view, station, f.key));
   if (s.fleets.length && !open.length) return OTHER_LINKS;
   // A fleet that doesn't say may be able to.
