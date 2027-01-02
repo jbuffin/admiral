@@ -1057,10 +1057,12 @@ func TestTheRunningStationPostsNoCardForACrossedShipsItemOnlyWhenItStandsBack(t 
 			r.item("s-off", "q-2", oneQuestion("q-2", createdA))
 			r.start()
 
-			// A second item posted later shows the pass over the first four is done.
-			r.item("s-home", "q-9", oneQuestion("q-9", createdA))
-			r.in.Refresh()
-			r.waitLogged("home", 1)
+			// A pass posts s-home first, so only a second later item shows a whole pass over the other four is done.
+			for i, id := range []string{"q-9", "q-10"} {
+				r.item("s-home", id, oneQuestion(id, createdA))
+				r.in.Refresh()
+				r.waitLogged("home", i+1)
+			}
 			for fleet, want := range map[string]int{"work": c.work, "off": c.off} {
 				if n := len(r.logged(fleet)); n != want {
 					t.Errorf("the %s chat holds %d need cards, want %d", fleet, n, want)
