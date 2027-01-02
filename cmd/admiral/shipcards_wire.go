@@ -6,8 +6,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/chat"
@@ -20,6 +24,8 @@ const (
 	// shipCardLookback bounds the log a pass reads; a voyage's own state decides what is still pending.
 	shipCardLookback = 14 * 24 * time.Hour
 	shipCardTick     = 5 * time.Second
+	// crossedRecordsEvery is how often a paired station is asked for its ships' records when nothing changed.
+	crossedRecordsEvery = 30 * time.Second
 )
 
 // shipCardRunner feeds the ship snapshot and the outcome log to the chat's ship card detector.
@@ -34,6 +40,23 @@ type shipCardRunner struct {
 	cached  map[string]cachedRecords
 	logf    func(format string, args ...any)
 	lastErr string
+
+	stations func() []chat.CrossedStation
+	outcomes func(ctx context.Context, station, ship string) ([]json.RawMessage, error)
+	after    func(time.Duration) <-chan time.Time
+	refetch  chan struct{}
+	listed   string // the crossed ships of the last pass and their statuses; only pass reads it
+	mu       sync.Mutex
+	far      map[farShipKey]farRecords
+}
+
+type farShipKey struct{ station, ship string }
+
+// farRecords is a crossed ship's records as last read; status is what it was listed as at the latest try.
+type farRecords struct {
+	status string
+	read   bool
+	recs   []chat.ShipRecord
 }
 
 type cachedRecords struct {
@@ -45,13 +68,21 @@ type cachedRecords struct {
 func newShipCardRunner(home string, post func(fleet string, c chat.ShipCard) error, list func() []ships.Ship, ready <-chan struct{}) *shipCardRunner {
 	return &shipCardRunner{cards: chat.NewShipCards(home, post), list: list, dir: filepath.Join(home, "outcomes"), ready: ready, now: time.Now,
 		changed: make(chan struct{}, 1), cached: map[string]cachedRecords{},
+		after: time.After, refetch: make(chan struct{}, 1), far: map[farShipKey]farRecords{},
 		logf: func(format string, args ...any) { fmt.Fprintf(os.Stderr, "admiral: "+format+"\n", args...) }}
 }
 
+// follow makes the runner card the ships this station launched on paired stations.
+func (r *shipCardRunner) follow(stations func() []chat.CrossedStation, outcomes func(context.Context, string, string) ([]json.RawMessage, error)) {
+	r.stations, r.outcomes = stations, outcomes
+}
+
 // Changed asks for a pass soon; it never blocks.
-func (r *shipCardRunner) Changed() {
+func (r *shipCardRunner) Changed() { wake(r.changed) }
+
+func wake(c chan struct{}) {
 	select {
-	case r.changed <- struct{}{}:
+	case c <- struct{}{}:
 	default:
 	}
 }
@@ -65,6 +96,9 @@ func (r *shipCardRunner) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		}
+	}
+	if r.outcomes != nil {
+		go r.fetchLoop(ctx) // off the pass loop: a slow station must not delay this station's cards
 	}
 	tick := time.NewTicker(shipCardTick)
 	defer tick.Stop()
@@ -84,7 +118,7 @@ func (r *shipCardRunner) pass() {
 		r.flush()
 	}
 	now := r.now()
-	err := r.cards.Observe(r.list(), r.records(now), now)
+	err := r.cards.Observe(r.list(), r.records(now), now, r.crossed()...)
 	switch {
 	case err == nil:
 		r.lastErr = ""
@@ -92,6 +126,109 @@ func (r *shipCardRunner) pass() {
 		r.lastErr = err.Error()
 		r.logf("ship cards: %v", err)
 	}
+}
+
+func (r *shipCardRunner) fetchLoop(ctx context.Context) {
+	for {
+		r.fetch(ctx)
+		r.Changed()
+		select {
+		case <-ctx.Done():
+			return
+		case <-r.refetch:
+		case <-r.after(crossedRecordsEvery):
+		}
+	}
+}
+
+// crossed is what the paired stations list, each with the records read of its ships, and asks for a fetch when that list
+// changed. A listed ship's records are left out until one was tried for its present status: older ones would miss its end.
+func (r *shipCardRunner) crossed() []chat.CrossedStation {
+	if r.stations == nil {
+		return nil
+	}
+	stations := r.stations()
+	var listed strings.Builder
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for i := range stations {
+		st := &stations[i]
+		status := map[string]string{}
+		for _, sh := range st.Ships {
+			if r.cards.Crossed(sh) {
+				status[sh.Session] = sh.Status
+				listed.WriteString(st.ID + "/" + sh.Session + "=" + sh.Status + ";")
+			}
+		}
+		st.Records = map[string][]chat.ShipRecord{}
+		for k, f := range r.far {
+			if now, on := status[k.ship]; k.station == st.ID && f.read && (!on || now == f.status) {
+				st.Records[k.ship] = slices.Clone(f.recs)
+			}
+		}
+	}
+	if s := listed.String(); s != r.listed {
+		r.listed = s
+		wake(r.refetch)
+	}
+	return stations
+}
+
+// fetch reads the records of every crossed ship that is listed or still owed a card, one station beside another.
+// A failed read keeps the last answer.
+func (r *shipCardRunner) fetch(ctx context.Context) {
+	if r.stations == nil {
+		return
+	}
+	open := r.cards.OpenCrossed()
+	wanted := map[farShipKey]bool{}
+	var wg sync.WaitGroup
+	for _, st := range r.stations() {
+		want := map[string]string{} // session to listed status
+		for _, s := range open[st.ID] {
+			want[s] = ""
+		}
+		for _, sh := range st.Ships {
+			if r.cards.Crossed(sh) {
+				want[sh.Session] = sh.Status
+			}
+		}
+		for ship := range want {
+			wanted[farShipKey{st.ID, ship}] = true
+		}
+		wg.Go(func() {
+			for _, ship := range slices.Sorted(maps.Keys(want)) {
+				recs, err := r.farRecords(ctx, st.ID, ship)
+				r.mu.Lock()
+				k := farShipKey{st.ID, ship}
+				f := r.far[k]
+				f.status = want[ship]
+				if err == nil {
+					f.read, f.recs = true, recs
+				}
+				r.far[k] = f
+				r.mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	maps.DeleteFunc(r.far, func(k farShipKey, _ farRecords) bool { return !wanted[k] })
+}
+
+func (r *shipCardRunner) farRecords(ctx context.Context, station, ship string) ([]chat.ShipRecord, error) {
+	raws, err := r.outcomes(ctx, station, ship)
+	if err != nil {
+		return nil, err
+	}
+	var lines bytes.Buffer
+	for _, raw := range raws {
+		if json.Compact(&lines, raw) == nil {
+			lines.WriteByte('\n')
+		}
+	}
+	return slices.DeleteFunc(parseShipRecords(lines.Bytes()), func(rec chat.ShipRecord) bool { return rec.Ship != ship }), nil
 }
 
 // records is the log's records of the lookback.
@@ -164,7 +301,7 @@ func parseShipRecords(data []byte) []chat.ShipRecord {
 func shipReportHook(enqueue func(fleet string, c chat.ShipCard, reportResult string) error, live func(session string) string) func(string, chat.ShipCard) error {
 	return func(fleet string, c chat.ShipCard) error {
 		result := c.ReportResult
-		if result == "" {
+		if result == "" && c.Station == "" {
 			result = live(c.Ship)
 		}
 		return enqueue(fleet, c, result)
