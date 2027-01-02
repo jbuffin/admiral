@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/keymap"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
@@ -24,6 +25,7 @@ import (
 type openState struct {
 	stamp  reportStamp
 	result string
+	inbox  []string          // the ids of the Inbox items the report lists
 	prs    []string          // the report's PRs that GitHub confirms open, in report order
 	heads  map[string]string // head branch by PR URL, as GitHub answered
 	tried  bool              // a moor was attempted for this report
@@ -89,6 +91,22 @@ func (s *Service) reportResult(session string) string {
 	return ""
 }
 
+// escalation is reportResult, less a partial whose every listed item was answered after the report was written.
+func (s *Service) escalation(session string) string {
+	result := s.reportResult(session)
+	if result != "partial" {
+		return result
+	}
+	s.openMu.Lock()
+	st := s.open[session]
+	s.openMu.Unlock()
+	// Checked on each read, since an answer leaves the report as it was.
+	if home, _, _, ok := s.shipFiles(session); ok && st != nil && inbox.AnsweredSince(home, session, st.inbox, st.stamp.mtime) {
+		return ""
+	}
+	return result
+}
+
 // openHeadsOf is the head branches of a live ship's report PRs; the map is replaced, never changed.
 func (s *Service) openHeadsOf(session string) map[string]string {
 	s.openMu.Lock()
@@ -124,7 +142,7 @@ func (s *Service) refreshOpenPRs(ctx context.Context) {
 		if s.open == nil {
 			s.open = map[string]*openState{}
 		}
-		st = &openState{stamp: stamp, result: rep.Result, pending: rep.PRs}
+		st = &openState{stamp: stamp, result: rep.Result, inbox: rep.Inbox, pending: rep.PRs}
 		s.open[sess.Name] = st
 		s.dueCheck(ctx, sess, st)
 	}

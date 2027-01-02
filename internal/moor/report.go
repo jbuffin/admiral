@@ -43,6 +43,7 @@ func ParseReport(raw []byte) Report {
 		PRs     json.RawMessage `json:"prs"`
 		Resume  string          `json:"resume"`
 		Result  any             `json:"result"`
+		Inbox   json.RawMessage `json:"inbox"`
 	}
 	if json.Unmarshal(raw, &head) != nil {
 		return Report{}
@@ -75,10 +76,15 @@ func ParseReport(raw []byte) Report {
 		head.Resume = ""
 	}
 	var result string
+	var ids []string
 	if head.Version == 2 {
+		// A list of another shape is no list, and costs the report nothing else.
+		if json.Unmarshal(head.Inbox, &ids) != nil {
+			ids = nil
+		}
 		if r, ok := head.Result.(string); ok && (r == "done" || r == "partial" || r == "failed") {
 			result = r
 		}
 	}
-	return Report{PRs: urls, Resume: head.Resume, Result: result}
+	return Report{PRs: urls, Resume: head.Resume, Result: result, Inbox: ids}
 }
