@@ -3,6 +3,7 @@ package crewapi
 import (
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -62,18 +63,20 @@ func (m missionFields) problems() []problem {
 		add("task-force", force)
 	}
 	// A task force that is itself wrong says nothing about who may build or check.
-	outside := func(role string) bool { return force == "" && !slices.Contains(m.TaskForce, role) }
+	outside := func(role string) bool {
+		return !slices.Contains(m.TaskForce, role) || !slices.Contains(crew.Roles(), role)
+	}
 	switch {
 	case m.Builder == "":
 		add("builder", "is required")
 	case outside(m.Builder):
-		add("builder", "must be a role in the task force")
+		add("builder", fmt.Sprintf("must be a role in the task force, not %q", m.Builder))
 	}
 	switch {
 	case m.Checker == "":
 		add("checker", "a mission needs a checker")
 	case m.Checker != engineerChecker && outside(m.Checker):
-		add("checker", "must be a role in the task force, or the engineer")
+		add("checker", fmt.Sprintf("must be a role in the task force, or the engineer, not %q", m.Checker))
 	case m.Checker == m.Builder:
 		add("checker", "can't be the builder")
 	}
@@ -93,7 +96,7 @@ func forceProblem(force []string) string {
 	for _, role := range force {
 		switch {
 		case !slices.Contains(crew.Roles(), role):
-			return "holds something that is not a role"
+			return fmt.Sprintf("holds something that is not a role: %q", role)
 		case seen[role]:
 			return "names a role twice"
 		}
@@ -182,6 +185,36 @@ func checked(w http.ResponseWriter, m missionFields) (missionFields, []byte, boo
 		return m, nil, false
 	}
 	return m, data, true
+}
+
+// checkNamed is checkFields, and why the name can't be taken in dir, if it can't.
+func (c fleetCrew) checkNamed(dir, except string, m missionFields) (missionFields, []byte, []problem, string, error) {
+	m, data, problems := checkFields(m)
+	// A name that is no slug already has its problem, and must not be looked up as a file.
+	if !crew.ValidName(m.Name) {
+		return m, data, problems, "", nil
+	}
+	taken, err := takenName(dir, m.Name, except, builtInMissionsIn(c.builtInMissionDir()))
+	return m, data, problems, taken, err
+}
+
+// checkedNamed is checkNamed for a request, answering it when the fields or the name are refused.
+func (c fleetCrew) checkedNamed(w http.ResponseWriter, dir, except string, m missionFields) (missionFields, []byte, bool) {
+	m, data, problems, taken, err := c.checkNamed(dir, except, m)
+	switch {
+	case err != nil:
+		refuse(w, err)
+	case len(problems) > 0:
+		if taken != "" {
+			problems = append(problems, problem{"name", taken})
+		}
+		writeProblems(w, problems)
+	case taken != "":
+		nameTaken(w, taken)
+	default:
+		return m, data, true
+	}
+	return m, nil, false
 }
 
 func nameTaken(w http.ResponseWriter, message string) {
@@ -334,10 +367,6 @@ func (s *Service) serveCreateMission(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &body) {
 		return
 	}
-	m, data, ok := checked(w, body)
-	if !ok {
-		return
-	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
 	dir, _, err := c.missionsDir(false)
@@ -345,7 +374,8 @@ func (s *Service) serveCreateMission(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	}
-	if !c.freeName(w, dir, m.Name, "") {
+	m, data, ok := c.checkedNamed(w, dir, "", body)
+	if !ok {
 		return
 	}
 	if dir, _, err = c.missionsDir(true); err != nil {

@@ -46,6 +46,7 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	s.updateRoutes(mux)
 	mux.HandleFunc("GET /api/fleets/{key}/missions", s.serveMissions)
 	mux.HandleFunc("POST /api/fleets/{key}/missions", s.serveCreateMission)
+	mux.HandleFunc("POST /api/fleets/{key}/missions/draft", s.serveMissionDraft)
 	mux.HandleFunc("PUT /api/fleets/{key}/missions/{name}", s.servePutMission)
 	mux.HandleFunc("DELETE /api/fleets/{key}/missions/{name}", s.serveDeleteMission)
 	mux.HandleFunc("POST /api/fleets/{key}/missions/{name}/rename", s.serveRenameMission)

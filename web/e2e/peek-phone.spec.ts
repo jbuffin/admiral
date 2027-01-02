@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 import { crewNote, seedAdHocMember, seedCrew } from './crew';
 import { expect, test } from './fixtures';
-import { appendLines, INBOX_HOLD_MS, launchShip, line, received, rowLink, seedFleets, setReason, setState, withFakeGh } from './shell';
+import { appendLines, INBOX_HOLD_MS, launchShip, line, received, rowLink, seedFleets, seedInboxItem, setReason, setState, withFakeGh } from './shell';
 
 const peekOf = (page: Page) => page.getByRole('region', { name: 'Peek' });
 const listRow = (page: Page, text: string) => page.getByRole('main').getByRole('listitem').filter({ hasText: text });
@@ -38,7 +38,7 @@ test('on the phone, a stop opens in Peek, is answered there, and the list comes 
   await expect(listRow(page, ship.name)).toHaveCount(0);
 });
 
-test('on the phone, a crew member item shows its whole definition and Keep and Drop stay reachable', async ({ page, admiral }) => {
+test('on the phone, crew member and mission items show whole and their Keep and Drop stay reachable', async ({ page, admiral }) => {
   seedCrew(admiral);
   seedAdHocMember(admiral, 'deckhand', { id: 'crew-m1', run: 'run-c', notes: [crewNote('n1', 'deckhand', { note: 'Deckhand swabs before it paints' })], lines: 60 });
   await admiral.start();
@@ -60,4 +60,33 @@ test('on the phone, a crew member item shows its whole definition and Keep and D
   }
   await peek.getByRole('button', { name: 'Drop', exact: true }).tap();
   await expect(peek.getByRole('button', { name: 'Drop deckhand' })).toBeInViewport();
+
+  // A proposed mission with a long name, and no stop rule so Keep is refused.
+  const name = `a-very-long-mission-name-${'x'.repeat(39)}`;
+  const steps = Array.from({ length: 12 }, (_, i) => `- Step ${i + 1}: swab the deck.`).join('\n');
+  const text = `---\nname: ${name}\npick-me-when: Pick for the deck.\nsource-of-truth: The issue.\ntask-force: [implementer, reviewer]\nbuilder: implementer\nchecker: reviewer\ndelivery: One pull request.\n---\n\n${steps}\n`;
+  seedInboxItem(admiral, '_admiral', { id: 'mission-long', kind: 'mission', title: 'A proposed mission', mission: { fleet: 'zulu', ship: 'Dory', run_date: '2026-11-12', name, scope: 'fleet', repo: null, text } });
+  const button = (label: string) => peek.getByRole('button', { name: label, exact: true });
+  const fits = async (label: string) => {
+    const [box, panel] = await Promise.all([button(label).boundingBox(), peek.boundingBox()]);
+    expect(box!.x + box!.width).toBeLessThanOrEqual(panel!.x + panel!.width);
+    // A name cut off inside its button overflows it.
+    expect(await button(label).evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);
+  };
+  await page.goto(admiral.url + 'app/inbox?fleet=zulu');
+  await listRow(page, 'A proposed mission').getByRole('link').tap();
+  await button('Drop').tap();
+  await fits(`Drop ${name}`);
+  await button('Cancel').tap();
+  await button('Keep').tap();
+  await fits(`Keep ${name}`);
+  await button(`Keep ${name}`).tap();
+  const reason = peek.getByRole('alert');
+  await expect(reason).toBeFocused();
+  await expect(reason).toBeInViewport({ ratio: 1 });
+  // In view is not enough: the phone's nav bar lies over the page's foot.
+  expect(await reason.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(r.x + r.width / 2, r.bottom - 2));
+  })).toBe(true);
 });

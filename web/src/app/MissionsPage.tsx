@@ -7,7 +7,8 @@ import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
-import { DROPS_UNKNOWN, MissionEditor, type Loaded } from './MissionEditor';
+import { MissionDraft } from './MissionDraft';
+import { DROPS_UNKNOWN, MissionEditor, type Draft as EditorDraft, type Loaded } from './MissionEditor';
 import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
@@ -261,6 +262,8 @@ export function MissionsPage(props: MissionsProps) {
   const { key, station } = fleetAddress(props.fleet);
   const fleet = useMemo((): FleetAddress => (station ? { station, key } : { key }), [key, station]);
   const heading = props.title ? <h1>Missions</h1> : null;
+  // Held here: a station going offline unmounts everything below.
+  const described = useRef('');
   // Another station is asked only once its build is known to have the route.
   const off = !station ? undefined : offlineStation(station) ? offlineReason(station) : needsUpdate(station, 'missions') ? needsUpdateReason(stationName(station)) : undefined;
   if (off || (station && !stationsSettled.value)) {
@@ -271,14 +274,14 @@ export function MissionsPage(props: MissionsProps) {
       </main>
     );
   }
-  return <OwnMissions {...props} at={fleet} />;
+  return <OwnMissions {...props} at={fleet} described={described} />;
 }
 
-function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps & { at: FleetAddress }) {
+function OwnMissions({ fleet, at: address, name, title, phone, described }: MissionsProps & { at: FleetAddress; described: { current: string } }) {
   const [data, setData] = useState<MissionData | null>(null);
   const [failed, setFailed] = useState('');
   const [harness, setHarness] = useState('');
-  // The mission a duplicate starts from; Add mission starts from nothing.
+  // What the New mission form starts from, a duplicate or a blank one; until then Add mission asks for a description.
   const [seed, setSeed] = useState<MissionFields | null>(null);
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
@@ -343,6 +346,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     await load();
     go(missionPath(to), search, replace);
   };
+  const saveNew = (d: EditorDraft) => send('POST', api(at), (d as { fields: MissionFields }).fields, at);
   const heading = title ? <h1>Missions</h1> : null;
 
   if (!data) {
@@ -388,7 +392,13 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
             <div class="crew-toolbar">
               {dock}
               <div class="crew-toolbar-actions">
-                <Button label="Add mission" onClick={() => openAdd(null)} />
+                <Button
+                  label="Add mission"
+                  onClick={() => {
+                    // Reopening would remount a blank form over what was typed in it.
+                    if (!(adding && seed && !seed.name && !fixed)) openAdd(null);
+                  }}
+                />
               </div>
             </div>
             <p class="muted">
@@ -425,15 +435,32 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                 }}
                 onCancel={() => setFixing(null)}
               />
-            ) : adding ? (
+            ) : adding && seed ? (
               <MissionEditor
-                key={seed ? `dup:${seed.name}` : 'blank'}
+                key={`seed:${seed.name}`}
                 label="New mission"
-                initial={{ fields: seed ? { ...seed, name: '' } : emptyMission() }}
+                initial={{ fields: { ...seed, name: '' } }}
                 named
-                save={(d) => send('POST', api(at), (d as { fields: MissionFields }).fields, at)}
-                onSaved={(to) => open(to)}
+                save={saveNew}
+                onSaved={(to) => {
+                  // A duplicate has a name; only the form written instead of drafting uses the description up.
+                  if (!seed.name) described.current = '';
+                  return open(to);
+                }}
                 onCancel={() => toList()}
+              />
+            ) : adding ? (
+              <MissionDraft
+                fleet={address}
+                harness={harness}
+                described={described.current}
+                onDescribe={(description) => {
+                  described.current = description;
+                }}
+                save={saveNew}
+                onSaved={(to) => open(to)}
+                onWrite={() => setSeed(emptyMission())}
+                onClose={() => toList()}
               />
             ) : droppedId ? (
               <>

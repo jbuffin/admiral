@@ -107,6 +107,9 @@
 #                  a purser draft with a custom role and no based-on, which the resolver refuses.
 #                  $FAKE_JUDGE=crew-skills answers the quartermaster draft with the skills tdd and mystery.
 #                  fail and leak act on it as on every judge call.
+#                  The mission writer (Add mission on the Missions page) is the judge call whose prompt's
+#                  first line is "You write one Admiral mission.". It answers a valid draft: a mission
+#                  named deck-sweep with an implementer building and a reviewer checking.
 #                  The standing-orders drafter is the judge call whose prompt's first line is "You turn an
 #                  engineer's plain-English standing orders into a Limits patch, a list of Checks and
 #                  Guidance for one fleet." It answers a 30-minute wall clock, the Check "Always run make
@@ -662,6 +665,8 @@ if [ -n "$judge" ]; then
   case "$jprompt" in *"You are the advisor"*) advise=1 ;; esac
   crewwriter=""
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You write one Admiral crew member." ] && crewwriter=1
+  missionwriter=""
+  [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You write one Admiral mission." ] && missionwriter=1
   ordersdraft=""
   [ "$(printf '%s\n' "$jprompt" | head -n 1)" = "You turn an engineer's plain-English standing orders into a Limits patch, a list of Checks and Guidance for one fleet." ] && ordersdraft=1
   routinedraft=""
@@ -709,6 +714,9 @@ if [ -n "$judge" ]; then
     crew-skills) body='{"name":"quartermaster","role":"implementer","based-on":"","skills":["tdd","mystery"],"model":"","pick-me-when":"Pick for provisioning chores.","instructions":"Check the stores before each voyage."}' ;;
     *) body='{"name":"quartermaster","role":"implementer","based-on":"","skills":[],"model":"","pick-me-when":"Pick for provisioning chores.","instructions":"Check the stores before each voyage."}' ;;
     esac
+  fi
+  if [ -z "$body" ] && [ -n "$missionwriter" ]; then
+    body='{"name":"deck-sweep","pick-me-when":"Pick for a drafted sweep.","source-of-truth":"The issue.","task-force":["implementer","reviewer"],"builder":"implementer","checker":"reviewer","stop-rule":"CI is green.","delivery":"A pull request.","procedure":"Sweep the deck."}'
   fi
   if [ -z "$body" ] && [ -n "$ordersdraft" ]; then
     case "$FAKE_JUDGE" in

@@ -23,6 +23,18 @@ const (
 	otherStation = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 )
 
+// testCtx ends shortly before the test binary's own deadline, so a hang fails and cleans up.
+func testCtx(t *testing.T) context.Context {
+	t.Helper()
+	deadline, ok := t.Deadline()
+	if !ok {
+		return context.Background()
+	}
+	ctx, cancel := context.WithDeadline(context.Background(), deadline.Add(-5*time.Second))
+	t.Cleanup(cancel)
+	return ctx
+}
+
 type stationInbox struct {
 	t    *testing.T
 	s    *inbox.Service
@@ -72,9 +84,7 @@ func (v *stationInbox) local(id string, pad int) {
 
 func (v *stationInbox) dial(path string, h http.Header) *websocket.Conn {
 	v.t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(v.url, "http")+path, &websocket.DialOptions{HTTPHeader: h})
+	c, _, err := websocket.Dial(testCtx(v.t), "ws"+strings.TrimPrefix(v.url, "http")+path, &websocket.DialOptions{HTTPHeader: h})
 	if err != nil {
 		v.t.Fatal(err)
 	}
@@ -86,8 +96,7 @@ func (v *stationInbox) dial(path string, h http.Header) *websocket.Conn {
 // nextInbox is the next inbox message's size and its items as "station/id"; "-" is an item with no station field.
 func nextInbox(t *testing.T, c *websocket.Conn) (int, []string) {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := testCtx(t)
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil {

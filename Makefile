@@ -15,8 +15,12 @@ test: test-go
 
 # The Go half of make test, which CI's macos-test job runs without Vitest.
 # -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
+# internal/ships runs alone: sharing a small runner, it reaches go test's 10-minute limit for one package.
 test-go:
-	go test -race -count=1 $$(go list ./... | grep -v /e2e)
+	status=0; \
+	go test -race -count=1 ./internal/ships || status=$$?; \
+	go test -race -count=1 $$(go list ./... | grep -v -e /e2e -e '/internal/ships$$') || status=$$?; \
+	exit $$status
 
 # The unit tests minus the ones that need tmux or macOS (they skip under
 # -short). CI's ubuntu job runs this.

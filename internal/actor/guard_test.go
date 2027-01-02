@@ -384,6 +384,7 @@ func TestAnActorCannotReadOrWriteMissions(t *testing.T) {
 	routes := []struct{ method, path string }{
 		{"GET", "/fleets/personal/missions"},
 		{"POST", "/fleets/personal/missions"},
+		{"POST", "/fleets/personal/missions/draft"},
 		{"PUT", "/fleets/personal/missions/sweep"},
 		{"POST", "/fleets/personal/missions/sweep/rename"},
 		{"DELETE", "/fleets/personal/missions/sweep"},

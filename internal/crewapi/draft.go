@@ -42,10 +42,16 @@ func offeredRoles() []string {
 	return slices.DeleteFunc(crew.Roles(), func(r string) bool { return r == crew.FixChecker })
 }
 
-// draftPrompt is the crew-writer prompt followed by the description in a fence longer than any backtick run in it.
+// draftPrompt is the crew-writer prompt followed by the description.
 func draftPrompt(description string) string {
+	prompt := strings.Replace(crewWriter, "{{roles}}", strings.Join(offeredRoles(), ", "), 1)
+	return prompt + "\nThe engineer's description:\n\n" + fenced(description)
+}
+
+// fenced wraps text in a fence longer than any backtick run in it, so nothing inside can close it.
+func fenced(text string) string {
 	fence, run := "```", 0
-	for _, r := range description {
+	for _, r := range text {
 		if r == '`' {
 			run++
 			if run >= len(fence) {
@@ -55,8 +61,7 @@ func draftPrompt(description string) string {
 			run = 0
 		}
 	}
-	prompt := strings.Replace(crewWriter, "{{roles}}", strings.Join(offeredRoles(), ", "), 1)
-	return prompt + "\nThe engineer's description:\n\n" + fence + "\n" + description + "\n" + fence + "\n"
+	return fence + "\n" + text + "\n" + fence + "\n"
 }
 
 type problem struct {
@@ -231,33 +236,27 @@ func readDraft(fields map[string]any) (newMember, bool) {
 	return m, isList && !slices.Contains(ok[:], false)
 }
 
-func (s *Service) serveDraft(w http.ResponseWriter, r *http.Request) {
-	c, ok := s.fleetCrew(w, r)
-	if !ok {
-		return
-	}
-	if c.commodoreReason != "" {
-		writeError(w, http.StatusConflict, c.commodoreReason)
-		return
-	}
+// readDescription answers the request itself when its body holds no usable description of a noun.
+func readDescription(w http.ResponseWriter, r *http.Request, noun string) (string, bool) {
 	var req struct {
 		Description string `json:"description"`
 	}
 	if !decode(w, r, &req) {
-		return
+		return "", false
 	}
 	switch {
 	case strings.TrimSpace(req.Description) == "":
-		writeError(w, http.StatusBadRequest, "description: describe the member")
-		return
+		writeError(w, http.StatusBadRequest, "description: describe the "+noun)
 	case utf8.RuneCountInString(req.Description) > maxDescription:
 		writeError(w, http.StatusBadRequest, fmt.Sprintf("description: at most %d characters", maxDescription))
-		return
+	default:
+		return req.Description, true
 	}
-	if _, _, err := c.memberDir(false); err != nil {
-		refuse(w, err)
-		return
-	}
+	return "", false
+}
+
+// draftCall makes a draft's one judge call, answering the request itself when there is no reply to read.
+func (s *Service) draftCall(w http.ResponseWriter, r *http.Request, c fleetCrew, prompt, schema string) (map[string]any, bool) {
 	fleet, _ := s.Config.Current().Fleet(c.key)
 	choice, err := judge.Choose(fleet, capabilities.Open(c.home))
 	if err != nil {
@@ -267,26 +266,54 @@ func (s *Service) serveDraft(w http.ResponseWriter, r *http.Request) {
 			reason = none.Reason
 		}
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "no harness is proven safe for judge calls", "reason": reason})
-		return
+		return nil, false
 	}
 	run := s.Judge
 	if run == nil {
 		run = judge.Run
 	}
-	reply, err := run(r.Context(), choice, judge.Call{Kind: judge.Strong, Prompt: draftPrompt(req.Description),
-		Schema: []byte(draftSchema), BudgetUSD: draftBudgetUSD, Timeout: draftTimeout})
+	reply, err := run(r.Context(), choice, judge.Call{Kind: judge.Strong, Prompt: prompt,
+		Schema: []byte(schema), BudgetUSD: draftBudgetUSD, Timeout: draftTimeout})
 	if err != nil {
 		kind := judge.KindError
 		var f *judge.Failure
 		if errors.As(err, &f) {
 			kind = f.Kind
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": failureReason(kind), "kind": string(kind)})
+		draftFailed(w, kind)
+		return nil, false
+	}
+	return reply.Fields, true
+}
+
+func draftFailed(w http.ResponseWriter, kind judge.FailureKind) {
+	writeJSON(w, http.StatusBadGateway, map[string]string{"error": failureReason(kind), "kind": string(kind)})
+}
+
+func (s *Service) serveDraft(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.fleetCrew(w, r)
+	if !ok {
 		return
 	}
-	m, ok := readDraft(reply.Fields)
+	if c.commodoreReason != "" {
+		writeError(w, http.StatusConflict, c.commodoreReason)
+		return
+	}
+	description, ok := readDescription(w, r, "member")
 	if !ok {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": failureReason(judge.KindBadReply), "kind": string(judge.KindBadReply)})
+		return
+	}
+	if _, _, err := c.memberDir(false); err != nil {
+		refuse(w, err)
+		return
+	}
+	fields, ok := s.draftCall(w, r, c, draftPrompt(description), draftSchema)
+	if !ok {
+		return
+	}
+	m, ok := readDraft(fields)
+	if !ok {
+		draftFailed(w, judge.KindBadReply)
 		return
 	}
 	problems := []problem{}
