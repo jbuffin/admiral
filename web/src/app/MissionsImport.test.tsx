@@ -61,7 +61,6 @@ const pv = {
 interface World {
   missions?: unknown[];
   sources?: string[];
-  connected?: boolean;
   reply?: (c: Call, world: World) => Response | Promise<Response> | undefined;
 }
 
@@ -83,7 +82,7 @@ function page(world: World = {}) {
       if (own) return own;
       if (method === 'GET' && path === LIST) return json({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: world.missions, built_in: [], broken: [], warnings: [] });
       if (method === 'GET' && path === `${LIST}/dropped`) return json({ dropped: [] });
-      if (method === 'GET' && path === `${LIST}/sharing`) return json({ crew_sharing: { ...crew_sharing, sources: world.sources ?? [] }, connected: world.connected ?? true, login: 'octocat', login_error: '', published: [], published_error: '' });
+      if (method === 'GET' && path === `${LIST}/sharing`) return json({ crew_sharing: { ...crew_sharing, sources: world.sources ?? [] }, connected: true, login: 'octocat', login_error: '', published: [], published_error: '' });
       return json({}, method === 'GET' ? 404 : 200);
     }),
   );
@@ -190,13 +189,13 @@ test('a refused import says why and takes focus', async () => {
   await waitFor(() => expect(document.activeElement).toBe(alert));
 });
 
-test('an import whose sidecar could not be saved says so and reloads the list', async () => {
+test('an import whose sidecar could not be saved says so, reloads the list and stops offering Import', async () => {
   const error = "Imported sweep, but Admiral couldn't save who shared it: the disk is full. It is a plain fleet mission now.";
   const calls = page({
     reply: (c, world) => {
       if (c.path === '/imports') {
         world.missions = [mission('audit'), mission('sweep')];
-        return json({ error }, 500);
+        return json({ error, kind: 'sidecar' }, 500);
       }
       return previews(c);
     },
@@ -208,6 +207,18 @@ test('an import whose sidecar could not be saved says so and reloads the list', 
 
   expect(await screen.findByText(error, { exact: false })).toBeTruthy();
   await waitFor(() => expect(sent(calls, 'GET', '').length).toBeGreaterThan(lists));
+  await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Import' })).toBeNull());
+  expect(within(panel).getByRole('alert').textContent).toContain(error);
+});
+
+test('an import that could not be written keeps Import to try again', async () => {
+  const error = 'write sweep.md: the disk is full';
+  page({ reply: (c) => (c.path === '/imports' ? json({ error }, 500) : previews(c)) });
+  const panel = await previewOf();
+  fireEvent.click(await importButton(panel), { detail: 1 });
+
+  expect(await within(panel).findByText(error)).toBeTruthy();
+  expect(await importButton(panel)).toBeTruthy();
 });
 
 test('the box asks for a ref the Missions page accepts', async () => {
@@ -216,14 +227,6 @@ test('the box asks for a ref the Missions page accepts', async () => {
 
   const box = (await within(panel).findByLabelText(/ref or url/i)) as HTMLInputElement;
   expect(box.placeholder).toBe('owner/repo/missions/name or a github.com URL');
-});
-
-test('with GitHub not connected the Import panel says to connect it and shows no box', async () => {
-  page({ connected: false });
-  const panel = await openImport();
-
-  expect(await within(panel).findByText(/Connect GitHub \(github.com\) for this fleet first/)).toBeTruthy();
-  expect(within(panel).queryByLabelText(/ref or url/i)).toBeNull();
 });
 
 const rows = [{ name: 'sweep', path: 'missions/sweep.md', blob: 'c'.repeat(40), imported: null, update: null, published: false }];

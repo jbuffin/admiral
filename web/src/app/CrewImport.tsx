@@ -209,6 +209,8 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
       if (r.kind === 'changed') await loadPreview(previewed);
       // The file is written even when saving who shared it failed.
       if (r.status === 500) await reload();
+      // The mission is written, so another Import of this preview would find its name taken.
+      if (r.kind === 'sidecar') setPreview(null);
       setError(r.error);
       return;
     }

@@ -55,7 +55,8 @@ func (c fleetCrew) missionTaken(name string) (bool, error) {
 }
 
 func missionSidecarFailed(w http.ResponseWriter, name string, err error) {
-	writeError(w, http.StatusInternalServerError, "Imported "+name+", but Admiral couldn't save who shared it: "+err.Error()+". It is a plain fleet mission now.")
+	// The kind tells the page the mission was written, which a 500 alone does not.
+	writeJSON(w, http.StatusInternalServerError, map[string]string{"kind": "sidecar", "error": "Imported " + name + ", but Admiral couldn't save who shared it: " + err.Error() + ". It is a plain fleet mission now."})
 }
 
 func (s *Service) missionOwn(w http.ResponseWriter, _ *http.Request, c fleetCrew, name string) (string, bool) {

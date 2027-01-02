@@ -265,11 +265,12 @@ func TestATakenMissionNameIsRefusedWithASuggestionAndNothingIsOverwritten(t *tes
 		builtIn   string
 		suggested any
 	}{
-		"a fleet mission":        {upstream: "sweep", have: map[string]string{"sweep.md": validMission("sweep")}, suggested: "sweep-hubot"},
-		"identical bytes edited": {upstream: "sweep", have: map[string]string{"sweep.md": theirs}, suggested: "sweep-hubot"},
-		"a leftover sidecar":     {upstream: "sweep", have: map[string]string{"sweep.shared.json": theirs}, suggested: "sweep-hubot"},
-		"a built-in of the dock": {upstream: "sweep", builtIn: "sweep", suggested: "sweep-hubot"},
-		"a fixed built-in name":  {upstream: "build", suggested: "build-hubot"},
+		"a fleet mission":          {upstream: "sweep", have: map[string]string{"sweep.md": validMission("sweep")}, suggested: "sweep-hubot"},
+		"a name differing in case": {upstream: "sweep", have: map[string]string{"Sweep.md": theirs}, suggested: "sweep-hubot"},
+		"identical bytes edited":   {upstream: "sweep", have: map[string]string{"sweep.md": theirs}, suggested: "sweep-hubot"},
+		"a leftover sidecar":       {upstream: "sweep", have: map[string]string{"sweep.shared.json": theirs}, suggested: "sweep-hubot"},
+		"a built-in of the dock":   {upstream: "sweep", builtIn: "sweep", suggested: "sweep-hubot"},
+		"a fixed built-in name":    {upstream: "build", suggested: "build-hubot"},
 		"the suggestion too": {upstream: "sweep", have: map[string]string{"sweep.md": theirs, "sweep-hubot.md": theirs},
 			suggested: nil},
 	} {
@@ -357,6 +358,9 @@ func TestAMissionWhoseSidecarCannotBeWrittenStaysAPlainMissionAndTheAnswerSaysSo
 	const want = "Imported sweep, but Admiral couldn't save who shared it: the disk is full. It is a plain fleet mission now."
 	if errText(out) != want {
 		t.Errorf("error = %q, want %q", errText(out), want)
+	}
+	if out["kind"] != "sidecar" {
+		t.Errorf("kind = %v, want sidecar, which tells the page the mission was written", out["kind"])
 	}
 	m.wantFolder("after the failure", map[string]string{"sweep.md": sweep.text})
 }
