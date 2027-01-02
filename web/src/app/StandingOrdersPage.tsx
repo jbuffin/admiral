@@ -143,29 +143,41 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     if (!keep?.checks) setChecks(o.checks);
     if (!keep?.guidance) setGuidance(o.guidance);
   };
+  // Read when a load is answered, so that what is typed while it runs still counts as unsaved.
+  const stored = useRef(shown);
+  stored.current = shown;
+  const checksEdited = (o: Orders, edited: string[]) => ordersPatch({ checks: o.checks, guidance: o.guidance }, { checks: edited, guidance: o.guidance }, 'checks').checks !== undefined;
   const gone = !!fleetGone.value;
   // An answer to an older load, or to one sent before the station dropped, must not replace the draft.
   const latest = useRef(0);
-  const load = async (keep?: Partial<{ checks: boolean; guidance: boolean }>) => {
+  // A load not yet adopted is asked again on return.
+  const owed = useRef(true);
+  const load = async () => {
     const mine = ++latest.current;
+    owed.current = true;
+    setFailed('');
+    if (fleetGone.value) return;
     const r = await fetchStandingOrders<Orders>(fleetAddress(fleet));
     if (mine !== latest.current) return;
-    if (r.ok) {
-      adopt({ ...r.data, checks: r.data.checks ?? [], sentences: r.data.sentences ?? [], overridden: r.data.overridden ?? [] }, keep);
-      setFailed('');
-    } else setFailed(r.error);
+    if (!r.ok) return setFailed(r.error);
+    owed.current = false;
+    const base = stored.current;
+    setShown({ ...r.data, checks: r.data.checks ?? [], sentences: r.data.sentences ?? [], overridden: r.data.overridden ?? [] });
+    setChecks((c) => (base && checksEdited(base, c) ? c : (r.data.checks ?? [])));
+    setGuidance((g) => (base && g !== base.guidance ? g : r.data.guidance));
   };
-  // Edits the person has not saved stay as typed, with what was just filed added so a later Save does not drop it.
-  const filed = async (kept: Kept) => {
-    const keepChecks = checksDirty;
-    const keepGuidance = guidanceDirty;
-    await load({ checks: keepChecks, guidance: keepGuidance });
-    if (keepChecks && kept.checks.length > 0) setChecks((c) => [...c, ...kept.checks]);
-    if (keepGuidance && kept.guidance) setGuidance((g) => joinGuidance(g, kept.guidance));
+  const filed = (kept: Kept) => {
+    // The station has stored these, so a later save must hold them even if the load never answers.
+    const add = (c: string[]) => [...c, ...kept.checks];
+    const join = (g: string) => (kept.guidance ? joinGuidance(g, kept.guidance) : g);
+    setShown((o) => o && { ...o, checks: add(o.checks), guidance: join(o.guidance) });
+    setChecks(add);
+    setGuidance(join);
+    void load();
   };
   useEffect(() => {
     if (gone) return;
-    if (!shown) void load();
+    if (owed.current) void load();
     void loadCapabilities(fleet.station);
     const loads = latest;
     return () => void loads.current++;
@@ -181,6 +193,10 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
     const r = await saveStandingOrders<Orders>(fleetAddress(fleet), body);
     setBusy(false);
     if (r.ok) {
+      // A load still running would put back the list from before this save.
+      latest.current++;
+      owed.current = false;
+      setFailed('');
       // A key the person did not send keeps what they typed.
       adopt({ ...r.data, checks: r.data.checks ?? [], sentences: r.data.sentences ?? [], overridden: r.data.overridden ?? [] }, { checks: !('checks' in body), guidance: !('guidance' in body) });
       if ('checks' in body) setNewCheck('');
@@ -189,7 +205,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
 
   const target = error ? ordersErrorTarget(error, checks.length) : null;
   const message = error ? ordersMessage(error) : '';
-  const checksDirty = shown ? ordersPatch({ checks: shown.checks, guidance: shown.guidance }, { checks, guidance: shown.guidance }, 'checks').checks !== undefined : false;
+  const checksDirty = shown ? checksEdited(shown, checks) : false;
   const guidanceDirty = shown ? guidance !== shown.guidance : false;
   const adding = newCheck.trim();
   const sentences = shown?.sentences ?? [];
@@ -222,7 +238,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
         {!shown && !failed && !gone ? <p class="line">Loading…</p> : null}
         {shown ? (
           <>
-            <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={(k) => void filed(k)} />
+            <NewStandingOrder key={fleet.key} fleet={fleet} shown={shown} unsaved={checksDirty || guidanceDirty} onFiled={filed} />
             <section class="orders-group" aria-labelledby="orders-limits">
               <h2 id="orders-limits" class="section-title">
                 Limits
@@ -254,7 +270,7 @@ export function StandingOrdersPage({ fleet, title }: { fleet: Fleet; title: bool
                   </li>
                 ))}
               </ul>
-              {blocked && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
+              {blocked && !gone && sentences.some((s) => s.field) ? <p class="note">{blocked}</p> : null}
             </section>
 
             <section class="orders-group" aria-labelledby="orders-checks">

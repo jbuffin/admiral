@@ -5,7 +5,7 @@ import type { Fleet, FleetCapabilities } from './api';
 import { capabilities, capabilitiesFailed, capabilitiesLoaded } from './capabilities';
 import { fleets } from './fleets';
 import { StandingOrdersPage } from './StandingOrdersPage';
-import { AWAY, boot, fleet, GONE, OFFLINE_LINE, stopAll, STUDIO, stubServer } from './testRemoteFleets';
+import { AWAY, boot, byHand, fleet, GONE, OFFLINE_LINE, stopAll, STUDIO, stubServer } from './testRemoteFleets';
 
 const zulu = { key: 'zulu', name: 'Zulu', docks: [{ harness: 'claude' }], limits: {}, sentences: [] } as unknown as Fleet;
 const alpha = { key: 'alpha', name: 'Home', docks: [{ harness: 'claude' }], limits: {}, sentences: [] } as unknown as Fleet;
@@ -337,4 +337,105 @@ test('an answer to a load sent before the station dropped leaves the newer load 
 
   expect((await box('Check 1')).value).toBe('The newer check');
   expect((await box('Guidance')).value).toBe('My draft.');
+});
+
+const filedDraft = { draft: { checks: ['Filed check.'], guidance: null, limits: null }, changes: [], loosens: [], problems: [], sentences: [] };
+
+/** Files one Check on Studio and stops once the PUT is sent, with that PUT still to be answered. */
+async function filing() {
+  const page = await far();
+  const drafting = byHand(page.server, 'POST', `${FAR}/draft`);
+  const put = byHand(page.server, 'PUT', FAR);
+  fireEvent.input(await box('New standing order'), { target: { value: 'File it.' } });
+  fireEvent.click(button('Draft'));
+  await act(() => drafting.answer(200, filedDraft));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+  await vi.waitFor(() => expect(put.asked()).toBe(1));
+  return { ...page, put };
+}
+
+const addCheck = async (text: string) => {
+  fireEvent.input(await box('New Check'), { target: { value: text } });
+  fireEvent.click(button('Add'));
+};
+
+test.each([
+  ['with no unsaved edits', 'Run the tests'],
+  ['with an unsaved edit to Checks', 'Run every test'],
+])('a Check filed just before the station dropped is not lost by the next save, %s', async (_, first) => {
+  const page = await filing();
+  if (first !== 'Run the tests') fireEvent.input(await box('Check 1'), { target: { value: first } });
+  page.server.hold(FAR);
+  await act(() => page.put.answer(200, {}));
+  await vi.waitFor(() => expect(page.server.count(`GET ${FAR}`)).toBe(3));
+  await page.lose();
+  await page.find();
+  await vi.waitFor(() => expect(page.server.count(`GET ${FAR}`)).toBe(4));
+
+  await addCheck('Another.');
+
+  await vi.waitFor(() => expect(page.put.bodies[1]).toEqual({ checks: [first, 'Filed check.', 'Another.'] }));
+});
+
+test('the load owed on return leaves what was typed meanwhile, and shows what the station holds elsewhere', async () => {
+  const page = await filing();
+  const lost = page.server.hold(FAR);
+  await act(() => page.put.answer(200, {}));
+  await vi.waitFor(() => expect(page.server.count(`GET ${FAR}`)).toBe(3));
+  await page.lose();
+  lost();
+  page.server.answers[FAR] = { checks: ['Run the tests', 'Filed check.', 'Added elsewhere.'], guidance: 'Changed elsewhere.' };
+  const release = page.server.hold(FAR);
+  await page.find();
+  await vi.waitFor(() => expect(page.server.count(`GET ${FAR}`)).toBe(4));
+  fireEvent.input(await box('Guidance'), { target: { value: 'Typed during the load.' } });
+
+  await act(async () => release());
+
+  expect((await box('Check 3')).value).toBe('Added elsewhere.');
+  expect((await box('Guidance')).value).toBe('Typed during the load.');
+});
+
+test('a load that failed before the station dropped is asked again on return, and its error goes', async () => {
+  const page = await filing();
+  const get = byHand(page.server, 'GET', FAR);
+  await act(() => page.put.answer(200, {}));
+  await act(() => get.answer(500, { error: 'the orders file is busy' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('the orders file is busy');
+  await page.lose();
+  await page.find();
+
+  await act(() => get.answer(200, { checks: ['Run the tests', 'Filed check.'], guidance: 'Keep it small.' }));
+
+  await vi.waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  expect((await box('Check 2')).value).toBe('Filed check.');
+});
+
+const WALL_SENTENCE = 'A ship stops after 60 minutes.';
+
+test('the offline page gives the reason once, not again under Limits', async () => {
+  const page = await far(false, (server) => {
+    server.answers[FAR] = { checks: [], guidance: '', sentences: [{ field: 'ceilings.wall', sentence: WALL_SENTENCE }] };
+  });
+  await screen.findByRole('link', { name: WALL_SENTENCE });
+
+  await page.lose();
+
+  expect(off(button(WALL_SENTENCE))).toBe(true);
+  expect(document.body.textContent).toContain(OFFLINE_LINE);
+  expect(screen.queryByText(HELD)).toBeNull();
+});
+
+test('a drafted Limit can be removed while the station is offline, since nothing is sent', async () => {
+  const page = await far();
+  const drafting = byHand(page.server, 'POST', `${FAR}/draft`);
+  fireEvent.input(await box('New standing order'), { target: { value: 'Stop after an hour.' } });
+  fireEvent.click(button('Draft'));
+  await act(() => drafting.answer(200, { ...filedDraft, draft: { checks: [], guidance: null, limits: { ceilings: { wall: 60 } } }, changes: [{ field: 'ceilings.wall', sentence: WALL_SENTENCE }] }));
+  await screen.findByRole('button', { name: `Remove change: ${WALL_SENTENCE}` });
+  await page.lose();
+
+  fireEvent.click(button(`Remove change: ${WALL_SENTENCE}`));
+
+  await vi.waitFor(() => expect(screen.queryByRole('button', { name: `Remove change: ${WALL_SENTENCE}` })).toBeNull());
 });

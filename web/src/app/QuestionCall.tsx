@@ -9,6 +9,7 @@ import { copyOutcome } from "./remoteTailscale";
 import { selectText } from "./selectText";
 import { questionCallView, type QuestionView } from "./questionView";
 import { shipKey, type ShipAddress } from "./shipAddress";
+import { relayReason } from "./stations";
 
 function Header({ view }: { view: QuestionView }) {
   return (
@@ -93,6 +94,8 @@ interface BlockProps {
   update: (p: Pick) => void;
   tap: (n: number) => void;
   send?: ReactNode;
+  /** Why a tap that would send cannot. */
+  off?: string;
 }
 
 function QuestionBlock({
@@ -104,7 +107,9 @@ function QuestionBlock({
   update,
   tap,
   send,
+  off,
 }: BlockProps) {
+  const [said, setSaid] = useState(false);
   const toggle = (n: number) => {
     if (q.multiSelect)
       update({
@@ -133,7 +138,10 @@ function QuestionBlock({
               role={q.multiSelect ? "checkbox" : direct ? undefined : "radio"}
               aria-checked={q.multiSelect || !direct ? on : undefined}
               disabled={busy}
-              onClick={() => (direct ? tap(i + 1) : toggle(i + 1))}
+              aria-disabled={off ? true : undefined}
+              onClick={() =>
+                off ? setSaid(true) : direct ? tap(i + 1) : toggle(i + 1)
+              }
             >
               <span>{label}</span>
               {q.descriptions[i] ? (
@@ -147,6 +155,11 @@ function QuestionBlock({
             </button>
           );
         })}
+        {off && said ? (
+          <p role="tooltip" class="menu-tip">
+            {off}
+          </p>
+        ) : null}
         {q.other ? (
           <div class="q-other">
             <input
@@ -203,7 +216,7 @@ function Kept({ text }: { text: string }) {
       <pre ref={el} class="q-kept-text">
         {text}
       </pre>
-      <Button label="Copy answer" onClick={() => void copy()} />
+      <Button local label="Copy answer" onClick={() => void copy()} />
       <span class="note" role="status">
         {state === "copied"
           ? "Copied."
@@ -231,6 +244,7 @@ function Answering({
 }) {
   const views = questionCallView(items);
   const qs = card.questions;
+  const reason = relayReason(ship.station);
   const dk = `${shipKey(ship)}|${crew ?? ""}|${card.reason}:${card.item}`;
   const [d, setD] = useState<Draft>(() => drafts.get(dk) ?? fresh(qs));
   const [busy, setBusy] = useState(false);
@@ -295,6 +309,7 @@ function Answering({
   const sendAll = (
     <Button
       label="Send answers"
+      reason={reason}
       busy={from === "resend"}
       disabled={busy || !qs.every((q, i) => answered(q, picks[i]))}
       pending={["ship", shipKey(ship), "answer-send", crew ?? ""]}
@@ -334,7 +349,7 @@ function Answering({
         <Actions class="card-actions">
           {sendAll}
           {openTerminal ? (
-            <Button label="Open terminal" onClick={openTerminal} />
+            <Button local label="Open terminal" onClick={openTerminal} />
           ) : null}
         </Actions>
       </div>
@@ -355,11 +370,13 @@ function Answering({
         </ul>
         <Actions class="card-actions">
           <Button
+            local
             label="Back"
             onClick={() => commit({ ...d, step: step - 1 })}
           />
           <Button
             label="Submit answers"
+            reason={reason}
             busy={from === "submit"}
             pending={["ship", shipKey(ship), "answer-submit", crew ?? ""]}
             onClick={() => send(body(), "submit")}
@@ -386,6 +403,7 @@ function Answering({
         pick={pick}
         busy={busy}
         direct={direct}
+        off={direct ? reason : undefined}
         update={updatePick(step)}
         tap={(n) => {
           // The pick is kept before sending so a refusal shows it.
@@ -401,6 +419,7 @@ function Answering({
           direct ? (
             <Button
               label="Send"
+              reason={reason}
               busy={from === "send"}
               disabled={busy || !ready}
               pending={["ship", shipKey(ship), "answer-send", crew ?? ""]}
@@ -413,12 +432,14 @@ function Answering({
         <Actions class="card-actions">
           {step > 0 ? (
             <Button
+              local
               label="Back"
               disabled={busy}
               onClick={() => commit({ ...d, step: step - 1 })}
             />
           ) : null}
           <Button
+            local
             label="Next"
             disabled={busy || !ready}
             onClick={() => commit({ ...d, step: step + 1 })}
@@ -716,12 +737,13 @@ function FormAnswering({
       <Actions class="card-actions">
         <Button
           label="Send"
+          reason={relayReason(ship.station)}
           busy={busy}
           disabled={busy || !ready}
           onClick={() => void send()}
         />
         {refused && openTerminal ? (
-          <Button label="Open terminal" onClick={openTerminal} />
+          <Button local label="Open terminal" onClick={openTerminal} />
         ) : null}
       </Actions>
     </div>
@@ -753,7 +775,7 @@ function FormRecord({
           {note}
         </p>
         {openTerminal ? (
-          <Button label="Open terminal" onClick={openTerminal} />
+          <Button local label="Open terminal" onClick={openTerminal} />
         ) : null}
       </div>
     </div>
@@ -787,7 +809,7 @@ function Record({
             {note}
           </p>
           {openTerminal ? (
-            <Button label="Open terminal" onClick={openTerminal} />
+            <Button local label="Open terminal" onClick={openTerminal} />
           ) : null}
         </div>
       ) : null}

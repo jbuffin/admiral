@@ -2,6 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, expect, test, vi } from "vitest";
 import type { CardField, Item } from "./api";
 import type { AnswerCard } from "./answerCard";
+import { offline } from "./shipsLink";
+import { loadStations } from "./stations";
+import { STUDIO, stubStations } from "./testStations";
 import { QuestionCall } from "./QuestionCall";
 
 afterEach(() => {
@@ -373,4 +376,26 @@ test("the copied answer flattens the agent's titles and labels but keeps the eng
 
   const pre = document.querySelector(".q-kept-text") as HTMLElement;
   expect(pre.textContent).toBe("Action rm -rf ~: Go now\nEdits: line one\nline two");
+});
+
+/** Studio, paired and loaded, then gone offline or behind on the capability that relays an action. */
+async function studio(state: 'offline' | 'needs an update') {
+  stubStations(state === 'offline' ? undefined : { [STUDIO]: { name: 'Studio', missing: ['fleet-relay'] } });
+  await loadStations();
+  if (state === 'offline') offline.value = { [STUDIO]: {} };
+}
+const SAID = { offline: 'Studio is offline', 'needs an update': 'Studio needs an update for this' } as const;
+
+test.each(['offline', 'needs an update'] as const)('a form of a station that is %s can be filled in, and Send is off and posts nothing', async (state) => {
+  await studio(state);
+  const posts = server();
+  render(<QuestionCall items={[formItem(review)]} card={formCard(review)} ship={{ session: `far-form-${state}`, station: STUDIO }} openTerminal={() => undefined} />);
+  for (const group of screen.getAllByRole('radiogroup')) fireEvent.click(within(group).getAllByRole('radio')[0]!);
+
+  fireEvent.click(send());
+
+  expect(send().getAttribute('aria-disabled')).toBe('true');
+  expect(screen.getByRole('tooltip').textContent).toBe(SAID[state]);
+  expect(posts).toEqual([]);
+  offline.value = {};
 });

@@ -9,7 +9,7 @@ import { harnessName } from './harnessName';
 import { renderRestrictedInline } from './markdown';
 import { Sheet } from './Sheet';
 import { otherStation, thisStation } from './shipAddress';
-import { stationName as nameOf } from './stations';
+import { relayReason, stationName as nameOf } from './stations';
 
 /** Which fleet, harness and platform a 409 `risk_unaccepted` refused. */
 export interface RiskRefusal {
@@ -276,7 +276,7 @@ export function RiskSheet({ refusal, fleetName, what, inbox, from, station, onAc
         ) : (
           <>
             <Button label="Cancel" local disabled={busy} onClick={onClose} />
-            {readOnly ? null : <Button label={verb} variant="primary" local busy={busy} disabled={!entry} onClick={() => void accept()} />}
+            {readOnly ? null : <Button label={verb} variant="primary" reason={relayReason(station)} busy={busy} disabled={!entry} onClick={() => void accept()} />}
           </>
         )}
       </Actions>

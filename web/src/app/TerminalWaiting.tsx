@@ -30,7 +30,7 @@ export function TerminalWaiting({ wait, boat, openTerminal }: { wait: TerminalWa
         </ul>
       ) : null}
       <p class="muted q-note">Read the prompt before pressing Enter.</p>
-      {openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+      {openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null}
     </div>
   );
 }

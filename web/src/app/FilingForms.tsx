@@ -297,6 +297,7 @@ export function NewStandingOrder({ fleet, shown, unsaved, onFiled }: { fleet: Fl
                     <span>{c.sentence}</span>
                     <span class="note">{settingChange(answer.draft.limits, c.field)}</span>
                     <Button
+                      local
                       label={`Remove change: ${c.sentence}`}
                       disabled={saving}
                       onClick={() => {
