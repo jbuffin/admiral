@@ -191,11 +191,19 @@ test('a refused import says why and takes focus', async () => {
 
 test('an import whose sidecar could not be saved says so, reloads the list and stops offering Import', async () => {
   const error = "Imported sweep, but Admiral couldn't save who shared it: the disk is full. It is a plain fleet mission now.";
+  let release: (() => void) | undefined;
+  let imported = false;
   const calls = page({
     reply: (c, world) => {
       if (c.path === '/imports') {
+        imported = true;
         world.missions = [mission('audit'), mission('sweep')];
         return json({ error, kind: 'sidecar' }, 500);
+      }
+      if (imported && c.path === '') {
+        return new Promise<Response>((done) => {
+          release = () => done(json({ harness: 'claude', missions: world.missions, built_in: [], broken: [], warnings: [] }));
+        });
       }
       return previews(c);
     },
@@ -205,10 +213,11 @@ test('an import whose sidecar could not be saved says so, reloads the list and s
   const lists = sent(calls, 'GET', '').length;
   fireEvent.click(button, { detail: 1 });
 
-  expect(await screen.findByText(error, { exact: false })).toBeTruthy();
   await waitFor(() => expect(sent(calls, 'GET', '').length).toBeGreaterThan(lists));
   await waitFor(() => expect(within(panel).queryByRole('button', { name: 'Import' })).toBeNull());
   expect(within(panel).getByRole('alert').textContent).toContain(error);
+  release!();
+  await screen.findByRole('link', { name: /sweep/ });
 });
 
 test('an import that could not be written keeps Import to try again', async () => {
