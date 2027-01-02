@@ -4,7 +4,7 @@ Status: accepted, edited in place on 2026-11-24 to allow private share repos
 
 Amended 2026-11-24: the share repo may be public or private, so a publisher can keep a crew private to the people they add. The decision first said public; the file name still does, so links stay valid.
 
-Amended 2027-01-01: a fleet's own missions are published the same way, as `missions/<name>.md` in the same share repo, behind the same switch, checks and confirms. They are imported and updated as members are, from the same sources, with the sidecar at `missions/<name>.shared.json`, and for them the Missions page stands where this says Crew page: it checks for updates when it opens, and its Rename and Delete carry the sidecar. A mission names no skills to warn about, its file must pass `crew.CheckMission`, and a readable repo with no `missions/` folder means its upstream file was removed.
+Amended 2027-01-01: a fleet's own missions are published the same way, as `missions/<name>.md` in the same share repo, behind the same switch, checks and confirms. They are imported and updated as members are, from the same sources, with the sidecar at `missions/<name>.shared.json`, and for them the Missions page stands where this says Crew page: it checks for updates when it opens, and its Rename and Delete carry the sidecar. Import and update check no skills for a mission, its file must pass `crew.CheckMission` instead, the provenance `crew.py` shows is for members only, and a readable repo with no `missions/` folder means its upstream file was removed.
 
 ## Context
 
