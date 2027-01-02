@@ -488,6 +488,8 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                 }}
                 onSaved={async (to) => {
                   setFixing(null);
+                  updates.forget(stemOf(fixed.file));
+                  updates.forget(to);
                   await open(to);
                 }}
                 onCancel={() => setFixing(null)}
@@ -579,7 +581,12 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                       updates.recheck();
                     }}
                     onDuplicate={() => openAdd(selected!)}
-                    onRenamed={(to) => open(to, true)}
+                    onRenamed={async (to) => {
+        updates.forget(name);
+        updates.forget(to);
+        updates.recheck();
+        await open(to, true);
+      }}
                     onDeleted={async () => {
                       updates.forget(name);
                       await load();

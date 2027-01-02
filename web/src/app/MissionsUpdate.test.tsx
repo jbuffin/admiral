@@ -173,3 +173,74 @@ test('the editor of an attached import says unknown fields are dropped only by a
   expect(await screen.findByText(/change.*(drops? the fields|fields.*dropped)|(drops? the fields|fields.*dropped).*change/i)).toBeTruthy();
   expect(screen.queryByText(DROPS_UNKNOWN)).toBeNull();
 });
+
+const renameTo = async (to: string) => {
+  fireEvent.click(await screen.findByRole('button', { name: 'Rename' }));
+  const sheet = await screen.findByRole('dialog', { name: /rename/i });
+  fireEvent.input(within(sheet).getByLabelText(/new name/i), { target: { value: to } });
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Rename' }), { detail: 1 });
+};
+
+test('a renamed import is checked again under its new name', async () => {
+  page(
+    {
+      missions: [imported('sweep')],
+      updates: () => json({ updates: { sweep: 'available' } }),
+      reply: (c, w) => {
+        if (c.path !== '/missions/sweep/rename') return undefined;
+        w.missions = [imported('broom', { update: 'unknown' })];
+        w.updates = () => json({ updates: { broom: 'available' } });
+        return json({ name: 'broom' });
+      },
+    },
+    'sweep',
+  );
+  await waitFor(async () => expect(within(await header('sweep')).getByText('Update available')).toBeTruthy());
+  await renameTo('broom');
+  await waitFor(async () => expect(within(await header('broom')).getByText('Update available')).toBeTruthy());
+});
+
+test('a rename drops the states held under both names before the next check answers', async () => {
+  page(
+    {
+      missions: [imported('sweep')],
+      updates: () => json({ updates: { sweep: 'available', broom: 'removed' } }),
+      reply: (c, w) => {
+        if (c.path !== '/missions/sweep/rename') return undefined;
+        w.missions = [imported('broom', { update: 'unknown' }), imported('sweep', { update: 'unknown' })];
+        w.updates = () => new Promise<Response>(() => {});
+        return json({ name: 'broom' });
+      },
+    },
+    'sweep',
+  );
+  await waitFor(async () => expect(within(await header('sweep')).getByText('Update available')).toBeTruthy());
+  await renameTo('broom');
+  await header('broom');
+  await waitFor(async () => expect(pills(await row('sweep'))).toEqual(['Shared by hubot']));
+  expect(pills(await row('broom'))).toEqual(['Shared by hubot']);
+});
+
+test('a Fix drops the states held under the file name and the name it saves', async () => {
+  const { revision: _, ...fields } = mission('sweep', { 'stop-rule': '' });
+  const file = { file: 'sweep.md', code: 'missing-field', field: 'stop-rule', message: 'stop-rule is required', ignored: false, revision: 'rev-sweep.md', text: 'body\n', fields };
+  let broken = [file];
+  page({
+    missions: [],
+    updates: () => json({ updates: { sweep: 'available', broom: 'removed' } }),
+    reply: (c, w) => {
+      if (c.method === 'GET' && c.path === '/missions') return json({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: w.missions, built_in: [], broken, warnings: [] });
+      if (c.path !== '/missions/broken/sweep.md') return undefined;
+      broken = [];
+      w.missions = [imported('broom', { update: 'unknown' }), imported('sweep', { update: 'unknown' })];
+      return json({ name: 'broom' });
+    },
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+  const form = await screen.findByRole('form', { name: /edit sweep/i });
+  fireEvent.input(within(form).getByLabelText(/stop rule/i), { target: { value: 'Done.' } });
+  fireEvent.submit(form);
+  await header('broom');
+  await waitFor(async () => expect(pills(await row('sweep'))).toEqual(['Shared by hubot']));
+  expect(pills(await row('broom'))).toEqual(['Shared by hubot']);
+});
