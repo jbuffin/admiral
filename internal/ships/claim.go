@@ -448,7 +448,7 @@ func (s *Service) PostChatLaunch(req launcher.Request, ship launcher.ChatShip) {
 	if s.PostLaunchLine == nil {
 		return
 	}
-	line := LaunchLine{Ship: ship.Session, Name: ship.Name, Title: ship.Title, FirstLaunched: ship.FirstLaunched, Kind: launchKind(req), Reason: req.Reason, Text: req.Text}
+	line := LaunchLine{Ship: ship.Session, Name: ship.Name, Title: ship.Title, FirstLaunched: ship.FirstLaunched, Kind: launchKind(req), Reason: req.Reason, Text: req.Text, Station: ship.Station}
 	if err := s.PostLaunchLine(req.Fleet, line); err != nil {
 		log.Printf("ships: launch line for %s: %v", ship.Session, err)
 	}

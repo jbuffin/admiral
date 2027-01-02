@@ -195,6 +195,8 @@ type Orders interface {
 // LaunchLine is what a chat launch tells the chat: the ship, what kind it is, why AdmiralBot launched it and the launch text as written.
 type LaunchLine struct {
 	Ship, Name, Title, FirstLaunched, Kind, Reason, Text string
+	// Station is the paired station the ship runs on; empty when it is this one.
+	Station string
 }
 
 // FollowingCard is the campaign a chat-launched drafting ship's ref was followed to.

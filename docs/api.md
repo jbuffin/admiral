@@ -710,7 +710,7 @@ Body `{"skill": "<name>"}` saves `drafting.skill` on the fleet; `""` clears it (
 
 ### Ship cards
 
-A ship card is a chat entry with `kind: "ship_card"` that the server posts in the chat of the ship's own fleet when the ship's result comes in. It starts no turn, sends no push and is never shown to AdmiralBot. It reaches clients the way every entry does, through the `chat` WebSocket message.
+A ship card is a chat entry with `kind: "ship_card"` that the server posts when a ship's result comes in, in the chat of the ship's own fleet, or, for a [crossed ship](#a-crossed-ships-cards), in the chat of the fleet that launched it. It starts no turn, sends no push and is never shown to AdmiralBot. It reaches clients the way every entry does, through the `chat` WebSocket message.
 
 `id` is `ship-<ship>-<first_launched>-<result>`, so a result posts once per voyage and a reused ship name posts its own cards. `text` is the ship's session name and `card` is:
 
@@ -726,6 +726,17 @@ A ship card is a chat entry with `kind: "ship_card"` that the server posts in th
 - Every ship posts `ready_to_merge`, whoever launched it, along with the other results. A scout's own end posts `sailed_off` once, told from an engineer's Stop ship by the `scout` mark on its `stopped` record. Stop ship, Dismiss and a Hand to Commodore relaunch post no card.
 - `prs` are the ship's PRs as last seen, in order; `number` is read from the URL.
 - Ships already moored or anchored when the server first runs this feature post nothing, and a moored one's `ready_to_merge` waits out its first answered poll: if that poll shows the stack ready, no card. Admiral records them as seen in `$ADMIRAL_HOME/ship-cards.json`, which also keeps each voyage's posted results across restarts.
+
+#### A crossed ship's cards
+
+The launching station builds a [crossed ship](../GLOSSARY.md)'s cards from what the station running it sends: its ship list and its outcome records. What that station sends is cleaned and cut before it is stored, and a PR that isn't a plain `https` URL is left out. `fleet` is this station's, and for a ship AdmiralBot launched, the launch line in that fleet's chat supplies the title and the report turn's launch text, and can mark the ship a scout. The running fleet's chat gets no card.
+
+- `id` is `ship-@<station>-<ship>-<first_launched>-<result>`, and `card` also has `station`, the id of the station the ship runs on. A client links the card to a ship of that `station`. The card is never served with `findings`: they are on that station.
+- Only a ship whose `launching_station` is this one and whose `launching_fleet` is configured here is carded.
+- Records are read when the ship's status changes and every 30 s. A failed read keeps the last answer, which is not used for a status the ship has taken since: that ship's card waits for a good read.
+- How a ship ended comes from an outcome record, never from the ship leaving the list. The settle grace is timed by this station's clock.
+- A station that is offline, or whose list isn't whole, posts nothing until its list is whole again. The first whole list of a station posts nothing for ships already moored, anchored or lost. Removing a station forgets its ships.
+- A ship counts as AdmiralBot's only when the launching fleet's chat holds a launch line for it. Its report turn adds a `station:` line. A crossed scout joins no scout group: its end queues a plain report turn that says its findings are on that station.
 
 ### Following cards
 
@@ -771,6 +782,7 @@ A launch line is a chat entry with `kind: "launch_line"` that the server posts i
 ```
 
 - `ship` is the session name and `first_launched` the voyage's stamp, the same as on a ship card. `title` is the ship's title, left off until the title is settled (a launch from an order has it at once; a freeform launch is still titled by the Titler, and its provisional title would be the launch text's first line) and when the ship has none. A client links the line to the ship only while a ship in `GET /api/ships` has this `ship` and `first_launched`, since a session name can be reused.
+- `station` is the id of the paired station the ship runs on; it is left off for a ship on this one.
 - `kind` is `scout`, `quick_ship`, `commodore`, or the name of the skill the ship runs (a drafting ship shows its skill's name).
 - `reason` is the one line AdmiralBot gave `launch_ship`, which requires it.
 - `text` is the launch text as AdmiralBot wrote it, without the closing steps Admiral adds to a quick ship's prompt. It is empty for a launch from an order (`source` and `order_id`), which has no launch text.

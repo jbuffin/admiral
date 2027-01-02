@@ -59,7 +59,7 @@ func (r *Relay) botAsks(w http.ResponseWriter, ctx context.Context, fleet string
 }
 
 // botAnswer posts the chat line for a ship that started, and is the answer AdmiralBot gets.
-func (r *Relay) botAnswer(bot *botLaunch, status int, answer []byte) []byte {
+func (r *Relay) botAnswer(bot *botLaunch, station string, status int, answer []byte) []byte {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(answer, &fields) != nil || fields == nil {
 		return answer
@@ -86,7 +86,7 @@ func (r *Relay) botAnswer(bot *botLaunch, status int, answer []byte) []byte {
 		return answer
 	}
 	got := started.Ship
-	ship := launcher.ChatShip{Session: got.Session, Name: chatText(got.Name, maxChatName)}
+	ship := launcher.ChatShip{Session: got.Session, Name: chatText(got.Name, maxChatName), Station: station}
 	if at := cmp.Or(got.FirstLaunched, got.Launched); isStamp(at) {
 		ship.FirstLaunched = at
 	}

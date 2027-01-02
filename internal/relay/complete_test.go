@@ -64,3 +64,29 @@ func TestAStationsCompleteListsAreHeldWholeEvenWhenEmptyAndOnlyWhileItIsConnecte
 	l.send <- complete(inboxFrame())
 	w.waitComplete(a, a)
 }
+
+func TestAStationsShipsAreReadWithWhetherTheyAreWhole(t *testing.T) {
+	t.Parallel()
+	f := newFakeStation(t, nil)
+	w := watch(t, f, nil)
+	l := recv(t, w.ctx, f.links, "the station's connection")
+	held := func(when string, n int, whole bool) {
+		t.Helper()
+		if got, ok := w.r.Held(aID); len(got) != n || ok != whole {
+			t.Errorf("%s: Held = %d ships, whole %v; want %d, %v", when, len(got), ok, n, whole)
+		}
+	}
+
+	l.send <- shipsFrame(aID + "/saltpaw")
+	l.send <- inboxFrame("mark")
+	w.waitItems(aID + "/mark")
+	held("listed, not whole", 1, false)
+
+	l.send <- complete(shipsFrame(aID + "/saltpaw"))
+	w.waitComplete([]string{aID}, nil)
+	held("whole", 1, true)
+
+	if got, ok := w.r.Held("44444444444444444444444444444444"); len(got) != 0 || ok {
+		t.Errorf("an unknown station: Held = %d ships, whole %v; want none", len(got), ok)
+	}
+}

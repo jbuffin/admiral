@@ -72,6 +72,8 @@ type UncheckedURL struct {
 // ChatShip is a ship started on another station, as the launching station's chat line shows it.
 type ChatShip struct {
 	Session, Name, Title, FirstLaunched string
+	// Station is the paired station the ship runs on; empty when it is this one.
+	Station string
 }
 
 // OrderClaim holds an order for a launch on another station; exactly one of the three outcomes is called.

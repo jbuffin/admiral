@@ -55,6 +55,8 @@ export interface ShipCard {
   /** The branch a local-only ship committed its work on, on a done card. */
   branch?: string;
   findings?: boolean;
+  /** The paired station a crossed ship runs on. */
+  station?: string;
 }
 
 /** The line AdmiralBot's launch posts in the chat: what it sent and why, with its launch text as written. */
@@ -389,6 +391,7 @@ export function shipTurnsView(item: Extract<ThreadItem, { kind: 'ship_turns' }>,
 export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships: Ship[], station?: string): { eyebrow: string; name: string; title: string; kind: string; result: string; prs: { label: string; url: string; href: string }[]; shipHref: string; findings: boolean; branch: string } {
   const c = item.card;
   const name = c.name || c.ship;
+  const at = c.station ?? station;
   const kind = c.skill_kind === 'commodore' ? 'Commodore' : c.skill_kind === 'scout' ? 'Scout' : c.skill_kind === 'quick' ? 'Quick ship' : c.skill_kind === 'none' ? 'No skill' : c.skill || 'No skill';
   return {
     eyebrow: `${name} · ${kind}`,
@@ -397,7 +400,7 @@ export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships:
     kind,
     result: Object.hasOwn(SHIP_RESULT, c.result) ? SHIP_RESULT[c.result] : 'Result unknown',
     prs: c.prs.map((p) => ({ label: `PR #${p.number}`, url: p.url, href: httpsHref(p.url) })),
-    shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '',
+    shipHref: isAfloat(ships, c, at) ? shipPath({ session: c.ship, station: at }) : '',
     findings: c.findings === true,
     branch: c.branch ?? '',
   };

@@ -100,7 +100,7 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 	if bot == nil {
 		answer = heldThere(station, status, answer)
 	} else if answer, reworded = r.botHeld(station, status, answer); !reworded {
-		answer = r.botAnswer(bot, status, answer)
+		answer = r.botAnswer(bot, station.ID, status, answer)
 	}
 	switch {
 	// The wording for AdmiralBot already names the station.
