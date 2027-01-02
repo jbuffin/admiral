@@ -1,6 +1,6 @@
 # 54. Stations pair with a device code and hold tokens bound to their Mac
 
-Status: accepted
+Status: accepted, amended 2027-01-02 (Add a station warns about key expiry and doesn't refuse)
 
 ## Context
 
@@ -15,7 +15,7 @@ Status: accepted
 - **One code.** It is ADR 0032's code, unchanged. Redeeming it at the station route makes a station record, and redeeming it at `/pair` makes a device.
 - **The station record.** It is kept apart from devices. The Devices list doesn't show it, and Sign out all devices leaves it alone. Its token works only with the Tailscale login that paired it and from the tailnet node that paired it. The node is read from `X-Forwarded-For` through `tailscale whois`, so the same token sent from the phone fails.
 - **Two-way, whole group.** When a pairing is redeemed, each station already in the group mints a token for the new Mac, and the new Mac mints one for each of them. Every station ends up holding a token for every other. A Mac already in another group is refused, never merged: it leaves that group first.
-- **Tailscale only.** Every station runs in Tailscale mode and is logged in as the engineer, not tagged, with key expiry turned off on an always-on Mac. Add a station names whichever check fails. LAN mode can't pair stations.
+- **Tailscale only.** Every station runs in Tailscale mode and is logged in as the engineer, not tagged, with key expiry turned off on an always-on Mac. Add a station names whichever check fails. LAN mode can't pair stations. _Amended below._
 - **Versions.** `GET /api/version` answers any allowed Tailscale login without a token, so Add a station checks before the code is spent. Pairing needs a shared API version and the `stations` capability. A Mac that fails is grayed out in the picker with the reason. After pairing, a feature that crosses stations checks the other station's capability list and, when it's missing, says that station must update. A source build (`dev`, a `git describe` string) and a Homebrew build (`0.42.0`) pair as long as they share an API version.
 - **The Stations page.** One row per station, this Mac included and marked This Mac. Each row shows:
   - its short name, editable from any station and unique across the group
@@ -41,3 +41,5 @@ Status: accepted
 - This amends [ADR 0032](0032-devices-pair-for-their-own-tokens-and-the-api-is-versioned.md): one code makes either a device or a station, and `GET /api/version` answers an allowed Tailscale login without a token. It amends [ADR 0031](0031-remote-access-goes-through-tailscale-serve.md): Admiral calls `tailscale whois` to bind a station to its node.
 - What Remove does to a station's ships, devices and pushes, and what the group shows while a station is offline or has drifted to another version, are still open.
 - Whether fleets on different stations can be mapped as the same fleet is decided with how launch orders picks a station ([#1085](https://github.com/jbuffin/admiral/issues/1085)). If they can, the mapping lives on the Stations page.
+
+Amended 2027-01-02 ([#1835](https://github.com/jbuffin/admiral/issues/1835)): Add a station warns about key expiry and doesn't refuse. Expiry off matters only on an always-on computer, and Admiral can't tell which computers are. The picker says when a listed computer's Tailscale key expires. After an add, the Stations page and `admiral stations add` say it for either of the two computers. The other checks in the "Tailscale only" bullet still refuse.
