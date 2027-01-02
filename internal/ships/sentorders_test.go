@@ -5,6 +5,7 @@ package ships
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -407,5 +408,80 @@ func TestAGroupShipOfThisStationsOrderHoldsIt(t *testing.T) {
 	msg := r.wantHeld(t, "with a ship of this station's order and no record")
 	if !strings.Contains(msg, "Barnacle") {
 		t.Errorf("refusal %q, want it to name Barnacle", msg)
+	}
+}
+
+const otherSpelling = "https://github.com/Acme/Widgets/issues/41"
+
+func wantClaimRefused(t *testing.T, f *mooredFixture, issues []string, anyway bool, byFleet string) *launcher.Error {
+	t.Helper()
+	release, lerr := f.s.ClaimIssues(issues, anyway, byFleet)
+	if lerr == nil {
+		release()
+		t.Fatalf("ClaimIssues(%v, %v, %q) held them, want a refusal", issues, anyway, byFleet)
+	}
+	if lerr.Status != http.StatusConflict || lerr.Cause != launcher.CauseIssueHeld || lerr.HeldStation != "" {
+		t.Errorf("refusal = %+v, want a 409 %s naming no station", lerr, launcher.CauseIssueHeld)
+	}
+	return lerr
+}
+
+func mustClaim(t *testing.T, f *mooredFixture, anyway bool, issues ...string) (release func()) {
+	t.Helper()
+	release, lerr := f.s.ClaimIssues(issues, anyway, "")
+	if lerr != nil {
+		t.Fatalf("ClaimIssues(%v, %v) = %v, want them held", issues, anyway, lerr)
+	}
+	return release
+}
+
+func TestIssuesSentToAnotherStationAreHeldHereUntilReleased(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	release := mustClaim(t, f, false, keyIssueA)
+	for _, anyway := range []bool{false, true} {
+		lerr := wantClaimRefused(t, f, []string{otherSpelling}, anyway, "")
+		if !strings.Contains(lerr.Msg, "a launch in flight") || lerr.HeldBy != "" {
+			t.Errorf("refusal = %+v, want a launch in flight with no ship", lerr)
+		}
+	}
+	rec := launchPost(t, f.s, `{"fleet":"work","harness":"claude","anyway":true,"issues":["`+keyIssueA+`"]}`)
+	wantRefusalBody(t, rec, map[string]string{"error": "this issue already has a ship (a launch in flight)", "held_by": ""})
+	release()
+	mustClaim(t, f, false, keyIssueA)()
+}
+
+func TestAClaimOnSeveralIssuesHoldsAllOrNone(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	release := mustClaim(t, f, false, keyIssueA, keyIssueA+"#note") // one issue named twice holds nothing against itself
+	wantClaimRefused(t, f, []string{keyIssueB, keyIssueA}, false, "")
+	mustClaim(t, f, false, keyIssueB)()
+	release()
+}
+
+func TestAnIssueAShipHereHoldsIsSentElsewhereOnlyWithAnyway(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	ownClaim(t, f, keyIssueA)
+	if lerr := wantClaimRefused(t, f, []string{keyIssueA}, false, ""); lerr.Msg != "this issue already has a ship (Saltpaw)" || lerr.HeldBy != "saltpaw" {
+		t.Errorf("refusal = %+v, want Saltpaw named", lerr)
+	}
+	for _, anyway := range []bool{false, true} {
+		lerr := wantClaimRefused(t, f, []string{keyIssueA}, anyway, "home")
+		if !strings.Contains(lerr.Msg, "a ship in fleet ") || strings.Contains(lerr.Msg, "Saltpaw") || lerr.HeldBy != "" {
+			t.Errorf("AdmiralBot's refusal, anyway %v = %+v, want only the fleet", anyway, lerr)
+		}
+	}
+	mustClaim(t, f, true, keyIssueA)()
+}
+
+func TestNoIssueIsHeldBeforeTheTerminalHostHasAnswered(t *testing.T) {
+	t.Parallel()
+	f := mooredService(t, nil)
+	f.s.Host = newTestHost("tmux", filepath.Join(t.TempDir(), "tmux.sock")) // never run
+	_, lerr := f.s.ClaimIssues([]string{keyIssueA}, false, "")
+	if lerr == nil || lerr.Status != http.StatusServiceUnavailable || lerr.Cause != launcher.CauseHost {
+		t.Errorf("ClaimIssues = %v, want the 503 an order's claim gets", lerr)
 	}
 }

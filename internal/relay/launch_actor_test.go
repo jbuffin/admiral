@@ -121,19 +121,20 @@ func TestAdmiralBotsLaunchLinkingSomethingClosedCallsNoStationAndClaimsNothing(t
 	b, o, l := botStation(t), &ownOrders{}, linkedToBarnacle()
 	c := &ownChat{refuse: &launcher.Error{Status: http.StatusConflict, Cause: launcher.CauseClosedURLs, Msg: "nothing was launched, because it links what is merged"}}
 	rec := botBoard(t, b, o, c, l).botLaunch(t, testCtx(t), map[string]any{
-		"text": "see https://github.com/acme/widget/pull/1", "known_closed": []string{"https://github.com/acme/widget/pull/2"}})
+		"text": "see https://github.com/acme/widget/pull/1", "issues": []string{heldIssue},
+		"known_closed": []string{"https://github.com/acme/widget/pull/2"}})
 	var got map[string]any
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusConflict || got["cause"] != launcher.CauseClosedURLs {
 		t.Errorf("answered %d %.200s, want the closed-link 409", rec.Code, rec.Body)
 	}
 	b.none(t)
-	if len(o.asks) != 0 || l.tries() != 0 {
-		t.Errorf("claimed %+v, made %d links; want neither", o.asks, l.tries())
+	if len(o.asks) != 0 || len(o.claimedIssues()) != 0 || l.tries() != 0 {
+		t.Errorf("claimed %+v %+v, made %d links; want neither", o.asks, o.claimedIssues(), l.tries())
 	}
 	checks, lines := c.got()
-	if len(checks) != 1 || checks[0].fleet != "alpha" || !slices.Equal(checks[0].texts, []string{"see https://github.com/acme/widget/pull/1"}) ||
+	if len(checks) != 1 || checks[0].fleet != "alpha" || !slices.Equal(checks[0].texts, []string{"see https://github.com/acme/widget/pull/1", heldIssue}) ||
 		!slices.Equal(checks[0].known, []string{"https://github.com/acme/widget/pull/2"}) {
-		t.Errorf("checks = %+v, want alpha's text with its known_closed", checks)
+		t.Errorf("checks = %+v, want alpha's text and issues with its known_closed", checks)
 	}
 	if len(lines) != 0 {
 		t.Errorf("chat lines = %+v, want none for a refused launch", lines)
@@ -211,6 +212,22 @@ func TestAHeldRefusalTellsAdmiralBotNoHolderSession(t *testing.T) {
 			t.Errorf("claimed %+v, want the claim asked for fleet alpha", o.asks)
 		}
 	})
+}
+
+func TestAdmiralBotsLaunchOnHeldIssuesClaimsForItsFleetAndHasNoAnyway(t *testing.T) {
+	t.Parallel()
+	b := botStation(t)
+	o := &ownOrders{refuse: &launcher.Error{Status: http.StatusConflict, Msg: "this issue already has a ship (a ship in fleet beta)",
+		Cause: launcher.CauseIssueHeld, HeldBy: "saltpaw"}}
+	rec := botBoard(t, b, o, &ownChat{}, linkedToBarnacle()).botLaunch(t, testCtx(t), onIssues(map[string]any{"anyway": true}))
+	got := answerFields(t, rec)
+	if rec.Code != http.StatusConflict || got["held_by"] != nil || got["held_station"] != nil || got["held_station_id"] != nil {
+		t.Errorf("answered %d %v, want the 409 with no holder fields", rec.Code, got)
+	}
+	if claims := o.claimedIssues(); len(claims) != 1 || claims[0].anyway || claims[0].byFleet != "alpha" {
+		t.Errorf("claimed %+v, want one claim for fleet alpha without anyway", claims)
+	}
+	b.none(t)
 }
 
 func TestAdmiralBotsFreeformQuickShipCarriesTheClosingStepsToTheStation(t *testing.T) {
