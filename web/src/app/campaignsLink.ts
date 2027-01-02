@@ -43,29 +43,47 @@ function keep(station: string | undefined, list: Campaign[]) {
 
 const shownStation = () => otherStation({ station: activeFleetAddress.peek()?.station });
 
+// A station's list is read once at a time; calls made during a read share one more that starts after it.
+const running = new Map<string, Promise<void>>();
+const waiting = new Map<string, Promise<void>>();
+
+function readStation(station?: string): Promise<void> {
+  const k = key(station);
+  let next = waiting.get(k);
+  if (next) return next;
+  const current = running.get(k);
+  if (current) {
+    const start = () => {
+      waiting.delete(k);
+      return readStation(station);
+    };
+    next = current.then(start, start);
+    waiting.set(k, next);
+    return next;
+  }
+  if (station && (shownStation() !== station || offlineStation(station))) return Promise.resolve();
+  const read = (station ? readThere(station) : readHere()).finally(() => running.delete(k));
+  running.set(k, read);
+  return read;
+}
+
 async function readHere() {
   const before = writes.get(key()) ?? 0;
   const r = await fetchCampaigns<Listed>();
   if (r.ok && settled(undefined, before)) keep(undefined, r.data.campaigns ?? []);
 }
 
-// Reads are numbered so an older answer that arrives late can't replace a newer one.
-let reads = 0;
-const applied = new Map<string, number>();
-
 async function readThere(station: string) {
-  const mine = ++reads;
   const before = writes.get(key(station)) ?? 0;
   const r = await fetchCampaigns<Listed>(station);
-  if (!r.ok || shownStation() !== station || mine < (applied.get(station) ?? 0) || !settled(station, before)) return;
-  applied.set(station, mine);
+  if (!r.ok || shownStation() !== station || !settled(station, before)) return;
   keep(station, r.data.campaigns ?? []);
   if (!campaignsReadFrom.peek().includes(station)) campaignsReadFrom.value = [...campaignsReadFrom.peek(), station];
 }
 
 export async function refreshCampaigns() {
   const station = shownStation();
-  await Promise.all([readHere(), station && !offlineStation(station) ? readThere(station) : undefined]);
+  await Promise.all([readStation(), station ? readStation(station) : undefined]);
 }
 
 /** Shows the campaigns with these ids in this order at once and saves it on their station, as the server does: in the slots they already hold. Answers the refusal, or null. */

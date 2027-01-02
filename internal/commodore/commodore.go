@@ -140,7 +140,7 @@ func Refusal(c skillindex.Commodore, detected bool, goos string) string {
 // RefusalFor is Refusal for the Commodore a launch of dock in dir would use on this computer.
 func RefusalFor(dock config.Harness, dir string) string {
 	goos := computer.GOOS()
-	// Every ship in a list asks, so the disk is read only where the answer can be a refusal.
+	// The disk is read only where the answer can be a refusal.
 	if goos != "windows" {
 		return ""
 	}

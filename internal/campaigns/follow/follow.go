@@ -432,15 +432,26 @@ func hasChild(n *github.TreeNode, keys map[string]bool) bool {
 
 // view folds the campaign's tree with the live claims and the stored overrides.
 func (s *Service) view(f Followed) campaigns.Campaign {
-	return s.viewOf(f, s.groupClaims())
+	return s.viewOf(f, s.takeClaims())
 }
 
-func (s *Service) viewOf(f Followed, group map[string]ships.Holder) campaigns.Campaign {
-	claims, stations, lost := map[string]string{}, map[string]string{}, map[string]bool{}
-	var held map[string]string
+// claimMaps is both claim maps, read once for a request because reading one lists every ship.
+type claimMaps struct {
+	own   map[string]string
+	group map[string]ships.Holder
+}
+
+func (s *Service) takeClaims() claimMaps {
+	c := claimMaps{group: s.groupClaims()}
 	if s.Claims != nil {
-		held = s.Claims()
+		c.own = s.Claims()
 	}
+	return c
+}
+
+func (s *Service) viewOf(f Followed, taken claimMaps) campaigns.Campaign {
+	claims, stations, lost := map[string]string{}, map[string]string{}, map[string]bool{}
+	held, group := taken.own, taken.group
 	var walk func(n *github.TreeNode)
 	walk = func(n *github.TreeNode) {
 		if k, ok := ships.ClaimKey(n.URL); ok {

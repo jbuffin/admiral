@@ -7,15 +7,17 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
-// removeCommodore deletes the loose Commodore the rig's claude dock starts with.
+// removeCommodore deletes the loose Commodore the rig's claude dock starts with, and expires what the list read about it.
 func (r *handRig) removeCommodore(t *testing.T) {
 	t.Helper()
 	dir := r.s.Launcher.Config().Fleets[0].Harnesses[0].Env["CLAUDE_CONFIG_DIR"]
 	if err := os.RemoveAll(filepath.Join(dir, "skills", "commodore")); err != nil {
 		t.Fatal(err)
 	}
+	r.s.commodoreNow = func() time.Time { return time.Now().Add(commodoreExpired) }
 }
 
 func TestAShipOnADockWithoutCommodoreSaysSoAsItsHandRefusal(t *testing.T) {
