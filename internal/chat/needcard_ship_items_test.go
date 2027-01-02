@@ -814,7 +814,7 @@ func TestOnlyAnItemOfACrossedShipThisStationLaunchedFromAFleetHerePostsACard(t *
 	elsewhere.LaunchingStation = atticStation
 	ghost.LaunchingFleet = "ghost"
 	q := func(session, id string) json.RawMessage { return asRelayed(t, session, oneQuestion(id, createdA)) }
-	rules := asRelayed(t, "far-ok", map[string]any{"version": 1, "id": "al-1", "kind": "allow-rules", "created": createdA, "title": "Allow rules", "allow-rules": map[string]any{"rules": []string{"Bash(ls:*)"}}})
+	rules := asRelayed(t, "far-ok", map[string]any{"version": 1, "id": "al-1", "kind": "allow_rules", "created": createdA, "title": "Allow rules", "allow_rules": map[string]any{"fleet": "work", "cards": []any{viewRuleCard()}}})
 	r.setStations(holding([]ships.Ship{elsewhere, ghost, gull("far-ok")},
 		q("far-else", "q-else"), q("far-ghost", "q-ghost"), q("far-unlisted", "q-unlisted"), q("_admiral", "q-admiral"), rules, q("far-ok", "q-ok")))
 	r.start()
@@ -1087,14 +1087,7 @@ func TestACrossedItemsCardSettlesOnlyWhenItsStationsWholeListDropsTheItem(t *tes
 			r.waitState("work", card.ID, NeedOpen, "")
 
 			r.setStations(holding(ship))
-			waitFor(t, "the card to settle once the whole list lacks the item", func() bool {
-				for _, c := range r.served("work") {
-					if c.ID == card.ID {
-						return c.Card.State != NeedOpen
-					}
-				}
-				return false
-			})
+			r.waitState("work", card.ID, NeedMovedOn, "")
 		})
 	}
 }
@@ -1234,13 +1227,21 @@ func TestACardPostedBeforeTheLaunchingStationWasKnownStaysAndSettlesAsUsual(t *t
 	t.Parallel()
 	r := newNeedRig(t)
 	var back atomic.Bool
-	r.chat = func(s *Service) { s.StandsBack = func(string) bool { return back.Load() } }
+	r.chat = func(s *Service) {
+		s.StandsBack = func(session string) bool { return session == "s-work" && back.Load() }
+	}
 	r.item("s-work", "q-1", oneQuestion("q-1", createdA))
 	r.start()
 	card := r.waitLogged("work", 1)[0]
 
 	back.Store(true)
 	r.svc.InboxChanged()
+	// A pass posts s-home first, so only a second later item shows a whole pass over s-work is done.
+	for i, id := range []string{"sentinel-1", "sentinel-2"} {
+		r.item("s-home", id, oneQuestion(id, createdA))
+		r.in.Refresh()
+		r.waitLogged("home", i+1)
+	}
 	r.waitState("work", card.ID, NeedOpen, "")
 	if rec := r.post("work", card.ID, choose("1")); rec.Code != http.StatusOK {
 		t.Fatalf("the tap = %d %s, want 200", rec.Code, rec.Body)
