@@ -24,8 +24,11 @@ export function DockPicker({ docks, harness, onChange, note }: { docks: { harnes
           <label key={d.harness} class={harness === d.harness ? 'dock on' : 'dock'}>
             <input type="radio" name="dock" checked={harness === d.harness} onChange={() => onChange(d.harness)} />
             <Flag harness={d.harness} size="row" />
-            {cap(d.harness)}
-            {said ? <span class="meta">{said}</span> : null}
+            {/* Under the name: beside it, two docks wrap on a phone and push the form down. */}
+            <span class="dock-id">
+              {cap(d.harness)}
+              {said ? <span class="meta">{said}</span> : null}
+            </span>
           </label>
         );
       })}
