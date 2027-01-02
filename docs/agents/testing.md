@@ -132,7 +132,7 @@ The e2e harness shortens Admiral's production delays through environment variabl
 - `ADMIRAL_CHAT_WATCH_EVERY` (500 ms): how often each running chat's transcript is reread when no host event woke it, which is how long a line written to a chat transcript takes to reach the page. The Chat surface journey sets `50ms`.
 - `ADMIRAL_CAMPAIGN_PAGE_FLOOR` (30 s): how often, at most, opening a campaign's page rereads its tree. Set by AdmiralBot's campaign journey, which closes the campaign and opens the page to see it end.
 - `ADMIRAL_STATION_OFFLINE_AFTER` (30 s): how long a paired station is unreachable before it counts as offline. The stations journey sets `2s`.
-- `ADMIRAL_CREW_PLAN_QUIET` (15 s): how long after a fleet's newest crew note its waiting scopes are planned. Set by the crew notes journeys.
+- `ADMIRAL_CREW_PLAN_QUIET` (15 s): how long after a fleet's newest crew note its waiting scopes are planned. Set by the crew notes journeys and the Go e2e tests that wait for a plan.
 - `ADMIRAL_UPDATE_FIRST_CHECK` (1 min): how long after start the update check makes its first request. Set by the update badge journey, with the two seam variables below.
 
 A test sets its own value through `world.extra`.
