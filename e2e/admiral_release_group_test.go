@@ -5,6 +5,7 @@ package e2e
 import "testing"
 
 // One group runs every release test in turn, since make release rebuilds web/dist in the checkout.
+// This file's name sorts first, so the group tends to start first, clear of the tests with tight read limits.
 func TestPackagingReleaseBuilds(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
