@@ -279,6 +279,7 @@ This station's own launch view, which another station reads through [its relay](
 - `key`, `name`, `color`, `ink`, `color_index` (absent for a custom color), `owners`, `models` and `models_source` are as in `GET /api/config`. `owners` and `docks` are `[]` when empty.
 - `can_launch` is stricter than the config view's, which needs only search roots: here it also needs a dock whose executable was found. Each dock's executable is looked up on every read, as a launch looks it up, so one installed or removed since the config loaded shows. When it is `false`, `reason` says why in words to show.
 - `autopilot_ready` says whether `POST /api/ships` with `autopilot: true` would pass the gate for that fleet and dock now (the guard probe and the fleet's advisor). `autopilot_reason` says why not and is absent when ready. Reading posts no Inbox notice.
+- `autopilot_needs_acceptance` is `true` when accepting the harness's risks is all that is missing: that launch answers `409` `risk_unaccepted`, and succeeds once accepted. It is absent otherwise, and from a station that does not send it absent means unknown.
 - `resources` is the list `GET /api/resources` answers.
 
 ### `POST /api/launch-orders/dirs` (alias `POST /api/v1/launch-orders/dirs`)

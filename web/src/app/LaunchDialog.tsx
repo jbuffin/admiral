@@ -293,7 +293,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const runDock = dockSays(runHarness);
   // What a station doesn't say holds nothing back.
   const noExecutable = runDock?.executable_found === false;
-  const autopilotReady = runDock?.autopilot_ready !== false;
+  // Unaccepted risks leave it offered: Launch opens the Accept sheet.
+  const autopilotOffered = runDock?.autopilot_ready !== false || runDock?.autopilot_needs_acceptance === true;
   const computer = away?.name ?? (elsewhere ? stationName(elsewhere) : thisOne());
   const blocked = station.blocked || noExecutable || !fleetKey || !!away?.cant;
   const refusal = typed !== null && skills && bareSkillName(typed) ? typedSkill(skills, typed, harness) : null;
@@ -354,8 +355,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       text,
       model,
       effort: effortNow,
-      autopilot: autopilot && autopilotReady,
-      autoMerge: autopilot && autopilotReady && autoMerge,
+      autopilot: autopilot && autopilotOffered,
+      autoMerge: autopilot && autopilotOffered && autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -519,8 +520,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           <label class="check">
             <input
               type="checkbox"
-              checked={autopilot && autopilotReady}
-              disabled={!autopilotReady}
+              checked={autopilot && autopilotOffered}
+              disabled={!autopilotOffered}
               onChange={(e) => {
                 const on = (e.target as HTMLInputElement).checked;
                 setAutopilot(on);
@@ -531,9 +532,9 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
               Autopilot <span class="meta">runs under the guard and counts toward Autopilot ships at once</span>
             </span>
           </label>
-          {!autopilotReady && runDock?.autopilot_reason ? <p class="note">{runDock.autopilot_reason}</p> : null}
+          {runDock?.autopilot_reason ? <p class="note">{runDock.autopilot_reason}</p> : null}
           <label class="check">
-            <input type="checkbox" checked={autoMerge} disabled={!(autopilot && autopilotReady)} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={autoMerge} disabled={!(autopilot && autopilotOffered)} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
             <span>
               Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
             </span>

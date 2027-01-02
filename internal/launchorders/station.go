@@ -1,10 +1,12 @@
 package launchorders
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 
 	"github.com/jbuffin/admiral/internal/autopilotgate"
+	"github.com/jbuffin/admiral/internal/capabilities"
 	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/resources"
 )
@@ -29,6 +31,8 @@ type stationDock struct {
 	ModelsSource    string   `json:"models_source"`
 	AutopilotReady  bool     `json:"autopilot_ready"`
 	AutopilotReason string   `json:"autopilot_reason,omitempty"`
+	// NeedsAcceptance is true only when accepting the harness's risks would make the dock ready.
+	NeedsAcceptance bool `json:"autopilot_needs_acceptance,omitempty"`
 }
 
 // executablesFound looks each dock's executable up now, as a launch does, not as the config loaded.
@@ -72,6 +76,11 @@ func (s *Service) serveStation(w http.ResponseWriter, _ *http.Request) {
 			// Quiet: reading a view must not post an Inbox notice.
 			if err := autopilotgate.CheckQuiet(s.Home, f, h.Name); err != nil {
 				dock.AutopilotReason = err.Error()
+				var unaccepted *autopilotgate.AcceptanceRefusal
+				if errors.As(err, &unaccepted) {
+					// The gate stops at the guard, so it has not asked about the advisor yet.
+					dock.NeedsAcceptance, _ = autopilotgate.Advisor(f, capabilities.Open(s.Home))
+				}
 			} else {
 				dock.AutopilotReady = true
 			}

@@ -2203,16 +2203,16 @@ test('the home tag follows a change made while the sheet is open, and shows on n
 type Place = 'this Mac' | 'a picked station' | "another station's fleet";
 // Resolves after Preact's own frame callback, so effects already queued have run.
 const framed = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
-async function sheetOn(place: Place, docks: ReturnType<typeof farDock>[], crew: () => Response = () => json(noCrew)) {
+async function sheetOn(place: Place, docks: ReturnType<typeof farDock>[], crew: () => Response = () => json(noCrew), ships?: () => Response) {
   if (place === 'this Mac') {
-    const posts = serve({ station: view([farFleet('zulu', { docks })]), crew });
+    const posts = serve({ station: view([farFleet('zulu', { docks })]), crew, ships });
     open();
     await ready();
     return { posts, on: 'this Mac' };
   }
   const key = place === 'a picked station' ? 'work' : 'zulu';
   const noSkills: SkillsAnswer = { ...farSkills, skills: [] };
-  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked])), remote: { [STUDIO]: studio({ station: view([farFleet(key, { docks })]), skills: () => json(noSkills), crew }) } });
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked])), remote: { [STUDIO]: studio({ station: view([farFleet(key, { docks })]), skills: () => json(noSkills), crew, ships }) } });
   open(undefined, place === 'a picked station' ? fleet : studioFleet);
   await ready();
   if (place === 'a picked station') await pick(/^Studio/);
@@ -2296,6 +2296,31 @@ test.each([
   expect(dockCard(/codex/i)).not.toMatch(/executable/i);
 });
 
+test.each(['this Mac', 'a picked station', "another station's fleet"] as const)('on the sheet for %s, Autopilot stays offered where only the risks are unaccepted, with the reason, and Launch asks to accept them', async (place) => {
+  const why = 'autopilot is not allowed on claude in this fleet: nobody has accepted its risks';
+  const { posts } = await sheetOn(place, [farDock('claude', { autopilot_ready: false, autopilot_reason: why, autopilot_needs_acceptance: true }), farDock('codex')], undefined, () => refused());
+
+  await waitFor(() => expect(dialogText()).toContain(why));
+  expect(autopilotBox().disabled).toBe(false);
+  fireEvent.click(autopilotBox());
+  await send(posts);
+  expect(posts[0]).toMatchObject({ autopilot: true });
+  expect(await sheet()).toBeTruthy();
+});
+
+test.each([
+  ['linked', [linked]],
+  ['unlinked', []],
+])('a picked station, %s, whose launch view leaves out whether its fleet can launch is not turned back', async (_, links) => {
+  const posts = across({ station: view([farFleet('work', { can_launch: undefined })]) }, {}, links);
+  open();
+  await ready();
+
+  await onStudio();
+  await send(posts);
+  expect(posts[0]).toMatchObject({ station_fleet: 'work' });
+});
+
 test('readiness that has not answered holds nothing back', async () => {
   let give!: () => void;
   const held = new Promise<void>((r) => (give = r));
@@ -2319,6 +2344,7 @@ test('readiness is read again on each opening, and a read that fails holds nothi
     open();
     await ready();
     await waitFor(() => expect(reads()).toBe(1));
+    await framed();
   };
 
   await reopen();

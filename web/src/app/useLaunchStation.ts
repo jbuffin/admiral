@@ -162,7 +162,7 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
         return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
       }
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
-      const usable = free.filter((f) => f.can_launch);
+      const usable = free.filter((f) => f.can_launch !== false);
       if (usable.length === 0) {
         return !free.length && r.data.fleets.length ? refuse(OTHER_LINKS, OTHER_LINKS.toLowerCase()) : noFleet(free);
       }
@@ -179,14 +179,14 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     const linked = linkedFleet(view, fleet.key, chosen);
     const there = read?.view.fleets.find((f) => f.key === read.fleet);
     return {
-      cant: there && (!there.can_launch || !there.docks.length) ? there.reason || "That fleet can't launch" : '',
+      cant: there && (there.can_launch === false || !there.docks.length) ? there.reason || "That fleet can't launch" : '',
       id: chosen,
       name: view.stations.find((s) => s.id === chosen)!.name,
       view: read?.view,
       fleet: read?.fleet ?? '',
       docks: there?.docks ?? [],
       // A link's own fleet stays listed even when it can't launch, so the sheet says why.
-      offered: (read?.view.fleets ?? []).filter((f) => f.key === linked || (f.can_launch && (linked !== null || !inALink(view, chosen, f.key)))),
+      offered: (read?.view.fleets ?? []).filter((f) => f.key === linked || (f.can_launch !== false && (linked !== null || !inALink(view, chosen, f.key)))),
       linked: linked !== null,
     };
   };

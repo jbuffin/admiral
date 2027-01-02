@@ -1375,6 +1375,8 @@ export interface StationDock {
   models_source: Dock['models_source'];
   autopilot_ready?: boolean;
   autopilot_reason?: string;
+  /** Accepting the harness's risks is all that autopilot lacks. */
+  autopilot_needs_acceptance?: boolean;
 }
 
 export interface StationFleet {

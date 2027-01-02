@@ -78,6 +78,7 @@ type stationDock struct {
 	ModelsSource    string   `json:"models_source"`
 	AutopilotReady  *bool    `json:"autopilot_ready"`
 	AutopilotReason string   `json:"autopilot_reason"`
+	NeedsAcceptance *bool    `json:"autopilot_needs_acceptance"`
 }
 
 type stationFleet struct {
