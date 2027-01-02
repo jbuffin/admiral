@@ -8,7 +8,8 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
-	"strings"
+
+	"github.com/jbuffin/admiral/internal/inbox"
 )
 
 // StopAnswer is the engineer's answer to one stop of a ship another station runs.
@@ -63,8 +64,7 @@ func (r *Relay) AnswerStop(ctx context.Context, station, session string, a StopA
 
 // movedStop reads a station's 409, which its answer routes also give for a prompt it cannot key.
 func movedStop(session, why string) bool {
-	return why == "ship "+session+" no longer waits on that stop" ||
-		strings.HasPrefix(why, "that stop of ") && strings.HasSuffix(why, " is already answered or has moved on")
+	return why == inbox.ShipNoLongerWaitsSays(session) || why == inbox.StopAnsweredSays("ship "+session)
 }
 
 // showsStop says whether the station's whole list still has the ship waiting on the stop, unanswered.

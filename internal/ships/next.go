@@ -123,7 +123,7 @@ func (s *Service) serveNextAtStop(w http.ResponseWriter, r *http.Request, sessio
 	case err == nil:
 		writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"typed": true}, unchecked))
 	case errors.Is(err, ErrStopMoved):
-		writeError(w, http.StatusConflict, "ship "+session+" no longer waits on that stop")
+		writeError(w, http.StatusConflict, inbox.ShipNoLongerWaitsSays(session))
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "no ship "+session)
 	case errors.As(err, &refused):

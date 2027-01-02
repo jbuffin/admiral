@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
+	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
 	"github.com/jbuffin/admiral/internal/testnet"
@@ -789,6 +790,36 @@ func TestAFinishedTurnsTextIsRefusedByNameWhileTheStationsListIsNotWhole(t *test
 			}
 			if got := l.sent(); len(got) != 0 {
 				t.Errorf("the station got %+v, want nothing", got)
+			}
+		})
+	}
+}
+
+// The station's two answer routes word a passed stop differently, and both are the same refusal here.
+func TestEitherRoutesPassedStopRefusalFromAStationIsErrStopMoved(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		says   string
+		answer relay.StopAnswer
+	}{
+		"permission": {inbox.StopAnsweredSays("ship saltpaw"), permissionAnswer},
+		"finished":   {inbox.ShipNoLongerWaitsSays("saltpaw"), turnAnswer},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			body, err := json.Marshal(map[string]string{"error": c.says})
+			if err != nil {
+				t.Fatal(err)
+			}
+			l := stopStation(t, answers(http.StatusConflict, "application/json", string(body)), nil)
+			l.link.send <- saltpawFrame(true, "t-1")
+			l.link.send <- inboxFrame("mark")
+			l.waitItems(aID + "/mark")
+			if err := l.r.AnswerStop(l.ctx, aID, "saltpaw", c.answer); !errors.Is(err, relay.ErrStopMoved) {
+				t.Errorf("AnswerStop = %v, want relay.ErrStopMoved", err)
+			}
+			if n := len(l.sent()); n != 1 {
+				t.Errorf("the station was called %d times, want once", n)
 			}
 		})
 	}

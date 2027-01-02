@@ -2,8 +2,8 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -27,7 +27,7 @@ func TestAPassedStopOnAnotherStationIsThisStationsPassedStop(t *testing.T) {
 	t.Parallel()
 	there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, `{"error":"ship saltpaw no longer waits on that stop"}`)
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": inbox.StopAnsweredSays("ship saltpaw")})
 	}))
 	t.Cleanup(there.Close)
 	r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
