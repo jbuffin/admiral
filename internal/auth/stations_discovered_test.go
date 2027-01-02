@@ -479,10 +479,13 @@ func TestDiscoveredWarnsOnAComputerWhoseKeyWillExpireAndStillOffersIt(t *testing
 	expiring, _ := d.mac("expiring")
 	lasting, _ := d.mac("lasting")
 	expired, _ := d.mac("expired")
+	offline, _ := d.mac("offline")
 	d.peer(expiring).KeyExpiry = localNoon(2026, time.March, 3)
 	d.peer(expired).KeyExpiry = localNoon(2025, time.December, 1)
+	d.peer(offline).KeyExpiry = localNoon(2026, time.March, 3)
+	d.peer(offline).Online = false
 	got := d.list()
-	wantOnly(t, got, expiring, lasting, expired)
+	wantOnly(t, got, expiring, lasting, expired, offline)
 	if e, want := got[expiring], keyWarning(expiring, "March 3, 2026"); !e.OK || e.Reason != "" || e.Warning != want {
 		t.Errorf("entry %+v, want it offered with the warning %q", e, want)
 	}
