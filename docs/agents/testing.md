@@ -106,7 +106,7 @@ Git on the runner converts line endings, so `.gitattributes` turns that off for 
 
 Admiral keeps its data in `$ADMIRAL_HOME` (default `~/.admiral/`). Every test starts the binary with a fresh temporary one on a free port, so tests never touch yours. The e2e env builders (`world.baseEnv`, `hermeticEnv`, `cleanEnv`) pass a child no `ADMIRAL_*` variable of the host, only the ones they set themselves.
 
-Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` at a time: 3/4 of the cores, at least 1, or 12 when the core count can't be read (12 on a 16-core Mac, the fastest setting that passed run after run there). Set `E2E_PARALLEL=n` to override it. The packaging tests stay serial, because they run `make release` in the checkout.
+Every Go e2e test owns its home, tmux socket and port, so the tests run in parallel: each top-level test calls `t.Parallel()`, and `make e2e` runs `E2E_PARALLEL` at a time: 3/4 of the cores, at least 1, or 12 when the core count can't be read (12 on a 16-core Mac, the fastest setting that passed run after run there). Set `E2E_PARALLEL=n` to override it. `make release` rebuilds `web/dist` in the checkout, so a packaging test that builds or reads a release is a subtest of `TestPackagingReleaseBuilds` (`e2e/admiral_release_group_test.go`), which runs them in turn beside the other tests; the other packaging tests stay serial, except the `brew` formula audit.
 
 GitHub's `macos-latest` runner has 3 CPU cores and 7 GB ([runner specs](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)), and races that this Mac's 16 cores hide show up there. A race fails only some runs. A red run is a bug to fix, never a rerun. Loading this Mac with CPU hogs, even with `GOMAXPROCS=3`, passed 10 runs out of 10 while the runner failed about half of main's pushes, so it is no stand-in for the runner.
 
@@ -128,11 +128,11 @@ The e2e harness shortens Admiral's production delays through environment variabl
 - `ADMIRAL_CALL_TIMEOUT` (10 s, a plugin's time to answer): set only by the tests of a hung plugin.
 - `ADMIRAL_WALL_CLOCK_MINUTE` (1 min): the unit of a fleet's `wall_clock_minutes`, which is also what sets how soon the scheduler checks a worker ship's deadline. The wall-clock e2e sets `3s`.
 - `ADMIRAL_CHAT_RESET_IDLE` (10 min): AdmiralBot's short idle window before a scheduled reset; the long window is 6 times it. Set only by the tests of scheduled resets.
-- `ADMIRAL_CHAT_FLUSH_WAIT` (3 min): how long a reset or an idle New chat waits for the hidden flush turn. Set only by the tests of an abandoned flush.
+- `ADMIRAL_CHAT_FLUSH_WAIT` (3 min): how long a reset or an idle New chat waits for the hidden flush turn. Set by every test whose reset or New chat meets a flush the fake never ends.
 - `ADMIRAL_CHAT_WATCH_EVERY` (500 ms): how often each running chat's transcript is reread when no host event woke it, which is how long a line written to a chat transcript takes to reach the page. The Chat surface journey sets `50ms`.
 - `ADMIRAL_CAMPAIGN_PAGE_FLOOR` (30 s): how often, at most, opening a campaign's page rereads its tree. Set by AdmiralBot's campaign journey, which closes the campaign and opens the page to see it end.
 - `ADMIRAL_STATION_OFFLINE_AFTER` (30 s): how long a paired station is unreachable before it counts as offline. The stations journey sets `2s`.
-- `ADMIRAL_CREW_PLAN_QUIET` (15 s): how long after a fleet's newest crew note its waiting scopes are planned. Set by the crew notes journeys.
+- `ADMIRAL_CREW_PLAN_QUIET` (15 s): how long after a fleet's newest crew note its waiting scopes are planned. Set by the crew notes journeys and the Go e2e tests that wait for a plan.
 - `ADMIRAL_UPDATE_FIRST_CHECK` (1 min): how long after start the update check makes its first request. Set by the update badge journey, with the two seam variables below.
 
 A test sets its own value through `world.extra`.

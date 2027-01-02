@@ -19,6 +19,7 @@ func TestCrewItemsFromAReportAreWrittenToTheFleetOnlyWhenAnswered(t *testing.T) 
 	t.Parallel()
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{"f": {"hook working", "wait go", "exit 0"}})
+	w.extra = append(w.extra, crewPlanSoon)
 	w.start()
 	ship := w.launchIn("f", "claude", "crewrepo")
 	rec := w.record(ship.Session)
@@ -109,6 +110,7 @@ func TestOneCrewItemGathersTheProposalsOfEveryShipUntilItIsAnswered(t *testing.T
 	t.Parallel()
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{"f": {"hook working", "wait go", "exit 0"}})
+	w.extra = append(w.extra, crewPlanSoon)
 	w.start()
 
 	type source struct {

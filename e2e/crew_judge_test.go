@@ -11,12 +11,16 @@ import (
 	"testing"
 )
 
+// The default quiet wait only delays the plan a test waits for.
+const crewPlanSoon = "ADMIRAL_CREW_PLAN_QUIET=100ms"
+
 // A ship's proposals show as being worked out while the fleet's model plans them, then as a plan to accept and undo.
 func TestAShipsCrewNoteProposalsAreWorkedOutThenAcceptedAndUndone(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
 	w.cueFleets(map[string][]string{"f": {"hook working", "wait go", "exit 0"}})
 	w.seedJudge("f", "claude")
+	w.extra = append(w.extra, crewPlanSoon)
 	w.start()
 	ship := w.launchIn("f", "claude", "crewrepo")
 	rec := w.record(ship.Session)
