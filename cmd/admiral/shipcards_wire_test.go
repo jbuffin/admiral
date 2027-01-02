@@ -257,11 +257,100 @@ func TestAFailedReadOfRecordsKeepsTheLastAnswer(t *testing.T) {
 	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
 	f.round(time.Minute)
 	f.set(func() { f.far, f.answers["far-gull"] = nil, farAnswer{lines: []string{endedLine("far-gull")}} })
-	f.round(time.Second)
+	f.fetch(t.Context()) // no pass yet: only the cache holds the answer
 	f.set(func() { f.answers["far-gull"] = farAnswer{err: errors.New("offline")} })
+	f.round(time.Second)
 	f.round(time.Hour)
 	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:sailed_off"}) {
 		t.Errorf("cards = %v, want far-gull sailed off", got)
+	}
+}
+
+func TestAFailedReadAfterAStatusChangeHoldsThatShipsCardAlone(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t, t.TempDir())
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway), farShip("far-tern", ships.StatusUnderway)}
+	f.round(time.Minute)
+	f.set(func() {
+		f.far = []ships.Ship{farShip("far-gull", ships.StatusMoored), farShip("far-tern", ships.StatusMoored)}
+		f.answers["far-gull"] = farAnswer{err: errors.New("offline")}
+	})
+	f.round(time.Minute)
+	f.round(time.Minute)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-tern:moored"}) {
+		t.Errorf("cards = %v, want far-tern's alone", got)
+	}
+	f.set(func() { f.answers["far-gull"] = farAnswer{} })
+	f.round(time.Minute)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:moored"}) {
+		t.Errorf("cards = %v, want far-gull's once its records are read", got)
+	}
+}
+
+func TestAReusedNameIsNotReadByItsEarlierShipsRecords(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t, t.TempDir())
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusMoored)}
+	f.round(time.Minute)
+	f.cardsPosted()
+	next := farShip("far-gull", ships.StatusMoored)
+	next.FirstLaunched = "2026-11-17T12:00:00Z"
+	f.set(func() { f.far, f.answers["far-gull"] = []ships.Ship{next}, farAnswer{err: errors.New("offline")} })
+	f.round(2 * time.Hour)
+	if got := f.cardsPosted(); len(got) != 0 {
+		t.Errorf("cards = %v, want none until the new ship's records are read", got)
+	}
+}
+
+func TestACrossedShipThatAnchoredOrWasLostStillGetsItsLaterCards(t *testing.T) {
+	t.Parallel()
+	for _, trouble := range []string{ships.StatusAnchored, ships.StatusLost} {
+		t.Run(trouble, func(t *testing.T) {
+			t.Parallel()
+			f := newFarRunner(t, t.TempDir())
+			f.round(0)
+			step := func(status string, want ...string) {
+				t.Helper()
+				f.set(func() { f.far = []ships.Ship{farShip("far-gull", status)} })
+				f.round(time.Minute)
+				if got := f.cardsPosted(); !slices.Equal(got, want) {
+					t.Errorf("%s: cards = %v, want %v", status, got, want)
+				}
+			}
+			step(ships.StatusUnderway)
+			step(trouble, "far-gull:"+trouble)
+			step(ships.StatusUnderway)
+			step(ships.StatusMoored, "far-gull:moored")
+			f.set(func() {
+				f.far = nil
+				f.answers["far-gull"] = farAnswer{lines: []string{`{"ts":"2026-11-17T10:00:45Z","ship":"far-gull","event":"unmoored","reason":"merged"}`}}
+			})
+			f.round(time.Minute)
+			f.round(time.Hour)
+			if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:sailed_off"}) {
+				t.Errorf("cards after the merge = %v, want far-gull sailed off", got)
+			}
+		})
+	}
+}
+
+func TestACrossedShipThatLeftTheListWhileLostStillPostsItsEnd(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t, t.TempDir())
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
+	f.round(time.Minute)
+	f.set(func() { f.far = []ships.Ship{farShip("far-gull", ships.StatusLost)} })
+	f.round(time.Minute)
+	f.set(func() { f.far = nil })
+	f.round(time.Minute)
+	f.set(func() { f.answers["far-gull"] = farAnswer{lines: []string{endedLine("far-gull")}} })
+	f.round(time.Minute)
+	f.round(time.Hour)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:lost", "far-gull:sailed_off"}) {
+		t.Errorf("cards = %v, want far-gull lost and then sailed off", got)
 	}
 }
 
@@ -333,6 +422,7 @@ func TestRecordsAreReadAgainOnAStationsChangeAndEveryThirtySeconds(t *testing.T)
 		return fire
 	}
 	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
+	f.pass() // so the read the first pass asks for is queued before the loop starts
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
 	go func() { defer close(done); f.Run(ctx) }()
@@ -346,6 +436,11 @@ func TestRecordsAreReadAgainOnAStationsChangeAndEveryThirtySeconds(t *testing.T)
 	readFor("far-gull:"+ships.StatusUnderway, "first read of the records")
 	if d := wireWait(t, asked, "wait between reads"); d != 30*time.Second {
 		t.Errorf("reads are %v apart, want 30s", d)
+	}
+	// The second wait begins only once the queued read is done, so no earlier read is left to see the change.
+	wireWait(t, asked, "end of the read the first pass asked for")
+	for len(f.calls) > 0 {
+		<-f.calls
 	}
 	f.set(func() { f.far = []ships.Ship{farShip("far-gull", ships.StatusAnchored)} })
 	f.Changed()

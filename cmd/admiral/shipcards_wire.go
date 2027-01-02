@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -52,11 +53,17 @@ type shipCardRunner struct {
 
 type farShipKey struct{ station, ship string }
 
-// farRecords is a crossed ship's records as last read; status is what it was listed as at the latest try.
+// farRecords is a crossed ship's records as last read, and what it was listed as then.
 type farRecords struct {
-	status string
-	read   bool
-	recs   []chat.ShipRecord
+	listing farListing
+	recs    []chat.ShipRecord
+}
+
+// farListing is a crossed ship's launch stamp and status; the stamp tells a reused name from the ship before it.
+type farListing struct{ stamp, status string }
+
+func listingOf(sh ships.Ship) farListing {
+	return farListing{cmp.Or(sh.FirstLaunched, sh.Launched), sh.Status}
 }
 
 type cachedRecords struct {
@@ -142,7 +149,7 @@ func (r *shipCardRunner) fetchLoop(ctx context.Context) {
 }
 
 // crossed is what the paired stations list, each with the records read of its ships, and asks for a fetch when that list
-// changed. A listed ship's records are left out until one was tried for its present status: older ones would miss its end.
+// changed. A listed ship's records are left out until they were read for its present status: older ones would miss its end.
 func (r *shipCardRunner) crossed() []chat.CrossedStation {
 	if r.stations == nil {
 		return nil
@@ -153,16 +160,17 @@ func (r *shipCardRunner) crossed() []chat.CrossedStation {
 	defer r.mu.Unlock()
 	for i := range stations {
 		st := &stations[i]
-		status := map[string]string{}
+		present := map[string]farListing{}
 		for _, sh := range st.Ships {
 			if r.cards.Crossed(sh) {
-				status[sh.Session] = sh.Status
-				listed.WriteString(st.ID + "/" + sh.Session + "=" + sh.Status + ";")
+				l := listingOf(sh)
+				present[sh.Session] = l
+				listed.WriteString(st.ID + "/" + sh.Session + "@" + l.stamp + "=" + l.status + ";")
 			}
 		}
 		st.Records = map[string][]chat.ShipRecord{}
 		for k, f := range r.far {
-			if now, on := status[k.ship]; k.station == st.ID && f.read && (!on || now == f.status) {
+			if now, on := present[k.ship]; k.station == st.ID && (!on || now == f.listing) {
 				st.Records[k.ship] = slices.Clone(f.recs)
 			}
 		}
@@ -175,7 +183,7 @@ func (r *shipCardRunner) crossed() []chat.CrossedStation {
 }
 
 // fetch reads the records of every crossed ship that is listed or still owed a card, one station beside another.
-// A failed read keeps the last answer.
+// A failed read keeps the last answer, which is not one for a status the ship has taken since.
 func (r *shipCardRunner) fetch(ctx context.Context) {
 	if r.stations == nil {
 		return
@@ -184,13 +192,13 @@ func (r *shipCardRunner) fetch(ctx context.Context) {
 	wanted := map[farShipKey]bool{}
 	var wg sync.WaitGroup
 	for _, st := range r.stations() {
-		want := map[string]string{} // session to listed status
+		want := map[string]farListing{} // by session; zero for a ship that has left the list
 		for _, s := range open[st.ID] {
-			want[s] = ""
+			want[s] = farListing{}
 		}
 		for _, sh := range st.Ships {
 			if r.cards.Crossed(sh) {
-				want[sh.Session] = sh.Status
+				want[sh.Session] = listingOf(sh)
 			}
 		}
 		for ship := range want {
@@ -199,14 +207,11 @@ func (r *shipCardRunner) fetch(ctx context.Context) {
 		wg.Go(func() {
 			for _, ship := range slices.Sorted(maps.Keys(want)) {
 				recs, err := r.farRecords(ctx, st.ID, ship)
-				r.mu.Lock()
-				k := farShipKey{st.ID, ship}
-				f := r.far[k]
-				f.status = want[ship]
-				if err == nil {
-					f.read, f.recs = true, recs
+				if err != nil {
+					continue // the last answer stands
 				}
-				r.far[k] = f
+				r.mu.Lock()
+				r.far[farShipKey{st.ID, ship}] = farRecords{want[ship], recs}
 				r.mu.Unlock()
 			}
 		})

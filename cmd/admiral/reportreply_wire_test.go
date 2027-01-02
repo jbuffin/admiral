@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/jbuffin/admiral/internal/chat"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/push"
 )
 
@@ -37,5 +38,25 @@ func TestAReportReplyWithNoShipCardInTheFleetPushesNothing(t *testing.T) {
 	on("work", chat.ReportReply{CardID: "ship-1-moored", MessageID: "m-1", Text: "hi"})
 	if len(got) != 0 {
 		t.Errorf("%d events for a ship card the fleet does not hold, want none", len(got))
+	}
+}
+
+func TestTheReplyToACrossedShipsReportTurnPushesFromThisStation(t *testing.T) {
+	const here, there = "11111111111111111111111111111111", "22222222222222222222222222222222"
+	cards := &chat.Service{StationID: here, Config: func() *config.Config { return &config.Config{} }, Home: t.TempDir()}
+	card := chat.ShipCard{Ship: "far-gull", Name: "Far Gull", Station: there, StationName: "Studio", FirstLaunched: "2026-11-17T10:00:00Z", Result: chat.ShipSailedOff}
+	if err := cards.PostShipCard("home", card); err != nil {
+		t.Fatal(err)
+	}
+	var got []push.Event
+	on := reportReplyPush(cards, func(string) string { return "Home" }, func(e push.Event) { got = append(got, e) })
+	id := "ship-@" + there + "-far-gull-2026-11-17T10:00:00Z-sailed_off"
+	on("home", chat.ReportReply{CardID: id, MessageID: "m-1", Text: "Far Gull sailed off"})
+	if len(got) != 1 {
+		t.Fatalf("%d events, want 1", len(got))
+	}
+	if e := got[0]; e.Kind != push.ReportReply || e.Fleet != "home" || e.FleetName != "Home" || e.Name != "Far Gull sailed off" ||
+		e.Target != push.TargetChat || e.Message != "m-1" || e.Key != "report-reply-"+id {
+		t.Errorf("event = %+v", e)
 	}
 }
