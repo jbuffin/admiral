@@ -729,11 +729,11 @@ A ship card is a chat entry with `kind: "ship_card"` that the server posts when 
 
 #### A crossed ship's cards
 
-The launching station builds a [crossed ship](../GLOSSARY.md)'s cards from what the station running it sends: its ship list and its outcome records. Every field is that station's word, cleaned and cut before it is stored, and a PR that isn't a plain `https` URL is left out. The running fleet's chat gets no card.
+The launching station builds a [crossed ship](../GLOSSARY.md)'s cards from what the station running it sends: its ship list and its outcome records. What that station sends is cleaned and cut before it is stored, and a PR that isn't a plain `https` URL is left out. `fleet` is this station's, and for a ship AdmiralBot launched, the launch line in that fleet's chat supplies the title and the report turn's launch text, and can mark the ship a scout. The running fleet's chat gets no card.
 
 - `id` is `ship-@<station>-<ship>-<first_launched>-<result>`, and `card` also has `station`, the id of the station the ship runs on. A client links the card to a ship of that `station`. The card is never served with `findings`: they are on that station.
 - Only a ship whose `launching_station` is this one and whose `launching_fleet` is configured here is carded.
-- Records are read when the ship's status changes and every 30 s. A failed read keeps the last answer.
+- Records are read when the ship's status changes and every 30 s. A failed read keeps the last answer, which is not used for a status the ship has taken since: that ship's card waits for a good read.
 - How a ship ended comes from an outcome record, never from the ship leaving the list. The settle grace is timed by this station's clock.
 - A station that is offline, or whose list isn't whole, posts nothing until its list is whole again. The first whole list of a station posts nothing for ships already moored, anchored or lost. Removing a station forgets its ships.
 - A ship counts as AdmiralBot's only when the launching fleet's chat holds a launch line for it. Its report turn adds a `station:` line. A crossed scout joins no scout group: its end queues a plain report turn that says its findings are on that station.
