@@ -152,6 +152,9 @@ type Service struct {
 	items      []Item
 	notify     chan struct{} // a ship changed; buffered, so Notify never blocks
 	watched    map[string]os.FileInfo
+	wholeMu    sync.Mutex
+	listGen    uint64 // a new one for each change to the list
+	whole      *bool  // StationListWhole's answer for this one, nil until asked
 	watcher    *fsnotify.Watcher
 }
 
@@ -318,10 +321,18 @@ func (o ownItem) MarshalJSON() ([]byte, error) {
 // stationMessage holds the items that fit the bounds, so the receiver never skips the whole list. It is complete once
 // the Inbox has been scanned and none is left out.
 func (s *Service) stationMessage() server.Encoded {
+	scanned := s.Scanned() // before the list, which an earlier scan could leave empty
+	out, whole := s.stationList(s.List())
+	if scanned && whole {
+		out = bytes.Replace(out, []byte(`"complete":false`), []byte(`"complete":true`), 1)
+	}
+	return out
+}
+
+// stationList is the message holding the items that fit, and whether that is all of them.
+func (s *Service) stationList(items []Item) ([]byte, bool) {
 	const head, tail = `{"type":"inbox","complete":false,"items":[`, `]}`
 	out := []byte(head)
-	scanned := s.Scanned() // before the list, which an earlier scan could leave empty
-	items := s.List()
 	sent, unencodable := 0, 0
 	for _, it := range items {
 		b, err := server.Encode(it)
@@ -350,10 +361,36 @@ func (s *Service) stationMessage() server.Encoded {
 		log.Printf("admiral: the inbox is too large to send a station whole: %d of %d items left out", left, len(items))
 	}
 	out = append(out, tail...)
-	if scanned && sent == len(items) {
-		out = bytes.Replace(out, []byte(`"complete":false`), []byte(`"complete":true`), 1)
+	return out, sent == len(items)
+}
+
+// StationListWhole is whether a station reading this Inbox now is told its list is complete.
+func (s *Service) StationListWhole() bool {
+	if !s.Scanned() {
+		return false
 	}
-	return out
+	s.wholeMu.Lock()
+	gen, memo := s.listGen, s.whole
+	s.wholeMu.Unlock()
+	if memo != nil {
+		return *memo
+	}
+	// Unlocked: List can expire a chat question, which comes back here as a change.
+	_, whole := s.stationList(s.List())
+	s.wholeMu.Lock()
+	defer s.wholeMu.Unlock()
+	if s.listGen == gen {
+		s.whole = &whole
+	}
+	return whole
+}
+
+// listChanged forgets whether the list goes out whole.
+func (s *Service) listChanged() {
+	s.wholeMu.Lock()
+	defer s.wholeMu.Unlock()
+	s.listGen++
+	s.whole = nil
 }
 
 // Notify never blocks.
@@ -375,6 +412,7 @@ func (s *Service) notifyChan() chan struct{} {
 }
 
 func (s *Service) broadcast() {
+	s.listChanged()
 	s.send()
 	if s.OnChange != nil {
 		s.OnChange()
@@ -575,6 +613,7 @@ func (s *Service) Refresh() {
 	s.mu.Lock()
 	s.items = items // under scanMu, so an older scan cannot land after a newer one
 	s.mu.Unlock()
+	s.listChanged()
 	s.scanMu.Unlock()
 	s.captureAll() // answers written by someone else count too
 	s.scanned.Store(true)

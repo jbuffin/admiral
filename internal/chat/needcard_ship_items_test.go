@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1070,6 +1071,58 @@ func TestTheRunningStationPostsNoCardForACrossedShipsItemOnlyWhenItStandsBack(t 
 			}
 		})
 	}
+}
+
+// The running station's wiring: it stands back only while its own list goes out whole.
+func TestTheRunningStationPostsACrossedShipsCardWhileItsListDoesNotGoOutWhole(t *testing.T) {
+	t.Parallel()
+	r := newNeedRig(t)
+	r.chat = func(s *Service) {
+		s.StandsBack = func(session string) bool { return session == "s-work" && r.in.StationListWhole() }
+	}
+	var fill atomic.Pointer[[]inbox.Item]
+	r.wire = func(in *inbox.Service) {
+		in.ChatQuestions = func() []inbox.Item {
+			if p := fill.Load(); p != nil {
+				return *p
+			}
+			return nil
+		}
+	}
+	over := make([]inbox.Item, inbox.MaxStationItems+1)
+	for i := range over {
+		id := "f" + strconv.Itoa(i)
+		raw, _ := json.Marshal(oneQuestion(id, createdA))
+		it, err := inbox.ParseItem(raw, "_chat-work", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		over[i] = it
+	}
+	fill.Store(&over)
+	// A pass posts s-home first, so only a second later item shows a whole pass over s-work is done.
+	sentinels := 0
+	passed := func() {
+		for range 2 {
+			sentinels++
+			id := "sentinel-" + strconv.Itoa(sentinels)
+			r.item("s-home", id, oneQuestion(id, createdA))
+			r.in.Refresh()
+			r.waitLogged("home", sentinels)
+		}
+	}
+	r.item("s-work", "q-1", oneQuestion("q-1", createdA))
+	r.start()
+	card := r.waitLogged("work", 1)[0]
+
+	fill.Store(nil)
+	r.in.Changed()
+	r.item("s-work", "q-2", oneQuestion("q-2", createdA))
+	passed()
+	if got := r.logged("work"); len(got) != 1 {
+		t.Errorf("the work chat holds %d need cards once the list is whole, want only the first", len(got))
+	}
+	r.waitState("work", card.ID, NeedOpen, "")
 }
 
 func TestACardPostedBeforeTheLaunchingStationWasKnownStaysAndSettlesAsUsual(t *testing.T) {

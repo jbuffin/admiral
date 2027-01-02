@@ -35,7 +35,7 @@ func TestAPassedStopOnAnotherStationIsThisStationsPassedStop(t *testing.T) {
 	t.Cleanup(there.Close)
 	r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
 	c := &chat.Service{Home: t.TempDir()}
-	wireStationCards(r, c)
+	wireStationCards(r, c, wholeList)
 	err := c.AnswerCrossedStop(context.Background(), "far", "saltpaw", ships.StopAnswer{StopID: "one", Reason: "permission:Bash", Choice: "allow"})
 	if !errors.Is(err, ships.ErrStopMoved) {
 		t.Errorf("answering a passed stop = %v, want ships.ErrStopMoved", err)
@@ -62,7 +62,7 @@ func TestAnAnswerToAnotherStationsItemReachesItAndItsAlreadyAnsweredIsTheChats(t
 			t.Cleanup(there.Close)
 			r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
 			svc := &chat.Service{Home: t.TempDir()}
-			wireStationCards(r, svc)
+			wireStationCards(r, svc, wholeList)
 			if svc.AnswerCrossedItem == nil {
 				t.Fatal("the chat has no way to answer another station's item")
 			}
@@ -90,7 +90,7 @@ func TestAChangeInAnotherStationsShipsRunsTheNeedCardPass(t *testing.T) {
 			}
 			return nil
 		}}
-	wireStationCards(r, c, func() { others++ })
+	wireStationCards(r, c, wholeList, func() { others++ })
 	done := make(chan struct{})
 	go func() { defer close(done); c.RunNeedCards(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
@@ -115,7 +115,7 @@ func TestAChangeInAnotherStationsItemsRunsTheNeedCardPass(t *testing.T) {
 			}
 			return nil
 		}}
-	wireStationCards(r, c)
+	wireStationCards(r, c, wholeList)
 	done := make(chan struct{})
 	go func() { defer close(done); c.RunNeedCards(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
@@ -131,9 +131,20 @@ func TestAChangeInAnotherStationsItemsRunsTheNeedCardPass(t *testing.T) {
 	}
 }
 
+func wholeList() bool { return true }
+
 func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCardsFor(t *testing.T) {
 	t.Parallel()
-	for name, caps := range map[string]string{"it says it posts them": `["crossed-need-cards"]`, "an older station": `["ships"]`} {
+	const posts = `["crossed-need-cards"]`
+	for name, c := range map[string]struct {
+		caps  string
+		whole bool
+		want  bool
+	}{
+		"it says it posts them":                   {posts, true, true},
+		"an older station":                        {`["ships"]`, true, false},
+		"this Inbox's list does not go out whole": {posts, false, false},
+	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			probed := make(chan struct{})
@@ -141,7 +152,7 @@ func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCa
 			there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 				if req.URL.Path == "/api/version" {
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = io.WriteString(w, `{"api_versions":[1],"capabilities":`+caps+`}`)
+					_, _ = io.WriteString(w, `{"api_versions":[1],"capabilities":`+c.caps+`}`)
 					return
 				}
 				// The relay subscribes only once it has read the version answer.
@@ -150,21 +161,21 @@ func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCa
 			}))
 			t.Cleanup(there.Close)
 			r := &relay.Relay{Self: "here", Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
-			c := &chat.Service{Home: t.TempDir(), StationID: "here", Ships: func() []ships.Ship {
+			svc := &chat.Service{Home: t.TempDir(), StationID: "here", Ships: func() []ships.Ship {
 				return []ships.Ship{{Session: "from-far", LaunchingStation: "far"}, {Session: "from-gone", LaunchingStation: "gone"}, {Session: "own"}}
 			}}
-			wireStationCards(r, c)
+			wireStationCards(r, svc, func() bool { return c.whole })
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() { defer close(done); r.Run(ctx) }()
 			t.Cleanup(func() { cancel(); <-done })
 			<-probed
-			if c.StandsBack == nil {
+			if svc.StandsBack == nil {
 				t.Fatal("the chat is not told when to stand back")
 			}
 
-			for session, want := range map[string]bool{"from-far": name == "it says it posts them", "from-gone": false, "own": false, "no-such": false} {
-				if got := c.StandsBack(session); got != want {
+			for session, want := range map[string]bool{"from-far": c.want, "from-gone": false, "own": false, "no-such": false} {
+				if got := svc.StandsBack(session); got != want {
 					t.Errorf("StandsBack(%s) = %t, want %t", session, got, want)
 				}
 			}

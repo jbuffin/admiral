@@ -42,7 +42,7 @@ func pushCards(configured func(fleet string) bool, c *chat.Service) needcard.Res
 }
 
 // wireStationCards joins the chat's cards for ships other stations run to the relay that reaches them.
-func wireStationCards(r *relay.Relay, c *chat.Service, changed ...func()) {
+func wireStationCards(r *relay.Relay, c *chat.Service, listWhole func() bool, changed ...func()) {
 	c.AnswerCrossedStop = func(ctx context.Context, station, session string, a ships.StopAnswer) error {
 		err := r.AnswerStop(ctx, station, session, relay.StopAnswer{StopID: a.StopID, Reason: a.Reason, Choice: a.Choice, Text: a.Text})
 		// The chat settles a passed stop's card only for the ships package's own error.
@@ -58,11 +58,12 @@ func wireStationCards(r *relay.Relay, c *chat.Service, changed ...func()) {
 		}
 		return reply, err
 	}
-	// A station that never said it posts them leaves the cards to this one: a second card is harmless, none is not.
+	// Unsure leaves the card to this one: a second card is harmless, none is not. The launching station posts none from
+	// a list it was not sent whole.
 	c.StandsBack = func(session string) bool {
 		return slices.ContainsFunc(c.Ships(), func(sh ships.Ship) bool {
 			return sh.Session == session && sh.LaunchingStation != "" && r.HasCapability(sh.LaunchingStation, needCardsCapability)
-		})
+		}) && listWhole()
 	}
 	itemsChanged := r.ItemsChanged
 	r.ItemsChanged = func() {
