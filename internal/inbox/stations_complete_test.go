@@ -1,13 +1,11 @@
 package inbox_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -16,8 +14,7 @@ import (
 // nextInboxFields is the next inbox message.
 func nextInboxFields(t *testing.T, c *websocket.Conn) map[string]json.RawMessage {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+	ctx := testCtx(t)
 	for {
 		_, data, err := c.Read(ctx)
 		if err != nil {
