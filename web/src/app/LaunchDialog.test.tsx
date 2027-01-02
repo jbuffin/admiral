@@ -3212,3 +3212,20 @@ test("typing Commodore's own skill name where it can't run says why and doesn't 
   await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
   expect(launch().disabled).toBe(true);
 });
+
+test.each([
+  ['a plain refusal', () => json({ error: 'the dock has no checkout' }, 400), 'the dock has no checkout'],
+  ['a held claim', () => heldElsewhere(), 'dory on Cove already has this issue.'],
+])('%s shows beside the buttons, outside the part of the form that scrolls', async (_, refusal, text) => {
+  serve({ ships: answering(refusal) });
+  open(order);
+  await ready();
+  await settled();
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  fireEvent.click(launch());
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe(text);
+  expect(alert.closest('.launch-body')).toBeNull();
+  expect(alert.nextElementSibling?.contains(launch())).toBe(true);
+});

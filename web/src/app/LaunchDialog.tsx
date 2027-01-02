@@ -540,8 +540,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           </label>
           </>
           )}
-          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${claim.what}.` : error}</p> : null}
         </div>
+        {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${claim.what}.` : error}</p> : null}
         <Actions class="launch-foot">
           <Button label="Cancel" onClick={onClose} />
           {campaign || launchingAs ? null : <Button label="Just launch" disabled={blocked || (!cloning && !dir)} onClick={() => {
