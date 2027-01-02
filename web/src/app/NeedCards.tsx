@@ -109,8 +109,10 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const reply = repliable(card) ? <ReplyBox id={item.id} chat={chat} /> : null;
   const acting = useNeedActing(item.id, chat);
   const session = 'ship' in card ? card.ship : '_admiral';
+  // The card names its ship's station when that is not the opened one; answers still go to the opened fleet's.
+  const at = ('station' in card ? card.station : undefined) ?? station;
   // The same session on another station is another ship, so items and ships match by station too.
-  const joined = inboxItems.value.find((i) => otherStation(i) === otherStation({ station }) && i.session === session && i.id === card.item);
+  const joined = inboxItems.value.find((i) => otherStation(i) === otherStation({ station: at }) && i.session === session && i.id === card.item);
   const fleetName = openableFleets.value.find((f) => refOf(f) === ref)?.name || key;
   // A reread serves a new object for the same card; the body keeps its decisions only while the item it reads is the same one.
   const held = useRef(card);
@@ -118,8 +120,6 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const stable = held.current;
   const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, station, key, session, stable, joined, fleetName]);
   const title = markHidden(item.text).text;
-  // The card names its ship's station when that is not the opened one; answers still go to the opened fleet's.
-  const at = ('station' in card ? card.station : undefined) ?? station;
   const listed = shipAt(ships.value, { station: at, session });
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
