@@ -856,6 +856,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 				Color      string `json:"color"`
 				Ink        string `json:"ink"`
 				ColorIndex *int   `json:"color_index"`
+				CanLaunch  *bool  `json:"can_launch"`
 			} `json:"fleets"`
 		} `json:"stations"`
 	}
@@ -870,6 +871,9 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	fleets := listed.Stations[0].Fleets
 	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
 		t.Errorf("station A lists B's fleet without its color: %s", list)
+	}
+	if len(fleets) != 1 || fleets[0].CanLaunch == nil || !*fleets[0].CanLaunch {
+		t.Errorf("station A does not list that B's fleet can launch: %s", list)
 	}
 
 	d := pairDevice(t, a)
@@ -940,6 +944,14 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	})
 
 	deviceUsesStationB(d, wb, chat, idB)
+
+	ok(http.MethodPut, b.base()+"/api/fleets/w", map[string]any{"search_roots": []string{}})
+	eventually(t, "station A listing that B's fleet without search roots cannot launch", func() (bool, string) {
+		list = ok(http.MethodGet, a.base()+"/api/v1/stations", nil)
+		err := json.Unmarshal([]byte(list), &listed)
+		return err == nil && len(listed.Stations) == 1 && len(listed.Stations[0].Fleets) == 1 &&
+			listed.Stations[0].Fleets[0].CanLaunch != nil && !*listed.Stations[0].Fleets[0].CanLaunch, list
+	})
 }
 
 type fleetPushMessage struct{ Kind, Text string }

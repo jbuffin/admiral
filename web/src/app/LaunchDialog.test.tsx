@@ -10,6 +10,7 @@ import { thisStation } from './shipAddress';
 import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, STUDIO } from './testStations';
 import { jsonOf, putMergeToken, refused, riskEntry, ALL_IDS } from './riskFixtures';
+import { loadStations } from './stations';
 import { ToastRegion } from './ToastRegion';
 
 const home = (id: string) => setFleetsView({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station: id });
@@ -58,6 +59,8 @@ interface Remote {
 }
 
 interface Routes {
+  /** This station's own launch view. */
+  station?: () => Response | Promise<Response>;
   load?: () => Response;
   stations?: () => Response;
   remote?: Record<string, Remote>;
@@ -126,6 +129,7 @@ function serve(routes: Routes = {}) {
         return (routes.record ?? (() => json({})))();
       }
       if (route === '/skill-uses') return json({ uses: routes.uses ?? [] });
+      if (route === '/launch-orders/station' && (init.method ?? 'GET') === 'GET') return (routes.station ?? view([farFleet('zulu')]))();
       if (route === '/launch-orders/dirs') return (routes.dirs ?? dirsOf)();
       if (route === '/launch-orders/skills') return (routes.skills ?? ((h) => json(answers[h])))(url.searchParams.get('harness')!);
       if (route === '/launch-orders/crew') return (routes.crew ?? (() => json(noCrew)))();
@@ -1150,7 +1154,7 @@ test('an Auto-merge cleared with Autopilot is not launched and sends no merge to
 const ANVIL = 'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4';
 const BARNACLE = 'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5';
 
-type Key = { key: string; name: string };
+type Key = { key: string; name: string; can_launch?: boolean };
 const paired = (id: string, name: string, over: { online?: boolean; reason?: string; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
 const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
 const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
@@ -1209,14 +1213,14 @@ test('with another station the sheet opens with a Station picker above Dock, thi
 const figureIn = async (name: RegExp, figure: 'CPU' | 'RAM' | 'SSD') =>
   within((await stationRadio(name)).closest('label')!).getByRole('group', { name: figure }).textContent!.replace(/\s/g, '');
 
-test("each card shows its own station's load figures, and no home tag or ship count", async () => {
+test("each card shows its own station's load figures, and no ship count", async () => {
   const load = (cpuPercent: number) => () => json({ cpuPercent, ramPercent: 40, memoryPressure: 1, ssdPercent: 50 });
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { ships: 7 })], [linked], [], 4)), load: load(11), remote: { [STUDIO]: studio({ load: load(22) }) } });
   open();
 
   await waitFor(async () => expect(await figureIn(/^This Mac/, 'CPU')).toBe('CPU11%'));
   await waitFor(async () => expect(await figureIn(/^Studio/, 'CPU')).toBe('CPU22%'));
-  for (const name of [/^This Mac/, /^Studio/]) expect(await card(name)).not.toMatch(/home|ships?\b/i);
+  for (const name of [/^This Mac/, /^Studio/]) expect(await card(name)).not.toMatch(/ships?\b/i);
 });
 
 test('a station without the fleet relay keeps its load figures on its card while it cannot be picked', async () => {
@@ -1525,8 +1529,10 @@ test.each([
   ['has no dock', { can_launch: false, reason: 'No dock in this fleet has its executable', docks: [] }, /No dock in this fleet has its executable/],
   ['has no dock and no reason', { docks: [] }, /fleet can't launch/],
   ['cannot launch', { can_launch: false, reason: 'This fleet has no search roots' }, /This fleet has no search roots/],
+  ['cannot launch beside one that says nothing', { can_launch: false, reason: 'This fleet has no search roots', other: { can_launch: undefined } }, /This fleet has no search roots/],
 ])('a linked fleet that %s says why, blocks both launches and is never asked about a dock it lacks', async (_, over, why) => {
-  const posts = across({ station: view([farFleet('work', over)]) });
+  const other = farFleet('lab', 'other' in over ? over.other : {});
+  const posts = across({ station: view([farFleet('work', over), other]) });
   open();
   await ready();
   choose(/codex/i);
@@ -1534,6 +1540,8 @@ test.each([
 
   await pick(/^Studio/);
   expect(await screen.findByText(why)).toBeTruthy();
+  expect(await checkedCards()).toEqual(['Studio']);
+  expect(await fleetSelect()).toBeTruthy();
   expect(launch().disabled).toBe(true);
   const just = screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
   expect(just?.disabled ?? true).toBe(true);
@@ -1548,10 +1556,8 @@ test.each([
 test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
   ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Not linked there/],
-  ['a station where no fleet can launch', {}, [], { station: view([farFleet('work', { can_launch: false, reason: 'No dock in this fleet has its executable' })]) }, /No dock in this fleet has its executable/],
   ['a station online without the fleet relay', { missing: ['fleet-relay'] }, [linked], {}, /Update Admiral to launch here/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
-  ['a station whose free fleets cannot launch and say nothing', {}, [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], { station: view([farFleet('lab'), farFleet('work', { can_launch: false })]) }, /Can't launch/],
 ])('%s is grayed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
   open();
@@ -1580,7 +1586,7 @@ test('a station without the fleet relay shows its whole reason, wrapped under th
 test.each([
   ['an older station without the route', 404, 'not found'],
   ['a station that does not answer in time', 504, 'Studio did not answer in time'],
-])('a failed launch-view read from %s grays the card with a reason naming it, and the sheet stays on this station', async (_, status, error) => {
+])('a failed launch-view read from %s grays the card with a reason naming it, and leaves nothing picked', async (_, status, error) => {
   const posts = across({ station: () => json({ error }, status) });
   open();
   await ready();
@@ -1589,8 +1595,16 @@ test.each([
   await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
   // The name once is the card's title; the reason names it again.
   expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(2);
-  expect((await stationRadio(/^This (Mac|PC)/)).checked).toBe(true);
+  expect(await checkedCards()).toEqual([]);
+  // The server's own words may or may not open with the station's name.
+  expect(homeLines()).toEqual([expect.stringMatching(new RegExp(`^Studio can't launch: .*${error}\\. Pick a station to launch\\.$`))]);
+  expect(launch().disabled).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+
+  await pick(/^This (Mac|PC)/);
   await waitFor(() => expect(checkout().value).toBe(proj));
+  expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
 });
@@ -1641,6 +1655,9 @@ test('a station that went offline since the sheet opened is grayed as Offline, n
   await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
   expect(await card(/^Studio/)).toMatch(/Offline/);
   expect((await card(/^Studio/)).match(/Studio/g)).toHaveLength(1);
+  expect(await checkedCards()).toEqual([]);
+  expect(homeLines()).toEqual(['Studio is offline. Pick a station to launch.']);
+  expect(launch().disabled).toBe(true);
 });
 
 test("a failed list read whose error already names the station doesn't name it again", async () => {
@@ -1807,7 +1824,7 @@ test('a stale answer from a station that is no longer chosen is dropped', async 
 
 const cardNames = async () => within(await stationGroup()).getAllByRole('radio').map((r) => r.closest('label')!.querySelector('.station-card-name')!.textContent);
 const checkedCards = async () => (await cardNames()).filter((_, i) => (within(screen.getByRole('group', { name: 'Station' })).getAllByRole('radio')[i] as HTMLInputElement).checked);
-const homeLines = () => within(screen.getByRole('dialog')).queryAllByText(/the home station|home station isn't/).map((el) => el.textContent);
+const homeLines = () => within(screen.getByRole('dialog')).queryAllByText(/the home station|home station isn't|Pick a station to launch\./).map((el) => el.textContent);
 const justLaunch = () => screen.queryByRole('button', { name: 'Just launch' }) as HTMLButtonElement | null;
 const localReads = () => vi.mocked(fetch).mock.calls.filter(([p]) => String(p).includes('/launch-orders/') && !String(p).includes('/stations/')).length;
 
@@ -1821,7 +1838,7 @@ async function typeAndWait(text: string) {
   await act(async () => void (await vi.advanceTimersByTimeAsync(1_000)));
 }
 
-// The sheet with a home station it can't use: the one line, nothing picked, nothing read here and nothing to send.
+// The sheet with a station it can't use: the one line, nothing picked, nothing read here and nothing to send.
 async function unusable(line: string, posts: unknown[]) {
   await waitFor(() => expect(homeLines()).toEqual([line]));
   expect(await checkedCards()).toEqual([]);
@@ -2046,7 +2063,11 @@ test('a home station id this Mac does not know leaves nothing picked and says so
   expect((await cardNames())[0]).toBe('This Mac');
 });
 
-test('a refused read of a station the engineer tapped falls back to this Mac, not to the home station or its line', async () => {
+test.each([
+  ['the home station', /^Anvil/, farProj, `/stations/${ANVIL}/ships`],
+  ['this Mac', /^This Mac/, proj, `/stations/${SELF}/ships`],
+])('a refused read of a station the engineer tapped picks nothing and keeps the text, until %s is tapped', async (_, name, dir, path) => {
+  fakeClock();
   home(ANVIL);
   const posts = serve({
     stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(ANVIL, 'Anvil')], [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'])])),
@@ -2055,14 +2076,325 @@ test('a refused read of a station the engineer tapped falls back to this Mac, no
   open();
   await waitFor(async () => expect(await checkedCards()).toEqual(['Anvil']));
   await waitFor(() => expect(checkout().value).toBe(farProj));
+  const text = () => screen.getByLabelText('Text') as HTMLTextAreaElement;
+  fireEvent.input(text(), { target: { value: 'look at the parser' } });
 
   await pick(/^Studio/);
-  await waitFor(async () => expect((await stationRadio(/^Studio/)).disabled).toBe(true));
+  await waitFor(() => expect(homeLines()).toEqual(["Studio can't launch: not found. Pick a station to launch."]));
+  expect(text().value).toBe('look at the parser');
+  await unusable("Studio can't launch: not found. Pick a station to launch.", posts);
+  act(() => home(SELF));
+  await act(async () => {});
+  expect(await checkedCards()).toEqual([]);
+
+  await pick(name);
+  await waitFor(() => expect(checkout().value).toBe(dir));
+  expect(homeLines()).toEqual([]);
+  expect(text().value).toBe('ahoy');
+  await send(posts);
+  expect(launchPaths).toEqual([path]);
+  expect(posts[0]).toMatchObject({ text: 'ahoy' });
+});
+
+const NO_DOCK = 'No dock in this fleet has its executable';
+const cantThere = (why: string) => `Studio can't launch: ${why}. Pick a station to launch.`;
+
+test.each([
+  ['unlinked, with a reason', [], [farFleet('work', { can_launch: false, reason: NO_DOCK })], 'no dock in this fleet has its executable'],
+  ['unlinked, with no reason', [], [farFleet('work', { can_launch: false })], 'no fleet there can launch'],
+  ['unlinked, its only free fleet saying nothing', [linkOf([STUDIO, 'lab'], [ANVIL, 'work'])], [farFleet('lab'), farFleet('work', { can_launch: false })], 'no fleet there can launch'],
+  ['linked, with a reason', [linked], [farFleet('work', { can_launch: false, reason: NO_DOCK })], 'no dock in this fleet has its executable'],
+  ['linked, no fleet of several able to', [linked], [farFleet('work', { can_launch: false }), farFleet('lab', { can_launch: false })], 'no fleet there can launch'],
+  ['linked, with no fleet at all', [linked], [], 'no fleet there can launch'],
+])('a tapped station that cannot launch (%s) is left unpicked with a line saying why', async (_, links, fleets, why) => {
+  fakeClock();
+  const posts = across({ station: view(fleets) }, {}, links);
+  open();
+  await ready();
+  fireEvent.input(screen.getByLabelText('Text'), { target: { value: 'look at the parser' } });
+
+  await pick(/^Studio/);
+  await unusable(cantThere(why), posts);
+  expect((await stationRadio(/^Studio/)).disabled).toBe(true);
+
+  await pick(/^This Mac/);
   await waitFor(() => expect(checkout().value).toBe(proj));
-  expect(await checkedCards()).toEqual(['This Mac']);
   expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+const disabledCards = async () => (await cardNames()).filter((_, i) => (within(screen.getByRole('group', { name: 'Station' })).getAllByRole('radio')[i] as HTMLInputElement).disabled).sort();
+const fleetSaying = (key: string, can?: boolean) => ({ key, name: key, ...(can !== undefined && { can_launch: can }) });
+
+test('before any tap, a linked station is grayed only when every one of its fleets says it cannot launch', async () => {
+  const stations = [
+    paired(STUDIO, 'Studio', { fleets: [fleetSaying('work', false), fleetSaying('lab', false)] }),
+    paired(ANVIL, 'Anvil', { fleets: [fleetSaying('work', false), fleetSaying('lab', true)] }),
+    paired(DORY, 'Dory', { fleets: [fleetSaying('work', false), fleetSaying('lab')] }),
+  ];
+  serve({ stations: () => json(stationsView(stations, [linkOf([SELF, 'zulu'], [STUDIO, 'work'], [ANVIL, 'work'], [DORY, 'work'])])) });
+  open();
+  await ready();
+
+  await waitFor(async () => expect(await disabledCards()).toEqual(['Studio']));
+  expect(await card(/^Studio/)).toContain('No fleet there can launch');
+  expect(relayed.filter((r) => r.route === 'station')).toEqual([]);
+});
+
+test('before any tap, a station this fleet is not linked with is grayed when none of its free fleets can launch', async () => {
+  const stations = [
+    paired(COVE, 'Cove', { fleets: [fleetSaying('work', false)] }),
+    paired(DORY, 'Dory', { fleets: [fleetSaying('work', false), fleetSaying('lab')] }),
+    // The one fleet there that could launch is in someone else's link.
+    paired(BARNACLE, 'Barnacle', { fleets: [fleetSaying('work', false), fleetSaying('lab', true)] }),
+  ];
+  serve({ stations: () => json(stationsView(stations, [linkOf([BARNACLE, 'lab'], [ANVIL, 'lab'])])) });
+  open();
+  await ready();
+
+  await waitFor(async () => expect(await disabledCards()).toEqual(['Barnacle', 'Cove']));
+  expect(await card(/^Cove/)).toContain('No fleet there can launch');
+  expect(await card(/^Barnacle/)).toContain('No fleet there can launch');
+});
+
+test('a home station whose listing says no fleet there can launch leaves nothing picked, without reading its launch view', async () => {
+  fakeClock();
+  home(STUDIO);
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', { fleets: [fleetSaying('work', false)] })], [linked])), remote: { [STUDIO]: studio() } });
+  open();
+
+  await unusable("Studio, the home station, can't launch: no fleet there can launch. Pick a station to launch.", posts);
+  expect(relayed.filter((r) => r.route === 'station')).toEqual([]);
+});
+
+const taggedHome = async () => {
+  const group = await stationGroup();
+  return (await cardNames()).filter((n) => within(group).queryByRole('radio', { name: new RegExp(`^${n} home\\b`) }));
+};
+const homeable = () => serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio'), paired(BARNACLE, 'Barnacle', { online: false })], [linkOf([SELF, 'zulu'], [STUDIO, 'work'])])), remote: { [STUDIO]: studio() } });
+
+test.each([
+  ['this Mac', SELF, 'This Mac'],
+  ['another station', STUDIO, 'Studio'],
+  ['an offline station', BARNACLE, 'Barnacle'],
+])("the home station's card, and no other, is tagged home when it is %s", async (_, id, name) => {
+  home(id);
+  homeable();
+  open();
+
+  await waitFor(async () => expect(await taggedHome()).toEqual([name]));
+});
+
+test('the home tag follows a change made while the sheet is open, and shows on no card with no home station', async () => {
+  homeable();
+  open();
+  await ready();
+  expect(await taggedHome()).toEqual([]);
+
+  act(() => home(STUDIO));
+  await waitFor(async () => expect(await taggedHome()).toEqual(['Studio']));
+  act(() => home(SELF));
+  await waitFor(async () => expect(await taggedHome()).toEqual(['This Mac']));
+  act(() => home(''));
+  await waitFor(async () => expect(await taggedHome()).toEqual([]));
+});
+
+// The three sheets a dock's readiness shows on, each with the station it reads it from.
+type Place = 'this Mac' | 'a picked station' | "another station's fleet";
+// Resolves after Preact's own frame callback, so effects already queued have run.
+const framed = () => act(() => new Promise<void>((done) => requestAnimationFrame(() => setTimeout(done))));
+async function sheetOn(place: Place, docks: ReturnType<typeof farDock>[], crew: () => Response = () => json(noCrew), ships?: () => Response) {
+  if (place === 'this Mac') {
+    const posts = serve({ station: view([farFleet('zulu', { docks })]), crew, ships });
+    open();
+    await ready();
+    return { posts, on: 'this Mac' };
+  }
+  const key = place === 'a picked station' ? 'work' : 'zulu';
+  const noSkills: SkillsAnswer = { ...farSkills, skills: [] };
+  const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked])), remote: { [STUDIO]: studio({ station: view([farFleet(key, { docks })]), skills: () => json(noSkills), crew, ships }) } });
+  // Shell has read the station list before any sheet opens.
+  if (place === "another station's fleet") await loadStations();
+  open(undefined, place === 'a picked station' ? fleet : studioFleet);
+  await ready();
+  if (place === 'a picked station') await pick(/^Studio/);
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  // The pending crew check would otherwise run at the test's next change and answer over it.
+  await framed();
+  return { posts, on: 'Studio' };
+}
+const notFound = (harness: string, on: string) => `${harness} can't launch: its executable was not found on ${on}.`;
+const blockedBy = (harness: string, on: string) =>
+  waitFor(() => {
+    expect(screen.getByText(notFound(harness, on))).toBeTruthy();
+    expect(launch().disabled).toBe(true);
+  });
+const unblocked = () =>
+  waitFor(() => {
+    expect(screen.queryByText(/its executable was not found/)).toBeNull();
+    expect(launch().disabled).toBe(false);
+  });
+const refusesToSend = (posts: unknown[]) => {
+  expect(justLaunch()?.disabled ?? true).toBe(true);
+  fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+  expect(posts).toEqual([]);
+};
+
+test.each(['this Mac', "another station's fleet"] as const)("the sheet for %s says which docks have their executable, and one without it cannot launch", async (place) => {
+  const { posts, on } = await sheetOn(place, [farDock('claude'), farDock('codex', { executable_found: false })]);
+
+  await waitFor(() => expect(dockCard(/codex/i)).toMatch(/executable not found/i));
+  expect(dockCard(/claude/i)).toMatch(/executable found/i);
+  await unblocked();
+  choose(/codex/i);
+  await blockedBy('Codex', on);
+  refusesToSend(posts);
+  choose(/claude/i);
+  await unblocked();
+});
+
+test.each(['this Mac', "another station's fleet"] as const)('the sheet for %s disables Autopilot on a dock that is not ready for it, and says why', async (place) => {
+  const why = 'autopilot is not proven on claude in this fleet';
+  await sheetOn(place, [farDock('claude', { autopilot_ready: false, autopilot_reason: why }), farDock('codex')]);
+
+  await waitFor(() => expect(autopilotBox().disabled).toBe(true));
+  expect(autoMergeBox().disabled).toBe(true);
+  expect(dialogText()).toContain(why);
+  expect(launch().disabled).toBe(false);
+  choose(/codex/i);
+  await waitFor(() => expect(autopilotBox().disabled).toBe(false));
+  expect(dialogText()).not.toContain(why);
+});
+
+test.each([
+  ['a campaign', { campaign: child }],
+  ['an issues', { issues: [ISSUE] }],
+])('%s sheet cannot launch on a dock without its executable', async (_name, opened) => {
+  const posts = serve({ skills: () => json(withSkills('wayfinder')), station: view([farFleet('zulu', { docks: [farDock('claude', { executable_found: false }), farDock('codex')] })]) });
+  render(<LaunchForm fleet={fleet} {...opened} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  await ready();
+
+  await waitFor(() => expect(dockCard(/claude/i)).toMatch(/executable not found/i));
+  await blockedBy('Claude', 'this Mac');
+  refusesToSend(posts);
+});
+
+const unsaid = { executable_found: undefined, autopilot_ready: undefined };
+
+test.each([
+  ['this Mac', 'the fields', [farDock('codex', unsaid)]],
+  ['this Mac', 'the dock', []],
+  ['a picked station', 'the fields', [farDock('codex', unsaid)]],
+  ["another station's fleet", 'the fields', [farDock('codex', unsaid)]],
+] as const)('on the sheet for %s, a dock that the view leaves %s out for is not held back', async (place, _, rest) => {
+  const { on } = await sheetOn(place, [farDock('claude', { executable_found: false }), ...rest]);
+  // The dock that does say shows that the view has been read.
+  await blockedBy('Claude', on);
+
+  if (place === 'a picked station' && !rest.length) return;
+  choose(/codex/i);
+  await unblocked();
+  expect(autopilotBox().disabled).toBe(false);
+  expect(dockCard(/codex/i)).not.toMatch(/executable/i);
+});
+
+test.each(['this Mac', 'a picked station', "another station's fleet"] as const)('on the sheet for %s, Autopilot stays offered where only the risks are unaccepted, with the reason, and Launch asks to accept them', async (place) => {
+  const why = 'autopilot is not allowed on claude in this fleet: nobody has accepted its risks';
+  const { posts } = await sheetOn(place, [farDock('claude', { autopilot_ready: false, autopilot_reason: why, autopilot_needs_acceptance: true }), farDock('codex')], undefined, () => refused());
+
+  await waitFor(() => expect(dialogText()).toContain(why));
+  expect(autopilotBox().disabled).toBe(false);
+  fireEvent.click(autopilotBox());
+  await send(posts);
+  expect(posts[0]).toMatchObject({ autopilot: true });
+  expect(await sheet()).toBeTruthy();
+});
+
+test.each([
+  ['linked', [linked]],
+  ['unlinked', []],
+])('a picked station, %s, whose launch view leaves out whether its fleet can launch is not turned back', async (_, links) => {
+  const posts = across({ station: view([farFleet('work', { can_launch: undefined })]) }, {}, links);
+  open();
+  await ready();
+
+  await onStudio();
+  await send(posts);
+  expect(posts[0]).toMatchObject({ station_fleet: 'work' });
+});
+
+test('readiness that has not answered holds nothing back', async () => {
+  let give!: () => void;
+  const held = new Promise<void>((r) => (give = r));
+  serve({ station: () => held.then(view([farFleet('zulu', { docks: [farDock('claude', { executable_found: false }), farDock('codex')] })])) });
+  open();
+  await ready();
+
+  await unblocked();
+  expect(dockCard(/claude/i)).not.toMatch(/executable/i);
+  give();
+  await blockedBy('Claude', 'this Mac');
+});
+
+test('readiness is read again on each opening, and a read that fails holds nothing back', async () => {
+  const lacking = view([farFleet('zulu', { docks: [farDock('claude', { executable_found: false }), farDock('codex')] })]);
+  let answer: () => Response = () => json({ error: 'database is down' }, 500);
+  const reads = () => vi.mocked(fetch).mock.calls.filter(([p]) => String(p).includes('/launch-orders/station')).length;
+  const reopen = async () => {
+    cleanup();
+    serve({ station: () => answer() });
+    open();
+    await ready();
+    await waitFor(() => expect(reads()).toBe(1));
+    await framed();
+  };
+
+  await reopen();
+  await unblocked();
+  answer = lacking;
+  await reopen();
+  await blockedBy('Claude', 'this Mac');
+  answer = view([farFleet('zulu')]);
+  await reopen();
+  await waitFor(() => expect(dockCard(/claude/i)).toMatch(/executable found/i));
+  await unblocked();
+});
+
+const locked = () => json({ members: [{ ...mate('ada', 'implementer'), harness: 'codex' }], warnings: [], errors: [] });
+const launchAs = async (name: string) => fireEvent.change(await screen.findByLabelText('Launch as'), { target: { value: name } });
+
+test.each(['this Mac', 'a picked station', "another station's fleet"] as const)("on the sheet for %s, a member's harness missing its executable stops the launch that the picked dock would allow", async (place) => {
+  const { posts, on } = await sheetOn(place, [farDock('claude'), farDock('codex', { executable_found: false })], locked);
+  await unblocked();
+
+  await launchAs('ada');
+  await blockedBy('Codex', on);
+  refusesToSend(posts);
+  await launchAs('');
+  await unblocked();
+});
+
+test.each(['this Mac', 'a picked station', "another station's fleet"] as const)("on the sheet for %s, a member whose harness is ready launches although the picked dock is not", async (place) => {
+  const { posts, on } = await sheetOn(place, [farDock('claude', { executable_found: false }), farDock('codex')], locked);
+  await blockedBy('Claude', on);
+
+  await launchAs('ada');
+  await unblocked();
+  await send(posts);
+  expect(posts[0]).toMatchObject({ member: 'ada' });
+});
+
+test.each(['this Mac', 'a picked station', "another station's fleet"] as const)("on the sheet for %s, Autopilot follows the readiness of the member's harness", async (place) => {
+  const why = 'autopilot is not proven on codex in this fleet';
+  await sheetOn(place, [farDock('claude'), farDock('codex', { autopilot_ready: false, autopilot_reason: why })], locked);
+  await waitFor(() => expect(autopilotBox().disabled).toBe(false));
+
+  await launchAs('ada');
+  await waitFor(() => expect(autopilotBox().disabled).toBe(true));
+  expect(dialogText()).toContain(why);
+  await launchAs('');
+  await waitFor(() => expect(autopilotBox().disabled).toBe(false));
 });
 
 test('on Linux an unknown home station says this computer, and the card for this station reads This computer', async () => {

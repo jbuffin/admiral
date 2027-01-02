@@ -364,6 +364,12 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 			status.Version, status.Missing = p.version, p.missing
 			if p.summary != nil {
 				status.Ships, status.Fleets = p.summary.Ships, p.summary.Fleets
+			} else {
+				// Stored flags are old news from a station that is online and did not say.
+				status.Fleets = slices.Clone(status.Fleets)
+				for i := range status.Fleets {
+					status.Fleets[i].CanLaunch = nil
+				}
 			}
 		}
 		if status.Fleets == nil {

@@ -32,6 +32,14 @@ func TestStationViewAutopilotOnCodexFollowsTheFleetsAcceptance(t *testing.T) {
 		!(strings.Contains(msg, "mac") || strings.Contains(msg, "darwin")) {
 		t.Errorf("unaccepted: autopilot_ready %v, reason %q, want false naming fleet work, Codex and the Mac", d.AutopilotReady, d.AutopilotReason)
 	}
+	if d.NeedsAcceptance == nil || !*d.NeedsAcceptance {
+		t.Errorf("unaccepted with an advisor: autopilot_needs_acceptance %v, want true", d.NeedsAcceptance)
+	}
+	// Claude has no risk list, so its unproven guard is not something to accept.
+	v, _ := f.station()
+	if c := v.fleet(t, "work").dock(t, "claude"); c.NeedsAcceptance != nil {
+		t.Errorf("unproven guard with no risk list: autopilot_needs_acceptance %v, want absent", *c.NeedsAcceptance)
+	}
 
 	ids := []string{}
 	for _, r := range riskaccept.Risks("codex", "darwin") {
@@ -42,5 +50,17 @@ func TestStationViewAutopilotOnCodexFollowsTheFleetsAcceptance(t *testing.T) {
 	}
 	if d := codex(); d.AutopilotReady == nil || !*d.AutopilotReady || d.AutopilotReason != "" {
 		t.Errorf("accepted: autopilot_ready %v, reason %q, want true with no reason", d.AutopilotReady, d.AutopilotReason)
+	} else if d.NeedsAcceptance != nil {
+		t.Errorf("accepted: autopilot_needs_acceptance %v, want absent", *d.NeedsAcceptance)
+	}
+}
+
+// Accepting would not be enough there, so the sheet must not offer it.
+func TestStationViewAutopilotNeedsAcceptanceNotWhereTheAdvisorIsMissingToo(t *testing.T) {
+	t.Parallel()
+	v, _ := newStationFixture(t).station()
+	d := v.fleet(t, "work").dock(t, "codex")
+	if d.AutopilotReady == nil || *d.AutopilotReady || d.NeedsAcceptance != nil {
+		t.Errorf("unaccepted with no advisor: autopilot_ready %v, autopilot_needs_acceptance %v, want false and absent", d.AutopilotReady, d.NeedsAcceptance)
 	}
 }

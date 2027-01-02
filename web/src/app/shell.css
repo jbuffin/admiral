@@ -372,7 +372,12 @@ a { color: inherit; text-decoration: none; }
 /* Name and reason share the room evenly, and one that needs less leaves the rest to the other. */
 .station-card-name, .station-card .meta { flex: 1 1 0; min-width: 0; max-width: max-content; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .station-card-name { font-weight: 500; }
+/* The tag never shrinks, so a long name is what cuts. */
+.station-card-home { flex: none; margin-right: auto; font-size: var(--font-size-meta); color: var(--color-muted); }
 .dock .meta { margin: 0; }
+/* Two lines fit a 44px picker card, without the Docks list's row padding, so a note adds no height. */
+.docks:not(.box) .dock { padding-block: 0; }
+.docks:not(.box) .dock-id { gap: 0; line-height: 1.25; }
 .station-card .meta { margin-left: auto; text-align: right; }
 .station-card.said .meta { flex-basis: 100%; max-width: 100%; margin-left: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
 .station-card .sl-minis > .note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

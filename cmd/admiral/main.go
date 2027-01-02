@@ -589,7 +589,8 @@ func serve(args []string) error {
 		}), auth.WithSummary(func() auth.Summary {
 			s := auth.Summary{Version: version, Ships: len(shipService.List()), Fleets: []auth.FleetSummary{}}
 			for _, f := range cfg.Current().Fleets {
-				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
+				can := launchorders.ReadyToLaunch(f)
+				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex, CanLaunch: &can})
 			}
 			return s
 		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),

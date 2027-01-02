@@ -40,6 +40,8 @@ type FleetSummary struct {
 	Color      string `json:"color,omitempty"`
 	Ink        string `json:"ink,omitempty"`
 	ColorIndex *int   `json:"color_index,omitempty"`
+	// CanLaunch is nil when the station that listed the fleet did not say.
+	CanLaunch *bool `json:"can_launch,omitempty"`
 }
 
 var hexColor = regexp.MustCompile(`^#[0-9A-Fa-f]{6}$`)
@@ -52,6 +54,7 @@ func (f *FleetSummary) UnmarshalJSON(data []byte) error {
 		Color      json.RawMessage `json:"color"`
 		Ink        json.RawMessage `json:"ink"`
 		ColorIndex json.RawMessage `json:"color_index"`
+		CanLaunch  json.RawMessage `json:"can_launch"`
 	}
 	if err := json.Unmarshal(data, &got); err != nil {
 		return err
@@ -68,13 +71,21 @@ func (f *FleetSummary) UnmarshalJSON(data []byte) error {
 	if json.Unmarshal(got.ColorIndex, &index) == nil && index != nil && *index >= 0 && *index <= maxColorIndex {
 		f.ColorIndex = index
 	}
+	var can *bool
+	if json.Unmarshal(got.CanLaunch, &can) == nil {
+		f.CanLaunch = can
+	}
 	return nil
 }
 
 func sameFleet(a, b FleetSummary) bool {
-	x, y := a.ColorIndex, b.ColorIndex
-	a.ColorIndex, b.ColorIndex = nil, nil
-	return a == b && (x == nil) == (y == nil) && (x == nil || *x == *y)
+	same := samePointed(a.ColorIndex, b.ColorIndex) && samePointed(a.CanLaunch, b.CanLaunch)
+	a.ColorIndex, b.ColorIndex, a.CanLaunch, b.CanLaunch = nil, nil, nil, nil
+	return same && a == b
+}
+
+func samePointed[T comparable](a, b *T) bool {
+	return (a == nil) == (b == nil) && (a == nil || *a == *b)
 }
 
 // WithSummary gives this Mac's own summary.

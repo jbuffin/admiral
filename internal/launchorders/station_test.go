@@ -78,6 +78,7 @@ type stationDock struct {
 	ModelsSource    string   `json:"models_source"`
 	AutopilotReady  *bool    `json:"autopilot_ready"`
 	AutopilotReason string   `json:"autopilot_reason"`
+	NeedsAcceptance *bool    `json:"autopilot_needs_acceptance"`
 }
 
 type stationFleet struct {
@@ -280,5 +281,25 @@ func TestStationViewResourcesAreWhatTheResourcesRouteAnswers(t *testing.T) {
 	var got []map[string]any
 	if err := json.Unmarshal(v.Resources, &got); err != nil || !reflect.DeepEqual(got, want.Resources) {
 		t.Errorf("resources = %s (%v), want %s", v.Resources, err, body)
+	}
+}
+
+func TestStationViewLooksForEachExecutableAgainOnEveryRead(t *testing.T) {
+	t.Parallel()
+	f := newStationFixture(t)
+	if v, _ := f.station(); v.fleet(t, "work").dock(t, "codex").ExecutableFound || v.fleet(t, "adrift").CanLaunch {
+		t.Fatalf("the missing executable reads as there before it is installed: %+v", v.Fleets)
+	}
+	bin := filepath.Join(filepath.Dir(f.home), "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	testexe.Write(t, filepath.Join(bin, "gone"), "#!/bin/sh\n")
+	v, _ := f.station()
+	if !v.fleet(t, "work").dock(t, "codex").ExecutableFound {
+		t.Error("codex's executable was installed, but executable_found is still false")
+	}
+	if g := v.fleet(t, "adrift"); !g.CanLaunch || g.Reason != "" {
+		t.Errorf("adrift = can_launch %v (%q) once its executable is installed, want true with no reason", g.CanLaunch, g.Reason)
 	}
 }

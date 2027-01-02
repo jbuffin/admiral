@@ -1,11 +1,13 @@
 import { useCallback, useState } from 'preact/hooks';
 import type { Fleet, StationStatus, StationsView } from './api';
 import { fleetAddress, isLocalFleet } from './fleetAddress';
+import { homeStation } from './fleets';
+import { thisStation } from './shipAddress';
 import { StationFigures, type Figures } from './StationFigures';
 import { offlineStation } from './shipsLink';
 import { orderStations } from './stationOrder';
 import { LAUNCH_NEEDS_UPDATE, offlineDetail } from './stations';
-import { greyed } from './useLaunchStation';
+import { greyed, NO_FLEET } from './useLaunchStation';
 import { useReportedFigures } from './useStationFigures';
 import { thisCap } from './platform';
 
@@ -27,19 +29,21 @@ interface CardProps {
   name: string;
   why: string;
   on: boolean;
+  isHome: boolean;
   onChoose: () => void;
   onFigures: (id: string, figures: Figures) => void;
 }
 
-function StationCard({ station, thisMac, name, why, on, onChoose, onFigures }: CardProps) {
+function StationCard({ station, thisMac, name, why, on, isHome, onChoose, onFigures }: CardProps) {
   const figures = useReportedFigures(station, thisMac, onFigures);
   // The listing can say offline before the ships list does, so the time may come later.
   const gone = why === 'Offline' ? (offlineStation(station.id) ?? (station.reason ? { reason: station.reason } : undefined)) : undefined;
   const said = gone ? `${why} · ${offlineDetail(gone)}` : why;
   return (
-    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason || why === LAUNCH_NEEDS_UPDATE ? ' said' : ''}`}>
+    <label class={`dock station-card${on ? ' on' : ''}${why ? ' off' : ''}${gone?.reason || why === LAUNCH_NEEDS_UPDATE || why === NO_FLEET ? ' said' : ''}`}>
       <input type="radio" name="station" checked={on} disabled={!!why} onChange={onChoose} />
       <span class="station-card-name">{name}</span>
+      {isHome ? <> <span class="station-card-home">home</span></> : null}
       {why ? <span class="meta" title={said}>{said}</span> : null}
       {station.online ? <StationFigures figures={figures} /> : null}
     </label>
@@ -85,7 +89,7 @@ export function LaunchStationPicker({ view: read, fleet, chosen, home, failed, o
           const thisMac = c.id === view.self.id;
           // '' is no pick: the launch goes where the fleet is.
           const id = thisMac || c.id === there ? '' : c.id;
-          return <StationCard key={c.id} station={c.station} thisMac={thisMac} name={c.name} why={c.why} on={chosen === id} onChoose={() => onChoose(id)} onFigures={report} />;
+          return <StationCard key={c.id} station={c.station} thisMac={thisMac} name={c.name} why={c.why} on={chosen === id} isHome={!!homeStation.value && (c.id || thisStation.value) === homeStation.value} onChoose={() => onChoose(id)} onFigures={report} />;
         })}
       </div>
       {picked ? <LoadLine station={picked.station} figures={figures[picked.id]} /> : null}
