@@ -402,6 +402,9 @@ func (s *Service) serveImport(k *sharedKind, w http.ResponseWriter, r *http.Requ
 		refuseImport(w, err)
 		return
 	}
+	if k == missions {
+		s.missionUpdates.forget(sh.c.key, name)
+	}
 	var tagPtr *string
 	if tag != "" {
 		tagPtr = &tag

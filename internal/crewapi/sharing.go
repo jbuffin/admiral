@@ -133,6 +133,9 @@ func (s *Service) serveMakeMine(k *sharedKind, w http.ResponseWriter, r *http.Re
 		refuse(w, err)
 		return
 	}
+	if k == missions {
+		s.missionUpdates.forget(c.key, name)
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"name": name})
 }
 

@@ -104,6 +104,10 @@ func (s *Service) serveFixMission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	move := sidecarMove{present: present}
+	if target != file {
+		s.missionUpdates.forget(c.key, strings.TrimSuffix(file, ".md"))
+		s.missionUpdates.forget(c.key, name)
+	}
 	switch {
 	case target == file:
 		saveMission(w, http.StatusOK, dir, name, data)

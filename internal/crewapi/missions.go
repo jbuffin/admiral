@@ -201,6 +201,13 @@ func (s *Service) serveMissions(w http.ResponseWriter, r *http.Request) {
 	reread := map[string]bool{}
 	list := func(v missionView, raw []byte) {
 		view, err := marked(v, dir, raw, published)
+		if view.Shared != nil {
+			state := updateNone
+			if !view.Shared.Detached {
+				state = s.missionUpdates.state(c.key, v.Name)
+			}
+			view.Update = &state
+		}
 		out.Missions = append(out.Missions, view)
 		if err != nil {
 			file := v.Name + crew.SidecarSuffix

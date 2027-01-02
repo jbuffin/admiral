@@ -14,6 +14,8 @@ type listing struct {
 	err     string
 	// notFound is a repo or crew/ folder that isn't there: nothing published, but not proof a file was removed.
 	notFound bool
+	// folderGone is a notFound whose repo GitHub still shows.
+	folderGone bool
 	// noAccess is a repo gh.Repo answers 404 for: held as briefly as an error, and kept apart from err so the update check can name it.
 	noAccess bool
 	at       time.Time

@@ -85,6 +85,7 @@ type sharedKind struct {
 	// updates is where its update checks are kept; nil when it has none.
 	updates         func(*Service) *updateStore
 	checksShareRepo bool // its check lists the share repo too, for the Published marks
+	goneIsRemoved   bool // a readable repo without the folder has removed the files, not left them unknown
 }
 
 var members = &sharedKind{
@@ -250,7 +251,9 @@ func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet
 	if github.HTTPStatus(err) == http.StatusNotFound {
 		entries, err = nil, nil
 		l.notFound = true
-		if _, rerr := gh.Repo(ctx, owner, name); github.HTTPStatus(rerr) == http.StatusNotFound {
+		_, rerr := gh.Repo(ctx, owner, name)
+		l.folderGone = rerr == nil
+		if github.HTTPStatus(rerr) == http.StatusNotFound {
 			l.notFound, l.noAccess = false, true
 		}
 	}

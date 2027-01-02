@@ -248,29 +248,33 @@ func TestAMissionCheckIsReusedForFiveMinutes(t *testing.T) {
 
 	clk.advance(5*time.Minute + time.Second)
 	m.states()
-	if n := len(m.gh.missionListings()); n != 3 {
-		t.Errorf("%d listings, want 3", n)
+	if n := len(m.gh.missionListings()); n != 2 {
+		t.Errorf("%d listings, want 2", n)
 	}
 }
 
 func TestAMissionRepoWithoutAccessIsCheckedAgainAtOnce(t *testing.T) {
 	m := newMissionImp(t, impOpts{})
+	clk := m.clockIt(t)
 	m.attachMission(mAtt{})
 	m.gh.answer("GET", "repos/hubot/plans/contents/missions", 404, nil, ghNotFound)
 	m.gh.answer("GET", "repos/hubot/plans", 404, nil, ghNotFound)
 	m.wantStates("no access", map[string]string{"sweep": "no_access"})
 	m.gh.unseed()
 	m.gh.missionsUpstream("hubot/plans", map[string]string{"sweep": blobOf("sweep-new")})
+	clk.advance(time.Minute) // past the listing's 30 seconds, inside the five minutes
 	m.wantStates("next visit", map[string]string{"sweep": "available"})
 }
 
 func TestAnUnknownMissionStateIsCheckedAgainAtOnce(t *testing.T) {
 	m := newMissionImp(t, impOpts{})
+	clk := m.clockIt(t)
 	m.attachMission(mAtt{})
 	m.gh.answer("GET", "repos/hubot/plans/contents/missions", 403, nil, "gh: API rate limit exceeded for user ID 1. Try again in 42 minutes. (HTTP 403)")
 	m.wantStates("rate limited", map[string]string{"sweep": "unknown"})
 	m.gh.unseed()
 	m.gh.missionsUpstream("hubot/plans", map[string]string{"sweep": blobOf("sweep-new")})
+	clk.advance(time.Minute) // past the listing's 30 seconds, inside the five minutes
 	m.wantStates("next visit", map[string]string{"sweep": "available"})
 }
 
@@ -358,7 +362,7 @@ func TestAMissionUpdatePreviewReadsTheDefaultBranchAndWritesNothing(t *testing.T
 	if w, _ := json.Marshal(pv["warnings"]); !strings.Contains(string(w), "cadence") {
 		t.Errorf("warnings = %s, want the unknown field named", w)
 	}
-	want := []string{"repos/hubot/plans", "repos/hubot/plans/commits/main", "repos/hubot/plans/contents/missions/sweep.md?ref=" + newSHA, "repos/hubot/plans/tags?per_page=100"}
+	want := []string{"GET repos/hubot/plans", "GET repos/hubot/plans/commits/main", "GET repos/hubot/plans/contents/missions/sweep.md?ref=" + newSHA, "GET repos/hubot/plans/tags?per_page=100"}
 	if got := endpoints(u.gh.calls()); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %v, want %v", got, want)
 	}

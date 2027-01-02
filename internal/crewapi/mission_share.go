@@ -26,6 +26,7 @@ var missions = &sharedKind{
 	name:    missionName, canonical: canonicalMission, own: (*Service).missionOwn, mentions: missionMentions,
 	badRef: badMissionRef, check: checkImportedMission, taken: fleetCrew.missionTaken,
 	sidecarFailed: missionSidecarFailed, browseKey: "missions", emptyBrowse: true,
+	updates: func(s *Service) *updateStore { return &s.missionUpdates }, goneIsRemoved: true,
 }
 
 // checkImportedMission keeps the file as its author wrote it, so a field Admiral doesn't know only warns.
@@ -203,6 +204,8 @@ type fleetMissionView struct {
 	// Published is true when the fleet's share repo holds a mission of this name.
 	Published bool    `json:"published"`
 	SharedURL *string `json:"shared_url"`
+	// Update is the last update check's answer, or nil for a mission nobody shared.
+	Update *string `json:"update"`
 }
 
 // marked is a fleet mission with what its sidecar, beside the raw bytes just read, and the share repo say of it.

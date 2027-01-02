@@ -90,10 +90,14 @@ func (u *updateStore) put(fleet string, at time.Time, states map[string]string, 
 		u.by = map[string]updateResult{}
 	}
 	for name, seq := range u.setAt[fleet] {
-		if kept, ok := u.by[fleet].states[name]; ok && seq > began {
-			if _, checked := states[name]; checked {
-				states[name] = kept
-			}
+		if seq <= began {
+			continue
+		}
+		kept, ok := u.by[fleet].states[name]
+		if !ok {
+			delete(states, name) // forgotten since
+		} else if _, checked := states[name]; checked {
+			states[name] = kept
 		}
 	}
 	u.by[fleet] = updateResult{at: at, states: states}
@@ -114,6 +118,27 @@ func (u *updateStore) set(fleet, name, state string) {
 	}
 	states[name] = state
 	u.by[fleet] = updateResult{at: res.at, states: states}
+	u.mark(fleet, name)
+}
+
+// forget drops one name's state, which belongs to a file that is gone from under it.
+func (u *updateStore) forget(fleet, name string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if res, ok := u.by[fleet]; ok {
+		states := make(map[string]string, len(res.states))
+		for k, v := range res.states {
+			if k != name {
+				states[k] = v
+			}
+		}
+		u.by[fleet] = updateResult{at: res.at, states: states}
+	}
+	u.mark(fleet, name)
+}
+
+// mark records a change to name, under u.mu.
+func (u *updateStore) mark(fleet, name string) {
 	u.seq++
 	if u.setAt == nil {
 		u.setAt = map[string]map[string]int{}
@@ -194,6 +219,8 @@ func (s *Service) runCheck(ctx context.Context, k *sharedKind, sh *sharing) map[
 			switch {
 			case l.noAccess:
 				states[m.name] = updateNoAccess
+			case l.folderGone && k.goneIsRemoved:
+				states[m.name] = updateRemoved
 			case l.err != "" || l.notFound:
 				states[m.name] = updateUnknown
 			case !listed:
@@ -240,7 +267,7 @@ func (s *Service) checkFleets(ctx context.Context) {
 			continue
 		}
 		sh := newSharing(cfg, fleetCrew{home: home, key: f.Key}, gh)
-		for _, k := range []*sharedKind{members} {
+		for _, k := range []*sharedKind{members, missions} {
 			s.runCheck(ctx, k, sh)
 		}
 	}
@@ -249,6 +276,7 @@ func (s *Service) checkFleets(ctx context.Context) {
 // updateRoutes registers the update check, preview and Apply routes.
 func (s *Service) updateRoutes(mux *http.ServeMux) {
 	s.updateKindRoutes(mux, "/api/fleets/{key}/crew", "/api/fleets/{key}/crew/members", members)
+	s.updateKindRoutes(mux, "/api/fleets/{key}/missions", "/api/fleets/{key}/missions", missions)
 }
 
 func (s *Service) updateKindRoutes(mux *http.ServeMux, root, item string, k *sharedKind) {
