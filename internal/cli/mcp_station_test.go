@@ -12,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/github"
+	"github.com/jbuffin/admiral/internal/launcher"
 )
 
 const (
@@ -169,6 +172,10 @@ func TestALaunchOnAStationIsWaitedOnLongerWhenItClones(t *testing.T) {
 				t.Errorf("waited %s on the launch, want %s", rec.post.Round(time.Second), c.want)
 			}
 		})
+	}
+	// Past its tool limit a harness drops the answer, so the limit outlasts the longest call.
+	if longest := github.CallTimeout + relayedCloneLaunchTimeout; longest >= launcher.ChatToolTimeout {
+		t.Errorf("a cloning launch can take %s, want less than the %s tool limit", longest, launcher.ChatToolTimeout)
 	}
 }
 
