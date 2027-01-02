@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Fleet } from './api';
 import { setFleetsView } from './fleets';
 import type { CrewAnswer, SkillsAnswer } from './launchForm';
@@ -1158,6 +1158,8 @@ type Key = { key: string; name: string; can_launch?: boolean };
 const paired = (id: string, name: string, over: { online?: boolean; reason?: string; fleets?: Key[]; ships?: number; missing?: string[] } = {}) => ({ id, name, online: true, version: '1.0.0', ships: 0, fleets: [{ key: 'work', name: 'Work' }], missing: [], login: 'jb', node: name, pairedAt: '2026-11-01T10:00:00Z', lastSeen: '2026-12-01T10:00:00Z', ...over });
 const linkOf = (...pairs: [string, string][]) => ({ id: pairs.join('-'), fleets: pairs.map(([station, fleet]) => ({ station, fleet })) });
 const linked = linkOf([SELF, 'zulu'], [STUDIO, 'work']);
+// The launching fleet's link reaches Anvil and has no fleet on Studio.
+const linkedPast = linkOf([SELF, 'zulu'], [ANVIL, 'work']);
 function stationsView(stations: ReturnType<typeof paired>[] = [], links: ReturnType<typeof linkOf>[] = [], recent: string[] = [], ships = 0) {
   return { self: { id: SELF, name: 'MacBook Pro', online: true, version: '1.0.0', ships, fleets: [{ key: 'zulu', name: 'Zulu' }], missing: [] }, stations, links, recent };
 }
@@ -1555,9 +1557,9 @@ test.each([
 
 test.each([
   ['an offline station', { online: false }, [linked], {}, /Offline/],
-  ['a station the launching fleet is linked past', {}, [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}, /Not linked there/],
   ['a station online without the fleet relay', { missing: ['fleet-relay'] }, [linked], {}, /Update Admiral to launch here/],
   ['a station whose every fleet is in another link', {}, [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}, /All fleets linked/],
+  ["a station the launching fleet's link could grow to, with every fleet there in another link", {}, [linkedPast, linkOf([STUDIO, 'work'], [DORY, 'work'])], {}, /All fleets linked/],
 ])('%s is grayed with its reason and cannot be chosen', async (_, over, links, remote, reason) => {
   serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio', over)], links)), remote: { [STUDIO]: studio(remote) } });
   open();
@@ -1686,35 +1688,50 @@ const ownersFleets = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { ow
 const onlyUsable = [farFleet('lab', { can_launch: false, reason: 'This fleet has no search roots' }), farFleet('work', { owners: ['other'] })];
 const noneFits = [farFleet('lab', { owners: ['jb'] }), farFleet('work', { owners: ['other'] })];
 
-test.each([
-  ['the fleet sharing an owner with the launching fleet', ownersFleets, 'work'],
-  ['the only fleet with a usable dock', onlyUsable, 'work'],
-  ['nothing when neither singles one out', noneFits, ''],
-])('with no link the sheet asks which fleet to use, preselecting %s, and says launching links them', async (_, fleets, want) => {
-  across({ station: view(fleets) }, {}, []);
-  open(undefined, acme);
-  await ready();
+describe.each([
+  ['with no link', []],
+  ["where the launching fleet's link has no fleet", [linkedPast]],
+])('%s on the station', (_, links) => {
+  test.each([
+    ['the fleet sharing an owner with the launching fleet', ownersFleets, 'work'],
+    ['the only fleet with a usable dock', onlyUsable, 'work'],
+    ['nothing when neither singles one out', noneFits, ''],
+  ])('the sheet asks which fleet to use, preselecting %s, and says launching links them', async (_, fleets, want) => {
+    across({ station: view(fleets) }, {}, links);
+    open(undefined, acme);
+    await ready();
 
-  await pick(/^Studio/);
-  const select = await fleetSelect();
-  await waitFor(() => expect(select.value).toBe(want));
-  expect(dialogText()).toMatch(/launching links/i);
-});
+    await pick(/^Studio/);
+    const select = await fleetSelect();
+    await waitFor(() => expect(select.value).toBe(want));
+    expect(dialogText()).toMatch(/launching links/i);
+  });
 
-test('the first launch across sends the asked-for fleet with link, and reads its lists with that key', async () => {
-  const posts = across({ station: view(noneFits) }, {}, []);
-  const { onLaunched, onClose } = open(undefined, acme);
-  await ready();
-  await pick(/^Studio/);
-  fireEvent.change(await fleetSelect(), { target: { value: 'lab' } });
-  await waitFor(() => expect(checkout().value).toBe(farProj));
-  expect(relayed.some((r) => r.route === 'dirs' && r.body?.fleet === 'lab')).toBe(true);
+  test('the first launch across sends the asked-for fleet with link, and reads its lists with that key', async () => {
+    const posts = across({ station: view(noneFits) }, {}, links);
+    const { onLaunched, onClose } = open(undefined, acme);
+    await ready();
+    await pick(/^Studio/);
+    fireEvent.change(await fleetSelect(), { target: { value: 'lab' } });
+    await waitFor(() => expect(checkout().value).toBe(farProj));
+    expect(relayed.some((r) => r.route === 'dirs' && r.body?.fleet === 'lab')).toBe(true);
 
-  await send(posts);
-  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
-  expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'lab', link: true, harness: 'claude', dir: farProj });
-  await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
-  expect(onClose).toHaveBeenCalled();
+    await send(posts);
+    expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+    expect(posts[0]).toMatchObject({ fleet: 'zulu', station_fleet: 'lab', link: true, harness: 'claude', dir: farProj });
+    await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  test('a fleet there that is in another link is not offered', async () => {
+    across({ station: view(noneFits) }, {}, [...links, linkOf([STUDIO, 'lab'], [DORY, 'work'])]);
+    open(undefined, acme);
+    await ready();
+
+    await pick(/^Studio/);
+    const offered = [...(await fleetSelect()).options].map((o) => o.value).filter(Boolean);
+    expect(offered).toEqual(['work']);
+  });
 });
 
 test('a linked station shows its linked fleet and launches there without a new link', async () => {
@@ -1768,6 +1785,7 @@ test.each([
   ['a refusal from the station', 400, { error: 'Studio: this order is at the cap' }, [linked]],
   ['link_needed', 409, { code: 'link_needed', error: 'no link joins fleet zulu with a fleet on Studio' }, []],
   ['link_conflict', 409, { code: 'link_conflict', error: 'fleet zulu is already linked with fleet lab on Studio; change the link in Settings' }, []],
+  ['a station that did not answer in time', 504, { error: 'Studio did not answer in time' }, [linked]],
 ])('%s shows its error, keeps the sheet filled on the chosen station and is not sent again', async (_, status, body, links) => {
   const posts = across({ ships: () => json(body, status) }, {}, links);
   const { onClose, onLaunched } = open(undefined, acme);
@@ -2003,7 +2021,6 @@ test('a home station that goes unusable while the sheet is open unpicks this Mac
 });
 
 test.each([
-  ['not linked from this fleet', 'not linked there', [linkOf([SELF, 'zulu'], [ANVIL, 'work'])], {}],
   ['with every fleet in another link', 'all fleets linked', [linkOf([STUDIO, 'work'], [ANVIL, 'work'])], {}],
   ['too old to answer its launch view', 'not found', [linked], { station: () => json({ error: 'not found' }, 404) }],
   ['where no fleet can launch', 'no dock in this fleet has its executable', [], { station: view([farFleet('work', { can_launch: false, reason: 'No dock in this fleet has its executable' })]) }],
@@ -2024,6 +2041,17 @@ test.each([
   expect(homeLines()).toEqual([]);
   await send(posts);
   expect(launchPaths).toEqual([`/stations/${SELF}/ships`]);
+});
+
+test("a home station the launching fleet's link has no fleet on is picked, and asks which fleet to use", async () => {
+  fakeClock();
+  home(STUDIO);
+  across({ station: view(noneFits) }, {}, [linkedPast]);
+  open(undefined, acme);
+
+  await waitFor(async () => expect((await stationRadio(/^Studio/)).checked).toBe(true));
+  expect((await fleetSelect()).value).toBe('');
+  expect(dialogText()).toMatch(/launching links/i);
 });
 
 test.each([
@@ -2650,7 +2678,7 @@ test("a launch in another station's fleet reports the ship with that station", a
   await waitFor(() => expect(onLaunched).toHaveBeenCalledWith('work-1', STUDIO));
 });
 
-test("a hand launch in another station's fleet waits the slow limit, longer than a local call's", async () => {
+test("a hand launch in another station's fleet waits past the relay's limit before giving up", async () => {
   serve({ remote: { [STUDIO]: { hang: true } } });
   open(undefined, studioFleet);
   await ready();
@@ -2658,10 +2686,10 @@ test("a hand launch in another station's fleet waits the slow limit, longer than
   onTestFinished(() => void vi.useRealTimers());
 
   fireEvent.click(launch());
-  await vi.advanceTimersByTimeAsync(3 * 60_000 - 1);
+  await vi.advanceTimersByTimeAsync(210_000 - 1);
   expect(screen.queryByRole('alert')).toBeNull();
   await vi.advanceTimersByTimeAsync(1);
-  expect(dialogText()).toContain('3 min');
+  expect(dialogText()).toContain('210 s');
 });
 
 test.each([
