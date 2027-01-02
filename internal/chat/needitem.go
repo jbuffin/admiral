@@ -17,8 +17,9 @@ var ErrItemAnswered = errors.New("the item is already answered")
 
 const (
 	// maxFarItem is the most a station's own Inbox reads of an item.
-	maxFarItem = 1 << 20
-	maxFarBody = 64 << 10
+	maxFarItem  = 1 << 20
+	maxFarBody  = 64 << 10
+	maxFarLabel = 1 << 10
 	// cutMarker ends a proposal cut for the card, so that the cut text is never sent back as the engineer's edit.
 	cutMarker = "\n[cut: edit this in the Inbox]"
 )
@@ -33,7 +34,7 @@ func farItem(raw json.RawMessage) (inbox.Item, bool) {
 		Session string `json:"session"`
 		ID      string `json:"id"`
 	}
-	if len(raw) > maxFarItem || json.Unmarshal(raw, &key) != nil {
+	if len(raw) > maxFarItem || json.Unmarshal(raw, &key) != nil || !inbox.ValidID(key.ID) {
 		return inbox.Item{}, false
 	}
 	it, err := inbox.ParseItem(raw, key.Session, key.ID)
@@ -147,7 +148,7 @@ func cleanFarValue(key string, v any) any {
 		case "id":
 			return v
 		case "label", "recommended":
-			return stripShipText(v)
+			return shownLabel(v)
 		}
 		v = stripShipText(v)
 		if len(v) > maxFarBody {
@@ -178,27 +179,35 @@ func (s *Service) crossedItem(w http.ResponseWriter, rec needRec) (inbox.Item, b
 	return inbox.Item{}, false
 }
 
-// rawLabels gives each chosen option back the label the ship's station knows it by, which the card showed cleaned.
-func rawLabels(it inbox.Item, req inbox.QuestionRequest) {
+// shownLabel is an option's label as a crossed card shows it.
+func shownLabel(s string) string { return cut(stripShipText(s), maxFarLabel) }
+
+// rawLabels gives each chosen option back the label the ship's station knows it by. It is false when the card showed
+// two options alike, so the choice names neither.
+func rawLabels(it inbox.Item, req inbox.QuestionRequest) bool {
 	var q struct {
 		Questions []needcard.Question `json:"questions"`
 	}
 	if json.Unmarshal(it.Field(inbox.KindQuestion), &q) != nil {
-		return
+		return true
 	}
+	known := true
 	for _, question := range q.Questions {
 		a, ok := req.Answers[question.ID]
 		if !ok || string(a.Choice) == "null" {
 			continue
 		}
-		labels := make([]string, len(question.Options))
-		for i, o := range question.Options {
-			labels[i] = o.Label
-		}
 		raw := func(shown string) string {
-			if i := slices.IndexFunc(labels, func(l string) bool { return stripShipText(l) == shown }); i >= 0 && !slices.Contains(labels, shown) {
-				return labels[i]
+			var named []string
+			for _, o := range question.Options {
+				if (o.Label == shown || shownLabel(o.Label) == shown) && !slices.Contains(named, o.Label) {
+					named = append(named, o.Label)
+				}
 			}
+			if len(named) == 1 {
+				return named[0]
+			}
+			known = known && len(named) == 0
 			return shown
 		}
 		var one string
@@ -216,6 +225,7 @@ func rawLabels(it inbox.Item, req inbox.QuestionRequest) {
 		}
 		req.Answers[question.ID] = a
 	}
+	return known
 }
 
 func (s *Service) serveCrossedItemAnswer(w http.ResponseWriter, r *http.Request, n *needStore, cardID string, rec needRec) {
@@ -246,7 +256,11 @@ func (s *Service) serveCrossedItemAnswer(w http.ResponseWriter, r *http.Request,
 	}
 	switch req := req.(type) {
 	case inbox.QuestionRequest:
-		rawLabels(it, req)
+		// A one-tap choice already names the label by its place.
+		if choice == nil && !rawLabels(it, req) {
+			writeError(w, http.StatusBadRequest, "two options read the same on this card: answer it in the Inbox")
+			return
+		}
 	case inbox.FindingsRequest:
 		if slices.ContainsFunc(req.Cards, func(c inbox.CardDecision) bool {
 			return c.Proposal != nil && strings.Contains(c.Proposal.Content, cutMarker)

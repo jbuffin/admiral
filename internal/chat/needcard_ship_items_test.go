@@ -908,6 +908,111 @@ func TestTappingACrossedItemsCardSendsTheAnswerToTheShipsStationAndSettlesIt(t *
 	}
 }
 
+// shown is every option label and recommendation in a card as served.
+func shown(t *testing.T, card needEntry) (labels, recommended []string) {
+	t.Helper()
+	var tree any
+	if err := json.Unmarshal(card.raw, &tree); err != nil {
+		t.Fatal(err)
+	}
+	var walk func(string, any)
+	walk = func(key string, v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for _, k := range slices.Sorted(maps.Keys(v)) {
+				walk(k, v[k])
+			}
+		case []any:
+			for _, x := range v {
+				walk(key, x)
+			}
+		case string:
+			switch key {
+			case "label":
+				labels = append(labels, v)
+			case "recommended":
+				recommended = append(recommended, v)
+			}
+		}
+	}
+	walk("", tree)
+	return labels, recommended
+}
+
+func labeled(first, second string) map[string]any {
+	q := oneQuestion("q-1", createdA)
+	one := q["question"].(map[string]any)["questions"].([]any)[0].(map[string]any)
+	one["options"] = []any{map[string]any{"label": first}, map[string]any{"label": second}}
+	one["recommended"] = first
+	return q
+}
+
+func typedChoice(label string) map[string]any {
+	return map[string]any{"answers": map[string]any{"1": map[string]any{"choice": label}}}
+}
+
+func sentChoice(label string) string {
+	b, _ := json.Marshal(typedChoice(label))
+	return string(b)
+}
+
+func TestALongLabelIsCutOnACrossedCardAndATapStillSendsItWhole(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 4000)
+	r := newItemRig(t)
+	r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", labeled(long, "Beta"))))
+	r.start()
+	card := r.itemCard("work", "q-1")
+	labels, recommended := shown(t, card)
+	if len(labels) != 2 || len(labels[0]) > 1100 || len(recommended) != 1 || recommended[0] != labels[0] {
+		t.Fatalf("labels of %d bytes and %d recommendations, want the long one cut and still recommended", len(strings.Join(labels, "")), len(recommended))
+	}
+	if rec := r.post("work", card.ID, typedChoice(labels[0])); rec.Code != http.StatusOK {
+		t.Fatalf("answer = %d %s, want 200", rec.Code, rec.Body)
+	}
+	calls := r.itemCalls()
+	if len(calls) != 1 {
+		t.Fatalf("sent %d answers, want one", len(calls))
+	}
+	sameJSON(t, calls[0].Body, sentChoice(long))
+}
+
+func TestATapNamingALabelTwoOptionsWereCutToSendsNothing(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 4000)
+	r := newItemRig(t)
+	r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", labeled(long+" one", long+" two"))))
+	r.start()
+	card := r.itemCard("work", "q-1")
+	labels, _ := shown(t, card)
+	rec := r.post("work", card.ID, typedChoice(labels[1]))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Inbox") || len(r.itemCalls()) != 0 {
+		t.Fatalf("answer = %d %.200s with %d sent, want 400 pointing at the Inbox and nothing sent", rec.Code, rec.Body, len(r.itemCalls()))
+	}
+	r.waitState("work", card.ID, NeedOpen, "")
+	// By its place in the list the option is still known.
+	if rec := r.post("work", card.ID, choose("1")); rec.Code != http.StatusOK {
+		t.Fatalf("choice 1 = %d %.200s, want 200", rec.Code, rec.Body)
+	}
+	sameJSON(t, r.itemCalls()[0].Body, sentChoice(long+" two"))
+}
+
+func TestAnItemWithAnIDNoStationGivesAnItemPostsNoCard(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	var items []json.RawMessage
+	for _, id := range []string{"../x", "q\u202e1", strings.Repeat("a", 65), "q-ok"} {
+		items = append(items, asRelayed(t, "far-gull", oneQuestion(id, createdA)))
+	}
+	r.setStations(holding([]ships.Ship{gull("far-gull")}, items...))
+	r.start()
+	r.itemCard("work", "q-ok")
+	r.passed()
+	if got := r.logged("work"); len(got) != 1 {
+		t.Errorf("the work chat holds %d need cards, want only q-ok's", len(got))
+	}
+}
+
 func TestACrossedItemAnswerThatFailsLeavesTheCardOpenAndIsNotSentAgain(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
