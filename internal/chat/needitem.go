@@ -188,7 +188,7 @@ func rawLabels(it inbox.Item, req inbox.QuestionRequest) {
 	}
 	for _, question := range q.Questions {
 		a, ok := req.Answers[question.ID]
-		if !ok {
+		if !ok || string(a.Choice) == "null" {
 			continue
 		}
 		labels := make([]string, len(question.Options))
@@ -216,22 +216,6 @@ func rawLabels(it inbox.Item, req inbox.QuestionRequest) {
 		}
 		req.Answers[question.ID] = a
 	}
-}
-
-// routeBody is what the station's route is sent: the card's body as given, but for the labels put back on a question.
-func routeBody(action string, body []byte, req any) ([]byte, error) {
-	switch action {
-	case "discard":
-		return []byte(`{}`), nil
-	case "answer":
-		return json.Marshal(req)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		return nil, err
-	}
-	delete(fields, "discard")
-	return json.Marshal(fields)
 }
 
 func (s *Service) serveCrossedItemAnswer(w http.ResponseWriter, r *http.Request, n *needStore, cardID string, rec needRec) {
@@ -265,13 +249,16 @@ func (s *Service) serveCrossedItemAnswer(w http.ResponseWriter, r *http.Request,
 		rawLabels(it, req)
 	case inbox.FindingsRequest:
 		if slices.ContainsFunc(req.Cards, func(c inbox.CardDecision) bool {
-			return c.Proposal != nil && strings.HasSuffix(c.Proposal.Content, cutMarker)
+			return c.Proposal != nil && strings.Contains(c.Proposal.Content, cutMarker)
 		}) {
 			writeError(w, http.StatusBadRequest, "that proposal is too long to edit here: edit it in the Inbox")
 			return
 		}
 	}
-	raw, err := routeBody(action, body, req)
+	if action == "discard" {
+		req = struct{}{}
+	}
+	raw, err := json.Marshal(req)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

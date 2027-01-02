@@ -874,10 +874,11 @@ func TestTappingACrossedItemsCardSendsTheAnswerToTheShipsStationAndSettlesIt(t *
 		want   string // "" for any body
 	}{
 		"question by choice keeps the label as sent": {hostile, choose("1"), "answer", "{\"answers\":{\"1\":{\"choice\":\"Beta\u202e\"}}}"},
-		"question typed":   {needQuestion("q-1", createdA), typed, "answer", `{"answers":{"1":{"choice":"Beta"},"2":{"choice":["X"]}}}`},
-		"review by choice": {needReview("q-1", createdA, "sum", 11), choose("COMMENT"), "submit", `{"event":"COMMENT"}`},
-		"review discarded": {needReview("q-1", createdA, "sum", 11), choose("discard"), "discard", ""},
-		"findings":         {needFindings("q-1", createdA), decide, "findings", `{"cards":[{"id":"c1","decision":"approved"}]}`},
+		"question typed":          {needQuestion("q-1", createdA), typed, "answer", `{"answers":{"1":{"choice":"Beta"},"2":{"choice":["X"]}}}`},
+		"question own words only": {needQuestion("q-1", createdA), map[string]any{"answers": map[string]any{"1": map[string]any{"other": "neither"}, "2": map[string]any{"other": "both"}}}, "answer", `{"answers":{"1":{"other":"neither"},"2":{"other":"both"}}}`},
+		"review by choice":        {needReview("q-1", createdA, "sum", 11), choose("COMMENT"), "submit", `{"event":"COMMENT"}`},
+		"review discarded":        {needReview("q-1", createdA, "sum", 11), choose("discard"), "discard", ""},
+		"findings":                {needFindings("q-1", createdA), decide, "findings", `{"cards":[{"id":"c1","decision":"approved"}]}`},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
