@@ -1936,7 +1936,7 @@ A link allows fleets on different stations to launch ships onto each other's sta
 | `PATCH /api/v1/stations/links/<id>` | Replaces a link's fleets; the id stays | 200 `{"id","fleets"}` |
 | `DELETE /api/v1/stations/links/<id>` | Unlinks | 204 |
 
-A [launch on another station](#launching-on-another-station-post-apiv1stationsidships) with `link: true` can also make a link of its two fleets, or add a fleet to the link that holds its own; the routes above never add to one.
+A [launch on another station](#launching-on-another-station-post-apiv1stationsidships) with `link: true` can also make a link of its two fleets, or add a fleet to the link that holds its own. `POST` here never adds to a link.
 
 `POST` and `PATCH` take `{"fleets":[{"station":"<station id>","fleet":"<fleet key>"}]}`, at most 64 KiB. Errors are `{"error"}`, and a refused request changes nothing:
 
