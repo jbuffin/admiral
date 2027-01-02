@@ -18,13 +18,21 @@ const supersededRuns = `{"workflow_runs":[
 {"id":4,"path":".github/workflows/linux.yml","check_suite_id":11,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
 {"id":5,"path":".github/workflows/linux.yml","check_suite_id":9,"head_sha":"old","status":"completed","pull_requests":[{"number":7}]},
 {"id":6,"path":".github/workflows/macos.yml","check_suite_id":12,"head_sha":"new","status":"in_progress","pull_requests":[{"number":7}]},
-{"id":7,"path":".github/workflows/macos.yml","check_suite_id":30,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":7,"path":".github/workflows/macos.yml","check_suite_id":8,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
 {"id":8,"path":".github/workflows/ci.yml","check_suite_id":5,"head_sha":"old","status":"in_progress","pull_requests":[{"number":8}]},
 {"id":9,"path":".github/workflows/supersede.yml","check_suite_id":4,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]}
 ]}`
 
 const unfinishedMacOSRunOnly = `{"workflow_runs":[
 {"id":7,"path":".github/workflows/macos.yml","check_suite_id":30,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]}
+]}`
+
+// A new push's runs can appear in the list one at a time.
+const newMacOSRunListedFirst = `{"workflow_runs":[
+{"id":3,"path":".github/workflows/ci.yml","check_suite_id":10,"head_sha":"old","status":"queued","pull_requests":[{"number":7}]},
+{"id":5,"path":".github/workflows/linux.yml","check_suite_id":9,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":7,"path":".github/workflows/macos.yml","check_suite_id":8,"head_sha":"old","status":"in_progress","pull_requests":[{"number":7}]},
+{"id":6,"path":".github/workflows/macos.yml","check_suite_id":12,"head_sha":"new","status":"queued","pull_requests":[{"number":7}]}
 ]}`
 
 func TestOnlyRunsOfAnOlderCommitAreCanceled(t *testing.T) {
@@ -37,6 +45,7 @@ func TestOnlyRunsOfAnOlderCommitAreCanceled(t *testing.T) {
 		{"finished before the cancel", supersededRuns, "completed", false, "3 7"},
 		{"cancel refused", supersededRuns, "in_progress", true, "3 7"},
 		{"no ci or linux run", unfinishedMacOSRunOnly, "", false, ""},
+		{"only the new macos run listed", newMacOSRunListedFirst, "", false, "3 5 7"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
