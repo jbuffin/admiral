@@ -131,12 +131,13 @@ func theRelease(t *testing.T) release {
 		rel.root = tmp
 		rel.dir = filepath.Join(tmp, "dist")
 		rel.bin = filepath.Join(tmp, "admiral")
-		cmd := exec.CommandContext(testCtx(t), "make", "release", "VERSION="+releaseVer, "DIST="+rel.dir, "BIN="+rel.bin)
+		// A leading v, as in a tag, so this one build also shows it is dropped.
+		cmd := exec.CommandContext(testCtx(t), "make", "release", "VERSION=v"+releaseVer, "DIST="+rel.dir, "BIN="+rel.bin)
 		cmd.Dir = repoRoot
 		out, err := cmd.CombinedOutput()
 		rel.makeText = string(out)
 		if err != nil {
-			rel.err = "make release VERSION=" + releaseVer + ": " + err.Error() + "\n" + tail(string(out), 1500)
+			rel.err = "make release VERSION=v" + releaseVer + ": " + err.Error() + "\n" + tail(string(out), 1500)
 			return
 		}
 		rel.targets = unpackTargets(tmp, rel.dir, releaseVer, &rel.err)

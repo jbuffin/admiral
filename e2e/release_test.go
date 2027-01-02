@@ -388,24 +388,15 @@ func TestPackagingS1_EmptyVersionRefusesTheRelease(t *testing.T) {
 // One version rule: a v-prefixed version (a v0.1.0 tag) is released as 0.1.0, in
 // the tarball name and in --version, so install.sh's URL and the formula agree.
 func TestPackagingS1_ALeadingVIsDropped(t *testing.T) {
-	if len(officialLogoFiles()) > 0 {
-		t.Skip("web/logos/official/ holds personal logos")
-	}
-	tmp := t.TempDir()
-	dist, bin := filepath.Join(tmp, "dist"), filepath.Join(tmp, "admiral")
-	cmd := exec.Command("make", "release", "VERSION=v9.8.7-test", "DIST="+dist, "BIN="+bin)
-	cmd.Dir = repoRoot
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("make release VERSION=v9.8.7-test: %v\n%s", err, tail(string(out), 1200))
-	}
+	r := theRelease(t)
 	for _, g := range releaseSet() {
 		name := "admiral-9.8.7-test-" + g.goos + "-" + g.goarch + ".tar.gz"
-		if _, err := os.Stat(filepath.Join(dist, name)); err != nil {
-			got, _ := filepath.Glob(filepath.Join(dist, "*"))
+		if _, err := os.Stat(filepath.Join(r.dir, name)); err != nil {
+			got, _ := filepath.Glob(filepath.Join(r.dir, "*"))
 			t.Errorf("no %s; DIST holds %v", name, got)
 		}
 	}
-	out, _, code := run(t, runOpts{env: hermeticEnv(t)}, bin, "--version")
+	out, _, code := run(t, runOpts{env: hermeticEnv(t)}, r.bin, "--version")
 	if m := versionLine.FindStringSubmatch(out); code != 0 || m == nil || m[1] != "9.8.7-test" {
 		t.Errorf("--version printed %q (exit %d), want version 9.8.7-test without the v", out, code)
 	}
