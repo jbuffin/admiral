@@ -948,11 +948,7 @@ func serve(args []string) error {
 	hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
 	hostReport.StationOf = s.StationOf
 	s.Modules = append(s.Modules, hostReport)
-	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: func() {
-		shipService.StationShipsChanged()
-		shipCards.Changed()
-		chatService.ShipsChanged()
-	}, Listed: shipService.BumpStationsRev,
+	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Listed: shipService.BumpStationsRev,
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
@@ -961,6 +957,7 @@ func serve(args []string) error {
 	shipService.StationListing = stationRelay.Listing
 	shipService.StationName = func() string { return guard.Self().Name }
 	wireStationLaunches(stationRelay, shipService)
+	wireStationCards(stationRelay, chatService, shipService.StationShipsChanged, shipCards.Changed)
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
 		for _, st := range guard.PairedStations() {
@@ -972,6 +969,7 @@ func serve(args []string) error {
 		shipService.BumpStationsRev()
 		shipService.StationShipsChanged()
 		shipCards.Changed()
+		chatService.ShipsChanged()
 	})
 	crossedStations := func() []chat.CrossedStation {
 		var out []chat.CrossedStation
