@@ -2041,7 +2041,7 @@ Launches a ship on station `<id>` through the station the client opened. Station
 The body is that of `POST /api/ships` (cap 4 MiB), where `fleet` is the launching fleet on this station, plus two fields that this station reads and does not send on:
 
 - `station_fleet`: a fleet key on station `<id>`.
-- `link`: `true` once the engineer has confirmed a new link between `fleet` and `station_fleet`.
+- `link`: `true` once the engineer has confirmed linking `station_fleet` with `fleet`, in a new link or in the one that holds `fleet`.
 
 ```http
 POST /api/v1/stations/<id>/ships   {"fleet": "work", "harness": "claude", "dir": "/Users/me/widget", "text": "ahoy", "station_fleet": "work", "link": true}
@@ -2089,7 +2089,7 @@ A name picked for a new ship, here or on the other station, also skips the names
 The answer is the station's status and body, as `application/json` with `X-Content-Type-Options: nosniff`, with these changes:
 
 - On a 3xx, 4xx or 5xx, `error` starts with the station's name (`"<name>: <its error>"`) and other fields, save `unanswered`, are kept.
-- On a 201 whose new link could not be saved or spread, the body gains `link_error`. The ship is running.
+- On a 201 whose link could not be made, joined or spread, the body gains `link_error`. The ship is running.
 
 `unanswered: true` says the launch was sent and no answer says what became of it: the connection broke, the wait ran out, or the answer was over the cap or a redirect. The ship may be running, so an [order](#an-order-of-this-station) it names stays held. Only this station sets it. An answer without it that is not a 201 means this launch started no ship, whatever its status, and any hold it took on an order is released. A client that ignores the field reads the same status and body as before.
 

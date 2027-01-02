@@ -25,9 +25,9 @@ var _ Stations = (*auth.Auth)(nil)
 type Links interface {
 	// LinkedFleet is the link holding fleet on station, and its fleet on other, empty when it has none there.
 	LinkedFleet(station, fleet, other string) (member string, link []auth.FleetRef, linked bool)
-	// CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
+	// CheckLink is why a launch can't make or join a link of these fleets, its own first, with the status; why is empty when it can.
 	CheckLink(fleets []auth.FleetRef) (status int, why string)
-	// MakeLink makes the link and tells the group; why is empty when it did.
+	// MakeLink links a launch's fleets, its own first, by a new link or by joining that one's; why is empty when it did.
 	MakeLink(fleets []auth.FleetRef) (id string, status int, why string)
 }
 
