@@ -1936,6 +1936,8 @@ A link allows fleets on different stations to launch ships onto each other's sta
 | `PATCH /api/v1/stations/links/<id>` | Replaces a link's fleets; the id stays | 200 `{"id","fleets"}` |
 | `DELETE /api/v1/stations/links/<id>` | Unlinks | 204 |
 
+A [launch on another station](#launching-on-another-station-post-apiv1stationsidships) with `link: true` can also make a link of its two fleets, or add a fleet to the link that holds its own; the routes above never add to one.
+
 `POST` and `PATCH` take `{"fleets":[{"station":"<station id>","fleet":"<fleet key>"}]}`, at most 64 KiB. Errors are `{"error"}`, and a refused request changes nothing:
 
 | Status | When |
@@ -2050,8 +2052,7 @@ The station gets the body with `fleet` set to its own fleet, chosen from the [fl
 | Links | The station's fleet |
 | --- | --- |
 | A link holds `fleet` and a fleet on `<id>` | That fleet, or `station_fleet` for this launch only (the link does not change). `link: true` with a different `station_fleet` is 409 `link_conflict` |
-| A link holds `fleet` but no fleet on `<id>` | None: 409 `link_conflict`. Edit the links in Settings first |
-| No link holds `fleet` | `station_fleet` with `link: true`; without both, 409 `link_needed`. A `station_fleet` that can't join a new link is refused as making that link would be. The link is made only after the station answers 201 |
+| No link joins `fleet` with a fleet on `<id>` | `station_fleet` with `link: true`; without both, 409 `link_needed`. The two are linked only after the station answers 201: `station_fleet` joins the link that holds `fleet`, keeping its id and other fleets, or a new link holds both. A `station_fleet` that is in another link is 409 with no `code`, and links are never merged; one that can't join a link for another reason is refused as [making that link](#linked-fleets) would be |
 
 #### AdmiralBot's launch
 
@@ -2100,7 +2101,7 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 400 | The body is not a JSON object; has non-empty `issues` (a launch claiming `issues` runs only on this station for now); has the source `campaign` (launch a campaign's child through its campaign); or names an order that cannot launch, as [`POST /api/ships`](#post-apiships-alias-post-apiv1ships) refuses it |
 | 403 | A paired station called |
 | 404 | `<id>` is neither this station nor a paired one, this station has no fleet `fleet`, or the order is unknown |
-| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the new link would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
+| 409 | `link_needed` or `link_conflict` (in `code`, with a readable `error`), the link or the addition to one would be refused, the order is held, or a ship or launch in flight of this station holds the order's issue (the held-issue body of [`POST /api/ships`](#post-apiships-alias-post-apiv1ships), without `held_station`; `anyway: true` gets past a ship's claim) |
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or gave no usable answer. A connection that broke after the launch was sent and an answer over 1 MiB carry `unanswered`; a failed lookup or connection does not. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
