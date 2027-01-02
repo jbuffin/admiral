@@ -256,7 +256,8 @@ func TestAMissionCheckIsReusedForFiveMinutes(t *testing.T) {
 func TestAMissionRepoWithoutAccessIsCheckedAgainAtOnce(t *testing.T) {
 	m := newMissionImp(t, impOpts{})
 	m.attachMission(mAtt{})
-	m.gh.noAccessTo("hubot/plans")
+	m.gh.answer("GET", "repos/hubot/plans/contents/missions", 404, nil, ghNotFound)
+	m.gh.answer("GET", "repos/hubot/plans", 404, nil, ghNotFound)
 	m.wantStates("no access", map[string]string{"sweep": "no_access"})
 	m.gh.unseed()
 	m.gh.missionsUpstream("hubot/plans", map[string]string{"sweep": blobOf("sweep-new")})
