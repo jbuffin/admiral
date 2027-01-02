@@ -38,7 +38,7 @@ func TestAnItemOfAShipAnotherStationPostsForHasNoCardHere(t *testing.T) {
 		t.Error("another ship's item has no card")
 	}
 	r.StandsBack = func(string) bool { return true }
-	rules, err := inbox.ParseItem([]byte(`{"version":1,"id":"ar-1","kind":"allow_rules","created":"2026-10-22T10:00:00Z","title":"Allow these","allow_rules":{"fleet":"work","cards":[]}}`), "_admiral", "ar-1")
+	rules, err := inbox.ParseItem([]byte(`{"version":1,"id":"ar-1","kind":"allow_rules","created":"2026-10-22T10:00:00Z","title":"Allow these","allow_rules":{"fleet":"work","cards":[{"id":"1","harness":"claude","repo":"acme/app","rule":"Bash(gh pr view:*)","count":1,"prompts":[]}]}}`), "_admiral", "ar-1")
 	if err != nil {
 		t.Fatal(err)
 	}

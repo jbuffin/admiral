@@ -534,7 +534,7 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	case errors.Is(err, ErrNotFound):
 		writeError(w, http.StatusNotFound, "no item "+id+" in the inbox of "+session)
 	case errors.Is(err, ErrAnswered):
-		writeError(w, http.StatusConflict, "item "+id+" is already answered")
+		writeError(w, http.StatusConflict, ItemAnsweredSays(id))
 	case errors.Is(err, ErrBusy):
 		writeError(w, http.StatusConflict, err.Error())
 	case errors.As(err, &choice):

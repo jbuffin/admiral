@@ -78,7 +78,8 @@ func (r *Relay) noteProbe(ctx context.Context, f *stationFeed, err error) {
 
 // probe asks the station's version; reason is set when it answers with no API version shared with this one. The route
 // is unversioned because such a station may serve no /api/v1 one.
-func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string, err error) {
+func (r *Relay) probe(ctx context.Context, f *stationFeed) (reason string, err error) {
+	s := r.stationOf(f)
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+"/api/version", nil)
@@ -101,11 +102,17 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 		return "", errors.New(res.Status)
 	}
 	var v struct {
-		APIVersions []int `json:"api_versions"`
+		APIVersions  []int    `json:"api_versions"`
+		Capabilities []string `json:"capabilities"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&v); err != nil {
 		return "", err
 	}
+	r.mu.Lock()
+	if r.feeds[s.ID] == f {
+		f.capabilities = v.Capabilities
+	}
+	r.mu.Unlock()
 	var self string
 	if r.SelfName != nil {
 		self = r.SelfName()
@@ -144,7 +151,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	if ctx.Err() != nil {
 		return
 	}
-	_, err := r.probe(ctx, r.stationOf(f))
+	_, err := r.probe(ctx, f)
 	r.mu.Lock()
 	at := r.clock()
 	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
