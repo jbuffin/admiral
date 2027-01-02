@@ -1,4 +1,3 @@
-import type { ComponentChildren } from 'preact';
 import { useEffect, useId, useReducer, useRef, useState, useMemo } from 'preact/hooks';
 import { call, relayBudget, type Dock, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
@@ -7,6 +6,7 @@ import { CrewNotesChange } from './CrewNotesChange';
 import { ConnectGitHubLink, SharePanel, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
 import { Flag } from './Flag';
+import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { usePollUntil } from './hooks/poll';
@@ -124,22 +124,6 @@ function Group({ id, title, empty, members, selected, states }: { id: string; ti
         </ul>
       )}
     </section>
-  );
-}
-
-function Field({ label, error, children }: { label: string; error?: string; children: (a: { id: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean }) => ComponentChildren }) {
-  const id = useId();
-  const errId = `${id}-err`;
-  return (
-    <div class="field crew-field">
-      <label for={id}>{label}</label>
-      {children({ id, 'aria-describedby': error ? errId : undefined, 'aria-invalid': error ? true : undefined })}
-      {error ? (
-        <p id={errId} class="note error">
-          {error}
-        </p>
-      ) : null}
-    </div>
   );
 }
 
@@ -710,32 +694,22 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
         />
       ) : null}
       {detaching && member.shared ? (
-        <div class="crew-confirm">
-          <p>Editing detaches this member from {member.shared.owner}/{member.shared.repo}. It won't get updates.</p>
-          <Actions class="crew-actions">
-            <Button variant="primary" label="Continue" onClick={() => { setDetaching(false); setEditing(true); }} />
-            <Button label="Cancel" onClick={() => setDetaching(false)} />
-          </Actions>
-        </div>
+        <Confirm question={`Editing detaches this member from ${member.shared.owner}/${member.shared.repo}. It won't get updates.`} answer={{ variant: 'primary', label: 'Continue', onClick: () => { setDetaching(false); setEditing(true); } }} onCancel={() => setDetaching(false)} />
       ) : null}
       {updating && follows ? <CrewUpdate name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? (
-        <div class="crew-confirm">
-          <p>{member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}</p>
-          <Actions class="crew-actions">
-            <Button variant="primary" label="Confirm" pending={['member', fleetRef(fleet), harness, member.name, 'make-mine']} onClick={() => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); })} />
-            <Button label="Cancel" onClick={() => setMakingMine(false)} />
-          </Actions>
-        </div>
+        <Confirm
+          question={member.shared ? `Stop tracking ${member.shared.owner}/${member.shared.repo}? This member will no longer get updates or show who shared it.` : 'Stop tracking where this member came from? This member will no longer get updates or show who shared it.'}
+          answer={{ variant: 'primary', label: 'Confirm', pending: ['member', fleetRef(fleet), harness, member.name, 'make-mine'], onClick: () => act(() => call('POST', crewApi(fleet, harness, `${path}/make-mine`)), async () => { setMakingMine(false); await reload(); }) }}
+          onCancel={() => setMakingMine(false)}
+        />
       ) : null}
       {confirming ? (
-        <div class="crew-confirm">
-          <p>{member.customized ? `Delete this fleet's ${member.name}? The built-in one takes its place.` : `Delete ${member.name}? Its notes stay under Unclaimed.`}</p>
-          <Actions class="crew-actions">
-            <Button variant="danger" label="Confirm delete" pending={['member', fleetRef(fleet), harness, member.name, 'delete']} onClick={() => act(() => call('DELETE', crewApi(fleet, harness, path)), afterDelete)} />
-            <Button label="Cancel" onClick={() => setConfirming(false)} />
-          </Actions>
-        </div>
+        <Confirm
+          question={member.customized ? `Delete this fleet's ${member.name}? The built-in one takes its place.` : `Delete ${member.name}? Its notes stay under Unclaimed.`}
+          answer={{ variant: 'danger', label: 'Confirm delete', pending: ['member', fleetRef(fleet), harness, member.name, 'delete'], onClick: () => act(() => call('DELETE', crewApi(fleet, harness, path)), afterDelete) }}
+          onCancel={() => setConfirming(false)}
+        />
       ) : null}
       {sharingOpen ? (
         <SharePanel member={member} fleet={fleet} harness={harness} repo={shareRepo} login={view?.login ?? ''} onRepo={setMade} onPublished={reload} onClose={() => setSharingOpen(false)} />
@@ -949,27 +923,8 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
   const showList = !phone || (name === null && !adding);
   const pageHarness = harness || data?.harness || fleet.docks[0]?.harness || '';
   const showDetail = name !== null || adding;
-  const dock = fleet.docks.length > 1 ? (
-    <label class="crew-dock">
-      <span>Dock</span>
-      <select value={harness || data.harness || fleet.docks[0].harness} onChange={(e) => setHarness((e.currentTarget as HTMLSelectElement).value)}>
-        {fleet.docks.map((d) => (
-          <option key={d.harness} value={d.harness}>
-            {d.harness}
-          </option>
-        ))}
-      </select>
-    </label>
-  ) : null;
-  const back = (
-    <a class="back-link" href={'/app/crew' + search} onClick={(e) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      toList();
-    }}>
-      Back to crew
-    </a>
-  );
+  const dock = fleet.docks.length > 1 ? <DockPicker docks={fleet.docks} value={harness || data.harness || fleet.docks[0].harness} onPick={setHarness} /> : null;
+  const back = <BackLink href={'/app/crew' + search} label="Back to crew" onBack={() => toList()} />;
 
   return (
     <main class={`panel crew${showList && showDetail ? ' split' : ''}`}>
@@ -997,16 +952,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
           </ul>
         </div>
       ) : null}
-      {data.warnings.length > 0 ? (
-        <ul class="crew-warnings muted">
-          {data.warnings.map((d, i) => (
-            <li key={i}>
-              {d.file ? `${d.file}: ` : ''}
-              {d.message}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <Warnings warnings={data.warnings} />
       <CrewNotesChange fleet={at} onUndone={load} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (

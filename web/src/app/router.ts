@@ -22,11 +22,12 @@ export function surfaceOf(path: string): Surface | undefined {
   if (s?.id === 'chat' && sub.length > 0) return chatPeekOf(path) || chatTerminalOf(path) || chatMessageOf(path) ? s : undefined;
   if (s?.id === 'ships' && sub.length === 1 && sub[0] !== '') return s;
   // Preferences alone has pages below it: /app/preferences/<fleet key>/<page>.
-  // Campaigns has the Campaign page below it: /app/campaigns/<id>; Crew has a member: /app/crew/<name>.
+  // Campaigns has the Campaign page below it: /app/campaigns/<id>; Crew has a member: /app/crew/<name>, Missions a mission.
   const below =
     (s?.id === 'preferences' && sub.length === 2 && (PREFERENCES_PAGES as readonly string[]).includes(sub[1]) && (!GLOBAL_PAGES.includes(sub[1]) || sub[0] === 'admiral')) ||
     (s?.id === 'campaigns' && sub.length === 1) ||
     (s?.id === 'crew' && sub.length === 1) ||
+    (s?.id === 'missions' && sub.length === 1) ||
     (s?.id === 'routines' && sub.length === 1);
   if (s && sub.length > 0 && !below) return undefined;
   return s;
@@ -134,6 +135,19 @@ export function crewOf(path: string): string | null {
   if (id !== 'crew' || !key || rest.length > 0) return null;
   try {
     return decodeURIComponent(key);
+  } catch {
+    return null;
+  }
+}
+
+export const missionPath = (name: string) => `/app/missions/${encodeURIComponent(name)}`;
+
+/** The mission a detail path names, if any. */
+export function missionOf(path: string): string | null {
+  const [id, name, ...rest] = segments(path);
+  if (id !== 'missions' || !name || rest.length > 0) return null;
+  try {
+    return decodeURIComponent(name);
   } catch {
     return null;
   }

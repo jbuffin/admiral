@@ -44,6 +44,13 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	s.publishRoutes(mux)
 	s.importRoutes(mux)
 	s.updateRoutes(mux)
+	mux.HandleFunc("GET /api/fleets/{key}/missions", s.serveMissions)
+	mux.HandleFunc("POST /api/fleets/{key}/missions", s.serveCreateMission)
+	mux.HandleFunc("PUT /api/fleets/{key}/missions/{name}", s.servePutMission)
+	mux.HandleFunc("DELETE /api/fleets/{key}/missions/{name}", s.serveDeleteMission)
+	mux.HandleFunc("POST /api/fleets/{key}/missions/{name}/rename", s.serveRenameMission)
+	mux.HandleFunc("PUT /api/fleets/{key}/missions/broken/{file}", s.serveFixMission)
+	mux.HandleFunc("DELETE /api/fleets/{key}/missions/broken/{file}", s.serveDeleteBrokenMission)
 	mux.HandleFunc("GET /api/fleets/{key}/crew", s.serveCrew)
 	mux.HandleFunc("GET /api/fleets/{key}/crew/skills", s.serveSkills)
 	mux.HandleFunc("POST /api/fleets/{key}/crew/draft", s.serveDraft)
@@ -280,7 +287,7 @@ func noAccessText(repo string) string {
 	return "You need access to " + repo + ". Ask its owner to add you."
 }
 
-// writeNoAccess answers 403 with the no-access text and its code, the one answer that carries a code.
+// writeNoAccess answers 403 with the no-access text and its code.
 func writeNoAccess(w http.ResponseWriter, repo string) {
 	writeJSON(w, http.StatusForbidden, map[string]string{"error": noAccessText(repo), "code": "no_access"})
 }

@@ -567,7 +567,7 @@ func serve(args []string) error {
 	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove", "missions"}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}

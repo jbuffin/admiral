@@ -21,11 +21,12 @@ import { offlineStation, ships, shipsLoaded } from './shipsLink';
 import { ShellOverlays } from './ShellOverlays';
 import { call, iconSrc, type Ship } from './api';
 import { CrewPage } from './CrewPage';
+import { MissionsPage } from './MissionsPage';
 import { RoutinesPage } from './RoutinesPage';
 import { StandingOrdersPage } from './StandingOrdersPage';
 import { holdFire } from './holdFireLink';
 import { holdFireBanner } from './routines';
-import { campaignOf, crewOf, go, loc, moduleOf, modulePath, routineCreating, routineOf, standingOrdersTab, surfaceOf } from './router';
+import { campaignOf, crewOf, go, loc, missionOf, moduleOf, modulePath, routineCreating, routineOf, standingOrdersTab, surfaceOf } from './router';
 import { resolveModule } from './modules';
 import { ModulePage, ModuleSkeleton } from './ModulePage';
 import { WaitingBadge } from './WaitingBadge';
@@ -215,6 +216,10 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   if (surface.id === 'crew') {
     const fleet = activeFleet.value;
     if (fleet) return <CrewPage key={activeFleetRef.value} fleet={fleet} name={crewOf(loc.value.path)} title={title} phone={!!phone} />;
+  }
+  if (surface.id === 'missions') {
+    const fleet = activeFleet.value;
+    if (fleet) return <MissionsPage key={activeFleetRef.value} fleet={fleet} name={missionOf(loc.value.path)} title={title} phone={!!phone} />;
   }
   return <EmptyState surface={surface} title={title} />;
 }

@@ -25,6 +25,7 @@ The `/api/v1` and `/ws/v1` aliases, the version route and the logo route. Read i
   - `station-update`: a paired station may `POST /api/update/upgrade` and `/api/update/restart` here, and this station relays `/api/stations/<id>/update` (see `docs/api.md`).
   - `station-remove`: `DELETE /api/stations/<id>` removes from the whole group, plus `POST /api/stations/leave`, `GET /api/stations/<id>/removal` and the `station-remove` change. An older member answers 422 to the change, which holds the sender's queue (see `docs/api.md`).
   - `campaigns`: following, creating and launching from campaigns (`/api/campaigns`; see `docs/api.md`).
+  - `missions`: a fleet's mission routes (`/api/fleets/<key>/missions`; see `docs/api.md`), relayed under a station.
   - `usage`: `GET /api/usage` and `GET /api/ships/<session>/usage` (see `docs/api.md`).
   - `merge-method`: `PUT /api/ships/<session>/merge-method`, and a moored ship's `merge_methods` and `merge_method_default` (see `docs/api.md`).
   - `conversation`: a Claude Code, Codex or Copilot ship's conversation (`GET /api/ships/<session>/conversation` and the WebSocket `conversation` messages; see `docs/api.md`).

@@ -1,7 +1,7 @@
 import type { Source } from './api';
 import type { FleetAddress } from './fleetAddress';
 import { sourcesForFleet } from './launchForm';
-export type SurfaceId = 'inbox' | 'ships' | 'orders' | 'chat' | 'campaigns' | 'routines' | 'crew' | 'preferences';
+export type SurfaceId = 'inbox' | 'ships' | 'orders' | 'chat' | 'campaigns' | 'routines' | 'crew' | 'missions' | 'preferences';
 
 export interface Surface {
   id: SurfaceId;
@@ -20,11 +20,12 @@ export const SURFACES: Surface[] = [
   { id: 'campaigns', title: 'Campaigns', scoped: true, line: 'Campaigns for this fleet will be planned and followed here.' },
   { id: 'routines', title: 'Routines', scoped: true, line: 'The routines this fleet runs on a schedule will live here.' },
   { id: 'crew', title: 'Crew', scoped: true, line: 'The crew members of this fleet will live here.' },
+  { id: 'missions', title: 'Missions', scoped: true, line: "This fleet's missions will live here." },
   { id: 'preferences', title: 'Preferences', scoped: false, line: 'Settings for each fleet.' },
 ];
 
 export const PHONE_TABS: SurfaceId[] = ['inbox', 'chat', 'ships', 'orders'];
-export const MORE: SurfaceId[] = ['campaigns', 'routines', 'crew', 'preferences'];
+export const MORE: SurfaceId[] = ['campaigns', 'routines', 'crew', 'missions', 'preferences'];
 export const isModule = (s: Source): boolean => !!s.page || !!s.capabilities?.includes('page');
 
 export type NavItem = { kind: 'surface'; id: SurfaceId } | { kind: 'module'; key: string; name: string; icon_url: string; station?: string; waiting: number };
@@ -37,7 +38,7 @@ export function modulesOf(sources: Source[], fleet: FleetAddress | null): Extrac
     .map((s) => ({ kind: 'module', key: s.key, name: s.name, icon_url: s.icon_url ?? '', station: s.station, waiting: s.page?.waiting ?? 0 }));
 }
 
-// Modules sit after Crew and before Preferences.
+// Modules sit just before Preferences.
 function withModules(ids: SurfaceId[], sources: Source[], fleet: FleetAddress | null): NavItem[] {
   const mods = modulesOf(sources, fleet);
   const at = ids.indexOf('preferences');

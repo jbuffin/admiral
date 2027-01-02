@@ -55,6 +55,7 @@ export const stationCapabilityFor = {
   mergeMethod: 'merge-method',
   chatTerminal: 'fleet-chat-bridge',
   stationUpdate: 'station-update',
+  missions: 'missions',
 } as const;
 
 export type StationFeature = keyof typeof stationCapabilityFor;
@@ -68,6 +69,7 @@ const capabilityLabels: Record<string, string> = {
   'merge-method': 'Merge method',
   'station-remove': 'Station removal',
   'fleet-chat-bridge': 'AdmiralBot terminal',
+  missions: 'Missions',
 };
 
 /** What a station lacks, as readable labels: names without a label, and station-load (a build that reads no load lacks it for good), are left out. */

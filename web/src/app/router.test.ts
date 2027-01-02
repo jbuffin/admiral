@@ -18,7 +18,7 @@ const page = vi.hoisted(() => {
   return Object.assign(l, { install });
 });
 
-import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
+import { githubPath, limitsFieldOf, limitsPath, standingOrdersPath, standingOrdersTab, routineCreating, installPath, usageAllPath, usagePath, campaignOf, campaignPath, crewOf, crewPath, missionOf, missionPath, loc, preferencesFleet, preferencesPage, startRouter, surfaceOf, chatSettingsPath, chatTerminalPath, chatTerminalOf, chatMessagePath, chatMessageOf, routineNewPath, routineOf, routinePath } from './router';
 import { chatPeekOf, chatPeekPath, peekOf, peekPath, shipAddressOf, thisStation } from './shipAddress';
 import { sourcesLoaded } from './shipsLink';
 
@@ -53,6 +53,21 @@ describe('crew paths', () => {
   it('is the Crew surface, and no surface below it deeper than the name', () => {
     expect(surfaceOf('/app/crew/ada')?.id).toBe('crew');
     expect(surfaceOf('/app/crew/ada/extra')).toBeUndefined();
+  });
+});
+
+describe('mission paths', () => {
+  it('round-trips a mission name through its page path, which is the Missions surface', () => {
+    expect(missionPath('sweep')).toBe('/app/missions/sweep');
+    expect(missionOf('/app/missions/sweep/')).toBe('sweep');
+    expect(missionOf(missionPath('a b/c'))).toBe('a b/c');
+    expect(surfaceOf('/app/missions/sweep')?.id).toBe('missions');
+  });
+  it('names no mission on the list page or deeper than the name', () => {
+    expect(missionOf('/app/missions')).toBeNull();
+    expect(missionOf('/app/crew/ada')).toBeNull();
+    expect(missionOf('/app/missions/a/b')).toBeNull();
+    expect(surfaceOf('/app/missions/sweep/extra')).toBeUndefined();
   });
 });
 

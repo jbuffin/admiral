@@ -2,8 +2,11 @@ package crewapi
 
 import (
 	"errors"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/jbuffin/admiral/internal/crew"
 )
 
 // FailSidecarWrites makes every sidecar write fail until the test ends.
@@ -12,6 +15,31 @@ func FailSidecarWrites(t *testing.T) {
 	was := writeSidecar
 	writeSidecar = func(string, string, Sidecar) error { return errors.New("the disk is full") }
 	t.Cleanup(func() { writeSidecar = was })
+}
+
+// FailRemovingMission makes removing any mission file called file fail until the test ends.
+func FailRemovingMission(t *testing.T, file string) {
+	t.Helper()
+	was := removeMission
+	removeMission = func(path string) error {
+		if filepath.Base(path) == file {
+			return errors.New("the file is busy")
+		}
+		return was(path)
+	}
+	t.Cleanup(func() { removeMission = was })
+}
+
+// AfterListingMissions runs change after each reading of the mission folders, before the list reads a file again.
+func AfterListingMissions(t *testing.T, change func()) {
+	t.Helper()
+	was := listMissions
+	listMissions = func(in crew.MissionInput) crew.MissionResult {
+		res := was(in)
+		change()
+		return res
+	}
+	t.Cleanup(func() { listMissions = was })
 }
 
 // HoldWrites takes the writers' lock, so a request that reaches its write waits there until release.

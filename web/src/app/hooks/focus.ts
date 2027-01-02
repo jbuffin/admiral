@@ -49,3 +49,15 @@ export function useReleaseFocusWhen(unusable: boolean, onFocusChange: ((focused:
     return () => latest.current?.(false);
   }, [unusable]);
 }
+
+/** Each time `count` rises, focuses the target and brings it with its message to the top, above where an iPad keyboard sits. */
+export function useShowRefusal(count: number, target: FocusTarget): void {
+  const latest = useRef(target);
+  latest.current = target;
+  useLayoutEffect(() => {
+    const el = count > 0 ? resolve(latest.current) : null;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    (el.closest('.field, fieldset') ?? el).scrollIntoView?.({ block: 'start' });
+  }, [count]);
+}
