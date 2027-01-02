@@ -116,6 +116,8 @@ test('a fleet whose station needs an update says why, and what was typed can no 
   const guidance = await screen.findByRole('textbox', { name: 'Guidance' });
   fireEvent.input(guidance, { target: { value: 'Prefer small PRs.' } });
   const save = within(screen.getByRole('region', { name: 'Guidance' })).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+  // A Save from another test keeps this key busy, and a busy button is never marked disabled.
+  await settled(save);
   await waitFor(() => expect(save.disabled).toBe(false));
   expect(screen.getByRole('button', { name: 'Copy to another fleet' })).toBeTruthy();
 
