@@ -752,10 +752,9 @@ func TestACrossedAnswerTheStationNeverAnswersTimesOutAndIsNotSentAgain(t *testin
 func TestAFinishedTurnsTextIsNotSentOnceTheStationsListNoLongerShowsThatStop(t *testing.T) {
 	t.Parallel()
 	for name, frame := range map[string]string{
-		"another stop":      saltpawFrame(true, "t-2"),
-		"back at work":      complete(`{"type":"ships","ships":[{"station":"` + aID + `","session":"saltpaw","status":"underway"}]}`),
-		"not listed":        complete(`{"type":"ships","ships":[]}`),
-		"list is not whole": saltpawFrame(false, "t-1"),
+		"another stop": saltpawFrame(true, "t-2"),
+		"back at work": complete(`{"type":"ships","ships":[{"station":"` + aID + `","session":"saltpaw","status":"underway"}]}`),
+		"not listed":   complete(`{"type":"ships","ships":[]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -766,6 +765,27 @@ func TestAFinishedTurnsTextIsNotSentOnceTheStationsListNoLongerShowsThatStop(t *
 			err := l.r.AnswerStop(l.ctx, aID, "saltpaw", turnAnswer)
 			if !errors.Is(err, relay.ErrStopMoved) {
 				t.Errorf("AnswerStop = %v, want relay.ErrStopMoved", err)
+			}
+			if got := l.sent(); len(got) != 0 {
+				t.Errorf("the station got %+v, want nothing", got)
+			}
+		})
+	}
+}
+
+// A list that is not whole says nothing of whether the stop still stands, so the card has to stay open.
+func TestAFinishedTurnsTextIsRefusedByNameWhileTheStationsListIsNotWhole(t *testing.T) {
+	t.Parallel()
+	for name, stopID := range map[string]string{"shows the stop": "t-1", "shows another": "t-2"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := stopStation(t, answers(http.StatusOK, "application/json", `{"typed":true}`), nil)
+			l.link.send <- saltpawFrame(false, stopID)
+			l.link.send <- inboxFrame("mark")
+			l.waitItems(aID + "/mark")
+			err := l.r.AnswerStop(l.ctx, aID, "saltpaw", turnAnswer)
+			if err == nil || errors.Is(err, relay.ErrStopMoved) || !strings.Contains(err.Error(), "Station") {
+				t.Errorf("AnswerStop = %v, want a failure naming Station that is not relay.ErrStopMoved", err)
 			}
 			if got := l.sent(); len(got) != 0 {
 				t.Errorf("the station got %+v, want nothing", got)

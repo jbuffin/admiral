@@ -704,6 +704,7 @@ func TestACrossedAnswerThatFailsLeavesTheCardOpenAndIsNotSentAgain(t *testing.T)
 		says   string
 	}{
 		"offline":    {errors.New("Studio is offline"), 0, "Studio is offline"},
+		"not whole":  {errors.New("Studio has not listed all its ships yet"), http.StatusBadGateway, "Studio has not listed"},
 		"timeout":    {errors.New("Studio did not answer in time"), 0, "Studio did not answer in time"},
 		"refusal":    {&ships.StopRefused{Msg: "Studio: that prompt is answered in the terminal"}, 0, "Studio: that prompt is answered in the terminal"},
 		"stop moved": {ships.ErrStopMoved, http.StatusConflict, ""},

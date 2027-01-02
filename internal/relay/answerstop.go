@@ -31,9 +31,9 @@ func (r *Relay) AnswerStop(ctx context.Context, station, session string, a StopA
 	if a.Reason == "stop" {
 		name, body = "next", map[string]string{"stop_id": a.StopID, "text": a.Text}
 		// A station from before next took stop_id ignores it, so its list has to show the stop still stands.
-		switch shows, offline := r.showsStop(station, session, a.StopID); {
-		case offline:
-			return errors.New(paired.Name + " is offline")
+		switch shows, unknown := r.showsStop(station, session, a.StopID); {
+		case unknown != "":
+			return errors.New(paired.Name + " " + unknown)
 		case !shows:
 			return ErrStopMoved
 		}
@@ -68,15 +68,16 @@ func movedStop(session, why string) bool {
 }
 
 // showsStop says whether the station's whole list still has the ship waiting on the stop, unanswered.
-func (r *Relay) showsStop(station, session, stopID string) (shows, offline bool) {
+// unknown says why the list can't tell.
+func (r *Relay) showsStop(station, session, stopID string) (shows bool, unknown string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	f := r.feeds[station]
 	if f == nil || f.offline {
-		return false, true
+		return false, "is offline"
 	}
 	if !f.shipsWhole {
-		return false, false
+		return false, "has not listed all its ships yet"
 	}
 	for _, raw := range f.ships {
 		var sh struct {
@@ -87,10 +88,10 @@ func (r *Relay) showsStop(station, session, stopID string) (shows, offline bool)
 			} `json:"stop_answered"`
 		}
 		if json.Unmarshal(raw, &sh) == nil && sh.Session == session {
-			return sh.StopID == stopID && (sh.Answered == nil || sh.Answered.StopID != stopID), false
+			return sh.StopID == stopID && (sh.Answered == nil || sh.Answered.StopID != stopID), ""
 		}
 	}
-	return false, false
+	return false, ""
 }
 
 // captured keeps the failure a call writes for a caller that is no browser.
