@@ -6,13 +6,15 @@ import { PeekQuestions } from './PeekQuestions';
 import { markHidden } from './crewItems';
 import { fleetSearch, openableFleets } from './fleets';
 import { go } from './router';
-import { shipPath } from './shipAddress';
+import { shipPath, thisStation } from './shipAddress';
 import { ships, inboxItems } from './shipsLink';
 import { blankDraft } from '../questions';
 import type { Entry, InboxItem } from './inbox';
 import { ANSWERED_WORDS, SETTLED_WORDS, type NeedCard, type ThreadItem } from './chat';
 import type { useChat } from './useChat';
 import { otherStation, shipAt } from './shipAddress';
+import { StationPill } from './StationPill';
+import { stationName } from './stations';
 import { fleetRef, type FleetAddress, refOf } from './fleetAddress';
 
 type Chat = ReturnType<typeof useChat>;
@@ -124,23 +126,42 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
-  if (card.item_kind === 'permission' || card.item_kind === 'not_started') {
-    const open = listed ? (
-      <Button
-        label={`Open ship ${name}`}
-        href={shipPath({ station: at, session }) + fleetSearch.value}
-        onClick={(e) => {
-          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-          e.preventDefault();
-          go(shipPath({ station: at, session }), fleetSearch.value);
-        }}
-      >
-        Open ship
-      </Button>
-    ) : null;
+  const line = (
+    <p class="chat-card-eyebrow">
+      {eyebrow}
+      {'ship' in card && !FLEET_EYEBROW[card.item_kind] ? <> <StationPill ship={{ station: at }} /></> : null}
+    </p>
+  );
+  const open = listed ? (
+    <Button
+      label={`Open ship ${name}`}
+      href={shipPath({ station: at, session }) + fleetSearch.value}
+      onClick={(e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        go(shipPath({ station: at, session }), fleetSearch.value);
+      }}
+    >
+      Open ship
+    </Button>
+  ) : null;
+  // The server refuses a third station's answer; with this station's id unknown, the controls stay and it decides.
+  const runs = 'station' in card ? card.station : undefined;
+  if (thisStation.value && otherStation(fleet) && runs && otherStation({ station: runs })) {
     return (
       <div class="convo-card chat-card">
-        <p class="chat-card-eyebrow">{eyebrow}</p>
+        {line}
+        <p class="line">{title}</p>
+        {open}
+        <p class="line">{`Answer this on ${stationName(runs)} or ${stationName(fleet.station!)}`}</p>
+        {reply}
+      </div>
+    );
+  }
+  if (card.item_kind === 'permission' || card.item_kind === 'not_started') {
+    return (
+      <div class="convo-card chat-card">
+        {line}
         <p class="line">{`${title}${card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}`}</p>
         {open}
         <StopCardBody id={item.id} card={card} chat={chat} />
@@ -152,7 +173,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
     const draft = chat.drafts[item.id] ?? blankDraft();
     return (
       <div class="convo-card chat-card">
-        <p class="chat-card-eyebrow">{eyebrow}</p>
+        {line}
         {card.questions.length === 1 && item.text.trim() === card.questions[0].text.trim() ? null : <p class="line">{title}</p>}
         <PeekQuestions questions={card.questions} draft={draft} edit={(fn) => chat.editDraft(item.id, fn)} onSend={(b) => void chat.answerNeed(item.id, b)} />
         {reply}
@@ -161,7 +182,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   }
   return (
     <div class="convo-card chat-card">
-      <p class="chat-card-eyebrow">{eyebrow}</p>
+      {line}
       <p class="line">{title}</p>
       {details ? <p class="inbox-hint">Details are in the Inbox</p> : null}
       {card.item_kind === 'review' ? (
@@ -185,11 +206,15 @@ export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fl
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
   const words = card.state === 'answered' ? ANSWERED_WORDS[card.answered_in ?? 'chat'] : SETTLED_WORDS[card.state];
-  const name = 'ship' in card ? shipAt(ships.value, { station: card.station ?? fleet.station, session: card.ship })?.name || card.ship : '';
+  const at = ('station' in card ? card.station : undefined) ?? fleet.station;
+  const name = 'ship' in card ? shipAt(ships.value, { station: at, session: card.ship })?.name || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{markHidden(item.text).text}</p>
-      <p class="line">{name ? `${name} · ${words}` : words}</p>
+      <p class="line">
+        {name ? `${name} · ${words}` : words}
+        {name ? <> <StationPill ship={{ station: at }} /></> : null}
+      </p>
     </div>
   );
 }
