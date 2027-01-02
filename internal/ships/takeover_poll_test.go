@@ -670,6 +670,9 @@ func TestAMooredShipGivesItsPRToAShipAPairedStationSentHere(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if !slices.ContainsFunc(moored, func(m moor.Record) bool { return m.Session == "saltpaw" }) {
+				t.Errorf("moored records = %+v, want Saltpaw still moored", moored)
+			}
 			for _, m := range moored {
 				if m.Session == "saltpaw" && !slices.Equal(m.PRs, want) {
 					t.Errorf("Saltpaw's PRs = %v, want %v", m.PRs, want)
