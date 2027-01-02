@@ -123,7 +123,8 @@ export function useChat(address: FleetAddress) {
   const answerNeed = async (id: string, body: unknown, own = false): Promise<Result<unknown>> => {
     if (drafts[id]?.sending) return { ok: false, error: 'Already sending.' };
     editDraft(id, (d) => ({ ...d, sending: true, error: '' }));
-    const r = await answerNeedCard(address, id, body);
+    const card = snap?.messages.find((m) => m.id === id && m.kind === 'need_card')?.card as { station?: string } | undefined;
+    const r = await answerNeedCard(address, id, body, card?.station);
     // A refusal that says the item moved on, or a campaign create that filed its parent, changes the card; the reread says how.
     const grown = !r.ok && r.status === 400 && /^(card .+ has no decision|the item has no card .+)$/.test(r.error);
     const changed = r.ok || r.status === 409 || r.status === 404 || !!(!r.ok && r.parent) || grown;

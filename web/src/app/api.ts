@@ -738,7 +738,9 @@ export const sendChatMessage = (a: FleetAddress, body: { text: string; need_card
 export const interruptChat = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'interrupt'));
 export const newChatSession = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'new'));
 export const answerChatQuestion = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `questions/${encodeURIComponent(id)}/answer`), body);
-export const answerNeedCard = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `need-cards/${encodeURIComponent(id)}/answer`), body);
+/** `station` is the one the card's ship runs on, which the answer is relayed to. */
+export const answerNeedCard = (a: FleetAddress, id: string, body: unknown, station?: string) =>
+  call<unknown>('POST', chatPath(a, `need-cards/${encodeURIComponent(id)}/answer`), body, undefined, station ? { timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : undefined);
 export async function getNotes(a: FleetAddress): Promise<Result<ChatNote[]>> {
   const r = await call<{ notes?: ChatNote[] | null }>('GET', chatPath(a, 'notes'));
   return r.ok ? { ok: true, data: r.data.notes ?? [] } : r;
