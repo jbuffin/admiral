@@ -44,6 +44,8 @@ type needRec struct {
 	// Kind is the Inbox item's kind, empty on a card posted before other kinds had one (a question), or a stop card's kind (stopKinds).
 	Kind    string `json:"kind,omitempty"`
 	Created string `json:"created"`
+	// Station is the paired station a crossed ship's stop card is for, empty for a ship here.
+	Station string `json:"station,omitempty"`
 	Sig     string `json:"sig,omitempty"`
 	// Reason is the ship's reason a stop card was posted for.
 	Reason string `json:"reason,omitempty"`
@@ -57,7 +59,7 @@ type needStore struct {
 	mu      sync.Mutex
 	path    string
 	recs    map[string]*needRec
-	pending map[string]bool // items the card route is answering, by session and item
+	pending map[string]bool // items the card route is answering, by station, session and item
 	poke    chan struct{}
 }
 
@@ -130,19 +132,21 @@ func (n *needStore) settle(id, state, in string) {
 	}
 }
 
-func (n *needStore) tapping(session, item string) bool {
+func (r needRec) tapKey() string { return r.Station + "\x00" + r.Session + "\x00" + r.Item }
+
+func (n *needStore) tapping(r needRec) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.pending[session+"\x00"+item]
+	return n.pending[r.tapKey()]
 }
 
-func (n *needStore) setTapping(session, item string, on bool) {
+func (n *needStore) setTapping(r needRec, on bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if on {
-		n.pending[session+"\x00"+item] = true
+		n.pending[r.tapKey()] = true
 	} else {
-		delete(n.pending, session+"\x00"+item)
+		delete(n.pending, r.tapKey())
 	}
 }
 
@@ -273,7 +277,7 @@ func (s *Service) needState(id string, open map[string]bool) (needRec, bool) {
 	}
 	if r.Kind == inbox.KindRoutineProposal {
 		// An engineer's launch wins over expiry: a launch in flight, from the chat or the Inbox, leaves the card open until its answer file is written.
-		if n.tapping(r.Session, r.Item) {
+		if n.tapping(r) {
 			return r, ok
 		}
 		moved, launching := s.Inbox.MovedOn(r.Session, r.Item)
@@ -289,7 +293,7 @@ func (s *Service) needState(id string, open map[string]bool) (needRec, bool) {
 	switch {
 	case !present || mark:
 		n.settle(id, NeedRemoved, "")
-	case n.tapping(r.Session, r.Item):
+	case n.tapping(r):
 		// A tap in flight settles the card itself through OnSettled; guessing here could read an answer from the Inbox as the chat's.
 		return r, ok
 	default:
@@ -344,7 +348,11 @@ func (s *fleetChat) needCardHeader(cardID string) (string, *launcher.Error) {
 	if rec.State != NeedOpen {
 		return "", &launcher.Error{Status: http.StatusConflict, Msg: "item " + rec.Item + " is already answered"}
 	}
-	return "[Need card: " + headerField(cardID, 80) + " · ship " + headerField(rec.Session, 120) + " · item " + headerField(rec.Item, 120) + " · " + headerField(rec.Kind, 40) + "]", nil
+	ship := headerField(rec.Session, 120)
+	if rec.Station != "" {
+		ship += " on station " + headerField(s.stationName(rec.Station), maxFarName)
+	}
+	return "[Need card: " + headerField(cardID, 80) + " · ship " + ship + " · item " + headerField(rec.Item, 120) + " · " + headerField(rec.Kind, 40) + "]", nil
 }
 
 // headerField is one line with no bracket or separator, so a hostile name cannot fake a second header.
@@ -387,8 +395,8 @@ func (s *Service) serveNeedCardAnswer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	n.setTapping(rec.Session, rec.Item, true)
-	defer n.setTapping(rec.Session, rec.Item, false)
+	n.setTapping(rec, true)
+	defer n.setTapping(rec, false)
 	// The item must still be the one the card showed; via marks the answer as given in the chat once it is written.
 	g := &inbox.Guard{Via: AnsweredChat, Check: func(it inbox.Item) error {
 		if !rec.sameItem(it) {

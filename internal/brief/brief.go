@@ -225,7 +225,7 @@ func (in Input) sections() []section {
 		}
 		if st := Clean(s.Station); st != "" {
 			line += " on station " + st
-			crossed = " answer_item, next_prompt and answer_stop don't reach a ship on another station: the engineer answers it on the ship's page."
+			crossed = " answer_item, next_prompt and answer_stop don't reach a ship on another station: the engineer answers it on the card or on the ship's page."
 		}
 		if t := Clean(s.Title); t != "" {
 			line += ": " + t
