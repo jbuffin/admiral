@@ -104,7 +104,7 @@ Each row is under `fleets.<key>`. A path must be absolute or start with `~/`.
 | `drafting.skill` | string; no skill | The skill used to draft a campaign's plan. | the new-campaign flow |
 | `crew_sharing.enabled` | `true` or `false`; `false` | Turns on publishing for [crew sharing](crew-sharing.md). Import and updates work without it. | Preferences, Fleet page |
 | `crew_sharing.share_repo` | `owner/name` or empty; empty | The repo the fleet publishes crew members and missions to. | Preferences, Fleet page |
-| `crew_sharing.sources` | list of `owner/name`; empty | The share repos the fleet imports from. | the crew import screen |
+| `crew_sharing.sources` | list of `owner/name`; empty | The share repos the fleet imports from. | the Crew and Missions import screens |
 | `claude`, `copilot`, `codex` | object; no dock | The fleet's [docks](#docks). | `admiral setup`, `admiral fleet` |
 | `chat` | object | The fleet's [AdmiralBot chat](#chat). | Preferences, AdmiralBot page |
 | `preset` | `work` or `home`; `work` | The starting values for [limits](#preset-and-limits). Changing it in the app drops your stored limits except quiet hours. | Preferences, Limits and quiet hours page |

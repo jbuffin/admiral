@@ -1144,6 +1144,16 @@ What the shapes mean is in [crew sharing](crew-sharing.md#missions). The routes 
 
 Each entry of `missions` in the list carries `published` (bool), `shared` (`{owner, repo, commit, tag, detached}` or null), `shared_url` (or null) and `sidecar_unreadable` (bool); an unreadable sidecar also gives a `shared-unreadable` entry in `warnings`. Rename moves a mission's sidecar and Delete removes it.
 
+### Importing missions
+
+These mirror crew's import routes ([crew sharing](crew-sharing.md#api)) with these shapes. A bot, routine or ship gets 403, and sharing need not be on.
+
+- `POST /api/fleets/{key}/missions/imports/preview` with `{ref}`: `{source: "owner/repo"}` for a URL that names no file, else `{owner, repo, path, commit, tag, blob, sha256, bytes, card, clash, scan, warnings}`. `card` is a mission's fields, `clash` is `{name, suggested}` or null (`suggested` is null when no name is free), and `warnings` is a list of strings.
+- `POST /api/fleets/{key}/missions/imports` with `{repo, path, commit, sha256, name?}` writes the mission and its sidecar: `{name, scan}`. A taken name is 409 `{error, suggested}`, a file that changed since the preview 409 `{error, kind: "changed"}`, and a sidecar that can't be written 500 with the mission left in place.
+- `GET /api/fleets/{key}/missions/sources/{owner}/{repo}`: `{missions: [{name, path, blob, imported, update, published}]}`. `imported` is the fleet mission's name or null and `update` is null. A readable repo with no `missions/` folder lists none.
+
+The fleet's crew sources serve both pages: `PUT /api/fleets/{key}/crew/sources` saves them, and a new entry needs a `crew/` or a `missions/` folder (404 "`<owner>/<repo>` has no `crew/` or `missions/` folder."). A ref that names the other kind is 400, `"<ref>" is a mission. Import it from the Missions page.` or `"<ref>" is a crew member. Import it from the Crew page.`
+
 ### Dropped missions
 
 A proposed mission answered Drop, or removed from the Inbox, stays readable until it is restored.
