@@ -507,6 +507,19 @@ func TestSavingAnImportWithNoChangeWritesNothingAndKeepsItAttached(t *testing.T)
 	u.wantStates("after the save", map[string]string{"sweep": "available"})
 }
 
+func TestSavingYourOwnMissionWithNoChangeStillWritesCanonicalBytes(t *testing.T) {
+	raw := missionWith("sweep", "delivery: A pull request.", "delivery: A pull request.\ncadence: weekly")
+	u := newUpd(t, mAtt{text: raw}, newSweep)
+	status, out := u.call("POST", "/sweep/make-mine", nil)
+	wantStatus(t, "make mine", status, 200, out)
+
+	status, out = u.call("PUT", "/sweep", u.sweepFields("Read the task."))
+	wantStatus(t, "save", status, 200, out)
+	if got := readFile(t, u.file("sweep")); strings.Contains(got, "cadence") {
+		t.Errorf("mission = %q, want it written as Admiral writes it", got)
+	}
+}
+
 func TestUndoingAnEditInTheFormAttachesAnAdmiralWrittenImportAgain(t *testing.T) {
 	u := newUpd(t, mAtt{}, newSweep)
 	// Save once so the file holds the bytes Admiral writes, then import those.
