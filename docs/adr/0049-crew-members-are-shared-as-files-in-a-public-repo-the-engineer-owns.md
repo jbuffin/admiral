@@ -4,7 +4,7 @@ Status: accepted, edited in place on 2026-11-24 to allow private share repos
 
 Amended 2026-11-24: the share repo may be public or private, so a publisher can keep a crew private to the people they add. The decision first said public; the file name still does, so links stay valid.
 
-Amended 2027-01-01: a fleet's own missions are published the same way, as `missions/<name>.md` in the same share repo, behind the same switch, checks and confirms. Importing a mission is not decided here.
+Amended 2027-01-01: a fleet's own missions are published the same way, as `missions/<name>.md` in the same share repo, behind the same switch, checks and confirms. They are imported and updated as members are, from the same sources, with the sidecar at `missions/<name>.shared.json`, and for them the Missions page stands where this says Crew page: it checks for updates when it opens, and its Rename and Delete carry the sidecar. A mission names no skills to warn about, its file must pass `crew.CheckMission`, and a readable repo with no `missions/` folder means its upstream file was removed.
 
 ## Context
 
@@ -53,4 +53,4 @@ The [crew sharing design](../crew-sharing.md) has the full detail.
 - Publishing without a secret scan is possible only when gitleaks is missing or too old, never silent, and never remembered. A broken gitleaks blocks publishing until it's fixed.
 - A private share repo is read only by people who can see it, so only they can import from it or get its updates. The privacy checks and the secret scan are the same for both. A repo the engineer can't see shows the same "You need access" message as one that doesn't exist.
 - A fleet on GitHub Enterprise only can't share, for now.
-- The share repo holds two kinds of file, `crew/` and `missions/`; only members can be imported.
+- The share repo holds two kinds of file, `crew/` and `missions/`, and both are imported and updated.
