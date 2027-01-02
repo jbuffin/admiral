@@ -47,6 +47,8 @@ type Orders interface {
 	ResolveOrder(source, id string) (launcher.SentOrder, *launcher.Error)
 	// ClaimOrder reads an order and holds it until the claim's outcome.
 	ClaimOrder(launcher.OrderAsk) (launcher.OrderClaim, *launcher.Error)
+	// ClaimIssues holds this station's claim on issues until release; byFleet is set for AdmiralBot's launch.
+	ClaimIssues(issues []string, anyway bool, byFleet string) (release func(), lerr *launcher.Error)
 }
 
 type Relay struct {
@@ -81,6 +83,8 @@ type Relay struct {
 	AfterFunc func(time.Duration, func()) (stop func())
 	// SelfName is this station's name.
 	SelfName func() string
+	// OwnFleet is the fleet name of a ship of this station, which no station feed lists, else "".
+	OwnFleet func(session string) string
 	// Dial makes each connection to a station; nil means the system's own.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// OfflineAfter is how long a station is unreachable before it counts as offline; zero means the default.

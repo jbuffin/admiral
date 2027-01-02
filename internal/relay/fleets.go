@@ -260,7 +260,7 @@ func (r *Relay) serveFleetLaunch(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		if status >= http.StatusBadRequest {
-			answer = namedRefusal(station.Name, status, answer)
+			answer = namedRefusal(station.Name, status, heldThere(station, status, answer))
 		}
 		writeAnswer(w, status, answer)
 	})

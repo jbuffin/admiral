@@ -36,6 +36,7 @@ type ownOrders struct {
 	mu       sync.Mutex
 	log      []string
 	asks     []launcher.OrderAsk
+	issues   []issueClaim
 	resolves []string
 }
 

@@ -249,7 +249,7 @@ func (s *Service) wakeWith(opts wakeOpts, session string, prompt func(moor.Recor
 		return Ship{}, &launcher.Error{Status: http.StatusConflict, Msg: reason}
 	}
 	req := launcher.Request{Fleet: rec.Fleet, Harness: rec.Harness, Dir: rec.Checkout, Model: rec.Model,
-		Skill: launcher.Skill{Kind: rec.Skill.Kind, Name: rec.Skill.Name}, Source: rec.Source, OrderID: rec.OrderID, OrderStation: rec.OrderStation, LaunchingStation: rec.LaunchingStation, LaunchingFleet: rec.LaunchingFleet,
+		Skill: launcher.Skill{Kind: rec.Skill.Kind, Name: rec.Skill.Name}, Source: rec.Source, OrderID: rec.OrderID, OrderStation: rec.OrderStation, LaunchingStation: rec.LaunchingStation, LaunchingFleet: rec.LaunchingFleet, SentByStation: rec.SentByStation,
 		Title: rec.Title, URL: rec.URL, Link: rec.Link, Issues: rec.Issues, Panel: rec.Panel, Resources: rec.Resources, PRs: rec.PRs,
 		Name: rec.Name, Session: rec.Session, Round: round, Prompt: promptText, Context: doc, Bare: opts.bare && !moor.ValidResume(rec.Resume), Text: opts.text, Words: opts.words, Autopilot: by == "feedback" || by == "proposal", Unattended: by == "feedback", By: by, PR: pr, WokenVia: wokenVia, Via: rec.Via, FirstLaunched: cmpFirst(rec.FirstLaunched, rec.Launched), ChatKey: rec.Chat, RoutineKey: rec.Routine, CommitmentKey: rec.Commitment, AutoMerge: rec.AutoMerge}
 	req.Wake = wakeLaunch(rec.Resume, opts.stack, promptText, doc)

@@ -225,3 +225,44 @@ func TestAPeersRawLaunchArgsComeOutRedacted(t *testing.T) {
 		t.Errorf("an unnamed harness's launch args = %q, want %q", got[0].Crew[1].LaunchArgs, want)
 	}
 }
+
+// A forwarded launch's issues are held here like a local one's, and only the engineer's anyway gets past.
+func TestAStationsLaunchOnIssuesHoldsThemHere(t *testing.T) {
+	t.Parallel()
+	r, _ := relayedRig(t)
+	body := func(extra string) string {
+		return `{"fleet":"work","harness":"claude","model":"opus","skill":{"kind":"none"},"dir":"` + r.checkout + `","issues":["` + keyIssueA + `"]` + extra + `}`
+	}
+	first := stationPost(r.s, thereID, body(""))
+	if first.Code != http.StatusCreated {
+		t.Fatalf("launch = %d %s, want 201", first.Code, first.Body)
+	}
+	if got := onlyShip(t, r.s)["url"]; got != keyIssueA {
+		t.Errorf("url = %v, want %s", got, keyIssueA)
+	}
+	wantRefusalBody(t, stationPost(r.s, thereID, body("")), map[string]string{"cause": "issue_held", "held_station": "", "held_station_id": ""})
+	if rec := stationPost(r.s, thereID, body(`,"anyway":true`)); rec.Code != http.StatusCreated {
+		t.Errorf("launch anyway = %d %s, want 201", rec.Code, rec.Body)
+	}
+}
+
+func TestAStartingShipNamesWhoLaunchedIt(t *testing.T) {
+	t.Parallel()
+	for name, req := range map[string]launcher.Request{
+		"sent by a station":          {LaunchingStation: thereID, LaunchingFleet: "alpha", SentByStation: thereID},
+		"an older crossed ship":      {LaunchingStation: thereID, LaunchingFleet: "alpha"},
+		"sent with no launching end": {SentByStation: thereID},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			s := &Service{Host: newTestHost("tmux", t.TempDir()+"/tmux.sock")}
+			key := OrderKey{OrderID: "ship-1"}
+			s.holdUnlisted(key, "ship-1", "", nil)
+			s.setUnlistedLaunching(key, req)
+			got := s.Pending()
+			if len(got) != 1 || got[0].LaunchingStation != req.LaunchingStation || got[0].LaunchingFleet != req.LaunchingFleet || got[0].SentByStation != req.SentByStation {
+				t.Errorf("Pending = %+v, want the ship naming %+v", got, req)
+			}
+		})
+	}
+}

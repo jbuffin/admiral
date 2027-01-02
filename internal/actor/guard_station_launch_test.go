@@ -30,6 +30,7 @@ func TestAnActorsOnlyStationRoutesAreTheReadAndTheLaunchForItsOwnFleet(t *testin
 			{"PATCH", "/stations/s-2"},
 			{"DELETE", "/stations/s-2"},
 			{"POST", "/stations/leave"},
+			{"POST", "/stations/s-2/fleet-launch"},
 			{"POST", "/stations/links"},
 			{"PATCH", "/stations/links/l-1"},
 			{"DELETE", "/stations/links/l-1"},

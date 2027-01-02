@@ -76,8 +76,8 @@ func (s *Service) PollMoored(ctx context.Context) {
 	s.loadMoored()
 	recs := s.notLive(s.moored)
 	s.mooredMu.Unlock()
-	view := s.groupView()                              // one read for the drop and for the rounds this poll decides
-	recs, dropped := s.dropTakenOver(recs, view.peers) // before any round or landing, and with no GitHub needed
+	view := s.groupView()                                                            // one read for the drop and for the rounds this poll decides
+	recs, dropped := s.dropTakenOver(recs, slices.Concat(view.peers, s.sentShips())) // before any round or landing, and with no GitHub needed
 	if dropped {
 		s.broadcast()
 	}

@@ -109,7 +109,7 @@ func (s *Service) setLaunchEnded(session string, ended bool) (was bool) {
 func sessionRecord(session string, o map[string]string) moor.Record {
 	return moor.Record{Name: o["name"], Session: session, Fleet: o["fleet"], Harness: o["harness"], Model: o["model"],
 		Skill: moor.Skill{Kind: o["skill-kind"], Name: o["skill"]}, Checkout: o["dir"],
-		Source: o["source"], Panel: o["panel"], OrderID: o["order"], OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"],
+		Source: o["source"], Panel: o["panel"], OrderID: o["order"], OrderStation: o["order_station"], LaunchingStation: o["launching-station"], LaunchingFleet: o["launching-fleet"], SentByStation: o["sent-by-station"],
 		URL: o["url"], Issues: splitIssues(o["issues"]), Title: o["title"], Link: o["link"],
 		Round: roundOf(o), Via: o["via"], Chat: o["chat"], Routine: o["routine"], Commitment: o["commitment"],
 		Launched: o["launched"], FirstLaunched: firstLaunched(o), Resources: splitResources(o["resources"])}
@@ -529,7 +529,7 @@ func (s *Service) lostShips(live map[string]bool, records []moor.LaunchRecord) [
 		}
 		sh := Ship{Session: r.Session, Name: r.Name, Fleet: r.Fleet, Harness: r.Harness, Dir: r.Checkout,
 			Repo: filepath.Base(r.Checkout), Status: StatusLost, LostAt: r.LostAt.UTC().Format(time.RFC3339),
-			Station: s.StationID, Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet,
+			Station: s.StationID, Source: r.Source, Panel: r.Panel, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet, SentByStation: r.SentByStation,
 			URL: r.URL, Issues: r.Issues, Title: r.Title, Link: r.Link, Titled: true, Via: r.Via, Chat: r.Chat, Routine: r.Routine, Commitment: r.Commitment, Scout: r.Scout, PromptKey: r.PromptKey,
 			Round: r.Round, Launched: r.Launched, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched), SkillKind: r.Skill.Kind, AutoMerge: r.AutoMerge,
 			Crew: []CrewBoat{}, Subagents: []sessionhost.Subagent{}, Agents: []sessionhost.Subagent{}}

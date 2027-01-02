@@ -118,6 +118,8 @@ type Request struct {
 	// LaunchingStation and LaunchingFleet name the paired station and its fleet that launched this ship across a fleet link; only a station caller's launch sets them.
 	LaunchingStation string `json:"-"`
 	LaunchingFleet   string `json:"-"`
+	// SentByStation names the paired station whose request this launch is, across a link or into this station's own fleet.
+	SentByStation string `json:"-"`
 	// ChatMessage is the id of the chat message the launch answers; it keys the launch as chat:<id>.
 	ChatMessage string `json:"chat_message"`
 	// Anyway gives a chat launch a fresh key so the same message can launch twice; on the engineer's order or issue launch it also allows a second ship on one a ship holds.
@@ -509,7 +511,7 @@ func checkSpec(cfg *config.Config, home string, req Request, goos string) (Check
 	}
 	opts := [][2]string{{"name", ""}, {"fleet", fleet.Key}, {"fleet-name", fleet.Name}, {"fleet-color", fleet.Color},
 		{"harness", req.Harness}, {"dir", req.Dir}, {"skill", skill}, {"source", req.Source},
-		{"order", req.OrderID}, {"order_station", req.OrderStation}, {"launching-station", req.LaunchingStation}, {"launching-fleet", req.LaunchingFleet}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
+		{"order", req.OrderID}, {"order_station", req.OrderStation}, {"launching-station", req.LaunchingStation}, {"launching-fleet", req.LaunchingFleet}, {"sent-by-station", req.SentByStation}, {"launched", launched}, {"first-launched", firstLaunched}, {"title", orderTitle(req)}, {"url", cmp.Or(req.URL, req.EventURL)}, {"link", req.Link}, {"titled", titledOption(req)}, {"issues", strings.Join(req.Issues, ",")}, {"panel", req.Panel}, {"resources", strings.Join(req.Resources, ",")}, {"prs", strings.Join(req.PRs, ",")}, {"launch-prs", strings.Join(req.LaunchPRs, ",")},
 		{"model", req.Model}, {"skill-kind", req.Skill.Kind}, {"round", roundOption(req.Round)}, {"via", req.Via}, {"chat", req.ChatOption()}, {"routine", req.RoutineKey}, {"commitment", req.CommitmentKey}, {"scout", scoutOption(req.Scout)}, {sessionhost.OptAutopilot, scoutOption(req.Autopilot)}, {"drafting", scoutOption(req.Drafting)}, {"prompt-key", req.PromptKey}}
 	for _, o := range opts {
 		if hasControl(o[1]) {

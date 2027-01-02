@@ -65,8 +65,17 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 		order.Text, order.Title, order.URL = id, stackTitle, id
 		order.Layers = s.Orders.StackPRs(ask.Source, ask.OrderID)
 	}
-	if lerr := s.ownIssueClaim(by, order.URL, ask.Anyway); lerr != nil {
-		return claim, lerr
+	issue := []string{order.URL}
+	if holder, ok := s.lockIssues(issue, "a launch in flight"); !ok {
+		return claim, issueHeld(holder, "")
+	}
+	defer func() {
+		if !held {
+			s.unlockIssues(issue)
+		}
+	}()
+	if sh, own := s.ownHolder(issue, ""); own && !ask.Anyway {
+		return claim, issueHeld(holderOf(by, sh), sh.Session)
 	}
 	record := rand.Text()
 	sent := state.SentOrder{Source: ask.Source, OrderID: id, Station: ask.Station, StationName: ask.StationName, At: s.now(), Stack: ask.Stack}
@@ -82,6 +91,7 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 		once.Do(func() {
 			outcome()
 			s.setSending(record, false)
+			s.unlockIssues(issue)
 			s.unlockOrder(key)
 		})
 	}
@@ -114,22 +124,25 @@ func (s *Service) ClaimOrder(ask launcher.OrderAsk) (claim launcher.OrderClaim, 
 	}, nil
 }
 
-// ownIssueClaim keeps this station's claim hard for an order sent to another station, which would see it as soft.
-func (s *Service) ownIssueClaim(by launcher.Request, url string, anyway bool) *launcher.Error {
-	k, ok := ClaimKey(url)
-	if !ok {
-		return nil
+// ClaimIssues holds this station's claim on the issues of a launch with no source sent to another station, until release.
+func (s *Service) ClaimIssues(issues []string, anyway bool, byFleet string) (release func(), lerr *launcher.Error) {
+	if !s.Host.ReadFor("") {
+		return nil, &launcher.Error{Status: http.StatusServiceUnavailable, Msg: NotKnownMsg, Wait: WaitHost, Cause: launcher.CauseHost}
 	}
-	s.mu.Lock()
-	holder, inFlight := s.issueLocks[k]
-	s.mu.Unlock()
-	if inFlight {
-		return issueHeld(holder, "")
+	issues = distinctIssues(issues)
+	if holder, ok := s.lockIssues(issues, "a launch in flight"); !ok {
+		return nil, issueHeld(holder, "")
 	}
-	if sh, held := s.ownHolder([]string{url}, ""); held && !anyway {
-		return issueHeld(holderOf(by, sh), sh.Session)
+	release = func() { s.unlockIssues(issues) }
+	// AdmiralBot's never opens a second ship, and it is told only the holder's fleet, even its own.
+	if sh, held := s.ownHolder(issues, ""); held && (!anyway || byFleet != "") {
+		release()
+		if byFleet != "" {
+			return nil, issueHeld("a ship in fleet "+cmpName(sh.FleetName, sh.Fleet), "")
+		}
+		return nil, issueHeld(cmpName(sh.Name, sh.Session), sh.Session)
 	}
-	return nil
+	return release, nil
 }
 
 func (s *Service) now() time.Time {

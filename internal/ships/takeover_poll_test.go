@@ -5,6 +5,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const (
@@ -571,5 +573,143 @@ func TestTheNoticeHasNoPunctuationRightAfterThePRURL(t *testing.T) {
 	}
 	if strings.ContainsAny(notes[0], "\n\r") {
 		t.Errorf("notice %q has a line break from a peer's ship name", notes[0])
+	}
+}
+
+// sentLaunch launches a ship on wakePR with anyway, as station sent it or, with none, as made here.
+func (r *wakeRig) sentLaunch(t *testing.T, station string) (name, session string) {
+	t.Helper()
+	body := `{"fleet":"work","harness":"claude","model":"opus","skill":{"kind":"none"},"dir":"` + r.checkout + `","anyway":true,` +
+		`"source":"gh","order_id":"o9","order":{"text":"review it","title":"Review","url":"` + wakePR + `","view":"v"}}`
+	rec := stationPost(r.s, station, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("launch = %d %s, want 201", rec.Code, rec.Body)
+	}
+	var got struct {
+		Ship struct{ Name, Session string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return got.Ship.Name, got.Ship.Session
+}
+
+// mooredCarrying leaves Saltpaw moored and older than any ship launched now.
+func (r *wakeRig) mooredCarrying(t *testing.T, prs ...string) {
+	t.Helper()
+	r.moored(t, 0)
+	rec := moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude", Checkout: r.checkout, PRs: prs,
+		Launched: firstEarly, FirstLaunched: firstEarly, Resume: resumeText, MooredAt: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}
+	if err := moor.Write(r.home, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// exitAndMoorSent ends the harness and moors that ship, so the mark of who sent it has to outlive the session.
+func (r *wakeRig) exitAndMoorSent(t *testing.T, session string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var dead sessionhost.Session
+	waitUntil(t, "the pane to die", func() bool {
+		_ = r.s.Host.Sync(context.Background())
+		for _, sess := range r.s.sessions() {
+			if sess.Name == session && sess.PaneDead {
+				dead = sess
+				return true
+			}
+		}
+		return false
+	})
+	if !r.s.moor(context.Background(), dead, []string{wakePR}) {
+		t.Fatal("moor reported no record")
+	}
+}
+
+func TestAMooredShipGivesItsPRToAShipAPairedStationSentHere(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		station  string
+		moorNew  bool
+		unpaired bool
+		taken    bool
+	}{
+		"still under way":          {station: thereID, taken: true},
+		"moored since":             {station: thereID, moorNew: true, taken: true},
+		"its station unpaired":     {station: thereID, unpaired: true},
+		"a ship launched here too": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			r.s.Orders, r.s.StationOf = urlOrder{url: wakePR}, testStationOf
+			r.s.StationName = func() string { return "Bosun Mac" }
+			r.mooredCarrying(t, wakePR, layerURL(9))
+			ship, session := r.sentLaunch(t, tc.station)
+			if tc.moorNew {
+				r.exitAndMoorSent(t, session)
+			}
+			if tc.unpaired {
+				if err := r.s.ClearLaunchingFleet(thereID); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			r.s.PollMoored(context.Background())
+
+			want := []string{wakePR, layerURL(9)}
+			if tc.taken {
+				want = []string{layerURL(9)}
+			}
+			f := &mooredFixture{s: r.s, home: r.home}
+			moored, err := moor.List(r.home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(moored, func(m moor.Record) bool { return m.Session == "saltpaw" }) {
+				t.Errorf("moored records = %+v, want Saltpaw still moored", moored)
+			}
+			for _, m := range moored {
+				if m.Session == "saltpaw" && !slices.Equal(m.PRs, want) {
+					t.Errorf("Saltpaw's PRs = %v, want %v", m.PRs, want)
+				}
+				if m.Session == session && !slices.Equal(m.PRs, []string{wakePR}) {
+					t.Errorf("the new ship's PRs = %v, want it to keep %s", m.PRs, wakePR)
+				}
+			}
+			notes := f.notices(t)
+			if !tc.taken {
+				if len(notes) != 0 {
+					t.Errorf("notices = %q, want none", notes)
+				}
+				return
+			}
+			if len(notes) != 1 || !strings.Contains(notes[0], ship) || !strings.Contains(notes[0], "Bosun Mac") || !strings.Contains(notes[0], wakePR) {
+				t.Errorf("notices = %q, want one naming %s, Bosun Mac and %s", notes, ship, wakePR)
+			}
+		})
+	}
+}
+
+func TestAMooredShipWithOnlyThePRSentElsewhereHereSailsOff(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.Orders, r.s.StationOf = urlOrder{url: wakePR}, testStationOf
+	r.s.StationName = func() string { return "Bosun Mac" }
+	r.mooredCarrying(t, wakePR)
+	r.sentLaunch(t, thereID)
+
+	r.s.PollMoored(context.Background())
+
+	f := &mooredFixture{s: r.s, home: r.home}
+	if ev := f.events(t, "saltpaw", "unmoored"); len(ev) != 1 || ev[0]["reason"] != "taken_over" {
+		t.Errorf("unmoored events = %v, want one with reason taken_over", ev)
+	}
+	if notes := f.notices(t); len(notes) != 1 {
+		t.Errorf("notices = %q, want one", notes)
 	}
 }

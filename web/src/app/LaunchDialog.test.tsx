@@ -1338,13 +1338,10 @@ test.each([
   expect(lineTone('MacBook Pro')).toBe(want);
 });
 
-test.each([
-  ['a campaign child', { campaign: child }],
-  ['issues', { issues: [ISSUE] }],
-])('%s launch has no Station picker and launches here although another station is home, where a hand launch opens', async (_, props) => {
+test('a campaign child launch has no Station picker and launches here although another station is home, where a hand launch opens', async () => {
   home(STUDIO);
   const posts = across({}, { skills: () => json(withSkills('wayfinder')) });
-  render(<LaunchForm fleet={fleet} {...props} onClose={vi.fn()} onLaunched={vi.fn()} />);
+  render(<LaunchForm fleet={fleet} campaign={child} onClose={vi.fn()} onLaunched={vi.fn()} />);
   await ready();
   expect(screen.queryByRole('group', { name: 'Station' })).toBeNull();
   await send(posts);
@@ -1353,6 +1350,55 @@ test.each([
   cleanup();
   open();
   await waitFor(async () => expect((await stationRadio(/^Studio/)).checked).toBe(true));
+});
+
+const onIssue = () => render(<LaunchForm fleet={named} issues={[ISSUE]} onClose={vi.fn()} onLaunched={vi.fn()} />);
+
+test('an issues launch has the Station picker, opens on the home station, names its fleet there and posts the issues to it', async () => {
+  home(STUDIO);
+  const posts = across();
+  onIssue();
+
+  await waitFor(async () => expect(await checkedCards()).toEqual(['Studio']));
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  expect(screen.getByText('Launches in Work.')).toBeTruthy();
+  expect(screen.queryByText('Launches in Westwind.')).toBeNull();
+  expect(screen.getByText(ISSUE, { selector: '.launch-order' })).toBeTruthy();
+  await send(posts);
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`]);
+  expect(posts[0]).toMatchObject({ issues: [ISSUE], station_fleet: 'work' });
+  expect(posts[0]).not.toHaveProperty('source');
+  expect(posts[0]).not.toHaveProperty('link');
+});
+
+test("an issues launch names no fleet until the other station's fleet is chosen", async () => {
+  const fleets = [farFleet('work'), farFleet('lab')];
+  across({ station: view(fleets) }, {}, []);
+  onIssue();
+  await ready();
+  expect(screen.getByText('Launches in Westwind.')).toBeTruthy();
+
+  await pick(/^Studio/);
+  const select = await fleetSelect();
+  expect(select.value).toBe('');
+  expect(screen.queryByText(/^Launches in /)).toBeNull();
+
+  fireEvent.change(select, { target: { value: 'lab' } });
+  expect(await screen.findByText('Launches in Lab.')).toBeTruthy();
+});
+
+test('an issues launch another station refuses as held goes back to it with anyway', async () => {
+  home(STUDIO);
+  const posts = across({ ships: answering(() => heldElsewhere()) });
+  onIssue();
+  await waitFor(() => expect(checkout().value).toBe(farProj));
+  await settled();
+
+  fireEvent.click(launch());
+  await tapAnyway();
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]).toEqual({ ...posts[0], anyway: true });
+  expect(launchPaths).toEqual([`/stations/${STUDIO}/ships`, `/stations/${STUDIO}/ships`]);
 });
 
 test("another station's picker lists the skills used from this one that it offers, and its launch is recorded here", async () => {
@@ -2864,11 +2910,32 @@ test.each([
   expect(onLaunched.mock.calls).toEqual([launched]);
 });
 
+const heldPR = () => heldElsewhere({ error: 'this PR already has a ship (dory on Cove)' });
+
 test.each([
-  ['a PR order', { ...order, pr: true }, 'dory on Cove already has this PR.'],
-  ['an order that is not a PR', order, 'dory on Cove already has this issue.'],
-])('%s refused for another station\'s claim says what the claim is on, and offers Launch anyway', async (_, given, text) => {
-  serve({ ships: answering(() => heldElsewhere()) });
+  ['here', fleet, '/ships'],
+  ["in another station's fleet", studioFleet, `/stations/${STUDIO}/fleet-launch`],
+])('a hand launch %s refused for a pull request says PR, and Launch anyway passes it', async (_, of, path) => {
+  const ships = answering(heldPR);
+  const posts = serve({ ships, remote: { [STUDIO]: studio({ ships }) } });
+  open(undefined, of);
+  await ready();
+  await settled();
+
+  fireEvent.click(launch());
+  await screen.findByRole('button', { name: 'Launch anyway' });
+  expect(dialogText()).toContain('dory on Cove already has this PR.');
+  await tapAnyway();
+  await waitFor(() => expect(posts).toHaveLength(2));
+  expect(posts[1]).toMatchObject({ anyway: true });
+  expect(launchPaths).toEqual([path, path]);
+});
+
+test.each([
+  ['a PR order', { ...order, pr: true }, heldPR, 'dory on Cove already has this PR.'],
+  ['an order that is not a PR', order, () => heldElsewhere(), 'dory on Cove already has this issue.'],
+])('%s refused for another station\'s claim says what the claim is on, and offers Launch anyway', async (_, given, refusal, text) => {
+  serve({ ships: answering(refusal) });
   open(given);
   await ready();
   await settled();
@@ -3144,4 +3211,21 @@ test("typing Commodore's own skill name where it can't run says why and doesn't 
   type('jasonbuffin:commodore');
   await waitFor(() => expect(dialogText()).toContain(NO_WINDOWS));
   expect(launch().disabled).toBe(true);
+});
+
+test.each([
+  ['a plain refusal', () => json({ error: 'the dock has no checkout' }, 400), 'the dock has no checkout'],
+  ['a held claim', () => heldElsewhere(), 'dory on Cove already has this issue.'],
+])('%s shows beside the buttons, outside the part of the form that scrolls', async (_, refusal, text) => {
+  serve({ ships: answering(refusal) });
+  open(order);
+  await ready();
+  await settled();
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  fireEvent.click(launch());
+  const alert = await screen.findByRole('alert');
+  expect(alert.textContent).toBe(text);
+  expect(alert.closest('.launch-body')).toBeNull();
+  expect(alert.nextElementSibling?.contains(launch())).toBe(true);
 });

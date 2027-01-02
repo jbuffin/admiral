@@ -31,7 +31,7 @@ func readRemovals(home string) (map[string]time.Time, error) {
 	return out, nil
 }
 
-// ClearLaunchingFleet leaves every ship station launched here to the fleet it is docked in.
+// ClearLaunchingFleet leaves every ship station launched here to the fleet it is docked in, and forgets that station sent it.
 func (s *Service) ClearLaunchingFleet(station string) error {
 	if station == "" || station == s.StationID {
 		return nil
@@ -57,17 +57,24 @@ func (s *Service) ClearLaunchingFleet(station string) error {
 	return err
 }
 
-// takeOver clears station from everywhere a ship's launching station is kept. removalMu is held.
+// takeOver clears station from everywhere a ship keeps the station that launched or sent it. removalMu is held.
 func (s *Service) takeOver(station string) error {
 	ctx := context.Background()
 	var errs []error
 	var wrote bool
 	for _, sess := range s.sessions() {
-		if sess.Options["launching-station"] != station {
+		cleared := map[string]string{}
+		if sess.Options["launching-station"] == station {
+			cleared["launching-station"], cleared["launching-fleet"] = "", ""
+		}
+		if sess.Options["sent-by-station"] == station {
+			cleared["sent-by-station"] = ""
+		}
+		if len(cleared) == 0 {
 			continue
 		}
 		wrote = true
-		errs = append(errs, s.setRowOptions(ctx, sess.Socket, sess.Name, map[string]string{"launching-station": "", "launching-fleet": ""}))
+		errs = append(errs, s.setRowOptions(ctx, sess.Socket, sess.Name, cleared))
 	}
 	if wrote {
 		errs = append(errs, s.Host.Sync(ctx))
@@ -77,8 +84,11 @@ func (s *Service) takeOver(station string) error {
 	for k, u := range s.listing {
 		if u.launchingStation == station {
 			u.launchingStation, u.launchingFleet = "", ""
-			s.listing[k] = u
 		}
+		if u.sentByStation == station {
+			u.sentByStation = ""
+		}
+		s.listing[k] = u
 	}
 	s.mu.Unlock()
 
@@ -87,11 +97,9 @@ func (s *Service) takeOver(station string) error {
 	launched, err := moor.ListLaunches(s.Launcher.Home)
 	errs = append(errs, err)
 	for _, r := range launched {
-		if r.LaunchingStation != station {
-			continue
+		if forgetStation(&r.Record, station) {
+			errs = append(errs, s.saveLaunch(r))
 		}
-		r.LaunchingStation, r.LaunchingFleet = "", ""
-		errs = append(errs, s.saveLaunch(r))
 	}
 	s.recordsMu.Unlock()
 
@@ -99,10 +107,9 @@ func (s *Service) takeOver(station string) error {
 	defer s.mooredMu.Unlock()
 	s.loadMoored()
 	for i, r := range s.moored {
-		if r.LaunchingStation != station {
+		if !forgetStation(&r, station) {
 			continue
 		}
-		r.LaunchingStation, r.LaunchingFleet = "", ""
 		if err := moor.Write(s.Launcher.Home, r); err != nil {
 			errs = append(errs, err)
 			continue
@@ -112,6 +119,18 @@ func (s *Service) takeOver(station string) error {
 	return errors.Join(errs...)
 }
 
+// forgetStation takes station's marks off r and says whether it had any.
+func forgetStation(r *moor.Record, station string) bool {
+	had := false
+	if r.LaunchingStation == station {
+		r.LaunchingStation, r.LaunchingFleet, had = "", "", true
+	}
+	if r.SentByStation == station {
+		r.SentByStation, had = "", true
+	}
+	return had
+}
+
 // takeOverUnpaired applies a removal the cleanup never reached: Admiral was down, or the ship was still launching.
 func (s *Service) takeOverUnpaired() {
 	if s.IsPaired == nil {
@@ -119,8 +138,10 @@ func (s *Service) takeOverUnpaired() {
 	}
 	gone := map[string]bool{}
 	for _, sh := range append(s.List(), s.Pending()...) {
-		if st := sh.LaunchingStation; st != "" && st != s.StationID && !s.IsPaired(st) {
-			gone[st] = true
+		for _, st := range []string{sh.LaunchingStation, sh.SentByStation} {
+			if st != "" && st != s.StationID && !s.IsPaired(st) {
+				gone[st] = true
+			}
 		}
 	}
 	for st := range gone {
