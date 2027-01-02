@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -867,5 +868,74 @@ func TestACrossedCardSettlesByWhatItsStationListsNext(t *testing.T) {
 			r.setStations(c.next...)
 			r.waitState("work", card.ID, c.state, c.in)
 		})
+	}
+}
+
+// postFrom answers a card as the paired station from, or as a browser when from is "".
+func (r *needRig) postFrom(from, fleet, card string, body any) *httptest.ResponseRecorder {
+	r.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/chat/"+fleet+"/need-cards/"+card+"/answer", strings.NewReader(string(b)))
+	if from != "" {
+		req.Header.Set("X-Test-Station", from)
+	}
+	rec := httptest.NewRecorder()
+	r.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestACrossedCardTakesAnAnswerOnlyFromTheShipsOwnStationOrABrowser(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		from   string
+		status int
+	}{
+		"browser":            {"", http.StatusOK},
+		"the ship's station": {thereStation, http.StatusOK},
+		"a third station":    {"third-station", http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(farNeed("far-gull", "stop", "t-1")))
+			r.start()
+			r.svc.StationOf = func(req *http.Request) string { return req.Header.Get("X-Test-Station") }
+			card := r.stopCardFor("work", "far-gull")
+
+			rec := r.postFrom(c.from, "work", card.ID, map[string]any{"text": "go"})
+			if rec.Code != c.status {
+				t.Fatalf("answer = %d %s, want %d", rec.Code, rec.Body, c.status)
+			}
+			if c.status != http.StatusForbidden {
+				if n := len(r.farCalls()); n != 1 {
+					t.Errorf("the answer was sent %d times, want once", n)
+				}
+				return
+			}
+			if says := rec.Body.String(); !strings.Contains(says, "the ship's own station or on this one") {
+				t.Errorf("refusal = %s, want it to say where to answer", says)
+			}
+			if got := r.farCalls(); len(got) != 0 {
+				t.Errorf("sent %+v, want nothing", got)
+			}
+			r.waitState("work", card.ID, NeedOpen, "")
+		})
+	}
+}
+
+// A local card's answer has always come from wherever the fleet's chat is open.
+func TestALocalCardStillTakesAnAnswerFromAPairedStation(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.setShips(needing("near-gull", "work", "stop", "t-1"))
+	r.start()
+	r.svc.StationOf = func(req *http.Request) string { return req.Header.Get("X-Test-Station") }
+	card := r.stopCardFor("work", "near-gull")
+
+	if rec := r.postFrom("third-station", "work", card.ID, map[string]any{"text": "go"}); rec.Code != http.StatusOK {
+		t.Errorf("answer = %d %s, want 200", rec.Code, rec.Body)
 	}
 }

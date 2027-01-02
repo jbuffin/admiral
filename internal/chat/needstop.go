@@ -171,6 +171,13 @@ func (s *Service) settleStop(id string, byShip map[shipAt]ships.Ship, whole map[
 }
 
 func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n *needStore, cardID string, rec needRec) {
+	// Relaying for a third station would let it answer a ship through a station it did not reach itself.
+	if rec.Station != "" && s.StationOf != nil {
+		if from := s.StationOf(r); from != "" && from != rec.Station {
+			writeError(w, http.StatusForbidden, "answer this on the ship's own station or on this one")
+			return
+		}
+	}
 	var req struct {
 		Choice string `json:"choice"`
 		Text   string `json:"text"`
