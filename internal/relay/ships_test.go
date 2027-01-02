@@ -18,7 +18,6 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
-	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/testnet"
 )
 
@@ -651,14 +650,14 @@ func (l *stopList) sent() []seen {
 }
 
 var (
-	permissionAnswer = ships.StopAnswer{StopID: "t-1", Reason: "permission:Bash", Choice: "allow"}
-	turnAnswer       = ships.StopAnswer{StopID: "t-1", Reason: "stop", Text: "now the docs"}
+	permissionAnswer = relay.StopAnswer{StopID: "t-1", Reason: "permission:Bash", Choice: "allow"}
+	turnAnswer       = relay.StopAnswer{StopID: "t-1", Reason: "stop", Text: "now the docs"}
 )
 
 func TestACrossedAnswerGoesToTheShipsStationWithItsCallToken(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
-		answer     ships.StopAnswer
+		answer     relay.StopAnswer
 		path, body string
 	}{
 		"permission": {permissionAnswer, "/api/v1/ships/saltpaw/answer", `{"card":"permission","choice":"allow","reason":"permission:Bash","stop_id":"t-1"}`},
@@ -687,7 +686,7 @@ func TestACrossedAnswerGoesToTheShipsStationWithItsCallToken(t *testing.T) {
 
 func TestACrossedAnswerTheStationRefusesSaysWhichStationAndWhy(t *testing.T) {
 	t.Parallel()
-	for name, answer := range map[string]ships.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
+	for name, answer := range map[string]relay.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
 		for _, status := range []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError} {
 			t.Run(fmt.Sprintf("%s %d", name, status), func(t *testing.T) {
 				t.Parallel()
@@ -695,7 +694,7 @@ func TestACrossedAnswerTheStationRefusesSaysWhichStationAndWhy(t *testing.T) {
 				err := l.r.AnswerStop(l.ctx, aID, "saltpaw", answer)
 				// A 409 may also read as a moved stop, which the card already words for the engineer.
 				if err == nil || !(strings.Contains(err.Error(), "Station") && strings.Contains(err.Error(), "the pane is busy") ||
-					status == http.StatusConflict && errors.Is(err, ships.ErrStopMoved)) {
+					status == http.StatusConflict && errors.Is(err, relay.ErrStopMoved)) {
 					t.Errorf("AnswerStop = %v, want an error naming Station and what it said", err)
 				}
 				if n := len(l.sent()); n != 1 {
@@ -708,10 +707,8 @@ func TestACrossedAnswerTheStationRefusesSaysWhichStationAndWhy(t *testing.T) {
 
 func TestACrossedAnswerToAStationThatIsGoneSaysItIsOffline(t *testing.T) {
 	t.Parallel()
-	gone := httptest.NewServer(http.NotFoundHandler())
-	gone.Close()
 	stations := &paired{}
-	stations.set(auth.PairedStation{ID: aID, Name: "Barnacle", URL: gone.URL, Token: "fake-token-call-a"})
+	stations.set(auth.PairedStation{ID: aID, Name: "Barnacle", URL: testnet.DroppedURL(t), Token: "fake-token-call-a"})
 	r := &relay.Relay{Self: selfID, Stations: stations}
 	err := r.AnswerStop(testCtx(t), aID, "saltpaw", permissionAnswer)
 	if err == nil || !strings.Contains(err.Error(), "Barnacle is offline") {
@@ -721,7 +718,7 @@ func TestACrossedAnswerToAStationThatIsGoneSaysItIsOffline(t *testing.T) {
 
 func TestACrossedAnswerTheStationNeverAnswersTimesOutAndIsNotSentAgain(t *testing.T) {
 	t.Parallel()
-	for name, answer := range map[string]ships.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
+	for name, answer := range map[string]relay.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			b := hangsOnce(t)
@@ -767,8 +764,8 @@ func TestAFinishedTurnsTextIsNotSentOnceTheStationsListNoLongerShowsThatStop(t *
 			l.link.send <- inboxFrame("mark") // frames arrive in order, so the list is in once this item is
 			l.waitItems(aID + "/mark")
 			err := l.r.AnswerStop(l.ctx, aID, "saltpaw", turnAnswer)
-			if !errors.Is(err, ships.ErrStopMoved) {
-				t.Errorf("AnswerStop = %v, want ships.ErrStopMoved", err)
+			if !errors.Is(err, relay.ErrStopMoved) {
+				t.Errorf("AnswerStop = %v, want relay.ErrStopMoved", err)
 			}
 			if got := l.sent(); len(got) != 0 {
 				t.Errorf("the station got %+v, want nothing", got)
