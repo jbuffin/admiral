@@ -11,6 +11,9 @@ import { ALL_IDS, jsonOf, putMergeToken, refused, riskEntry } from './riskFixtur
 import { pinnedPeek } from './riskPin';
 import { go } from './router';
 import { thisStation } from './shipAddress';
+import { offline as offlineStations } from './shipsLink';
+import { FixSheet } from './Fix';
+import type { Ship } from './api';
 import { loadStations } from './stations';
 import { SELF, STUDIO, stubStations } from './testStations';
 
@@ -35,6 +38,7 @@ beforeEach(async () => {
 afterEach(() => {
   off();
   cleanup();
+  offlineStations.value = {};
   pinnedPeek.value = '';
   fleets.value = [];
   thisStation.value = '';
@@ -197,4 +201,52 @@ test("waking another station's ship: Accept records on that station and sends th
   await waitFor(() => expect(wakes).toBe(2));
   expect(posts(sent).map((p) => p.path)).toEqual([`/stations/${STUDIO}/ships/s1/wake`, ACCEPT, `/stations/${STUDIO}/ships/s1/wake`]);
   expect(posts(sent)[1]).toMatchObject({ token: 'fake-merge-token', body: { ids: ALL_IDS } });
+});
+
+const leaves = {
+  'is offline': { reason: 'Studio is offline', go: () => act(async () => void (offlineStations.value = { [STUDIO]: {} })) },
+  'needs an update': {
+    reason: 'Studio needs an update for this',
+    go: () =>
+      act(async () => {
+        const sent = globalThis.fetch;
+        stubStations({ [STUDIO]: { name: 'Studio', missing: ['fleet-relay'] } });
+        await loadStations();
+        vi.stubGlobal('fetch', sent);
+      }),
+  },
+};
+
+test.each(['is offline', 'needs an update'] as const)('Accept from the Inbox is off once the station %s, and Cancel still closes', async (state) => {
+  const sent = serve();
+  const dialog = await openFromInbox();
+  await launchHeld();
+  await leaves[state].go();
+  // A reason wraps the button, which replaces its element.
+  const accept = within(dialog).getByRole('button', { name: 'Accept and launch the held ship' });
+
+  fireEvent.click(accept);
+
+  expect(accept.getAttribute('aria-disabled')).toBe('true');
+  expect(within(dialog).getByRole('tooltip').textContent).toBe(leaves[state].reason);
+  expect(posts(sent)).toEqual([]);
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('Accept after a refused Fix, opened where nothing shares a reason, is off while the station is offline', async () => {
+  const sent = serve({ other: (path) => (path === `/stations/${STUDIO}/ships/s1/fix` ? refused() : undefined) });
+  const broken = { session: 's1', station: STUDIO, name: 'Saltpaw', fix: { command: 'fix it', prs: [] } } as unknown as Ship;
+  render(<FixSheet ship={broken} onClose={() => undefined} onBusy={() => undefined} />);
+  fireEvent.click(screen.getByRole('button', { name: /^Fix/ }));
+  const dialog = await screen.findByRole('dialog', { name: /^Accept Copilot's risks/ });
+  await within(dialog).findByRole('button', { name: /^Accept/ });
+  await leaves['is offline'].go();
+  const accept = within(dialog).getByRole('button', { name: /^Accept/ });
+
+  fireEvent.click(accept);
+
+  expect(accept.getAttribute('aria-disabled')).toBe('true');
+  expect(within(dialog).getByRole('tooltip').textContent).toBe('Studio is offline');
+  expect(posts(sent)).toHaveLength(1);
 });

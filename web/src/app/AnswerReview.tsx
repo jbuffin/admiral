@@ -4,6 +4,7 @@ import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { prNumber } from './prTab';
 import { shipApi, shipKey } from './shipAddress';
+import { relayReason } from './stations';
 import { riskStation, useRiskGate } from './RiskSheet';
 
 /** The confirm behind Answer review and the order row's Wake: it shows the exact command and starts the round on confirm; `stack` answers every PR of a GitHub stack, as Answer all reviews does. `onBusy` follows the call; after a success it stays true until the ships push removes the action. */
@@ -38,8 +39,8 @@ export function AnswerReviewSheet({ ship, pr, stack, onClose, onBusy }: { ship: 
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'answer-review', key]} disabled={busy} reason={ship.commodore_reason} onClick={run} />
+        <Button local label="Cancel" disabled={busy} onClick={onClose} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'answer-review', key]} disabled={busy} reason={relayReason(ship.station) ?? ship.commodore_reason} onClick={run} />
       </Actions>
     </Sheet>
     {gate.sheet}

@@ -104,6 +104,7 @@ type mcpServer struct {
 	Command string            `json:"command"`
 	Args    []string          `json:"args"`
 	Env     map[string]string `json:"env"`
+	Timeout int64             `json:"timeout"` // Copilot's, in milliseconds
 }
 
 func (c *chatRun) mcpConfig(t *testing.T) map[string]mcpServer {

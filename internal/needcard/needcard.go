@@ -38,6 +38,8 @@ type Choice struct {
 // Resolver reads cards off ships and items. Configured says whether a fleet key is one of the configured fleets, the only ones that post cards.
 type Resolver struct {
 	Configured func(fleet string) bool
+	// StandsBack says the station that launched the session's ship posts its item cards, so none is posted here.
+	StandsBack func(session string) bool
 }
 
 // ForShip is the id of the card the ship's current stop posts and its choices, or "" when the stop posts no card.
@@ -56,6 +58,9 @@ func (r Resolver) ForShip(sh ships.Ship) (string, []Choice) {
 func (r Resolver) ForItem(it inbox.Item) (string, []Choice) {
 	fleet := Fleet(it)
 	if !Kinds[it.Kind] || fleet == "" || sessionhost.IsChatSession(it.Session) || it.Session == inbox.AdmiralSession && !FleetKinds[it.Kind] || !r.Configured(fleet) {
+		return "", nil
+	}
+	if r.StandsBack != nil && !FleetKinds[it.Kind] && r.StandsBack(it.Session) {
 		return "", nil
 	}
 	if _, ok := Body(it); !ok {
@@ -197,6 +202,16 @@ func StopIdentity(sh ships.Ship) string {
 
 func StopCardID(session, identity string) string {
 	return CardID(session, "stop:"+identity, "")
+}
+
+// CrossedStopCardID is the card id of a stop of a ship the station runs, apart from a local ship of the same name.
+func CrossedStopCardID(station, session, identity string) string {
+	return CardID(session, "stop:"+identity, station)
+}
+
+// CrossedItemCardID is CrossedStopCardID for an item of a ship the station runs.
+func CrossedItemCardID(station, session, item, created string) string {
+	return CardID(session, station+"\x00"+item, created)
 }
 
 // Created is an item's created stamp as the card ids and records spell it.

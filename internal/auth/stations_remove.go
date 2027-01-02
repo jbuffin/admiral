@@ -450,7 +450,7 @@ func (a *Auth) resetName() error {
 	}
 	a.nameMu.Lock()
 	defer a.nameMu.Unlock()
-	err := a.saveName(a.Self().ID, name)
+	_, err := a.saveName(a.Self().ID, name)
 	// With no station.json yet, the next start names the station from the computer anyway.
 	if errors.Is(err, os.ErrNotExist) {
 		a.selfMu.Lock()

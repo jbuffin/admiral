@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { refIn } from './fleetAddress';
-import { fleets, fleetSearch } from './fleets';
+import { fleetSearch, listedFleets } from './fleets';
 import { syncSharedQueue, queueRev } from './attention';
 import { sharedInboxQueue, type Entry, type InboxQueue } from './inbox';
 import { call } from './api';
@@ -23,6 +23,7 @@ import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
+import { relayReason } from './stations';
 import { tidyOnly } from './crewItems';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
@@ -50,7 +51,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
     if (r.ok) return fold(REMOVED_FOLD);
     setError(r.error);
   };
-  const fleet = fleetLabel(e, fleets.value);
+  const fleet = fleetLabel(e, listedFleets.value);
   const notice = e.item?.kind === 'notice';
   const ship = e.ship ?? shipAt(ships.value, e);
   // An item whose ship is gone still says which station it is on.
@@ -129,7 +130,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
             <>
               <MarkdownView src={e.item?.notice?.body ?? ''} class="inbox-body" />
               <div class="inbox-send-row inbox-body">
-                <Button label="Dismiss" pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
+                <Button label="Dismiss" reason={relayReason(e.station)} pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
               </div>
               {error ? (
                 <p class="inbox-error inbox-body" role="alert">

@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -231,7 +232,7 @@ func TestStationsPairFromTheCommandLine(t *testing.T) {
 		return func(*station, tailnetNode) []string { return []string{"ADMIRAL_COMPUTER_NAME_TEST=" + name} }
 	}
 	var front string // A's tailscale serve, as requests from B pass through it
-	a, b := startStations(t, stationSpec{env: named("Station A")}, stationSpec{env: func(a *station, self tailnetNode) []string {
+	a, b := startStations(t, stationSpec{env: named("Station A")}, stationSpec{keyExpiry: time.Date(2099, 3, 3, 12, 0, 0, 0, time.Local), env: func(a *station, self tailnetNode) []string {
 		front = serveFront(t, a.base(), self)
 		return []string{"ADMIRAL_COMPUTER_NAME_TEST=Station B", "ADMIRAL_STATION_TEST_PEERS=" + a.node.dns + "=" + front}
 	}})
@@ -250,8 +251,13 @@ func TestStationsPairFromTheCommandLine(t *testing.T) {
 		t.Fatalf("adding a Mac not on the tailnet: exit %d %q, want 1 naming the check", res.code, res.stderr)
 	}
 	// The same code still works, so the failed check spent nothing.
-	if res := add("station-a"); res.code != 0 || !strings.Contains(res.stdout, "Station A") {
+	res = add("station-a")
+	if res.code != 0 || !strings.Contains(res.stdout, "Station A") {
 		t.Fatalf("admiral stations add: exit %d %q %q", res.code, res.stdout, res.stderr)
+	}
+	// B reads its own key's expiry from its tailscale status.
+	if want := "The Tailscale key of this " + computer.Local() + " expires on March 3, 2099."; !strings.Contains(res.stdout, want) {
+		t.Errorf("admiral stations add printed %q, want %q", res.stdout, want)
 	}
 
 	type row struct{ ID, Name, Login, Node string }
@@ -856,6 +862,7 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 				Color      string `json:"color"`
 				Ink        string `json:"ink"`
 				ColorIndex *int   `json:"color_index"`
+				CanLaunch  *bool  `json:"can_launch"`
 			} `json:"fleets"`
 		} `json:"stations"`
 	}
@@ -870,6 +877,9 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	fleets := listed.Stations[0].Fleets
 	if len(fleets) != 1 || fleets[0].Key != "w" || !hex.MatchString(fleets[0].Color) || !hex.MatchString(fleets[0].Ink) || fleets[0].ColorIndex == nil {
 		t.Errorf("station A lists B's fleet without its color: %s", list)
+	}
+	if len(fleets) != 1 || fleets[0].CanLaunch == nil || !*fleets[0].CanLaunch {
+		t.Errorf("station A does not list that B's fleet can launch: %s", list)
 	}
 
 	d := pairDevice(t, a)
@@ -940,6 +950,14 @@ func TestAFleetOnAnotherStationIsUsedThroughTheOpenedOne(t *testing.T) {
 	})
 
 	deviceUsesStationB(d, wb, chat, idB)
+
+	ok(http.MethodPut, b.base()+"/api/fleets/w", map[string]any{"search_roots": []string{}})
+	eventually(t, "station A listing that B's fleet without search roots cannot launch", func() (bool, string) {
+		list = ok(http.MethodGet, a.base()+"/api/v1/stations", nil)
+		err := json.Unmarshal([]byte(list), &listed)
+		return err == nil && len(listed.Stations) == 1 && len(listed.Stations[0].Fleets) == 1 &&
+			listed.Stations[0].Fleets[0].CanLaunch != nil && !*listed.Stations[0].Fleets[0].CanLaunch, list
+	})
 }
 
 type fleetPushMessage struct{ Kind, Text string }

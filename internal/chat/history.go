@@ -92,7 +92,7 @@ func (s *fleetChat) withFindings(card json.RawMessage) json.RawMessage {
 		return card
 	}
 	var ship, first string
-	if json.Unmarshal(c["ship"], &ship) != nil || json.Unmarshal(c["first_launched"], &first) != nil || !s.Findings.Has(ship, first) {
+	if json.Unmarshal(c["ship"], &ship) != nil || json.Unmarshal(c["first_launched"], &first) != nil || c["station"] != nil || !s.Findings.Has(ship, first) {
 		return card
 	}
 	c["findings"] = json.RawMessage("true")

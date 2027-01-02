@@ -226,7 +226,7 @@ func (c *capped) Write(p []byte) (int, error) {
 
 type SubmitRequest struct {
 	Event  string `json:"event"`
-	Edited bool   `json:"edited"`
+	Edited bool   `json:"edited,omitempty"`
 }
 
 var reviewEvents = map[string]bool{"COMMENT": true, "APPROVE": true, "REQUEST_CHANGES": true}

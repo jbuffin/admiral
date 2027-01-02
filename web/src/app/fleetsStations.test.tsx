@@ -1,6 +1,6 @@
 /** Other stations' fleets as the page holds them: listing, deep links, config, and what the socket is told. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ATTIC, AWAY, boot, dock, FakeSocket, fleet, listed, opens, socket, STUDIO, stopAll, stubServer, urlRef } from './testRemoteFleets';
+import { ATTIC, AWAY, boot, dock, FakeSocket, fleet, GONE, listed, opens, socket, STUDIO, stopAll, studio, stubServer, urlRef } from './testRemoteFleets';
 
 afterEach(stopAll);
 
@@ -233,5 +233,25 @@ describe('with no paired station', () => {
     expect(localStorage.getItem('admiral.app.fleet')).toBe('alpha');
     expect(opens()).toEqual([]);
     expect(page.server.sent.filter((r) => /\/stations\/[0-9a-f]{32}/.test(r))).toEqual([]);
+  });
+});
+
+describe("a fresh link to a fleet a paired station lists but cannot be used", () => {
+  it("is that fleet with nothing to run when the station needs an update, never this station's of the same key", async () => {
+    const page = await ready(q(AWAY), (server) => {
+      server.stations = [studio({ missing: ['fleet-relay'] })];
+    });
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.unavailable).toBe('Studio needs an update for this'));
+    expect(page.fleets.activeFleet.value).toMatchObject({ name: 'Far harbor', station: STUDIO, can_launch: false, docks: [] });
+    expect(urlRef()).toBe(AWAY);
+  });
+
+  it("is that fleet, marked gone, when the station is offline", async () => {
+    const server = stubServer();
+    server.stations = [studio({ online: false })];
+    const page = await boot(q(AWAY), { offline: GONE });
+    await vi.waitFor(() => expect(page.fleets.activeFleet.value?.name).toBe('Far harbor'));
+    expect(page.fleets.fleetGone.value).toMatchObject({ station: STUDIO });
+    expect(urlRef()).toBe(AWAY);
   });
 });

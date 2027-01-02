@@ -60,12 +60,13 @@ type nodeView struct {
 	Blockers   []blockerView `json:"blockers"`
 	Ship       string        `json:"ship"`
 	// ShipStation is set when Ship runs on another station.
-	ShipStation string     `json:"ship_station,omitempty"`
-	ShipLost    bool       `json:"ship_lost,omitempty"`
-	Mode        string     `json:"mode"`
-	Skill       skillView  `json:"skill"`
-	Labels      []string   `json:"labels"`
-	Children    []nodeView `json:"children"`
+	ShipStation   string     `json:"ship_station,omitempty"`
+	ShipStationID string     `json:"ship_station_id,omitempty"`
+	ShipLost      bool       `json:"ship_lost,omitempty"`
+	Mode          string     `json:"mode"`
+	Skill         skillView  `json:"skill"`
+	Labels        []string   `json:"labels"`
+	Children      []nodeView `json:"children"`
 
 	Overridden   bool       `json:"overridden,omitempty"`
 	DefaultMode  string     `json:"default_mode,omitempty"`
@@ -127,7 +128,7 @@ func toNode(n *campaigns.Node) *nodeView {
 		return nil
 	}
 	out := &nodeView{Number: n.Number, Title: n.Title, URL: n.URL, Repo: n.Repo, Closed: n.Closed, Parent: n.Parent,
-		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, ShipLost: n.ShipLost, Mode: string(n.Mode),
+		Unreadable: n.Unreadable, Status: string(n.Status), Ship: n.Ship, ShipStation: n.ShipStation, ShipStationID: n.ShipStationID, ShipLost: n.ShipLost, Mode: string(n.Mode),
 		Skill:  skillView{n.Skill.Kind, n.Skill.Name, n.Skill.Args},
 		Labels: append([]string{}, n.Labels...), Blockers: []blockerView{}, Children: []nodeView{}}
 	if n.Overridden {
@@ -332,6 +333,7 @@ func hidePeerShips(n *nodeView, group map[string]ships.Holder) {
 		k, _ := ships.ClaimKey(n.URL)
 		h := group[k]
 		n.Ship = "a ship in fleet " + cmp.Or(h.Ship.FleetName, h.Ship.Fleet) + " on " + n.ShipStation
+		n.ShipStationID = ""
 	}
 	for i := range n.Children {
 		hidePeerShips(&n.Children[i], group)

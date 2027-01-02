@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/preact";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Fleet, Ship } from "./api";
 import type { Campaign, CampaignNode } from "./campaign";
 import {
@@ -20,9 +20,10 @@ import { campaignList, endedOpen } from "./campaignsLink";
 import { fleets } from "./fleets";
 import { bridgeSearch } from "./peekLink";
 import { go } from "./router";
-import { thisStation } from "./shipAddress";
+import { loadStation, thisStation } from "./shipAddress";
 import { loadStations } from "./stations";
 import { resources, ships } from "./shipsLink";
+import { SELF, STUDIO, stubStations } from "./testStations";
 
 const rootUrl = "https://github.com/acme/widgets/issues/20";
 const childUrl = "https://github.com/acme/widgets/issues/21";
@@ -527,6 +528,57 @@ test("the phone's Campaigns list shows the Drafting row above the cards and drop
   expect(
     row.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
+});
+
+describe("Drafting rows on a station with a link", () => {
+  const ZULU = { key: "zulu", name: "Westwind", color: "#336699", ink: "#ffffff" };
+  const YANKEE = { key: "yankee", name: "Yard", color: "#663399", ink: "#ffffff" };
+
+  beforeEach(async () => {
+    stubStations({ [STUDIO]: { name: "Studio", fleets: [ZULU, YANKEE] } });
+    await loadStation();
+    await loadStations();
+  });
+  afterEach(async () => {
+    cleanup();
+    stubStations({});
+    await loadStations();
+    thisStation.value = "";
+    go("/app/campaigns", "");
+  });
+
+  const saltpaw = () => drafter({ station: SELF });
+  const heron = () => drafter({ station: STUDIO, session: "heron", name: "Heron" });
+  // Tern runs on the other station and was launched from here; Wren the other way round.
+  const tern = () => drafter({ station: STUDIO, session: "tern", name: "Tern", fleet: "yankee", launching_station: SELF, launching_fleet: "zulu" });
+  const wren = () => drafter({ station: SELF, session: "wren", name: "Wren", launching_station: STUDIO, launching_fleet: "yankee" });
+  const shown = () => draftingRows().map((r) => ["Saltpaw", "Heron", "Tern", "Wren"].find((n) => r.textContent!.includes(n))).sort();
+
+  test.each([
+    ["this station's fleet", "zulu", ["Saltpaw", "Tern", "Wren"]],
+    ["the other station's fleet of the same key", `${STUDIO}:zulu`, ["Heron"]],
+    ["the other station's fleet on each crossed ship's far side", `${STUDIO}:yankee`, ["Tern", "Wren"]],
+  ])("%s lists the ships its Ships list would", (_, ref, names) => {
+    ships.value = [saltpaw(), heron(), tern(), wren()];
+    campaignList.value = [];
+    go("/app/ships", `?fleet=${ref}`);
+    render(<CampaignsNav />);
+    expect(shown()).toEqual(names);
+  });
+
+  test("the phone's empty line goes by the rows it shows", () => {
+    campaignList.value = [];
+    go("/app/campaigns", "?fleet=zulu");
+    ships.value = [heron()];
+    render(<CampaignsList phone title />);
+    expect(shown()).toEqual([]);
+    expect(screen.getByText(/Follow a campaign with Add campaign/)).toBeTruthy();
+    cleanup();
+    ships.value = [tern()];
+    render(<CampaignsList phone title />);
+    expect(shown()).toEqual(["Tern"]);
+    expect(screen.queryByText(/Follow a campaign with Add campaign/)).toBeNull();
+  });
 });
 
 const working = { id: "cm-1", ts: "2026-01-01T11:00:00Z", launched: 2, waiting_children: 1 };

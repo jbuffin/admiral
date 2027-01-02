@@ -40,8 +40,8 @@ func TestAChildAnotherStationsShipClaimsIsUnderwayNamingItsStationAndIsNotNextTo
 		t.Fatal(err)
 	}
 	n := got.Root.child(issURL(21))
-	if n == nil || n.Status != "underway" || n.Ship != "Dory" || n.ShipStation != "Studio Mac" {
-		t.Errorf("child 21 = %+v, want underway, ship Dory, ship_station Studio Mac", n)
+	if n == nil || n.Status != "underway" || n.Ship != "Dory" || n.ShipStation != "Studio Mac" || n.ShipStationID != "22222222222222222222222222222222" {
+		t.Errorf("child 21 = %+v, want underway, ship Dory, ship_station Studio Mac and its ship_station_id", n)
 	}
 	// A commitment's pass launches only what the snapshot has an order for.
 	if o, ok := r.svc.Snapshot(c.ID).Orders[issURL(21)]; ok {
@@ -59,7 +59,7 @@ func TestAChildWhoseShipIsLostStaysUnderwayAndSaysSo(t *testing.T) {
 	r.svc.GroupClaims = func() map[string]ships.Holder {
 		return map[string]ships.Holder{
 			own:  {Ship: ships.Ship{Name: "Marlin", Status: ships.StatusLost}},
-			peer: {Ship: ships.Ship{Name: "Dory", Status: ships.StatusLost}, Station: "Studio Mac"},
+			peer: {Ship: ships.Ship{Name: "Dory", Status: ships.StatusLost}, Station: "Studio Mac", StationID: "22222222222222222222222222222222"},
 		}
 	}
 	code, body := r.do("GET", "/api/campaigns/"+c.ID, nil)
@@ -72,6 +72,10 @@ func TestAChildWhoseShipIsLostStaysUnderwayAndSaysSo(t *testing.T) {
 			t.Errorf("%s = %+v, want underway with ship_lost", url, n)
 		}
 	}
+	// A ship of this station carries no station, so the peer's is the only one.
+	if n := got.Root.child(issURL(41)); n == nil || n.ShipStationID != "22222222222222222222222222222222" || strings.Count(string(body), `"ship_station_id"`) != 1 {
+		t.Errorf("want ship_station_id on the peer's child alone: %s", body)
+	}
 }
 
 func TestAdmiralBotReadsAnotherStationsHolderAsAShipInItsFleetOnItsStation(t *testing.T) {
@@ -82,9 +86,13 @@ func TestAdmiralBotReadsAnotherStationsHolderAsAShipInItsFleetOnItsStation(t *te
 	unnamed, _ := ships.ClaimKey(issURL(41))
 	r.svc.GroupClaims = func() map[string]ships.Holder {
 		return map[string]ships.Holder{
-			named:   {Ship: ships.Ship{Name: "Dory", Session: "dory", Fleet: "work", FleetName: "Work"}, Station: "Studio Mac"},
-			unnamed: {Ship: ships.Ship{Session: "vesper-vane", Fleet: "side"}, Station: "Studio Mac"},
+			named:   {Ship: ships.Ship{Name: "Dory", Session: "dory", Fleet: "work", FleetName: "Work"}, Station: "Studio Mac", StationID: "22222222222222222222222222222222"},
+			unnamed: {Ship: ships.Ship{Session: "vesper-vane", Fleet: "side"}, Station: "Studio Mac", StationID: "22222222222222222222222222222222"},
 		}
+	}
+	// A person's read names the station by ID, which AdmiralBot's does not get.
+	if code, body := r.do("GET", "/api/campaigns/"+c.ID, nil); code != http.StatusOK || !strings.Contains(string(body), `"ship_station_id":"22222222222222222222222222222222"`) {
+		t.Errorf("GET campaign = %d %s, want ship_station_id", code, body)
 	}
 	req := httptest.NewRequest("GET", "/api/campaigns/"+c.ID, nil)
 	rec := httptest.NewRecorder()
@@ -98,20 +106,21 @@ func TestAdmiralBotReadsAnotherStationsHolderAsAShipInItsFleetOnItsStation(t *te
 			t.Errorf("%s = %+v, want ship %q on Studio Mac", url, n, want)
 		}
 	}
-	for _, private := range []string{"Dory", "dory", "vesper-vane"} {
+	for _, private := range []string{"Dory", "dory", "vesper-vane", "ship_station_id", "22222222222222222222222222222222"} {
 		if strings.Contains(rec.Body.String(), private) {
-			t.Errorf("body names the peer's ship %q: %s", private, rec.Body)
+			t.Errorf("body gives the peer's %q: %s", private, rec.Body)
 		}
 	}
 }
 
 type peerNode struct {
-	URL         string      `json:"url"`
-	Status      string      `json:"status"`
-	Ship        string      `json:"ship"`
-	ShipStation string      `json:"ship_station"`
-	ShipLost    bool        `json:"ship_lost"`
-	Children    []*peerNode `json:"children"`
+	URL           string      `json:"url"`
+	Status        string      `json:"status"`
+	Ship          string      `json:"ship"`
+	ShipStation   string      `json:"ship_station"`
+	ShipStationID string      `json:"ship_station_id"`
+	ShipLost      bool        `json:"ship_lost"`
+	Children      []*peerNode `json:"children"`
 }
 
 func (n *peerNode) child(url string) *peerNode {

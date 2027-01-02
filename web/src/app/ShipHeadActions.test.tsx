@@ -1,10 +1,21 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Ship } from './api';
 import type { Editors } from './OpenInVSCode';
+import { loadStation, thisStation } from './shipAddress';
 import { ShipHeadActions } from './ShipHeadActions';
+import { offline } from './shipsLink';
+import { loadStations } from './stations';
+import { SELF, STUDIO, stubStations } from './testStations';
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(async () => {
+  // The station list outlives a test and test order is shuffled, so one that needs an update would gate a later test.
+  stubStations({});
+  await loadStations();
+  offline.value = {};
+  thisStation.value = '';
+  vi.unstubAllGlobals();
+});
 
 // A session of its own per ship: a confirmed Stop leaves its pending spinner behind for a while, and it must not rename Stop ship in later tests.
 let sessions = 0;
@@ -201,4 +212,87 @@ test.each([
   fireEvent.click(button);
   expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
   expect(wake).not.toHaveBeenCalled();
+});
+
+type State = 'offline' | 'needs an update' | 'reachable';
+const SAID = { offline: 'Studio is offline', 'needs an update': 'Studio needs an update for this' };
+
+// The stations load before stub() replaces fetch.
+async function stationIs(state: State) {
+  stubStations({ [STUDIO]: { name: 'Studio', missing: state === 'needs an update' ? ['fleet-relay'] : [] } });
+  await loadStation();
+  await loadStations();
+  offline.value = state === 'offline' ? { [STUDIO]: {} } : {};
+}
+
+const ACTIONS: [string, Partial<Ship>][] = [
+  ['Stop ship', {}],
+  ['Return to port', {}],
+  ['Hand to Commodore', {}],
+  ['Wake', { status: 'moored' }],
+  ['Resume', { status: 'lost', recover: 'resume' }],
+  ['Relaunch fresh', { status: 'lost', recover: 'fresh' }],
+  ['Dismiss', { status: 'lost', recover: 'resume' }],
+];
+const PLACES = [
+  ['its button', false],
+  ['its menu item', true],
+] as const;
+const rows = <S,>(states: S[]) => ACTIONS.flatMap(([name, over]) => PLACES.flatMap(([place, phone]) => states.map((state) => ({ name, over, place, phone, state }))));
+const control = (name: string, phone: boolean) => {
+  if (phone) menu();
+  return screen.getByRole(phone ? 'menuitem' : 'button', { name });
+};
+
+test.each(rows<'offline' | 'needs an update'>(['offline', 'needs an update']))('$name as $place is off and says why while the ship\'s station is $state',async ({ name, over, phone, state }) => {
+  await stationIs(state);
+  const posts = stub();
+  const wake = vi.fn();
+  view(ship({ station: STUDIO, ...over }), { phone, wake });
+
+  const action = control(name, phone);
+  expect(action.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(action);
+  expect(screen.getByRole('tooltip').textContent).toBe(SAID[state]);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(wake).not.toHaveBeenCalled();
+  expect(posts).toEqual([]);
+});
+
+test.each(rows(['this station', 'a reachable, current station']))('$name as $place stays on for a ship of $state',async ({ name, over, phone, state }) => {
+  await stationIs(state === 'this station' ? 'offline' : 'reachable');
+  view(ship({ station: state === 'this station' ? SELF : STUDIO, ...over }), { phone });
+  expect(control(name, phone).getAttribute('aria-disabled')).toBeNull();
+});
+
+test.each<[string, Partial<Ship>, string, string[]]>([
+  ['Stop ship', {}, 'Stop ship', ['Stop ship']],
+  ['Stop ship', { open_prs: ['https://github.com/acme/api/pull/7'] }, 'Stop ship', ['Stop for good', 'Moor']],
+  ['Return to port', {}, 'Return to port', ['Return to port']],
+  ['Hand to Commodore', {}, 'Hand to Commodore', ['Hand to Commodore']],
+  ['Dismiss', { status: 'lost', recover: 'resume' }, 'Dismiss', ['Dismiss']],
+  ['Relaunch fresh', { status: 'lost', recover: 'fresh' }, 'Relaunch fresh', ['Relaunch fresh']],
+])('a %s confirmation %o left open cannot be confirmed until the station returns', async (opener, over, label, confirms) => {
+  await stationIs('reachable');
+  const posts = stub();
+  view(ship({ station: STUDIO, ...over }), { phone: false });
+  fireEvent.click(screen.getByRole('button', { name: opener }));
+  const dialog = await screen.findByRole('dialog', { name: label });
+  const buttons = () => confirms.map((name) => within(dialog).getByRole('button', { name }));
+
+  await act(() => void (offline.value = { [STUDIO]: {} }));
+  for (const button of buttons()) {
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+  }
+  expect(posts).toEqual([]);
+
+  await act(() => void (offline.value = {}));
+  for (const button of buttons()) expect(button.getAttribute('aria-disabled')).toBeNull();
+
+  await act(() => void (offline.value = { [STUDIO]: {} }));
+  const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+  expect(cancel.getAttribute('aria-disabled')).toBeNull();
+  fireEvent.click(cancel);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });

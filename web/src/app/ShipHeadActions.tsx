@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import { call, relayBudget, SLOW_TIMEOUT_MS, type Ship } from './api';
-import { Actions, Button } from './Button';
+import { Actions, Button, ReasonContext } from './Button';
 import { isPending, runPending } from './busy';
 import { HAND_LABEL, HandToCommodore, useHandToCommodore } from './HandAction';
 import { LostShipButtons, useLostActions } from './lostActions';
@@ -13,6 +13,7 @@ import { fleetSearch } from './fleets';
 import { Sheet, useCancelFocus } from './Sheet';
 import { SURFACES } from './surfaces';
 import { otherStation, shipApi, shipKey } from './shipAddress';
+import { relayReason } from './stations';
 
 const shipsSurface = SURFACES.find((s) => s.id === 'ships')!;
 const back = () => go(surfacePath(shipsSurface), fleetSearch.value);
@@ -72,7 +73,7 @@ function useShipAction({ ship, label, variant, action, question, done, moor }: S
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" onClick={() => setAsking(false)} />
+        <Button local label="Cancel" onClick={() => setAsking(false)} />
         <Button label={withMoor ? moor.end : label} variant={withMoor ? moor.endVariant : variant} pending={key} onClick={() => run()} />
         {withMoor ? <Button label="Moor" variant="primary" pending={['ship', shipKey(ship), 'moor']} onClick={() => run(true)} /> : null}
       </Actions>
@@ -139,8 +140,18 @@ const StopShip = ({ ship }: { ship: Ship }) => <ShipAction {...stopProps(ship)} 
 
 const noReturn = (ship: Ship) => ship.status === 'anchored' || ship.status === 'sailing_off' || !!ship.carries_prs;
 
+type HeadProps = { ship: Ship; editors: Editors | null; phone: boolean; wake: () => unknown; waking: boolean };
+
 /** The ship head's actions: buttons, or on the phone one More actions menu whose items open the same confirmations. */
-export function ShipHeadActions({ ship, editors, phone, wake, waking }: { ship: Ship; editors: Editors | null; phone: boolean; wake: () => unknown; waking: boolean }) {
+export function ShipHeadActions(props: HeadProps) {
+  return (
+    <ReasonContext.Provider value={relayReason(props.ship.station)}>
+      <HeadActions {...props} />
+    </ReasonContext.Provider>
+  );
+}
+
+function HeadActions({ ship, editors, phone, wake, waking }: HeadProps) {
   const moored = ship.status === 'moored';
   if (phone) return ship.status === 'lost' ? <LostHeadMenu ship={ship} editors={editors} /> : <ShipHeadMenu ship={ship} editors={editors} wake={wake} waking={waking} />;
   // VS Code would open on this Mac, where another station's folder isn't.

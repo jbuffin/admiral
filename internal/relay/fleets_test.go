@@ -450,6 +450,19 @@ func TestALaunchInAnotherStationsFleetIsThatStationsOwnLaunch(t *testing.T) {
 	}
 }
 
+func TestAFleetLaunchThatTimesOutNamesTheStation(t *testing.T) {
+	t.Parallel()
+	b := hangs(t)
+	bd := launchBoard(t, b, &links{}, func(r *relay.Relay) { r.AnswerTimeout, r.Deadline = picked, expiresOnArrival(t, b) })
+	rec := bd.send(t, http.MethodPost, fleetLaunch(bID), `{"fleet":"their-work","harness":"claude","dir":"/srv/widget"}`)
+	if msg := wantError(t, rec, http.StatusGatewayTimeout); msg != "Barnacle did not answer in time" {
+		t.Errorf("error = %q, want the station named", msg)
+	}
+	b.one(t)
+	bd.bystander.none(t)
+	wantNoLocal(t, bd)
+}
+
 func TestALaunchInAFleetNamingThisStationIsThisStationsLaunch(t *testing.T) {
 	t.Parallel()
 	b := launched(t)

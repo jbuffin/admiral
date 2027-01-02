@@ -19,7 +19,7 @@ import (
 	"github.com/jbuffin/admiral/internal/repofinder"
 )
 
-const cloneTimeout = 10 * time.Minute
+const CloneTimeout = 10 * time.Minute
 
 // CloneTarget is where a launch for the hinted repo would clone, ok false when gh cannot clone it here.
 func CloneTarget(cfg *config.Config, fleet config.Fleet, repo, text string) (id, path string, ok bool) {
@@ -151,7 +151,7 @@ func runClone(ctx context.Context, fleet config.Fleet, id, dir string) string {
 	if err != nil {
 		return "gh was not found on PATH, so " + id + " cannot be cloned"
 	}
-	tctx, cancel := context.WithTimeout(ctx, cloneTimeout)
+	tctx, cancel := context.WithTimeout(ctx, CloneTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(tctx, bin, "repo", "clone", id, dir)
 	cmd.Env = env
@@ -166,7 +166,7 @@ func runClone(ctx context.Context, fleet config.Fleet, id, dir string) string {
 	case ctx.Err() != nil:
 		return "the clone of " + id + " was canceled"
 	case tctx.Err() != nil:
-		return "gh took longer than " + cloneTimeout.String() + " to clone " + id
+		return "gh took longer than " + CloneTimeout.String() + " to clone " + id
 	}
 	if msg := scrubStderr(errOut.String()); msg != "" {
 		return "gh repo clone " + id + " failed: " + msg

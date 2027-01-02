@@ -50,6 +50,8 @@ type Ship struct {
 	Status string // underway, moored, needs_you, anchored, sailing_off
 	Via    string // "admiralbot" for a ship AdmiralBot launched
 	Title  string
+	// Station names the paired station a ship launched from here runs on.
+	Station string
 }
 
 type Campaign struct{ Name string }
@@ -212,6 +214,7 @@ func (in Input) sections() []section {
 	out = append(out, section{heading: "Admiral's open proposals", intro: "Admiral asks these itself and acts on the answer. Don't ask them again and don't start the work.", items: props})
 
 	var ships []string
+	crossed := ""
 	for _, s := range in.Ships {
 		if !(s.Via == "admiralbot" && (s.Status == "underway" || s.Status == "moored" || s.Status == "standing_by") || s.Status == "needs_you") {
 			continue
@@ -220,12 +223,16 @@ func (in Input) sections() []section {
 		if s.Via == "admiralbot" {
 			line += " launched by AdmiralBot"
 		}
+		if st := Clean(s.Station); st != "" {
+			line += " on station " + st
+			crossed = " answer_item, next_prompt and answer_stop don't reach a ship on another station: the engineer answers it on the card or on the ship's page."
+		}
 		if t := Clean(s.Title); t != "" {
 			line += ": " + t
 		}
 		ships = append(ships, cut(line, maxLine))
 	}
-	out = append(out, section{heading: "Ships", intro: "Ships AdmiralBot launched that are afloat, and ships waiting on the engineer. Answer a waiting ship with answer_item, next_prompt or answer_stop only on the engineer's word, sending only their choice; you may suggest a choice, never answer on your own. A turn that names a need card acts on that card's item; an unnamed message acts only when exactly one waiting item fits, otherwise ask with ask_question. A stop with reason question has no card, so only an unnamed message matched to it reaches it. The three tools are refused in a turn that cannot act: a report, scout group or digest turn.", items: ships})
+	out = append(out, section{heading: "Ships", intro: "Ships AdmiralBot launched that are afloat, and ships waiting on the engineer. Answer a waiting ship with answer_item, next_prompt or answer_stop only on the engineer's word, sending only their choice; you may suggest a choice, never answer on your own. A turn that names a need card acts on that card's item; an unnamed message acts only when exactly one waiting item fits, otherwise ask with ask_question. A stop with reason question has no card, so only an unnamed message matched to it reaches it. The three tools are refused in a turn that cannot act: a report, scout group or digest turn." + crossed, items: ships})
 
 	var camps []string
 	for _, c := range in.Campaigns {

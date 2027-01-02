@@ -43,6 +43,8 @@ type stationFeed struct {
 	items         []json.RawMessage
 	// shipsWhole and itemsWhole are whether the current connection's last list left nothing out.
 	shipsWhole, itemsWhole bool
+	// capabilities are what the station's last version answer advertised; a failed probe keeps them.
+	capabilities []string
 	// attention is nil until the station first sends one; a dropped connection keeps the last.
 	attention *inbox.StationAttention
 	// watchedUntil is when the station's own windows stop counting as watched, as it last said; a dropped connection clears it.
@@ -88,6 +90,36 @@ func (r *Relay) Listing(station string) ([]json.RawMessage, bool) {
 		return nil, false
 	}
 	return slices.Clone(f.ships), f.listed
+}
+
+// Held is one station's last ships, and whether they are whole now: a ship not among whole ones is gone.
+func (r *Relay) Held(station string) (ships []json.RawMessage, whole bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	if f == nil {
+		return nil, false
+	}
+	return slices.Clone(f.ships), f.shipsWhole && !f.offline
+}
+
+// ListedItems is one station's last items, and whether they are whole now: an item not among whole ones is gone.
+func (r *Relay) ListedItems(station string) (items []json.RawMessage, whole bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	if f == nil {
+		return nil, false
+	}
+	return slices.Clone(f.items), f.itemsWhole && !f.offline
+}
+
+// HasCapability is whether the paired station last advertised the capability.
+func (r *Relay) HasCapability(station, name string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	return f != nil && slices.Contains(f.capabilities, name)
 }
 
 // Unlisted is when the station last had no list, from its pairing or its last disconnect on; ok is false while it is
@@ -202,6 +234,9 @@ func (r *Relay) reconcile(ctx context.Context, running *sync.WaitGroup) {
 			}
 			droppedItems = droppedItems || len(f.items) > 0 || f.itemsWhole
 			delete(r.feeds, id)
+		} else {
+			// A rename keeps the connection.
+			f.station.Name = s.Name
 		}
 	}
 	for id, st := range r.stored {
@@ -253,7 +288,7 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 	for {
 		r.startOutage(ctx, f)
 		var listed bool
-		reason, err := r.probe(ctx, f.station)
+		reason, err := r.probe(ctx, f)
 		r.noteProbe(ctx, f, err)
 		if err != nil {
 			// A failed probe says nothing of the version, so a known mismatch stands.
@@ -300,9 +335,10 @@ func (r *Relay) follow(ctx context.Context, f *stationFeed) {
 // changes nothing.
 func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, whole bool) {
 	r.mu.Lock()
-	changed, returned := false, false
+	changed, returned, first := false, false, false
 	at := r.clock()
 	if r.feeds[f.station.ID] == f {
+		first = !f.listed
 		f.stopOutage()
 		returned = f.offline
 		// A first list, even an empty one, is a change: it is what frees an order sent to the station.
@@ -313,6 +349,9 @@ func (r *Relay) hold(f *stationFeed, ships []json.RawMessage, whole bool) {
 		r.keep(f, false)
 	}
 	r.mu.Unlock()
+	if first {
+		call(r.Listed)
+	}
 	if returned {
 		if r.CameBack != nil {
 			r.CameBack(f.station.ID, at)

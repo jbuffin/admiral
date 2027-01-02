@@ -146,20 +146,65 @@ func (a *Auth) LinkedFleet(station, fleet, other string) (member string, link []
 	return "", nil, false
 }
 
-// CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
-func (a *Auth) CheckLink(fleets []FleetRef) (status int, why string) {
-	return a.refuseLink(fleets, a.currentLinks().Links)
+// joinLink is where a launch's fleets go: at is the link already holding fleets[0], -1 for a new one, and grown is that link's fleets with fleets[1] added, nil when it has it.
+func (a *Auth) joinLink(links []fleetLink, fleets []FleetRef) (at int, grown []FleetRef, status int, why string) {
+	at = slices.IndexFunc(links, func(l fleetLink) bool { return len(fleets) == 2 && slices.Contains(l.Fleets, fleets[0]) })
+	if at < 0 {
+		status, why = a.refuseLink(fleets, links)
+		return at, nil, status, why
+	}
+	held := links[at].Fleets
+	if slices.Contains(held, fleets[1]) {
+		return at, nil, 0, ""
+	}
+	if slices.ContainsFunc(held, func(f fleetRef) bool { return f.Station == fleets[1].Station }) {
+		return at, nil, http.StatusConflict, "the link already holds another fleet of that station"
+	}
+	// Only the two fleets are checked, so another member's deleted fleet blocks nothing.
+	status, why = a.refuseLink(fleets, slices.Delete(slices.Clone(links), at, at+1))
+	return at, append(slices.Clone(held), fleets[1]), status, why
 }
 
-// MakeLink makes the link and tells the group; why is empty when it did.
+// CheckLink is why a launch can't link these fleets, its own first, with the status to answer; why is empty when it can.
+func (a *Auth) CheckLink(fleets []FleetRef) (status int, why string) {
+	_, _, status, why = a.joinLink(a.currentLinks().Links, fleets)
+	return status, why
+}
+
+// MakeLink links a launch's fleets, adding to the link that holds the first, and tells the group; why is empty when it did.
 func (a *Auth) MakeLink(fleets []FleetRef) (id string, status int, why string) {
 	// Held through the spread, so changes queue in the order they were saved.
+	a.linksMu.Lock()
+	defer a.linksMu.Unlock()
+	set := a.currentLinks()
+	at, grown, status, why := a.joinLink(set.Links, fleets)
+	switch {
+	case why != "":
+		return "", status, why
+	case at < 0:
+		return a.appendLink(set, fleets)
+	case grown == nil:
+		return set.Links[at].ID, 0, ""
+	}
+	links := slices.Clone(set.Links)
+	links[at].Fleets = grown
+	status, why = a.saveLinks(set, links)
+	return links[at].ID, status, why
+}
+
+// makeNewLink is a link made by hand, which never adds to one.
+func (a *Auth) makeNewLink(fleets []fleetRef) (id string, status int, why string) {
 	a.linksMu.Lock()
 	defer a.linksMu.Unlock()
 	set := a.currentLinks()
 	if status, why := a.refuseLink(fleets, set.Links); why != "" {
 		return "", status, why
 	}
+	return a.appendLink(set, fleets)
+}
+
+// appendLink saves fleets as a new link after set. Callers hold linksMu.
+func (a *Auth) appendLink(set linkSet, fleets []fleetRef) (id string, status int, why string) {
 	id, err := newToken()
 	if err != nil {
 		return "", http.StatusInternalServerError, "could not make a link id"
@@ -199,7 +244,7 @@ func (a *Auth) serveLink(w http.ResponseWriter, r *http.Request) {
 			fail(http.StatusBadRequest, wantBody)
 			return
 		}
-		id, status, why := a.MakeLink(body.Fleets)
+		id, status, why := a.makeNewLink(body.Fleets)
 		if why != "" {
 			fail(status, why)
 			return

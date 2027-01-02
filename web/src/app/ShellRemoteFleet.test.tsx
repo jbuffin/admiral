@@ -130,6 +130,14 @@ test('keeps the open fleet, with Send and Launch off, when its station needs an 
   expect(switcher().textContent).toContain('Far harbor');
   expect(urlRef()).toBe(AWAY);
 
+  page.server.stations = [studio({ name: 'Atelier', missing: ['fleet-relay'] })];
+  socket().onopen?.();
+  await vi.waitFor(() => expect(screen.getByText('Atelier needs an update for this')).toBeTruthy());
+  expect(screen.queryByText(reason)).toBeNull();
+  page.server.stations = [studio({ missing: ['fleet-relay'] })];
+  socket().onopen?.();
+  await vi.waitFor(() => expect(screen.getByText(reason)).toBeTruthy());
+
   page.router.go('/app/ships', page.fleets.fleetSearch.value);
   await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Ships' })).toBeTruthy());
   expect((launch() as HTMLButtonElement).disabled).toBe(true);
@@ -140,6 +148,28 @@ test('keeps the open fleet, with Send and Launch off, when its station needs an 
   page.fleets.chooseFleet('alpha');
   await vi.waitFor(() => expect(switcher().textContent).toContain('Homeport'));
   expect(screen.queryByText(reason)).toBeNull();
+});
+
+test.each([
+  ['a link', `/app/chat?fleet=${AWAY}`],
+  ['the remembered fleet', '/app/chat'],
+])('opens %s naming a fleet of a station that needs an update, not this station\'s of the same key', async (_, path) => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  const server = stubServer();
+  server.stations = [studio({ missing: ['fleet-relay'] })];
+  localStorage.setItem('admiral.app.fleet', AWAY);
+  const page = await boot(path);
+  const { Shell } = await import('./Shell');
+  render(<Shell />);
+
+  await vi.waitFor(() => expect(screen.getByText('Studio needs an update for this')).toBeTruthy());
+  expect(switcher().textContent).toContain('Far harbor');
+  expect(screen.queryByRole('button', { name: 'Send' })).toBeNull();
+  page.router.go('/app/ships', page.fleets.fleetSearch.value);
+  await vi.waitFor(() => expect(screen.getByRole('heading', { name: 'Ships' })).toBeTruthy());
+  expect((launch() as HTMLButtonElement).disabled).toBe(true);
+  expect(urlRef()).toBe(AWAY);
+  expect(server.sent.filter((r) => /\/api\/v1\/(chat|fleets)\/zulu/.test(r))).toEqual([]);
 });
 
 test("falls back to this station's fleet when the open fleet's station is removed", async () => {
@@ -231,4 +261,22 @@ test("switching from this station's fleet to another station's fleet of the same
   await vi.waitFor(() => expect(page.fleets.activeFleet.value?.name).toBe('Far harbor'));
   await vi.waitFor(() => expect(server.count(`POST /api/v1/stations/${STUDIO}/moored/refresh`)).toBe(1));
   expect(server.count('POST /api/v1/moored/refresh')).toBe(1);
+});
+
+test('a link to the Standing orders of a fleet on a station that needs an update says why and writes nothing', async () => {
+  const { server } = await show('/app/routines/standing-orders', (s) => (s.stations = [studio({ missing: ['fleet-relay'] })]));
+
+  await vi.waitFor(() => expect(screen.getAllByText('Studio needs an update for this').length).toBeGreaterThan(0));
+  expect(urlRef()).toBe(AWAY);
+  expect(server.sent.filter((s) => !s.startsWith('GET ') && s.includes('standing-orders'))).toEqual([]);
+});
+
+test('a link to the Orders of a fleet on a station that needs an update says why, with nothing to run', async () => {
+  const { server } = await show('/app/orders', (s) => (s.stations = [studio({ missing: ['fleet-relay'] })]));
+
+  await vi.waitFor(() => expect(screen.getByText('Studio needs an update for this')).toBeTruthy());
+  expect(switcher().textContent).toContain('Far harbor');
+  expect(screen.queryByRole('button', { name: 'Refresh now' })).toBeNull();
+  expect(urlRef()).toBe(AWAY);
+  expect(server.sent.filter((s) => !s.startsWith('GET '))).toEqual([]);
 });

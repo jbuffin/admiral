@@ -1,7 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { CrewBoat, Fleet, Ship } from './api';
 import type { Entry, InboxItem } from './inbox';
 import { entryAge, fleetLabel, reasonWords, rowShip, rowVerb } from './inboxRow';
+import { thisStation } from './shipAddress';
+import { SELF, STUDIO } from './testStations';
 
 const T0 = Date.parse('2026-10-22T10:00:00Z');
 
@@ -146,6 +148,34 @@ describe('fleetLabel', () => {
 
   it('has no fleet on a notice', () => {
     expect(fleetLabel(itemEntry({ kind: 'notice' }), fleets)).toBeNull();
+  });
+
+  describe('when two stations use one fleet key', () => {
+    beforeEach(() => {
+      thisStation.value = SELF;
+    });
+    afterEach(() => {
+      thisStation.value = '';
+    });
+
+    const mine = fleet('work', 'Work', { color: '#111111' });
+    const theirs = fleet('work', 'Studio Work', { color: '#222222', station: STUDIO });
+    const from = (station: string | undefined, name = '', color = '#feed00') => itemEntry({}, { station, fleet: { key: 'work', name, color } });
+
+    it('labels each station\'s entry from that station\'s fleet', () => {
+      const listed = [mine, theirs];
+      expect(fleetLabel(from(STUDIO), listed)).toEqual({ name: 'Studio Work', fill: '#222222' });
+      expect(fleetLabel(from(STUDIO, 'Carried'), listed)).toEqual({ name: 'Carried', fill: '#222222' });
+      expect(fleetLabel(from(SELF), listed)).toEqual({ name: 'Work', fill: '#111111' });
+      expect(fleetLabel(from(undefined), listed)).toEqual({ name: 'Work', fill: '#111111' });
+    });
+
+    it.each([
+      ['its carried color', '#feed00', '#feed00'],
+      ['no color when the carried one is not a hex color', 'url(https://example.test/x)', ''],
+    ])('gives another station\'s unlisted fleet %s, never this station\'s', (_, carried, fill) => {
+      expect(fleetLabel(from(STUDIO, '', carried), [mine])).toEqual({ name: 'work', fill });
+    });
   });
 });
 

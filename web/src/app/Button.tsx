@@ -37,7 +37,7 @@ export function Button({ pending, reason: own, local, onClick, children, ...prop
   const group = useContext(GroupContext);
   const shared = useContext(ReasonContext);
   // A link goes somewhere and acts on nothing.
-  const reason = own ?? (props.href === undefined && !local ? shared : undefined);
+  const reason = props.href === undefined && !local ? (shared ?? own) : own;
   const id = useId();
   const localKey = useMemo<PendingKey>(() => ['local', id, String(++mounted)], [id]);
   const key = pending ?? localKey;

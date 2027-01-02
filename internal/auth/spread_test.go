@@ -51,6 +51,7 @@ type member struct {
 	allows   []string // the Tailscale logins this station lets in
 
 	mirror    string   // the home station in this station's config file
+	unnamed   bool     // its version answer names no station, as if the adding side never learned its name
 	mirrorErr error    // what writing it returns
 	wrote     []string // every write of it tried
 }
@@ -169,7 +170,14 @@ func (g *group) open(k string) {
 	a.Routes(mux)
 	// The server answers the version route itself.
 	mux.HandleFunc("GET /api/version", func(w http.ResponseWriter, _ *http.Request) {
-		_ = json.NewEncoder(w).Encode(map[string]any{"api_versions": []int{1}, "capabilities": []string{"stations", "station-groups"}})
+		answer := map[string]any{"api_versions": []int{1}, "capabilities": []string{"stations", "station-groups"}}
+		m.mu.Lock()
+		unnamed := m.unnamed
+		m.mu.Unlock()
+		if !unnamed {
+			answer["station"] = a.Self()
+		}
+		_ = json.NewEncoder(w).Encode(answer)
 	})
 	// As the server does: the guard sees /api/v1, the routes do not.
 	h := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -70,8 +70,8 @@ export function StackSheet({ lines, pending, link, onClose, onShape, failed }: P
       </ul>
       <Failure message={error} />
       <Actions class="launch-foot">
-        <Button label="Cancel" onClick={onClose} />
-        {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
+        <Button local label="Cancel" onClick={onClose} />
+        {stale ? <Button local label="Reload" onClick={() => location.reload()} /> : null}
         <Button label="Stack on GitHub" variant="primary" pending={pending} onClick={run} />
       </Actions>
     </Sheet>

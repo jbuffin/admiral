@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Actions, Button } from './Button';
-import { call, fleetLaunchOptions, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, SLOW_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
+import { call, launchInFleet, launchListsPath, launchShip, LAUNCH_TIMEOUT_MS, type DirsAnswer, type Fleet } from './api';
 import { fleetAddress, isLocalFleet, localFleet } from './fleetAddress';
 import { modeLabel, skillLabel, type Mode, type SkillView } from './campaign';
 import {
@@ -28,10 +28,11 @@ import { cap, CheckoutSelect, CLONE, DockPicker, ModelEffortPair, NO_DIR, Resour
 import { useSkillUses } from './hooks/skillUses';
 import { LaunchSkillPicker } from './LaunchSkillPicker';
 import { LaunchCommodoreOffer } from './LaunchCommodoreOffer';
-import { relayReason } from './stations';
+import { relayReason, stationName } from './stations';
+import { thisOne } from './platform';
 import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
-import { useLaunchStation, useStationResources, namedBy } from './useLaunchStation';
+import { useLaunchStation, useStationView, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { useCrewCheck } from './useCrewCheck';
@@ -102,7 +103,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const [autoMerge, setAutoMerge] = useState(false);
   const [error, setError] = useState('');
   // Another station's claim on the issue or pull request, which Launch anyway may pass.
-  const [claim, setClaim] = useState<{ by: string; station: string; just: boolean } | null>(null);
+  const [claim, setClaim] = useState<{ by: string; station: string; what: string; just: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const gate = useRiskGate();
   // Which control started the launch in flight, so only it spins.
@@ -138,9 +139,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const address = fleetAddress(fleet);
   // The other station whose fleet this is: its launches are its own, with no station to pick.
   const elsewhere = isLocalFleet(address) ? undefined : address.station;
-  const station = useLaunchStation(fleet, !elsewhere && !campaign && !issues?.length, reset);
+  const station = useLaunchStation(fleet, !elsewhere && !campaign, reset);
   const away = station.away;
-  const theirResources = useStationResources(elsewhere);
+  // Empty until another station's fleet is chosen.
+  const launchesIn = away ? away.offered.find((f) => f.key === away.fleet)?.name : fleet.name;
+  // Dock readiness and resources where this launches; an away station's view is read with its pick.
+  const own = useStationView(away || station.blocked ? undefined : (elsewhere ?? ''));
+  const theirResources = elsewhere ? (own?.resources ?? []) : undefined;
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
@@ -274,10 +279,6 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const modelKey = `${target}\n${harness}`;
   const model = models[modelKey] ?? '';
   const farDock = away?.docks.find((d) => d.harness === harness);
-  const noExecutable = !!farDock && !farDock.executable_found;
-  // This station's sheet leaves the autopilot gate to the server.
-  const autopilotReady = !away || !!farDock?.autopilot_ready;
-  const blocked = station.blocked || noExecutable || !fleetKey || !!away?.cant;
   // A failed list read of the same crew already says so.
   const listUnread = (launchingAs && membersFailed) || (pinning && crewFailed);
   const clone = dirs?.clone ?? null;
@@ -286,6 +287,17 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   const crew = pinned.filter((n) => crewOffered.some((o) => o.name === n));
   const memberViews = membersAnswer?.members ?? [];
   const as = launchingAs ? memberRun(memberViews, harness, member) : null;
+  const readiness = away ? away.docks : own?.fleets.find((f) => f.key === fleet.key)?.docks;
+  const dockSays = (h: string) => readiness?.find((d) => d.harness === h);
+  // A member locked to a harness runs there, whatever dock is picked.
+  const runHarness = as?.harness ?? harness;
+  const runDock = dockSays(runHarness);
+  // What a station doesn't say holds nothing back.
+  const noExecutable = runDock?.executable_found === false;
+  // Unaccepted risks leave it offered: Launch opens the Accept sheet.
+  const autopilotOffered = runDock?.autopilot_ready !== false || runDock?.autopilot_needs_acceptance === true;
+  const computer = away?.name ?? (elsewhere ? stationName(elsewhere) : thisOne());
+  const blocked = station.blocked || noExecutable || !fleetKey || !!away?.cant;
   const refusal = typed !== null && skills && bareSkillName(typed) ? typedSkill(skills, typed, harness) : null;
   const warning = refusal ? ('warning' in refusal ? refusal.warning : null) : typed === null && skills && !campaign?.issues ? pickWarning(skills, skill, harness) : null;
   const sliceRefusal = campaign?.issues && skills ? commodoreRefusal(skills, viewChoice(campaign.skill)) : null;
@@ -344,8 +356,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
       text,
       model,
       effort: effortNow,
-      autopilot: autopilot && autopilotReady,
-      autoMerge: autopilot && autopilotReady && autoMerge,
+      autopilot: autopilot && autopilotOffered,
+      autoMerge: autopilot && autopilotOffered && autoMerge,
       resources: held,
       source: order?.source,
       orderId: order?.id,
@@ -363,15 +375,13 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
     if (away) {
       Object.assign(sent.body, { station_fleet: away.fleet, ...(!away.linked && { link: true }) });
     }
-    // The relay gives a launch across the same 3 minutes, a clone included.
-    const timeoutMs = away ? SLOW_TIMEOUT_MS : cloning ? LAUNCH_TIMEOUT_MS : undefined;
-    const opts = timeoutMs ? { timeoutMs } : undefined;
+    const opts = cloning ? { timeoutMs: LAUNCH_TIMEOUT_MS } : undefined;
     type Launched = { ship: { session: string }; link_error?: string };
-    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, fleetLaunchOptions(address, opts)) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
+    const r = await gate.guard(() => (sent.path ? launchShip<Launched>(sent.path, sent.body, opts) : launchInFleet<Launched>(address, sent.body, opts)), { what: order?.title, station: away?.id ?? riskStation(address) });
     setBusy(false);
     // Cancel on the Accept sheet leaves the form as it was, with no error line.
     if (!r) return;
-    setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, just: s.kind === 'none' } : null);
+    setClaim(!r.ok && r.held_by && r.held_station ? { by: r.held_by, station: r.held_station, what: r.error.includes('this PR ') ? 'PR' : 'issue', just: s.kind === 'none' } : null);
     if (!r.ok) return setError(r.error);
     // Not awaited: a use that can't be recorded must not hold up or fail the launch. A slice's skill is the server's pick, and so is a child's sent before the skills answer.
     if (s.kind === 'skill' && s.name !== skills?.commodore.name && !campaign?.issues && (!campaign || skills)) {
@@ -391,7 +401,7 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
         <h2 class="sheet-title">Launch</h2>
         {order ? <p class="launch-order">{order.title}</p> : null}
         {!order && !campaign ? issues?.map((u) => <p class="launch-order" key={u}>{u}</p>) : null}
-        {issues?.length && !campaign ? <p class="launch-note">{`Launches in ${fleet.name}.`}</p> : null}
+        {issues?.length && !campaign && launchesIn ? <p class="launch-note">{`Launches in ${launchesIn}.`}</p> : null}
         {order?.notes?.map((n) => (
           <p class="launch-note" key={n}>
             {n}
@@ -416,8 +426,11 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           {away?.view && !away.linked ? <p class="note">{`No link joins ${fleet.name} with a fleet on ${away.name}. Launching links the two fleets.`}</p> : null}
 
           {away?.cant ? <p class="note warn">{named(away.cant)}</p> : null}
-          <DockPicker docks={docks} harness={harness} onChange={setHarness} note={away ? (h) => (away.docks.find((d) => d.harness === h)?.executable_found ? 'executable found' : 'executable not found') : undefined} />
-          {noExecutable ? <p class="note warn">{`${cap(harness)} can't launch: its executable was not found on ${away!.name}.`}</p> : null}
+          <DockPicker docks={docks} harness={harness} onChange={setHarness} note={(h) => {
+            const found = dockSays(h)?.executable_found;
+            return found === undefined ? undefined : found ? 'executable found' : 'executable not found';
+          }} />
+          {noExecutable ? <p class="note warn">{`${cap(runHarness)} can't launch: its executable was not found on ${computer}.`}</p> : null}
 
           {campaign ? null : (
           <label class="field">
@@ -506,8 +519,8 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
           <label class="check">
             <input
               type="checkbox"
-              checked={autopilot && autopilotReady}
-              disabled={!autopilotReady}
+              checked={autopilot && autopilotOffered}
+              disabled={!autopilotOffered}
               onChange={(e) => {
                 const on = (e.target as HTMLInputElement).checked;
                 setAutopilot(on);
@@ -518,17 +531,17 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
               Autopilot <span class="meta">runs under the guard and counts toward Autopilot ships at once</span>
             </span>
           </label>
-          {farDock && !autopilotReady ? <p class="note">{farDock.autopilot_reason}</p> : null}
+          {runDock?.autopilot_reason ? <p class="note">{runDock.autopilot_reason}</p> : null}
           <label class="check">
-            <input type="checkbox" checked={autoMerge} disabled={!(autopilot && autopilotReady)} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
+            <input type="checkbox" checked={autoMerge} disabled={!(autopilot && autopilotOffered)} onChange={(e) => setAutoMerge((e.target as HTMLInputElement).checked)} />
             <span>
               Auto-merge <span class="meta">with Autopilot: merges on its own once GitHub allows it and checks pass</span>
             </span>
           </label>
           </>
           )}
-          {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${order?.pr ? 'PR' : 'issue'}.` : error}</p> : null}
         </div>
+        {claim || error ? <p role="alert" class="launch-error">{claim ? `${claim.by} on ${claim.station} already has this ${claim.what}.` : error}</p> : null}
         <Actions class="launch-foot">
           <Button label="Cancel" onClick={onClose} />
           {campaign || launchingAs ? null : <Button label="Just launch" disabled={blocked || (!cloning && !dir)} onClick={() => {

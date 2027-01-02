@@ -5,6 +5,7 @@ package ships
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/sessionhost"
 )
 
 const (
@@ -114,17 +116,20 @@ func (f *mooredFixture) moorStamped(t *testing.T, name, stamp string, prs ...str
 	return session
 }
 
-// notices are the bodies of the Inbox notices Admiral wrote on this station.
-func (f *mooredFixture) notices(t *testing.T) []string {
+type takeoverNotice struct{ Title, Body string }
+
+// written are the Inbox notices Admiral wrote on this station, ordered by body.
+func (f *mooredFixture) written(t *testing.T) []takeoverNotice {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(f.home, "inbox", "_admiral", "notice-*.json"))
-	var out []string
+	var out []takeoverNotice
 	for _, file := range files {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var n struct {
+			Title  string `json:"title"`
 			Notice struct {
 				Body string `json:"body"`
 			} `json:"notice"`
@@ -132,7 +137,18 @@ func (f *mooredFixture) notices(t *testing.T) []string {
 		if err := json.Unmarshal(b, &n); err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, n.Notice.Body)
+		out = append(out, takeoverNotice{n.Title, n.Notice.Body})
+	}
+	slices.SortFunc(out, func(a, b takeoverNotice) int { return strings.Compare(a.Body, b.Body) })
+	return out
+}
+
+// notices are the bodies of those notices.
+func (f *mooredFixture) notices(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, n := range f.written(t) {
+		out = append(out, n.Body)
 	}
 	return out
 }
@@ -163,9 +179,73 @@ func TestAMooredShipDropsAPRALaterShipOnAnotherStationCarries(t *testing.T) {
 	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "" {
 		t.Errorf("waiting = %q, want no round for the review on the PR Dory took", sh.Waiting)
 	}
-	notes := f.notices(t)
-	if len(notes) != 1 || !strings.Contains(notes[0], "Dory") || !strings.Contains(notes[0], "Studio Mac") || !strings.Contains(notes[0], prSeven) {
-		t.Errorf("notices = %q, want one naming Dory, Studio Mac and %s", notes, prSeven)
+	want := []takeoverNotice{{"A ship took over a pull request",
+		"Nelson let go of " + prSeven + " because Dory on Studio Mac carries it now."}}
+	if notes := f.written(t); !slices.Equal(notes, want) {
+		t.Errorf("notices = %q, want %q", notes, want)
+	}
+}
+
+func TestATakeoverLeavesOneNoticeForEachShipThatTookPRs(t *testing.T) {
+	t.Parallel()
+	const otherID = "33333333333333333333333333333333"
+	// one and several are the notices for one PR and for more, from the moored ship Nelson.
+	one := func(ship, station, pr string) takeoverNotice {
+		return takeoverNotice{"A ship took over a pull request",
+			"Nelson let go of " + pr + " because " + ship + " on " + station + " carries it now."}
+	}
+	several := func(ship, station string, prs ...string) takeoverNotice {
+		return takeoverNotice{"A ship took over several pull requests",
+			"Nelson let go of these pull requests because " + ship + " on " + station + " carries them now:\n\n- " +
+				strings.Join(prs, "\n- ")}
+	}
+	at := func(sh map[string]any, session, station string) map[string]any {
+		sh["session"], sh["station"] = session, station
+		return sh
+	}
+	a, b, c, d := layerURL(11), layerURL(12), layerURL(13), layerURL(14)
+	for name, tc := range map[string]struct {
+		peers  []map[string]any
+		moored []string
+		want   []takeoverNotice
+	}{
+		"one ship takes three, listed in the moored record's order": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, c, a, b)},
+			moored: []string{a, b, c},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, b, c)},
+		},
+		"two ships share three": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, c), peerShip("Marlin", firstLate, b)},
+			moored: []string{a, b, c},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, c), one("Marlin", "Studio Mac", b)},
+		},
+		"two ships of one name on one station": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, b), at(peerShip("Dory", firstLate, c, d), "dory-2", thereID)},
+			moored: []string{a, b, c, d},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, b), several("Dory", "Studio Mac", c, d)},
+		},
+		"one session name on two stations": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, b), at(peerShip("Dory", firstLate, c, d), "dory", otherID)},
+			moored: []string{a, b, c, d},
+			want:   []takeoverNotice{several("Dory", "Galley Mac", c, d), several("Dory", "Studio Mac", a, b)},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := mooredService(t, nil)
+			settledPeer(f, tc.peers...)
+			f.s.PairedStations = func() map[string]string {
+				return map[string]string{thereID: "Studio Mac", otherID: "Galley Mac"}
+			}
+			f.moorStamped(t, "Nelson", firstEarly, tc.moored...)
+
+			f.s.PollMoored(context.Background())
+
+			slices.SortFunc(tc.want, func(x, y takeoverNotice) int { return strings.Compare(x.Body, y.Body) })
+			if notes := f.written(t); !slices.Equal(notes, tc.want) {
+				t.Errorf("notices = %q, want %q", notes, tc.want)
+			}
+		})
 	}
 }
 
@@ -214,26 +294,38 @@ func TestTheDropNeedsNoGitHubClient(t *testing.T) {
 
 func TestTheNoticeEscapesMarkdownInAPeersNames(t *testing.T) {
 	t.Parallel()
-	g := &pollGitHub{}
-	g.set(prSeven, moor.Status{State: "OPEN"})
-	f := mooredService(t, map[string]*pollGitHub{"work": g})
-	const shipName, station = "Dory*_[x]`<b>", "Studio*_[Mac]"
-	p := settledPeer(f, peerShip(shipName, firstLate, prSeven))
-	f.s.PairedStations = func() map[string]string { return map[string]string{thereID: station} }
-	p.ships[0]["session"] = "dory"
-	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+	const shipName, station = "Dory*_[x]`<b>\nURGENT", "Studio*_[Mac]\n- more"
+	for name, tc := range map[string]struct {
+		prs   []string
+		lines int
+	}{
+		"one PR":      {prs: []string{prSeven}, lines: 1},
+		"several PRs": {prs: []string{prSeven, prNine}, lines: 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := mooredService(t, nil)
+			p := settledPeer(f, peerShip(shipName, firstLate, tc.prs...))
+			f.s.PairedStations = func() map[string]string { return map[string]string{thereID: station} }
+			p.ships[0]["session"] = "dory"
+			f.moorStamped(t, "Nelson", firstEarly, tc.prs...)
 
-	f.s.PollMoored(context.Background())
+			f.s.PollMoored(context.Background())
 
-	notes := f.notices(t)
-	if len(notes) != 1 {
-		t.Fatalf("notices = %q, want one", notes)
-	}
-	body := notes[0]
-	for i, c := range body {
-		if strings.ContainsRune("*_[]`<>", c) && (i == 0 || body[i-1] != '\\') {
-			t.Errorf("notice %q has an unescaped %q at %d: a peer's name must not render as markdown", body, c, i)
-		}
+			notes := f.notices(t)
+			if len(notes) != 1 {
+				t.Fatalf("notices = %q, want one", notes)
+			}
+			body := notes[0]
+			for i, c := range body {
+				if strings.ContainsRune("*_[]`<>", c) && (i == 0 || body[i-1] != '\\') {
+					t.Errorf("notice %q has an unescaped %q at %d: a peer's name must not render as markdown", body, c, i)
+				}
+			}
+			if got := len(strings.Split(strings.TrimRight(body, "\n"), "\n")); got != tc.lines {
+				t.Errorf("notice %q has %d lines, want %d: a peer's name must not add one", body, got, tc.lines)
+			}
+		})
 	}
 }
 
@@ -571,5 +663,143 @@ func TestTheNoticeHasNoPunctuationRightAfterThePRURL(t *testing.T) {
 	}
 	if strings.ContainsAny(notes[0], "\n\r") {
 		t.Errorf("notice %q has a line break from a peer's ship name", notes[0])
+	}
+}
+
+// sentLaunch launches a ship on wakePR with anyway, as station sent it or, with none, as made here.
+func (r *wakeRig) sentLaunch(t *testing.T, station string) (name, session string) {
+	t.Helper()
+	body := `{"fleet":"work","harness":"claude","model":"opus","skill":{"kind":"none"},"dir":"` + r.checkout + `","anyway":true,` +
+		`"source":"gh","order_id":"o9","order":{"text":"review it","title":"Review","url":"` + wakePR + `","view":"v"}}`
+	rec := stationPost(r.s, station, body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("launch = %d %s, want 201", rec.Code, rec.Body)
+	}
+	var got struct {
+		Ship struct{ Name, Session string }
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Host.Sync(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return got.Ship.Name, got.Ship.Session
+}
+
+// mooredCarrying leaves Saltpaw moored and older than any ship launched now.
+func (r *wakeRig) mooredCarrying(t *testing.T, prs ...string) {
+	t.Helper()
+	r.moored(t, 0)
+	rec := moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude", Checkout: r.checkout, PRs: prs,
+		Launched: firstEarly, FirstLaunched: firstEarly, Resume: resumeText, MooredAt: time.Now().Add(-time.Hour).UTC().Truncate(time.Second)}
+	if err := moor.Write(r.home, rec); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// exitAndMoorSent ends the harness and moors that ship, so the mark of who sent it has to outlive the session.
+func (r *wakeRig) exitAndMoorSent(t *testing.T, session string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(r.rec, "exit"), []byte("0"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var dead sessionhost.Session
+	waitUntil(t, "the pane to die", func() bool {
+		_ = r.s.Host.Sync(context.Background())
+		for _, sess := range r.s.sessions() {
+			if sess.Name == session && sess.PaneDead {
+				dead = sess
+				return true
+			}
+		}
+		return false
+	})
+	if !r.s.moor(context.Background(), dead, []string{wakePR}) {
+		t.Fatal("moor reported no record")
+	}
+}
+
+func TestAMooredShipGivesItsPRToAShipAPairedStationSentHere(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		station  string
+		moorNew  bool
+		unpaired bool
+		taken    bool
+	}{
+		"still under way":          {station: thereID, taken: true},
+		"moored since":             {station: thereID, moorNew: true, taken: true},
+		"its station unpaired":     {station: thereID, unpaired: true},
+		"a ship launched here too": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newWakeRig(t, 0)
+			r.s.Orders, r.s.StationOf = urlOrder{url: wakePR}, testStationOf
+			r.s.StationName = func() string { return "Bosun Mac" }
+			r.mooredCarrying(t, wakePR, layerURL(9))
+			ship, session := r.sentLaunch(t, tc.station)
+			if tc.moorNew {
+				r.exitAndMoorSent(t, session)
+			}
+			if tc.unpaired {
+				if err := r.s.ClearLaunchingFleet(thereID); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			r.s.PollMoored(context.Background())
+
+			want := []string{wakePR, layerURL(9)}
+			if tc.taken {
+				want = []string{layerURL(9)}
+			}
+			f := &mooredFixture{s: r.s, home: r.home}
+			moored, err := moor.List(r.home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(moored, func(m moor.Record) bool { return m.Session == "saltpaw" }) {
+				t.Errorf("moored records = %+v, want Saltpaw still moored", moored)
+			}
+			for _, m := range moored {
+				if m.Session == "saltpaw" && !slices.Equal(m.PRs, want) {
+					t.Errorf("Saltpaw's PRs = %v, want %v", m.PRs, want)
+				}
+				if m.Session == session && !slices.Equal(m.PRs, []string{wakePR}) {
+					t.Errorf("the new ship's PRs = %v, want it to keep %s", m.PRs, wakePR)
+				}
+			}
+			notes := f.notices(t)
+			if !tc.taken {
+				if len(notes) != 0 {
+					t.Errorf("notices = %q, want none", notes)
+				}
+				return
+			}
+			if len(notes) != 1 || !strings.Contains(notes[0], ship) || !strings.Contains(notes[0], "Bosun Mac") || !strings.Contains(notes[0], wakePR) {
+				t.Errorf("notices = %q, want one naming %s, Bosun Mac and %s", notes, ship, wakePR)
+			}
+		})
+	}
+}
+
+func TestAMooredShipWithOnlyThePRSentElsewhereHereSailsOff(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.Orders, r.s.StationOf = urlOrder{url: wakePR}, testStationOf
+	r.s.StationName = func() string { return "Bosun Mac" }
+	r.mooredCarrying(t, wakePR)
+	r.sentLaunch(t, thereID)
+
+	r.s.PollMoored(context.Background())
+
+	f := &mooredFixture{s: r.s, home: r.home}
+	if ev := f.events(t, "saltpaw", "unmoored"); len(ev) != 1 || ev[0]["reason"] != "taken_over" {
+		t.Errorf("unmoored events = %v, want one with reason taken_over", ev)
+	}
+	if notes := f.notices(t); len(notes) != 1 {
+		t.Errorf("notices = %q, want one", notes)
 	}
 }

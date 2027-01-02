@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -78,7 +79,8 @@ func (r *Relay) noteProbe(ctx context.Context, f *stationFeed, err error) {
 
 // probe asks the station's version; reason is set when it answers with no API version shared with this one. The route
 // is unversioned because such a station may serve no /api/v1 one.
-func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string, err error) {
+func (r *Relay) probe(ctx context.Context, f *stationFeed) (reason string, err error) {
+	s := r.stationOf(f)
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(s.URL, "/")+"/api/version", nil)
@@ -101,7 +103,8 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 		return "", errors.New(res.Status)
 	}
 	var v struct {
-		APIVersions []int `json:"api_versions"`
+		APIVersions  []int    `json:"api_versions"`
+		Capabilities []string `json:"capabilities"`
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&v); err != nil {
 		return "", err
@@ -110,7 +113,23 @@ func (r *Relay) probe(ctx context.Context, s auth.PairedStation) (reason string,
 	if r.SelfName != nil {
 		self = r.SelfName()
 	}
-	return server.OtherVersionReason(server.APIVersions, v.APIVersions, self, s.Name), nil
+	reason = server.OtherVersionReason(server.APIVersions, v.APIVersions, self, s.Name)
+	// With no API version shared, nothing it says it does reaches this station.
+	if reason != "" {
+		v.Capabilities = nil
+	}
+	dropped := false
+	r.mu.Lock()
+	if r.feeds[s.ID] == f {
+		dropped = slices.ContainsFunc(f.capabilities, func(c string) bool { return !slices.Contains(v.Capabilities, c) })
+		f.capabilities = v.Capabilities
+	}
+	r.mu.Unlock()
+	// An expiry's probe refuses no version, so a lost capability reports itself.
+	if dropped {
+		r.changed()
+	}
+	return reason, nil
 }
 
 // startOutage starts the wait before f's station counts as offline, unless it is running or has run out.
@@ -144,7 +163,7 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 	if ctx.Err() != nil {
 		return
 	}
-	_, err := r.probe(ctx, f.station)
+	_, err := r.probe(ctx, f)
 	r.mu.Lock()
 	at := r.clock()
 	current := ctx.Err() == nil && r.feeds[f.station.ID] == f && f.outage == o
@@ -171,8 +190,16 @@ func (r *Relay) expire(ctx context.Context, f *stationFeed, o *outage) {
 // wentOffline tells the offline hook once per outage; the caller holds no lock.
 func (r *Relay) wentOffline(f *stationFeed, at time.Time) {
 	if r.WentOffline != nil {
-		r.WentOffline(f.station.ID, f.station.Name, at)
+		s := r.stationOf(f)
+		r.WentOffline(s.ID, s.Name, at)
 	}
+}
+
+// stationOf copies the feed's station under the lock, since a rename writes it.
+func (r *Relay) stationOf(f *stationFeed) auth.PairedStation {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return f.station
 }
 
 // stopOutage is called with Relay.mu held.

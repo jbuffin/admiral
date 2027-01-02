@@ -402,6 +402,8 @@ const REREQUEST_TIMEOUT_MS = 60_000;
 /** Above the relay's 3 min for another station's slow routes, so its station-named 504 reaches the page. */
 const RELAYED_SLOW_TIMEOUT_MS = SLOW_TIMEOUT_MS + 30_000;
 export const LAUNCH_TIMEOUT_MS = 10 * 60_000;
+/** Above the relay's wait for a launch that clones first, which is the clone's limit on top of its slow one. */
+const RELAYED_CLONE_TIMEOUT_MS = LAUNCH_TIMEOUT_MS + RELAYED_SLOW_TIMEOUT_MS;
 
 const overLimit = (v: unknown) => {
   const o = v as { scope?: unknown; after?: unknown; limit?: unknown; excess?: unknown } | null | undefined;
@@ -529,8 +531,10 @@ export function setCampaignAutoMerge(fleet: FleetAddress, commitment: string, on
   return withMergeToken((token) => call('PUT', chatPath(fleet, `commitments/${encodeURIComponent(commitment)}/auto-merge`), { on }, token));
 }
 
-/** Launches a ship; only a launch that turns auto-merge on sends the merge token. */
-export function launchShip<T>(path: string, body: Record<string, unknown>, opts?: Parameters<typeof call>[4]): Promise<Result<T>> {
+/** Launches a ship; only a launch that turns auto-merge on sends the merge token. A launch on another station gets the relayed limit, whatever was asked. */
+export function launchShip<T>(path: string, body: Record<string, unknown>, asked?: CallOptions): Promise<Result<T>> {
+  const station = /^\/stations\/([^/]+)\//.exec(path)?.[1];
+  const opts = otherStation({ station }) ? { ...asked, timeoutMs: body.clone === true ? RELAYED_CLONE_TIMEOUT_MS : RELAYED_SLOW_TIMEOUT_MS } : asked;
   if (body.auto_merge !== true) return call<T>('POST', path, body, undefined, opts);
   return withMergeToken((token) => call<T>('POST', path, body, token, opts));
 }
@@ -734,7 +738,9 @@ export const sendChatMessage = (a: FleetAddress, body: { text: string; need_card
 export const interruptChat = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'interrupt'));
 export const newChatSession = (a: FleetAddress) => call<unknown>('POST', chatPath(a, 'new'));
 export const answerChatQuestion = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `questions/${encodeURIComponent(id)}/answer`), body);
-export const answerNeedCard = (a: FleetAddress, id: string, body: unknown) => call<unknown>('POST', chatPath(a, `need-cards/${encodeURIComponent(id)}/answer`), body);
+/** `station` is the one the card's ship runs on, which the answer is relayed to. */
+export const answerNeedCard = (a: FleetAddress, id: string, body: unknown, station?: string) =>
+  call<unknown>('POST', chatPath(a, `need-cards/${encodeURIComponent(id)}/answer`), body, undefined, station ? { timeoutMs: RELAYED_SLOW_TIMEOUT_MS } : undefined);
 export async function getNotes(a: FleetAddress): Promise<Result<ChatNote[]>> {
   const r = await call<{ notes?: ChatNote[] | null }>('GET', chatPath(a, 'notes'));
   return r.ok ? { ok: true, data: r.data.notes ?? [] } : r;
@@ -825,11 +831,9 @@ export const setCampaignMaxShips = <T>(c: CampaignAddress, max: number | null) =
 /** The path `launchShip` takes for a campaign's child. */
 export const campaignLaunchPath = (c: CampaignAddress): string => campaignRoute(c, '/launch');
 
-/** A launch on another station gets the slow limit, whatever was asked. */
-export const fleetLaunchOptions = (a: FleetAddress, opts?: CallOptions): CallOptions | undefined => (isLocalFleet(a) ? opts : { ...opts, timeoutMs: SLOW_TIMEOUT_MS });
 /** The path `launchShip` takes for a hand or order launch in a fleet. */
 const fleetLaunchPath = (a: FleetAddress): string => (isLocalFleet(a) ? '/ships' : fleetApi(a, '/fleet-launch'));
-export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, fleetLaunchOptions(a, opts));
+export const launchInFleet = <T>(a: FleetAddress, body: Record<string, unknown>, opts?: CallOptions) => launchShip<T>(fleetLaunchPath(a), body, opts);
 /** Where the launch form and the routine editor read a fleet's lists, to follow /api/v1. */
 export const launchListsPath = (a: FleetAddress, list: 'dirs' | 'skills' | 'crew'): string =>
   // launch-orders/dirs reads a named order from this station; another station's fleet has its own, so its dirs go there.
@@ -1338,7 +1342,7 @@ export interface StationStatus {
   reason?: string;
   version: string;
   ships: number;
-  fleets: { key: string; name: string; color?: string; ink?: string; color_index?: number }[];
+  fleets: { key: string; name: string; color?: string; ink?: string; color_index?: number; can_launch?: boolean }[];
   missing: string[];
 }
 
@@ -1369,11 +1373,14 @@ export interface StationsView {
 
 export interface StationDock {
   harness: string;
-  executable_found: boolean;
+  /** This and `autopilot_ready` are absent from a station that doesn't say. */
+  executable_found?: boolean;
   models: string[];
   models_source: Dock['models_source'];
-  autopilot_ready: boolean;
+  autopilot_ready?: boolean;
   autopilot_reason?: string;
+  /** Accepting the harness's risks is all that autopilot lacks. */
+  autopilot_needs_acceptance?: boolean;
 }
 
 export interface StationFleet {
@@ -1397,6 +1404,7 @@ export interface DiscoveredMac {
   hostName: string;
   ok: boolean;
   reason: string;
+  warning?: string;
 }
 
 // Station records, not ships, so these paths are not built by shipAddress.ts.
@@ -1429,7 +1437,8 @@ export const fetchStationUpgrade = (id: string) => call<UpgradeStatus>('GET', `$
 /** Sends this page's merge token, which the opened station checks before it asks the other one. */
 export const startStationUpgrade = (id: string) => withMergeToken((token) => call<UpgradeStatus>('POST', `${stationUpdatePath(id)}/upgrade`, undefined, token));
 export const restartStation = (id: string) => withMergeToken((token) => call<unknown>('POST', `${stationUpdatePath(id)}/restart`, undefined, token));
-export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${STATIONS}/${encodeURIComponent(id)}/launch-orders/station`);
+/** An empty `id` is this station. */
+export const fetchLaunchView = (id: string) => call<LaunchView>('GET', `${id ? `${STATIONS}/${encodeURIComponent(id)}` : ''}/launch-orders/station`);
 export const renameStation = (id: string, name: string) => call<{ id: string; name: string }>('PATCH', `${STATIONS}/${encodeURIComponent(id)}`, { name });
 // The URL parser resolves "." and "..", even spelled %2E, so a dot id is encoded twice to stay on this route.
 const linkPath = (id: string) => `${STATIONS}/links/${encodeURIComponent(/^\.\.?$/.test(id) ? id.replaceAll('.', '%2E') : id)}`;
@@ -1440,4 +1449,4 @@ export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
   return r.ok ? { ok: true, data: r.data.discovered } : r;
 }
-export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });
+export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string }; warnings?: string[] }>('POST', STATIONS, { name, code });

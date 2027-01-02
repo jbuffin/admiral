@@ -1,10 +1,11 @@
 import { signal } from '@preact/signals';
 import { fleetRef, refIn, refOf } from './fleetAddress';
 import { useEffect, useId, useRef, useState } from 'preact/hooks';
-import { fetchChatSession, sendChatMessage, setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result } from './api';
+import type { ComponentChildren } from 'preact';
+import { fetchChatSession, sendChatMessage, setCampaignAutoMerge, fetchCampaign, followCampaign, setCampaignMaxShips, setCampaignOverride, setCampaignWorkRepo, unfollowCampaign, type Result, type Ship, type Fleet } from './api';
 import { Actions, Button } from './Button';
 import { runPending } from './busy';
-import { isRunning, runningFor } from './shipList';
+import { inFleet, isRunning, runningFor } from './shipList';
 import { useNow } from './useNow';
 import {
   blockerLine,
@@ -52,9 +53,10 @@ import { MessageSheet } from './ModuleActions';
 import { commitmentMarks } from './chatSettings';
 import { ships } from './shipsLink';
 import { when } from './when';
-import { shipPath, shipKey, otherStation } from './shipAddress';
+import { shipPath, shipKey, otherStation, thisStation } from './shipAddress';
 import type { FleetAddress } from './fleetAddress';
 import { OfflineFleet, StationPill } from './StationPill';
+import { hasPairedStation, listedStationName } from './stations';
 
 function Ring({ done, total }: { done: number; total: number }) {
   const r = 5.5;
@@ -102,11 +104,11 @@ function UnderwayCount({ n }: { n: number }) {
 // The mark before the skill's name; one place to change if the skill's own mark is wanted.
 const SKILL_MARK = '/';
 
-function draftingShips(fleet: string | undefined) {
-  return ships.value.filter((s) => s.drafting && s.fleet === fleet);
+function draftingShips(fleet: Fleet | null) {
+  return fleet ? ships.value.filter((s) => s.drafting && inFleet(s, fleet.key, fleet.station ?? thisStation.value)) : [];
 }
 
-function DraftingRows({ fleet, cls }: { fleet: string | undefined; cls: string }) {
+function DraftingRows({ fleet, cls }: { fleet: Fleet | null; cls: string }) {
   const here = draftingShips(fleet);
   // The shown fleet, not the ship's: a same-named fleet's ship must not switch fleets.
   const shown = search(activeFleetRef.value ?? '');
@@ -146,7 +148,7 @@ function CampaignSidebar() {
   const here = typeof location === 'undefined' ? '' : location.pathname;
   return (
     <div class="camp-side">
-      <DraftingRows fleet={activeFleet.value?.key} cls="camp-row" />
+      <DraftingRows fleet={activeFleet.value} cls="camp-row" />
       <ul class="camp-list">
         {active.map((c) => (
           <li key={c.id}>
@@ -237,8 +239,8 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
         <Button label={`Following (${mine.length - ended.length})`} pressed={!showEnded} onClick={() => (endedOpen.value = false)} />
         <Button label={`Ended (${ended.length})`} pressed={showEnded} onClick={() => (endedOpen.value = true)} />
       </div>
-      {showEnded ? null : <DraftingRows fleet={activeFleet.value?.key} cls="camp-card" />}
-      {list.length === 0 && (showEnded || draftingShips(activeFleet.value?.key).length === 0) && !unread ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
+      {showEnded ? null : <DraftingRows fleet={activeFleet.value} cls="camp-card" />}
+      {list.length === 0 && (showEnded || draftingShips(activeFleet.value).length === 0) && !unread ? <p class="line">{showEnded ? 'No campaign has ended.' : 'Follow a campaign with Add campaign, or with Follow on an order.'}</p> : null}
       {error ? (
         <p class="alert" role="alert">
           {error}
@@ -271,6 +273,26 @@ function CampaignsFollowed({ phone, title }: { phone: boolean; title: boolean })
   );
 }
 
+// The ship holding a child, the name to print, and how its station reads: the pill where this station lists it, else the wire's words.
+function holderOf(n: CampaignNode, list: Ship[], campaignStation: string | undefined) {
+  // A station sent by name alone can't be matched to a ship, and a namesake elsewhere must not be picked.
+  const placed = !n.ship_station || !!n.ship_station_id;
+  const station = otherStation({ station: n.ship_station_id || campaignStation });
+  const named = placed && n.ship ? list.find((s) => otherStation(s) === station && (s.name === n.ship || s.session === n.ship)) : undefined;
+  const ship = named ?? (n.ship_station ? undefined : shipOfChild(n, list, campaignStation));
+  const id = ship ? ship.station || thisStation.value : n.ship_station_id;
+  const pill = id && hasPairedStation() && listedStationName(id) ? id : undefined;
+  const where = pill ? (
+    <>
+      {' '}
+      <StationPill ship={{ station: pill }} />
+    </>
+  ) : n.ship_station ? (
+    ` on ${n.ship_station}`
+  ) : null;
+  return { ship, where, name: ship?.name || n.ship };
+}
+
 // The root's mode and skill come from its labels and change nothing a hand launch does, so its sheet only reads them.
 function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { campaign: Campaign; node: CampaignNode; canStart: boolean; onClose: () => void; onLaunch: (how: { startAnyway: boolean; another?: boolean }) => void; onSaved: (c: Campaign) => void }) {
   const [error, setError] = useState('');
@@ -285,16 +307,15 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   };
   const status = node.status ?? 'ready';
   const canLaunch = canStart && !campaign.ended && (status === 'ready' || status === 'claimed-no-ship');
-  // A child held on another station names no local ship, even one of the same name.
-  const ship = status === 'underway' && !node.ship_station ? (shipOfChild(node, ships.value, campaign.station) ?? ships.value.find((s) => otherStation(s) === campaign.station && (s.name === node.ship || s.session === node.ship))) : undefined;
+  const { ship, where, name } = status === 'underway' ? holderOf(node, ships.value, campaign.station) : { ship: undefined, where: null, name: node.ship };
   const canLaunchAnother = (!!ship || (status === 'underway' && !!node.ship_station)) && canStart && !campaign.ended;
   return (
     <Sheet label={node.title} onClose={onClose}>
       <Actions class="detail">
         <p class="mono">
           {node.repo ? `${node.repo}#${node.number}` : `#${node.number}`} · {node.ship_lost ? 'Lost' : statusLabel(status)}
-          {node.ship ? ` · ${node.ship}` : ''}
-          {node.ship_station ? ` on ${node.ship_station}` : ''}
+          {name ? ` · ${name}` : ''}
+          {where}
         </p>
         <IssueLabels labels={node.labels} />
         {safeHref(node.url) ? (
@@ -373,15 +394,20 @@ function Detail({ campaign, node, canStart, onClose, onLaunch, onSaved }: { camp
   );
 }
 
-function stateOf(r: Row, ship: string | undefined, ended: boolean, clock: string): string {
+function stateOf(r: Row, { ship, where, name }: ReturnType<typeof holderOf>, ended: boolean, clock: string): ComponentChildren {
   const n = r.node;
   const running = clock && !n.ship_lost ? ` · ${clock}` : '';
+  const who = (
+    <>
+      {name}
+      {where}
+    </>
+  );
   if (n.status === 'done') return 'closed';
   if (n.status === 'blocked') return '';
-  if (n.status === 'underway' && n.ship_lost) return `Lost · ${ship ?? n.ship ?? ''}${n.ship_station ? ` on ${n.ship_station}` : ''}`;
-  if (n.status === 'underway' && n.ship_station) return `Underway · ${n.ship ?? ''} on ${n.ship_station}${running}`;
-  if (n.status === 'underway') return `Underway · ${ship ?? n.ship ?? ''}${running}`;
-  if (ship) return `Underway · ${ship}${running}`;
+  if (n.status === 'underway' && n.ship_lost) return <>Lost · {who}</>;
+  // A ship just launched holds the child before the campaign is read again.
+  if (n.status === 'underway' || ship?.name) return <>Underway · {who}{running}</>;
   if (ended) return '';
   return n.status === 'claimed-no-ship' ? 'Start anyway' : 'Start';
 }
@@ -717,13 +743,7 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
 
   const groups = campaign.root ? groupChildren(campaign.root) : [];
   const { closed, total } = campaign.progress;
-  const localShip = (n: CampaignNode) => (n.ship_station ? undefined : shipOfChild(n, ships.value, campaign.station));
-  const shipName = (n: CampaignNode) => localShip(n)?.name;
   const now = useNow();
-  const clockOf = (n: CampaignNode) => {
-    const s = localShip(n);
-    return s && isRunning(s) ? runningFor(s.launched, now) : '';
-  };
   const unreadable = hasUnreadable(campaign.root);
   const kind = kindLabel(campaign.root?.labels);
   const picked = [campaign.root, ...children].find((c) => c?.url === pickedUrl) ?? null;
@@ -854,7 +874,8 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
             {folded ? null : (
               <ul class="ti-list">
                 {g.rows.map((r) => {
-                  const ship = shipName(r.node);
+                  const holder = holderOf(r.node, ships.value, campaign.station);
+                  const clock = holder.ship && isRunning(holder.ship) ? runningFor(holder.ship.launched, now) : '';
                   const blockers = (r.node.blockers ?? []).map((b) => b.title || b.url);
                   return (
                     <li key={r.node.url} class="ti-row">
@@ -880,11 +901,10 @@ export function CampaignPage({ id, title }: { id: string; title: boolean }) {
                             {r.prefix ? <span class="muted">{r.prefix} / </span> : null}
                             {r.node.title}
                           </span>
-                          {ship && !['done', 'blocked'].includes(r.node.status ?? '') ? <StationPill ship={localShip(r.node)!} /> : null}
                           {blockers.length > 0 ? <span class="ti-sub">Waits on {blockers.join(', ')}</span> : null}
                         </span>
                         <span class="ti-state">
-                          {stateOf(r, ship, campaign.ended, clockOf(r.node))}
+                          {stateOf(r, holder, campaign.ended, clock)}
                           {!['ready', 'underway'].includes(r.node.status ?? '') && r.node.mode ? <span class="ti-mode">{r.node.mode === 'with-you' ? 'with you' : 'without you'}</span> : null}
                         </span>
                       </button>

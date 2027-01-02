@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/jbuffin/admiral/internal/computer"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
 	"github.com/jbuffin/admiral/internal/testexe"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 // Add station on the Mac that types the code: its checks, the redeem at the other station and the record it keeps.
@@ -45,6 +48,7 @@ type otherStation struct {
 	pairBody      string
 	redirect      map[string]string // path to the URL it redirects to
 	holdPair      func()
+	identity      map[string]string // the version answer's station; nil is Station A
 }
 
 func (o *otherStation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -61,8 +65,12 @@ func (o *otherStation) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch r.Method + " " + r.URL.Path {
 	case "GET /api/v1/version":
 		w.WriteHeader(o.versionStatus)
+		identity := o.identity
+		if identity == nil {
+			identity = map[string]string{"id": stationAID, "name": "Station A"}
+		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"version": o.version, "api_versions": o.versions, "capabilities": o.capabilities,
-			"station": map[string]string{"id": stationAID, "name": "Station A"}})
+			"station": identity})
 	case "POST /api/v1/stations/pair":
 		if hold != nil {
 			hold()
@@ -94,6 +102,9 @@ type adder struct {
 	peers    []auth.TailnetPeer
 	peersErr error
 	apis     []int
+	// When this computer's Tailscale key expires.
+	ownExpiry    time.Time
+	ownExpiryErr error
 }
 
 func newAdder(t *testing.T, change ...func(*adder)) *adder {
@@ -130,6 +141,7 @@ func (b *adder) open(t *testing.T, home string, extra ...auth.Option) *rig {
 		auth.WithStation(station.Identity{ID: stationBID, Name: "Station B"}),
 		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return b.peers, b.peersErr }),
 		auth.WithAPIVersions(b.apis),
+		auth.WithOwnKeyExpiry(func(context.Context) (time.Time, error) { return b.ownExpiry, b.ownExpiryErr }),
 		auth.WithPeerURL(func(dns string) string {
 			if dns == "station-c.tailnet.ts.net" {
 				return stationC.URL
@@ -348,6 +360,90 @@ func TestAddStationChecksBeforeItSpendsTheCode(t *testing.T) {
 	}
 }
 
+// seedMember records a station of another ID than the one being added.
+func (b *adder) seedMember(name, nodeID string) string {
+	b.t.Helper()
+	id := strings.Repeat("d", 32)
+	err := b.a.AddStation(auth.NewStation{
+		Station: station.Identity{ID: id, Name: name},
+		Node:    auth.TailnetNode{StableID: nodeID, Name: "station-c.tailnet.ts.net", Login: alice},
+		Token:   "fake-token-for-d", PeerToken: "fake-token-from-d",
+	})
+	if err != nil {
+		b.t.Fatalf("AddStation: %v", err)
+	}
+	return id
+}
+
+func TestAddStationRefusesATakenNameBeforeItSpendsTheCode(t *testing.T) {
+	const taken = "another station is already named %s; rename one of them first"
+	cases := []struct {
+		name         string
+		theirs       string
+		member, node string // a station already in the group
+		want         string
+	}{
+		{"this station's name", "Station B", "", "", fmt.Sprintf(taken, "Station B")},
+		{"in other case", "STATION b", "", "", fmt.Sprintf(taken, "STATION b")},
+		{"behind invisible characters", "\u202eStation B\u200b", "", "", fmt.Sprintf(taken, "Station B")},
+		{"a member's name", "station c", "Station C", "nStationC", fmt.Sprintf(taken, "station c")},
+		{"the name of the same computer's old station", "Studio", "Studio", nodeA.StableID,
+			"another station is already named Studio, paired from this same computer; if it was reinstalled, remove the old station first"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) { b.other.identity = map[string]string{"id": stationAID, "name": c.theirs} })
+			old := ""
+			if c.member != "" {
+				old = b.seedMember(c.member, c.node)
+			}
+			before, _ := b.stations()
+			rec := b.add("station-a")
+			if rec.Code != http.StatusBadRequest {
+				t.Errorf("status %d %s, want 400", rec.Code, rec.Body)
+			} else if got := errorText(t, rec); got != c.want {
+				t.Errorf("reason %q, want %q", got, c.want)
+			}
+			b.wantNeverRedeemed()
+			if after, raw := b.stations(); len(after.Stations) != len(before.Stations) {
+				t.Errorf("a refused add changed the stations: %s", raw)
+			}
+			if c.node != nodeA.StableID {
+				return
+			}
+			if rec := b.local("DELETE", "/api/stations/"+old, ""); rec.Code != http.StatusNoContent {
+				t.Fatalf("remove the old station: %d %s", rec.Code, rec.Body)
+			}
+			b.wantAdded(b.add("station-a"))
+		})
+	}
+}
+
+// An answer that names no usable station says nothing about its name.
+func TestAddStationLetsThroughAStationThatNamesItselfUnusably(t *testing.T) {
+	for name, identity := range map[string]map[string]string{
+		"no id":                     {"name": "Station B"},
+		"only invisible characters": {"id": stationAID, "name": "\u200b"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) { b.other.identity = identity })
+			b.wantAdded(b.add("station-a"))
+		})
+	}
+}
+
+// A record a removal could not clear is gone by the time the pairing saves, so its name takes nothing.
+func TestAddStationIgnoresTheNameOfARecordARemovalLeft(t *testing.T) {
+	b := newAdder(t, func(b *adder) { b.other.identity = map[string]string{"id": stationAID, "name": "Studio"} })
+	b.seedMember("Studio", "nStationC")
+	mark := []byte(`{"by":"Station C","at":"2026-01-01T11:00:00Z"}`)
+	if err := os.WriteFile(filepath.Join(b.home, "station-removed.json"), mark, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.rig = b.open(t, b.home, auth.WithWhois(b.net.whois))
+	b.wantAdded(b.add("station-a"))
+}
+
 func TestAddStationInLANModeSaysStationsPairOnlyOverTailscale(t *testing.T) {
 	b := newAdder(t)
 	b.setMode(false)
@@ -525,4 +621,84 @@ func TestAddStationRefusalCallsALinuxMachineAComputer(t *testing.T) {
 	defer computer.SetGOOS("linux")()
 	b := newAdder(t)
 	b.wantRefusedAdd(b.add("nowhere"), "no computer named", "nowhere")
+}
+
+// localNoon is a date that reads the same in every time zone.
+func localNoon(year int, month time.Month, day int) time.Time {
+	return time.Date(year, month, day, 12, 0, 0, 0, time.Local)
+}
+
+func keyWarning(computerName, date string) string {
+	return "The Tailscale key of " + computerName + " expires on " + date +
+		". If it stays on all the time, turn key expiry off for it in the Tailscale admin console, or it goes offline that day."
+}
+
+func TestAddStationWarnsWhenAKeyWillExpire(t *testing.T) {
+	// The rig's clock reads January 1, 2026.
+	theirs, own, past := localNoon(2026, time.March, 3), localNoon(2026, time.April, 4), localNoon(2025, time.December, 1)
+	theirLine, ownLine := keyWarning(aDNS, "March 3, 2026"), keyWarning(computer.Here(), "April 4, 2026")
+	cases := []struct {
+		name         string
+		theirs, own  time.Time
+		ownExpiryErr error
+		want         []string
+	}{
+		{"the added computer's", theirs, time.Time{}, nil, []string{theirLine}},
+		{"this computer's", time.Time{}, own, nil, []string{ownLine}},
+		{"both, the added one first", theirs, own, nil, []string{theirLine, ownLine}},
+		{"neither, with key expiry off", time.Time{}, time.Time{}, nil, []string{}},
+		{"dates already past", past, past, nil, []string{}},
+		{"this computer's can't be read", theirs, time.Time{}, errors.New("tailscale status timed out"), []string{theirLine}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) {
+				b.peers[0].KeyExpiry = c.theirs
+				b.ownExpiry, b.ownExpiryErr = c.own, c.ownExpiryErr
+			})
+			rec := b.add("station-a")
+			b.wantAdded(rec)
+			var out struct{ Warnings []string }
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Warnings == nil || !slices.Equal(out.Warnings, c.want) {
+				t.Errorf("answer %s, want warnings %q", rec.Body, c.want)
+			}
+		})
+	}
+}
+
+// Only a typed name shows these, since the picker leaves out a computer that does not answer as Admiral.
+func TestAddStationSaysToCheckTailscaleModeWhenAComputerDoesNotAnswerAsAdmiral(t *testing.T) {
+	const advice = "; check that Admiral is running there with Tailscale mode on"
+	answers := func(status int, body string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		})
+	}
+	cases := []struct {
+		name   string
+		serves http.Handler // nil drops the connection
+		reason string
+	}{
+		{"no answer", nil, ""},
+		{"another status", answers(http.StatusNotFound, "no such page"), "it answered 404 Not Found"},
+		{"not JSON", answers(http.StatusOK, "<html>a NAS</html>"), "its version answer is not JSON"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDiscovery(t)
+			dns := d.machine("nas")
+			if c.serves == nil {
+				d.urls[dns] = testnet.DroppedURL(t)
+			} else {
+				d.serves(dns, c.serves)
+			}
+			rec := d.add(dns)
+			d.wantRefusedAdd(rec)
+			got, start := errorText(t, rec), dns+" is not reachable as Admiral: "+c.reason
+			if !strings.HasPrefix(got, start) || !strings.HasSuffix(got, advice) || c.reason != "" && got != start+advice {
+				t.Errorf("reason %q, want %q then %q", got, start, advice)
+			}
+		})
+	}
 }

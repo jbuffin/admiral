@@ -2,8 +2,10 @@ package chat
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -754,5 +756,445 @@ func TestCardsSettledInOnePassPostInTheOrderTheirShipsEndedTiesByShipName(t *tes
 	want := []string{"ship-h", "ship-g", "scout-f", "ship-e", "ship-d", "ship-a", "ship-b"}
 	if !slices.Equal(got, want) {
 		t.Errorf("work chat ship cards = %v, want %v", got, want)
+	}
+}
+
+// farDetector is the launching station's detector: home's ships run on thereStation.
+type farDetector struct{ *detector }
+
+// newFarDetector has seeded both this station and thereStation, whose list is empty.
+func newFarDetector(t *testing.T) farDetector {
+	x := farDetector{seeded(t)}
+	x.wire()
+	x.observeFar(0, there(nil))
+	return x
+}
+
+func (x farDetector) wire() {
+	x.r.StationID = hereStation
+	x.d.LaunchingStation(x.r.Service)
+}
+
+func (x farDetector) restart() { x.detector.restart(); x.wire() }
+
+func (x farDetector) observeFar(at time.Duration, stations ...CrossedStation) {
+	x.t.Helper()
+	if err := x.d.Observe([]ships.Ship{ship("idle-gull", "home", ships.StatusUnderway)}, nil, t0.Add(at), stations...); err != nil {
+		x.t.Fatal(err)
+	}
+}
+
+// there is a whole station with the records of every listed ship, and of every ship a record names, fetched.
+func there(list []ships.Ship, recs ...ShipRecord) CrossedStation {
+	s := CrossedStation{ID: thereStation, Name: "Studio", Whole: true, Ships: list, Records: map[string][]ShipRecord{}}
+	for _, sh := range list {
+		s.Records[sh.Session] = nil
+	}
+	for _, r := range recs {
+		s.Records[r.Ship] = append(s.Records[r.Ship], r)
+	}
+	return s
+}
+
+// far is a ship home launched that runs on thereStation, in a fleet this station does not have.
+func far(name, status string) ships.Ship {
+	s := crossed(ship(name, "theirs", status), hereStation, "home")
+	s.Station = thereStation
+	return s
+}
+
+func farMoored(name string) ships.Ship {
+	s := far(name, ships.StatusMoored)
+	s.PRs = []moor.PR{{URL: pr7, State: "OPEN"}}
+	return s
+}
+
+func cleanEnd(ship string, at time.Duration) ShipRecord {
+	return ShipRecord{At: t0.Add(at), Ship: ship, Event: "ended", Clean: true}
+}
+
+// farCards is "<ship>:<result>" of each ship card in the fleet's chat.
+func (x farDetector) farCards(fleet string) []string {
+	x.t.Helper()
+	var out []string
+	for _, c := range shipCardsIn(x.t, x.r, fleet) {
+		out = append(out, c.Ship+":"+c.Result)
+	}
+	return out
+}
+
+func (x farDetector) wantFar(want ...string) {
+	x.t.Helper()
+	if got := x.farCards("home"); !slices.Equal(got, want) {
+		x.t.Errorf("home's ship cards = %v, want %v", got, want)
+	}
+}
+
+func TestACrossedShipsResultPostsOneCardInItsLaunchingFleetOnly(t *testing.T) {
+	t.Parallel()
+	const settled = 5*time.Minute + time.Hour
+	for name, tc := range map[string]struct {
+		result string
+		then   func(x farDetector)
+	}{
+		"moored": {"moored", func(x farDetector) {
+			x.observeFar(2*time.Minute, there([]ships.Ship{farMoored("far-gull")}))
+		}},
+		"anchored": {"anchored", func(x farDetector) {
+			x.observeFar(2*time.Minute, there([]ships.Ship{far("far-gull", ships.StatusAnchored)}))
+		}},
+		"sailed off": {"sailed_off", func(x farDetector) {
+			x.observeFar(5*time.Minute, there(nil, cleanEnd("far-gull", 4*time.Minute)))
+			x.observeFar(settled, there(nil, cleanEnd("far-gull", 4*time.Minute)))
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newFarDetector(t)
+			x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+			tc.then(x)
+			tc.then(x)
+			x.restart()
+			tc.then(x)
+			x.wantFar("far-gull:" + tc.result)
+			x.wantResults("theirs")
+			x.wantResults("work")
+			cards := servedCards(t, x.r, "home")
+			if len(cards) != 1 {
+				t.Fatalf("%d ship cards served, want 1", len(cards))
+			}
+			if c := cards[0]; c["station"] != thereStation {
+				t.Errorf("card station = %v, want the station the ship runs on, %s", c["station"], thereStation)
+			}
+			es, err := x.r.history().Recent("home", 500)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := "ship-@" + thereStation + "-far-gull-2026-11-17T10:00:00Z-" + tc.result
+			if !slices.ContainsFunc(es, func(e chatlog.Entry) bool { return e.ID == want }) {
+				t.Errorf("no entry %q in home's chat: %+v", want, es)
+			}
+		})
+	}
+}
+
+func TestACrossedShipIsCardedOnlyForAFleetOfThisStationThatLaunchedIt(t *testing.T) {
+	t.Parallel()
+	for name, change := range map[string]func(*ships.Ship){
+		"a fleet this station lacks": func(s *ships.Ship) { s.LaunchingFleet = "alpha" },
+		"another station's launch":   func(s *ships.Ship) { s.LaunchingStation = "33333333333333333333333333333333" },
+		"no one's crossing":          func(s *ships.Ship) { s.LaunchingStation, s.LaunchingFleet = "", "" },
+		"no launching fleet":         func(s *ships.Ship) { s.LaunchingFleet = "" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newFarDetector(t)
+			other := farMoored("far-gull")
+			change(&other)
+			x.observeFar(time.Minute, there([]ships.Ship{other, farMoored("ours")}))
+			x.wantFar("ours:moored")
+			x.wantResults("theirs")
+			x.wantResults("alpha")
+		})
+	}
+}
+
+func TestACrossedAndALocalShipOfOneSessionAndStampKeepTheirOwnCardsAndRecords(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	local := ship("calm-otter", "home", ships.StatusUnderway)
+	step := func(at time.Duration, snap []ships.Ship, localRecs []ShipRecord, st CrossedStation) {
+		t.Helper()
+		if err := x.d.Observe(snap, localRecs, t0.Add(at), st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	both := there([]ships.Ship{far("calm-otter", ships.StatusUnderway)})
+	step(time.Minute, []ships.Ship{local}, nil, both)
+	// The far ship ends clean; that record says nothing of the local one, which only leaves the list.
+	step(5*time.Minute, nil, nil, there(nil, cleanEnd("calm-otter", 4*time.Minute)))
+	step(time.Hour, nil, nil, there(nil, cleanEnd("calm-otter", 4*time.Minute)))
+	x.wantFar("calm-otter:sailed_off")
+	// The local one ends clean afterwards, and gets its own card, with no station.
+	step(2*time.Hour, nil, []ShipRecord{cleanEnd("calm-otter", 90*time.Minute)}, there(nil, cleanEnd("calm-otter", 4*time.Minute)))
+	x.wantFar("calm-otter:sailed_off", "calm-otter:sailed_off")
+	cards := servedCards(t, x.r, "home")
+	if len(cards) == 2 {
+		if _, ok := cards[1]["station"]; cards[0]["station"] != thereStation || ok {
+			t.Errorf("stations = %v and %v, want the far card's only", cards[0]["station"], cards[1]["station"])
+		}
+	}
+}
+
+func TestALocalShipsEndDoesNotEndACrossedShipOfItsName(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	x.observeFar(time.Minute, there([]ships.Ship{far("calm-otter", ships.StatusUnderway)}))
+	// The local log ends a ship of that name; the far station's log says nothing.
+	for _, at := range []time.Duration{5 * time.Minute, time.Hour} {
+		if err := x.d.Observe(nil, []ShipRecord{cleanEnd("calm-otter", 4*time.Minute)}, t0.Add(at), there(nil, ShipRecord{At: t0, Ship: "calm-otter", Event: "launched"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x.wantFar()
+	x.observeFar(2*time.Hour, there(nil, cleanEnd("calm-otter", 90*time.Minute)))
+	x.observeFar(3*time.Hour, there(nil, cleanEnd("calm-otter", 90*time.Minute)))
+	x.wantFar("calm-otter:sailed_off")
+}
+
+func TestAStationThatIsNotWholePostsNothingAndThenWhatItsListAndRecordsShow(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}))
+	// Offline: an empty list. Partly reported: a list that may be missing ships.
+	offline := CrossedStation{ID: thereStation, Name: "Studio"}
+	partial := there([]ships.Ship{farMoored("far-gull")})
+	partial.Whole = false
+	for at := 2 * time.Minute; at < 2*time.Hour; at += 20 * time.Minute {
+		x.observeFar(at, offline)
+		x.observeFar(at+time.Minute, partial)
+	}
+	x.wantFar()
+	x.observeFar(3*time.Hour, there([]ships.Ship{farMoored("far-gull"), far("far-tern", ships.StatusUnderway)}))
+	x.wantFar("far-gull:moored")
+}
+
+func TestACrossedShipThatLeavesTheListWithNoRecordOfItsEndPostsNothing(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}))
+	gone := there(nil, cleanEnd("far-tern", 2*time.Minute), ShipRecord{At: t0, Ship: "far-gull", Event: "launched"})
+	x.observeFar(5*time.Minute, gone)
+	x.observeFar(24*time.Hour, gone)
+	x.wantFar("far-tern:sailed_off")
+}
+
+func TestACrossedShipWaitsForItsOwnRecordsAndOthersDoNot(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	st := there([]ships.Ship{farMoored("far-gull"), farMoored("far-tern")})
+	delete(st.Records, "far-gull")
+	x.observeFar(time.Minute, st)
+	x.wantFar("far-tern:moored")
+	x.observeFar(2*time.Minute, there([]ships.Ship{farMoored("far-gull"), farMoored("far-tern")}))
+	x.wantFar("far-tern:moored", "far-gull:moored")
+}
+
+func TestACrossedShipThatLeftTheListBeforeItsRecordsWereReadStillPostsItsEnd(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	st := there([]ships.Ship{far("far-gull", ships.StatusUnderway)})
+	delete(st.Records, "far-gull")
+	x.observeFar(time.Minute, st)
+	x.observeFar(2*time.Minute, CrossedStation{ID: thereStation, Whole: true})
+	x.observeFar(3*time.Minute, there(nil, cleanEnd("far-gull", 90*time.Second)))
+	x.observeFar(time.Hour, there(nil, cleanEnd("far-gull", 90*time.Second)))
+	x.wantFar("far-gull:sailed_off")
+}
+
+func TestTheFirstWholeListOfAStationPostsNothingForShipsAlreadyMooredOrEnded(t *testing.T) {
+	t.Parallel()
+	x := farDetector{seeded(t)}
+	x.wire()
+	// Not whole yet: this is not the list that seeds.
+	early := there([]ships.Ship{farMoored("old-gull")})
+	early.Whole = false
+	x.observeFar(0, early)
+	first := there([]ships.Ship{farMoored("old-gull"), far("old-tern", ships.StatusAnchored), farMoored("slow-skua"), far("far-gull", ships.StatusUnderway)},
+		cleanEnd("old-gone", -time.Hour))
+	delete(first.Records, "slow-skua")
+	x.observeFar(time.Minute, first)
+	x.restart()
+	next := there([]ships.Ship{farMoored("old-gull"), far("old-tern", ships.StatusAnchored), farMoored("slow-skua"), farMoored("far-gull")},
+		cleanEnd("old-gone", -time.Hour))
+	x.observeFar(2*time.Minute, next)
+	x.observeFar(time.Hour, next)
+	x.wantFar("far-gull:moored")
+}
+
+func TestARemovedStationPostsNothingAndSeedsAgainWhenItReturns(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+	x.observeFar(2 * time.Minute)
+	x.observeFar(3 * time.Minute)
+	back := there([]ships.Ship{farMoored("far-gull"), far("far-tern", ships.StatusUnderway)})
+	x.observeFar(4*time.Minute, back)
+	x.wantFar()
+	x.observeFar(5*time.Minute, there([]ships.Ship{farMoored("far-gull"), farMoored("far-tern")}))
+	x.wantFar("far-tern:moored")
+}
+
+// The far station's clock stamps the records, so only this station's clock may time the settle grace.
+func TestACrossedSailOffSettlesByThisStationsClockWhateverTheFarClockSays(t *testing.T) {
+	t.Parallel()
+	for name, skew := range map[string]time.Duration{"an hour ahead": time.Hour, "an hour behind": -time.Hour} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newFarDetector(t)
+			listed := far("far-gull", ships.StatusUnderway)
+			listed.FirstLaunched = t0.Add(skew).Format(time.RFC3339) // its launch is on that clock too
+			x.observeFar(time.Minute, there([]ships.Ship{listed}))
+			gone := there(nil, cleanEnd("far-gull", 5*time.Minute+skew))
+			x.observeFar(5*time.Minute, gone)
+			x.restart()
+			x.observeFar(5*time.Minute+ShipSettleGrace-time.Second, gone)
+			x.wantFar()
+			x.observeFar(5*time.Minute+ShipSettleGrace+time.Second, gone)
+			x.wantFar("far-gull:sailed_off")
+		})
+	}
+}
+
+// A local scout that only leaves the list sails off; a crossed one needs its station's record of the end.
+func TestACrossedScoutThatOnlyLeavesTheListPostsNothing(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	line := ships.LaunchLine{Ship: "far-gull", FirstLaunched: "2026-11-17T10:00:00Z", Station: thereStation, Kind: "scout", Reason: "r", Text: "look"}
+	if err := x.r.PostLaunchLine("home", line); err != nil {
+		t.Fatal(err)
+	}
+	scout := far("far-gull", ships.StatusUnderway)
+	scout.Scout = true
+	x.observeFar(time.Minute, there([]ships.Ship{scout, far("far-tern", ships.StatusUnderway)}))
+	gone := there(nil, cleanEnd("far-tern", 2*time.Minute), ShipRecord{At: t0, Ship: "far-gull", Event: "launched"})
+	x.observeFar(5*time.Minute, gone)
+	x.observeFar(24*time.Hour, gone)
+	x.wantFar("far-tern:sailed_off")
+}
+
+func TestACrossedCardTakesItsTitleFromTheLaunchLineElseTheShipAndLinksOnlyHTTPSPRs(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	line := ships.LaunchLine{Ship: "far-lined", FirstLaunched: "2026-11-17T10:00:00Z", Station: thereStation, Kind: "quick_ship", Reason: "r", Text: "do it", Title: "Asked here"}
+	if err := x.r.PostLaunchLine("home", line); err != nil {
+		t.Fatal(err)
+	}
+	titled := func(name, title string, titling bool) ships.Ship {
+		s := farMoored(name)
+		s.Title, s.Titling = title, titling
+		return s
+	}
+	bad := titled("far-bad", "two\nlines", false)
+	bad.PRs = []moor.PR{{URL: "javascript:alert(1)"}, {URL: "http://github.com/acme/api/pull/8"}, {URL: pr7}}
+	x.observeFar(time.Minute, there([]ships.Ship{titled("far-lined", "Named there", false), titled("far-named", "Named there", false), titled("far-titling", "half a ti", true), bad}))
+	got := map[any]map[string]any{}
+	for _, c := range servedCards(t, x.r, "home") {
+		got[c["ship"]] = c
+	}
+	for ship, want := range map[string]any{"far-lined": "Asked here", "far-named": "Named there", "far-titling": nil} {
+		if c := got[ship]; c == nil || c["title"] != want {
+			t.Errorf("%s's card = %v, want title %v", ship, c, want)
+		}
+	}
+	c := got["far-bad"]
+	if title, _ := c["title"].(string); title == "" || strings.Contains(title, "\n") {
+		t.Errorf("far-bad's title = %q, want it on one line", title)
+	}
+	if prs, _ := c["prs"].([]any); len(prs) != 1 || prs[0].(map[string]any)["url"] != pr7 {
+		t.Errorf("far-bad's prs = %v, want the https one only", c["prs"])
+	}
+}
+
+func TestACrossedShipWithNoFirstLaunchStampIsKeyedByItsLaunch(t *testing.T) {
+	t.Parallel()
+	x := newFarDetector(t)
+	s := farMoored("far-gull")
+	s.FirstLaunched = ""
+	x.observeFar(time.Minute, there([]ships.Ship{s}))
+	x.observeFar(2*time.Minute, there([]ships.Ship{s}))
+	x.wantFar("far-gull:moored")
+	if cards := servedCards(t, x.r, "home"); len(cards) == 1 && cards[0]["first_launched"] != s.Launched {
+		t.Errorf("first_launched = %v, want %s", cards[0]["first_launched"], s.Launched)
+	}
+}
+
+// voyageCards is "<result>@<first_launched>" of each ship card in home's chat.
+func (x farDetector) voyageCards() []string {
+	x.t.Helper()
+	var out []string
+	for _, c := range servedCards(x.t, x.r, "home") {
+		out = append(out, fmt.Sprintf("%v@%v", c["result"], c["first_launched"]))
+	}
+	return out
+}
+
+// reused is a second far-gull, launched there two hours after the first.
+func reused(status string) ships.Ship {
+	s := far("far-gull", status)
+	s.FirstLaunched = t0.Add(2 * time.Hour).Format(time.RFC3339)
+	return s
+}
+
+func TestEachRecordOfAReusedCrossedNameGoesToOneVoyage(t *testing.T) {
+	t.Parallel()
+	const first, second = "2026-11-17T10:00:00Z", "2026-11-17T12:00:00Z"
+	stopped := ShipRecord{At: t0.Add(2 * time.Minute), Ship: "far-gull", Event: "stopped"}
+	for name, tc := range map[string]struct {
+		firstEnd, secondEnd ShipRecord
+		want                []string
+	}{
+		"the first was stopped, the second ends": {stopped, cleanEnd("far-gull", 125*time.Minute), []string{"sailed_off@" + second}},
+		"the first sailed off, the second returns to port": {
+			cleanEnd("far-gull", 2*time.Minute),
+			ShipRecord{At: t0.Add(125 * time.Minute), Ship: "far-gull", Event: "stopped", Returned: true},
+			[]string{"sailed_off@" + first, "returned@" + second},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x := newFarDetector(t)
+			x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+			x.observeFar(3*time.Minute, there(nil, tc.firstEnd))
+			x.observeFar(time.Hour, there(nil, tc.firstEnd))
+			x.observeFar(121*time.Minute, there([]ships.Ship{reused(ships.StatusUnderway)}, tc.firstEnd))
+			gone := there(nil, tc.firstEnd, tc.secondEnd)
+			x.observeFar(126*time.Minute, gone)
+			x.observeFar(3*time.Hour, gone)
+			if got := x.voyageCards(); !slices.Equal(got, tc.want) {
+				t.Errorf("cards = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSameNamedShipsOfTwoStationsEndingInOneSecondPostInStationOrder(t *testing.T) {
+	t.Parallel()
+	const other = "33333333333333333333333333333333"
+	x := newFarDetector(t)
+	names := []string{"far-auk", "far-gull", "far-skua", "far-tern"}
+	both := func(listed bool) []CrossedStation {
+		var out []CrossedStation
+		for _, id := range []string{other, thereStation} {
+			var list []ships.Ship
+			var recs []ShipRecord
+			for _, n := range names {
+				if listed {
+					s := far(n, ships.StatusUnderway)
+					s.Station = id
+					list = append(list, s)
+				} else {
+					recs = append(recs, cleanEnd(n, 2*time.Minute))
+				}
+			}
+			st := there(list, recs...)
+			st.ID = id
+			out = append(out, st)
+		}
+		return out
+	}
+	x.observeFar(0, CrossedStation{ID: thereStation, Whole: true}, CrossedStation{ID: other, Whole: true})
+	x.observeFar(time.Minute, both(true)...)
+	x.observeFar(3*time.Minute, both(false)...)
+	x.observeFar(time.Hour, both(false)...)
+	var got, want []string
+	for _, c := range servedCards(t, x.r, "home") {
+		got = append(got, fmt.Sprintf("%v@%v", c["ship"], c["station"]))
+	}
+	for _, n := range names {
+		want = append(want, n+"@"+thereStation, n+"@"+other)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("cards = %v, want %v", got, want)
 	}
 }

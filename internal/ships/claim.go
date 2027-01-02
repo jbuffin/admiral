@@ -132,6 +132,16 @@ func (s *Service) ownHolder(issues []string, self string) (Ship, bool) {
 	return Ship{}, false
 }
 
+// ShipFleet is the name of the fleet of a ship this station lists or is starting, else "".
+func (s *Service) ShipFleet(session string) string {
+	for _, sh := range append(s.List(), s.Pending()...) {
+		if sh.Session == session {
+			return cmp.Or(sh.FleetName, sh.Fleet)
+		}
+	}
+	return ""
+}
+
 // peerClaims is the issues other stations' listed ships hold and the pull requests their moored ships carry; their pending launches are not seen.
 func (s *Service) peerClaims() map[string]Holder {
 	out := map[string]Holder{}
@@ -374,6 +384,7 @@ func (s *Service) serveLaunch(w http.ResponseWriter, r *http.Request) {
 	} else {
 		req.OrderStation = station
 	}
+	req.SentByStation = station
 	// A fleet launch is the station's own fleet's work, so only a launch across a link names the launching fleet.
 	// An older relay names no fleet, and half a record would stand the running fleet back with nobody to take over.
 	if station != "" && sent.LaunchingFleet != "" && !r.URL.Query().Has(launcher.FleetLaunchQuery) {
@@ -437,7 +448,7 @@ func (s *Service) PostChatLaunch(req launcher.Request, ship launcher.ChatShip) {
 	if s.PostLaunchLine == nil {
 		return
 	}
-	line := LaunchLine{Ship: ship.Session, Name: ship.Name, Title: ship.Title, FirstLaunched: ship.FirstLaunched, Kind: launchKind(req), Reason: req.Reason, Text: req.Text}
+	line := LaunchLine{Ship: ship.Session, Name: ship.Name, Title: ship.Title, FirstLaunched: ship.FirstLaunched, Kind: launchKind(req), Reason: req.Reason, Text: req.Text, Station: ship.Station}
 	if err := s.PostLaunchLine(req.Fleet, line); err != nil {
 		log.Printf("ships: launch line for %s: %v", ship.Session, err)
 	}

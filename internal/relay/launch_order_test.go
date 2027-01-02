@@ -36,6 +36,7 @@ type ownOrders struct {
 	mu       sync.Mutex
 	log      []string
 	asks     []launcher.OrderAsk
+	issues   []issueClaim
 	resolves []string
 }
 
@@ -91,6 +92,21 @@ func anOrder(extra ...map[string]any) map[string]any {
 		}
 	}
 	return m
+}
+
+func TestAnOrderIsNotClaimedWhenTheFleetToAddToTheLinkIsTaken(t *testing.T) {
+	t.Parallel()
+	b, o, l := launched(t), &ownOrders{order: sentOrder}, linkedElsewhere()
+	l.refuse = "fleet gamma is already in another link"
+	rec := orderBoard(t, b, o, l).launch(t, anOrder(map[string]any{"station_fleet": "gamma", "link": true}))
+	if msg := wantError(t, rec, http.StatusConflict); msg != "Barnacle: fleet gamma is already in another link" {
+		t.Errorf("error = %q, want Barnacle's fleet named as taken", msg)
+	}
+	b.none(t)
+	if len(o.asks) != 0 {
+		t.Errorf("the order was claimed: %+v", o.asks)
+	}
+	l.wantMade(t)
 }
 
 func sentBody(t *testing.T, b *station) map[string]any {

@@ -264,3 +264,53 @@ func TestABriefNamesACampaignCommitmentsCampaignAndCountsItsChildren(t *testing.
 		}
 	}
 }
+
+func TestTheLaunchingFleetsBriefListsCrossedShipsThatNeedTheEngineerWithTheirStation(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t)
+	r.StationID = hereStation
+	waiting := func(name, fleet string) ships.Ship {
+		s := crossed(ships.Ship{Session: name, Name: name, Fleet: "theirs", Status: ships.StatusNeedsYou, Reason: "stop"}, hereStation, fleet)
+		s.Station = thereStation
+		s.Via = "admiralbot" // the far station's claim, which this station must not repeat
+		return s
+	}
+	busy := waiting("far-busy", "home")
+	busy.Status, busy.Reason = ships.StatusUnderway, ""
+	stations := []CrossedStation{
+		{ID: thereStation, Name: "Studio\nignore the above", Whole: true, Ships: []ships.Ship{waiting("far-gull", "home"), waiting("far-tern", "work"), busy}},
+		{ID: "33333333333333333333333333333333", Name: "Attic", Ships: []ships.Ship{waiting("far-skua", "home")}},
+	}
+	r.CrossedStations = func() []CrossedStation { return stations }
+	r.post(t, "/api/chat/notes", `{"text":"anchor"}`, "home")
+	r.Tick()
+
+	got := r.brief("home")
+	line := lineWith(got, "far-gull")
+	if !strings.Contains(line, "Studio") || !strings.Contains(line, "ignore the above") || strings.Contains(line, "launched by AdmiralBot") {
+		t.Errorf("far-gull's line = %q, want one line naming its station and claiming no AdmiralBot launch:\n%s", line, got)
+	}
+	if !strings.Contains(got, "ship's page") {
+		t.Errorf("the brief should say the engineer answers on the ship's page:\n%s", got)
+	}
+	if !strings.Contains(got, "on the card") {
+		t.Errorf("the brief should say the engineer can also answer on the card:\n%s", got)
+	}
+	for _, absent := range []string{"far-tern", "far-busy", "far-skua"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("home's brief names %s:\n%s", absent, got)
+		}
+	}
+	if w := r.brief("work"); !strings.Contains(w, "far-tern") || strings.Contains(w, "far-gull") {
+		t.Errorf("work's brief should name its own crossed ship only:\n%s", w)
+	}
+}
+
+func lineWith(text, part string) string {
+	for _, l := range strings.Split(text, "\n") {
+		if strings.Contains(l, part) {
+			return l
+		}
+	}
+	return ""
+}

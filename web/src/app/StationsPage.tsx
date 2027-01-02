@@ -234,8 +234,12 @@ function RemoteAccessLink() {
   );
 }
 
+function OnlyTailscale() {
+  return <p class="note">Stations pair only over Tailscale.</p>;
+}
+
 // `tailscale` is undefined until Remote access has answered.
-function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolean | undefined; onClose: () => void; onAdded: () => void; onResult: OnResult }) {
+function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolean | undefined; onClose: () => void; onAdded: (warnings: string[]) => void; onResult: OnResult }) {
   const [found, setFound] = useState<Result<DiscoveredMac[]> | null>(null);
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
@@ -262,13 +266,13 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
     setAdding(false);
     onResult(r);
     if (!r.ok) return setError(r.error);
-    onAdded();
+    onAdded(r.data.warnings ?? []);
   };
 
-  // Stations pair only over Tailscale.
   if (tailscale === false)
     return (
       <div class="box station-panel" role="group" aria-label="Add a station">
+        <OnlyTailscale />
         <RemoteAccessLink />
         <Button label="Cancel" onClick={onClose} />
       </div>
@@ -294,10 +298,12 @@ function AddPanel({ tailscale, onClose, onAdded, onResult }: { tailscale: boolea
               <span>{m.shortName}</span>
               <span class="station-tailnet">{m.dnsName}</span>
               {m.ok ? null : <span class="station-reason">{m.reason}</span>}
+              {m.warning ? <span class="station-reason">{m.warning}</span> : null}
             </Button>
           ))}
         </div>
       )}
+      {found?.ok ? <p class="note">A computer missing from this list may not be running Admiral with Tailscale mode on.</p> : null}
       <form class="set-add station-add" onSubmit={(e) => void add(e)}>
         <input type="text" aria-label="Tailnet name" placeholder="Tailnet name" autocapitalize="none" autocorrect="off" spellcheck={false} value={name} onInput={(e) => setName(e.currentTarget.value)} />
         <input type="text" aria-label="Code" placeholder={`Code from that ${platformNoun()}`} autocapitalize="characters" autocorrect="off" spellcheck={false} value={code} onInput={(e) => setCode(e.currentTarget.value)} />
@@ -322,6 +328,8 @@ export function Stations() {
   // A failed read leaves `remote` null, so this tells it from one still on its way.
   const [remoteAnswered, setRemoteAnswered] = useState(false);
   const [adding, setAdding] = useState(false);
+  // Held here, since the panel closes on the add that warns.
+  const [warnings, setWarnings] = useState<string[]>([]);
 
   const onResult: OnResult = (r) => {
     const line = signedOutLine(r);
@@ -405,17 +413,28 @@ export function Stations() {
       ) : listError ? null : (
         <p class="line">Reading stations…</p>
       )}
-      {noStations && remoteAnswered ? (
+      {noStations && remoteAnswered && !(off && adding) ? (
         off ? (
           <div class="station-join">
+            <OnlyTailscale />
             <RemoteAccessLink />
           </div>
         ) : (
           <Join onResult={onResult} />
         )
       ) : null}
+      {warnings.length ? (
+        <div class="note warning" role="status">
+          {warnings.map((w) => (
+            <p key={w}>{w}</p>
+          ))}
+          <div class="note-actions">
+            <Button label="Dismiss" onClick={() => setWarnings([])} />
+          </div>
+        </div>
+      ) : null}
       {adding ? (
-        <AddPanel tailscale={remote?.tailscale} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), void reload())} onResult={onResult} />
+        <AddPanel tailscale={remote?.tailscale} onClose={() => setAdding(false)} onAdded={(w) => (setAdding(false), setWarnings(w), void reload())} onResult={onResult} />
       ) : noStations && off ? null : (
         <Button label="Add a station" onClick={() => setAdding(true)} />
       )}

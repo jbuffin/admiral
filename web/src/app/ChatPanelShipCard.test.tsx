@@ -1,13 +1,15 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { Fleet, Ship } from './api';
 import type { ShipCard } from './chat';
 import { ChatPanel } from './ChatPanel';
 import { fleets } from './fleets';
 import { loc } from './router';
-import { shipPath } from './shipAddress';
+import { loadStation, shipPath, thisStation } from './shipAddress';
 import { ships } from './shipsLink';
+import { loadStations } from './stations';
 import type { Surface } from './surfaces';
+import { stubStations, STUDIO } from './testStations';
 
 const nav = vi.hoisted(() => ({ go: vi.fn() }));
 vi.mock('./router', async (orig) => ({ ...(await orig<typeof import('./router')>()), go: nav.go }));
@@ -33,7 +35,15 @@ beforeEach(() => {
   fleets.value = [alpha];
   loc.value = { path: '/app/chat', search: '?fleet=alpha' };
 });
-afterEach(() => {
+// The station list outlives a test, so each one that pairs stations ends by listing none.
+const pair = async (paired: Parameters<typeof stubStations>[0]) => {
+  stubStations(paired);
+  await loadStation();
+  await loadStations();
+};
+afterEach(async () => {
+  await pair({});
+  thisStation.value = '';
   vi.unstubAllGlobals();
   loc.value = start.loc;
   fleets.value = start.fleets;
@@ -231,4 +241,21 @@ test('a ship link AdmiralBot writes in a reply opens the ship in the same window
   expect(pr.getAttribute('rel')).toBe('noopener noreferrer');
   fireEvent.click(pr);
   expect(nav.go).toHaveBeenCalledTimes(1);
+});
+
+const pills = (el: Element) => Array.from(el.querySelectorAll('.station-pill'), (p) => p.textContent);
+
+test("a ship card names its ship's station, this one for a ship here", async () => {
+  await pair({ [STUDIO]: 'Studio' });
+  chatWith({ station: STUDIO });
+  expect(pills(await shown())).toEqual(['Studio']);
+  cleanup();
+  chatWith({});
+  expect(pills(await shown())).toEqual(['MacBook Pro']);
+});
+
+test('a ship card names no station until one is paired', async () => {
+  await pair({});
+  chatWith({});
+  expect(pills(await shown())).toEqual([]);
 });

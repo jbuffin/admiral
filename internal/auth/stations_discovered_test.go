@@ -99,6 +99,7 @@ type discovered struct {
 	HostName  string `json:"hostName"`
 	OK        bool   `json:"ok"`
 	Reason    string `json:"reason"`
+	Warning   string `json:"warning"`
 }
 
 func (d *discovery) get() *httptest.ResponseRecorder {
@@ -158,17 +159,21 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 		change  func(d *discovery, dns string, o *otherStation)
 		reasons []string
 		called  bool
+		unnamed bool // the reason names no DNS name
 	}{
 		{"tagged", func(d *discovery, dns string, _ *otherStation) {
 			d.node(dns, func(n *auth.TailnetNode) { n.Tags = []string{"tag:server"} })
-		}, []string{"tagged"}, false},
+		}, []string{"tagged"}, false, false},
 		{"a login not allowed here", func(d *discovery, dns string, _ *otherStation) {
 			d.node(dns, func(n *auth.TailnetNode) { n.Login = "carol@example.com" })
-		}, []string{"login", "carol@example.com"}, false},
-		{"offline", func(d *discovery, dns string, _ *otherStation) { d.peer(dns).Online = false }, []string{"Tailscale shows", "offline"}, false},
-		{"no shared API version", func(_ *discovery, _ string, o *otherStation) { o.versions = []int{2} }, []string{"API version", "update"}, true},
-		{"no stations capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"ships"} }, []string{"does not pair stations"}, true},
-		{"no station-groups capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"stations"} }, []string{"does not join a group"}, true},
+		}, []string{"login", "carol@example.com"}, false, false},
+		{"offline", func(d *discovery, dns string, _ *otherStation) { d.peer(dns).Online = false }, []string{"Tailscale shows", "offline"}, false, false},
+		{"no shared API version", func(_ *discovery, _ string, o *otherStation) { o.versions = []int{2} }, []string{"API version", "update"}, true, false},
+		{"no stations capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"ships"} }, []string{"does not pair stations"}, true, false},
+		{"no station-groups capability", func(_ *discovery, _ string, o *otherStation) { o.capabilities = []string{"stations"} }, []string{"does not join a group"}, true, false},
+		{"a name the group already has", func(_ *discovery, _ string, o *otherStation) {
+			o.identity = map[string]string{"id": stationAID, "name": "station b"}
+		}, []string{"another station is already named station b; rename one of them first"}, true, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -185,7 +190,11 @@ func TestDiscoveredGreysOutAMacWithTheCheckItFailed(t *testing.T) {
 			if e.OK || e.ShortName != "bad" {
 				t.Errorf("entry %+v, want it grayed out", e)
 			}
-			for _, r := range append(c.reasons, bad) {
+			reasons := c.reasons
+			if !c.unnamed {
+				reasons = append(reasons, bad)
+			}
+			for _, r := range reasons {
 				if !strings.Contains(e.Reason, r) {
 					t.Errorf("reason %q does not say %q", e.Reason, r)
 				}
@@ -462,5 +471,33 @@ func TestDiscoveredRefusesACrossSiteRequest(t *testing.T) {
 				t.Errorf("read tailscale status = %v", looked)
 			}
 		})
+	}
+}
+
+func TestDiscoveredWarnsOnAComputerWhoseKeyWillExpireAndStillOffersIt(t *testing.T) {
+	d := newDiscovery(t)
+	expiring, _ := d.mac("expiring")
+	lasting, _ := d.mac("lasting")
+	expired, _ := d.mac("expired")
+	offline, _ := d.mac("offline")
+	d.peer(expiring).KeyExpiry = localNoon(2026, time.March, 3)
+	d.peer(expired).KeyExpiry = localNoon(2025, time.December, 1)
+	d.peer(offline).KeyExpiry = localNoon(2026, time.March, 3)
+	d.peer(offline).Online = false
+	got := d.list()
+	wantOnly(t, got, expiring, lasting, expired, offline)
+	if e, want := got[expiring], keyWarning(expiring, "March 3, 2026"); !e.OK || e.Reason != "" || e.Warning != want {
+		t.Errorf("entry %+v, want it offered with the warning %q", e, want)
+	}
+	var raw struct {
+		Discovered []map[string]any `json:"discovered"`
+	}
+	if rec := d.get(); json.Unmarshal(rec.Body.Bytes(), &raw) != nil {
+		t.Fatalf("answer %s", rec.Body)
+	}
+	for _, e := range raw.Discovered {
+		if _, has := e["warning"]; has && e["dnsName"] != expiring {
+			t.Errorf("entry %v has a warning", e)
+		}
 	}
 }

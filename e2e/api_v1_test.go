@@ -128,6 +128,10 @@ func TestAPIVersion_NamesBuildAndFeatures(t *testing.T) {
 	if !slices.Contains(v.Capabilities, "missions") {
 		t.Errorf("capabilities = %v, want missions, which says this station has the mission routes", v.Capabilities)
 	}
+	// A station that launched a ship here stands back from its need cards only for a station that says it posts them.
+	if !slices.Contains(v.Capabilities, "crossed-need-cards") {
+		t.Errorf("capabilities = %v, want crossed-need-cards", v.Capabilities)
+	}
 	for _, c := range v.Capabilities {
 		if c == "" {
 			t.Errorf("capabilities %v holds an empty name", v.Capabilities)

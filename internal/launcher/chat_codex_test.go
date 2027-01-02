@@ -32,6 +32,8 @@ var (
 			{"features.shell_tool", "false"},
 			{"web_search", "disabled"},
 			{"mcp_servers.admiral.default_tools_approval_mode", "approve"},
+			// Longer than the 14 minutes a launch that clones on another station may take.
+			{"mcp_servers.admiral.tool_timeout_sec", "900"},
 		}
 		for _, f := range []string{"unified_exec", "apps", "plugins", "remote_plugin", "plugin_discovery_prefetch",
 			"skill_mcp_dependency_install", "tool_suggest", "browser_use", "browser_use_external", "in_app_browser",

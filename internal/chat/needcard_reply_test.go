@@ -74,6 +74,24 @@ func TestASendNamingACardPastesTheEngineersTextUnderAHeaderNamingTheCardsItem(t 
 	}
 }
 
+func TestTheHeaderOfACrossedShipsCardNamesItsStation(t *testing.T) {
+	t.Parallel()
+	r := newTurnRig(t, "claude")
+	r.svc.CrossedStations = func() []CrossedStation { return []CrossedStation{studio()} }
+	rec := openRec("far-gull", "t-1", "stop")
+	rec.Station = thereStation
+	r.holdCard("card-far", rec)
+	if got := r.sendNaming("card-far", "ENGINEER-WORDS"); got.Code != http.StatusOK {
+		t.Fatalf("send = %d %s, want 200", got.Code, got.Body)
+	}
+	r.tickUntil("ENGINEER-WORDS typed", r.typedOnce("ENGINEER-WORDS"))
+	head, _, _ := strings.Cut(r.screen(), "ENGINEER-WORDS")
+	wantNames(t, head, "card-far", "far-gull")
+	if !strings.Contains(head, "Studio") && !strings.Contains(head, thereStation) {
+		t.Errorf("the header names neither the station Studio nor its id:\n%s", head)
+	}
+}
+
 func wantNames(t *testing.T, head string, names ...string) {
 	t.Helper()
 	for _, want := range names {

@@ -14,6 +14,7 @@ type paintView struct {
 	Color      string `json:"color"`
 	Ink        string `json:"ink"`
 	ColorIndex *int   `json:"color_index"`
+	CanLaunch  *bool  `json:"can_launch"`
 }
 
 func (v paintView) String() string {
@@ -92,5 +93,83 @@ func TestStationListDoesNotSaveAnUnchangedColourAgain(t *testing.T) {
 	listedPaint(t, p.rig)
 	if _, err := os.Stat(store); !os.IsNotExist(err) {
 		t.Errorf("the same answer wrote the stations file again (%v)", err)
+	}
+}
+
+// launchFlag is the listed can_launch of B's one fleet: "true", "false" or "absent".
+func launchFlag(t *testing.T, g *rig) string {
+	t.Helper()
+	if v := listedPaint(t, g).CanLaunch; v != nil {
+		return strconv.FormatBool(*v)
+	}
+	return "absent"
+}
+
+func TestStationListCarriesWhetherEachFleetCanLaunch(t *testing.T) {
+	for name, c := range map[string]struct{ sent, want string }{
+		"it can":           {`,"can_launch":true`, "true"},
+		"it cannot":        {`,"can_launch":false`, "false"},
+		"an older station": {``, "absent"},
+		"a worded flag":    {`,"can_launch":"false"`, "absent"},
+		"a numbered flag":  {`,"can_launch":0`, "absent"},
+		"a null flag":      {`,"can_launch":null`, "absent"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newStatusRig(t)
+			peerPaint(t, p, c.sent)
+			if got := launchFlag(t, p.rig); got != c.want {
+				t.Errorf("listed can_launch %s, want %s", got, c.want)
+			}
+			p.restartUnreachable()
+			if got := launchFlag(t, p.rig); got != c.want {
+				t.Errorf("offline after a restart it lists can_launch %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+func TestStationListSavesAChangedLaunchFlagAtOnceAndAnUnchangedOneNotAgain(t *testing.T) {
+	p := newStatusRig(t)
+	peerPaint(t, p, `,"can_launch":true`)
+	if got := launchFlag(t, p.rig); got != "true" {
+		t.Fatalf("listed can_launch %s, want true", got)
+	}
+	store := filepath.Join(p.home, "stations.json")
+	saved, err := os.ReadFile(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(store); err != nil {
+		t.Fatal(err)
+	}
+	launchFlag(t, p.rig)
+	if _, err := os.Stat(store); !os.IsNotExist(err) {
+		t.Errorf("the same answer wrote the stations file again (%v)", err)
+	}
+	if err := os.WriteFile(store, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The clock has not moved, so only the change itself can make this a write.
+	peerPaint(t, p, `,"can_launch":false`)
+	launchFlag(t, p.rig)
+	p.restartUnreachable()
+	if got := launchFlag(t, p.rig); got != "false" {
+		t.Errorf("offline after a restart it lists can_launch %s, want the changed false", got)
+	}
+}
+
+func TestStationWhoseSummaryFailsListsNoLaunchFlag(t *testing.T) {
+	p := newStatusRig(t)
+	peerPaint(t, p, `,"can_launch":false`)
+	if got := launchFlag(t, p.rig); got != "false" {
+		t.Fatalf("listed can_launch %s, want false", got)
+	}
+	p.peer.change(func(f *fakePeer) { f.summary = nil })
+	if got := launchFlag(t, p.rig); got != "absent" {
+		t.Errorf("online with no summary it lists can_launch %s, want absent: the stored flag may be old", got)
+	}
+	p.restartUnreachable()
+	if got := launchFlag(t, p.rig); got != "false" {
+		t.Errorf("offline it lists can_launch %s, want the stored false", got)
 	}
 }

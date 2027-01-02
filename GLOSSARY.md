@@ -243,7 +243,7 @@ A ship launched from one station that runs on another, across a link between lin
 _Avoid_: remote ship, cross-station ship
 
 **Launching fleet**:
-The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list and can promise on it sailing off or anchoring; the ship's outcome log stays on the station it runs on, which answers the launching station with that ship's records.
+The fleet a crossed ship was launched from, on the station that launched it. It sees the ship in its list, gets its ship cards, report turns and its need cards in its chat, and can promise on it sailing off or anchoring; the ship's outcome log stays on the station it runs on, which answers the launching station with that ship's records.
 _Avoid_: origin fleet, source fleet
 
 **Usage**:
@@ -462,7 +462,7 @@ The engineer had the Inbox on screen. It marks every entry in the attention coun
 _Avoid_: read
 
 **Badge count**:
-The entries of the attention count not yet viewed (see **Inbox viewed**), shown in the web app's tab title, as a favicon dot and as the app icon badge, and on the native app's icon and Inbox button. It is the group's, so the web app and the native app show one number.
+The entries of the attention count not yet viewed (see **Inbox viewed**), shown in the web app's tab title, as a favicon dot and as the app icon badge, and on the native app's icon and Inbox button. Each station keeps its own viewed marks, so the web app and the native app show one number on the same station, and two stations can show different ones.
 _Avoid_: unread, unseen
 
 **Anchored**:

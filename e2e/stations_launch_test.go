@@ -53,18 +53,20 @@ func fakeStationPath(t *testing.T) string {
 func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	t.Parallel()
 	wa, wb := newWorld(t), newWorld(t)
-	if err := os.WriteFile(wb.cue, []byte("hook working\nwait go\nexit 0\n"), 0o600); err != nil {
+	if err := os.WriteFile(wb.cue, []byte("record\nhook working\nwait stop\nevent Stop {}\nwait go\nexit 0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
 	gh := wb.newFakeGH()
 	path := fakeStationPath(t)
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+	grace := "ADMIRAL_SHIP_SETTLE_GRACE=1s"
+	a, b := startStations(t, stationSpec{world: wa,
+		env: func(*station, tailnetNode) []string { return []string{grace} }}, stationSpec{world: wb,
 		seed: func(_ *testing.T, home string) {
 			wb.home = home
 			wb.proveGuard("w")
 		},
-		env: func(*station, tailnetNode) []string { return []string{path} }})
+		env: func(*station, tailnetNode) []string { return []string{path, grace} }})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 	// Each Admiral and its tmux live in the station's home, which the tmux helpers must use.
 	wa.home, wb.home = a.Home, b.Home
@@ -210,6 +212,60 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(wa.work, "widget")); !os.IsNotExist(err) {
 		t.Errorf("station A has a clone too (%v)", err)
 	}
+
+	// The ship ends its turn on station B, and the card in the fleet chat that launched it on A answers it there.
+	wb.release(ship.Session, "stop")
+	card := wa.waitNeedCard("w", "open", "")
+	if c := card.Card; c.Ship != ship.Session || c.Station != idB || c.ItemKind != "stop" || !c.Answerable {
+		t.Fatalf("station A's need card = %+v, want an answerable stop card for %s on station %s", c, ship.Session, idB)
+	}
+	before := wb.stdinOf(ship.Session)
+	code, body = send(t, http.MethodPost, a.LocalURL+"/api/chat/w/need-cards/"+card.ID+"/answer", map[string]string{"text": "carry on"})
+	if !ok2xx(code) {
+		t.Fatalf("answering the card of the ship on station B = %d %s, want 2xx", code, body)
+	}
+	wb.waitStdin(t, ship.Session, before+"carry on\r")
+	wa.waitNeedCard("w", "answered", "chat")
+
+	wb.release(ship.Session, "go")
+	eventually(t, "station A's fleet chat holding the sail-off card for the ship on station B", func() (bool, string) {
+		cards, body := shipCardsOf(t, a.LocalURL, "w")
+		return slices.Contains(cards, cardOnWire{Ship: ship.Session, Result: "sailed_off", Station: idB}), body
+	})
+	// B's own ship ending shows B's cards are running before the crossed ship's absence from them counts.
+	wb.release(own.Session, "stop")
+	wb.release(own.Session, "go")
+	eventually(t, "station B's fleet chat holding the sail-off card for its own ship", func() (bool, string) {
+		cards, body := shipCardsOf(t, b.LocalURL, "w")
+		return slices.Contains(cards, cardOnWire{Ship: own.Session, Result: "sailed_off"}), body
+	})
+	if cards, body := shipCardsOf(t, b.LocalURL, "w"); slices.ContainsFunc(cards, func(c cardOnWire) bool { return c.Ship == ship.Session }) {
+		t.Errorf("station B's fleet chat cards the ship another station launched: %s", body)
+	}
+}
+
+type cardOnWire struct{ Ship, Result, Station string }
+
+func shipCardsOf(t *testing.T, base, fleet string) ([]cardOnWire, string) {
+	t.Helper()
+	code, body := send(t, http.MethodGet, base+"/api/chat/"+fleet+"/session", nil)
+	var v struct {
+		Messages []struct {
+			Kind string
+			Card json.RawMessage
+		}
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &v) != nil {
+		t.Fatalf("GET /api/chat/%s/session: %d %s", fleet, code, body)
+	}
+	var out []cardOnWire
+	for _, m := range v.Messages {
+		var c cardOnWire
+		if m.Kind == "ship_card" && json.Unmarshal(m.Card, &c) == nil {
+			out = append(out, c)
+		}
+	}
+	return out, string(body)
 }
 
 func stationName(t *testing.T, s *station) string {

@@ -51,7 +51,6 @@ import (
 	"github.com/jbuffin/admiral/internal/lockroute"
 	"github.com/jbuffin/admiral/internal/lookout"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/needcard"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/probes"
@@ -574,7 +573,7 @@ func serve(args []string) error {
 	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove", "missions"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove", "missions", needCardsCapability}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
@@ -589,10 +588,11 @@ func serve(args []string) error {
 		}), auth.WithSummary(func() auth.Summary {
 			s := auth.Summary{Version: version, Ships: len(shipService.List()), Fleets: []auth.FleetSummary{}}
 			for _, f := range cfg.Current().Fleets {
-				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex})
+				can := launchorders.ReadyToLaunch(f)
+				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex, CanLaunch: &can})
 			}
 			return s
-		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
+		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithOwnKeyExpiry(tailscale.OwnKeyExpiry), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
 		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
 			err := cfg.SetHomeStation(stationID)
 			if errors.Is(err, config.ErrConflict) {
@@ -634,7 +634,6 @@ func serve(args []string) error {
 	}, decided...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
 	pushFeed.Watcher.WithAnnouncements(shipService)
-	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadFor("") }, Complete: sessionHost.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
 	attentionService.Moved = followers.BadgeMoved
@@ -947,14 +946,19 @@ func serve(args []string) error {
 	hostReport.Restart, hostReport.Guard = shipsOn.restart, s.MergeGuard
 	hostReport.StationOf = s.StationOf
 	s.Modules = append(s.Modules, hostReport)
-	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Changed: shipService.StationShipsChanged,
+	stationRelay = &relay.Relay{Pushed: received, Self: ident.ID, Stations: guard, StationOf: s.StationOf, MergeGuard: s.MergeGuard, Listed: shipService.BumpStationsRev,
 		Dial:     stationDialer.DialContext,
 		SelfName: func() string { return guard.Self().Name }, OfflineAfter: delay.From("ADMIRAL_STATION_OFFLINE_AFTER", 30*time.Second),
 		Store: &relay.FileStore{Path: filepath.Join(dir, "station-ships.json")},
 		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips, shipService.StationComplete = stationRelay.Ships, stationRelay.ShipsComplete
 	shipService.StationListing = stationRelay.Listing
+	shipService.StationName = func() string { return guard.Self().Name }
 	wireStationLaunches(stationRelay, shipService)
+	// Set before wireStationCards, which chains it.
+	stationRelay.ItemsChanged = inboxService.StationItemsChanged
+	wireStationCards(stationRelay, chatService, inboxService.StationListWhole, sessionHost.ReadAll, shipService.StationShipsChanged, shipCards.Changed)
+	pushFeed.Watcher.WithCards(pushCards(func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }, chatService))
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
 		for _, st := range guard.PairedStations() {
@@ -962,7 +966,16 @@ func serve(args []string) error {
 		}
 		return names
 	}
-	guard.OnStationsChanged(shipService.StationShipsChanged)
+	guard.OnStationsChanged(func() {
+		shipService.BumpStationsRev()
+		shipService.StationShipsChanged()
+		shipCards.Changed()
+		chatService.ShipsChanged()
+	})
+	crossedStations := crossedStations(guard.PairedStations, stationRelay)
+	shipCards.cards.LaunchingStation(chatService)
+	shipCards.follow(crossedStations, stationRelay.Outcomes)
+	chatService.CrossedStations = crossedStations
 	isPaired := pairedCheck(guard.PairedStations)
 	shipService.IsPaired, commitmentRunner.IsPaired = isPaired, isPaired
 	shipService.StationOffline = stationRelay.Offline
@@ -973,7 +986,6 @@ func serve(args []string) error {
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	inboxService.StationComplete = stationRelay.ItemsComplete
-	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	stationRelay.WentOffline = func(id, name string, at time.Time) {
 		// A removed station's feed can report it down once more.
 		if !isPaired(id) {

@@ -10,7 +10,8 @@ Clone on launch, launching as a crew member, the ship cap, locked resources, wor
   - Warnings go to `Launcher.Warn` (the CLI prints them, the server logs them).
   - The launch form's "Launch as" select (`LaunchDialog.tsx`, `memberRun` in `launchForm.ts`) shows only with Just launch.
 - Launching on another station, web side (`web/src/app/useLaunchStation.ts`, `LaunchStationPicker.tsx`, `useCrewCheck.ts` for pins and a member the new list lacks; routes in `docs/api.md`).
-  - With a paired station, a hand or order launch in a local fleet shows the picker; a campaign or `issues` launch has none. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
+  - With a paired station, a hand or order launch in a local fleet shows the picker; a campaign launch has none. `LaunchForm` derives every list read's base path, fleet key and effect key from the chosen station and fleet, so a new per-fleet read takes all three, and `reset` clears what it answered.
+  - Every launch sheet reads a launch view for readiness (executable found, autopilot), and a member's locked harness decides which dock counts. Only an explicit `false` holds a launch back (`autopilot_needs_acceptance` keeps Autopilot offered), and a tapped station that turns out unable to launch leaves nothing picked.
   - A relayed list read's error does not name the station; the form prefixes it (`named`).
   - In another station's fleet no launch has a picker: it goes to the fleet's own `fleet-launch`, so the fleet key is never read as one of this station's, and that station resolves an order from its own sources.
   - `LaunchForm`'s `onLaunched` passes a station whenever the ship is another station's (picked, or the fleet's own), so a caller that opens the ship gives both to `shipPath`.

@@ -98,6 +98,7 @@ type mac struct {
 	refuse   bool // the subscription
 	silent   bool // the version route
 	versions []int
+	caps     []string // what the version route lists
 	greet    []string
 	conns    []*websocket.Conn
 	read     bool // the relay has read the latest connection's greeting
@@ -117,6 +118,7 @@ func newMac(t *testing.T, greet ...string) *mac {
 func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	refuse, silent, versions, greet := m.refuse, m.silent, m.versions, m.greet
+	caps := append([]string{}, m.caps...)
 	status, body := m.status, m.body
 	m.mu.Unlock()
 	if status != 0 {
@@ -131,7 +133,7 @@ func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.42.0", "api_versions": versions, "capabilities": []string{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.42.0", "api_versions": versions, "capabilities": caps})
 	case "/ws/v1":
 		m.dials.Add(1)
 		if refuse {
@@ -551,4 +553,186 @@ func TestAFailedProbeDoesNotForgetAnotherAPIVersion(t *testing.T) {
 		t.Errorf("reason %q, want %q", got, want)
 	}
 	rig.wantShips("another API version, probe failing")
+}
+
+// send writes one more frame on the subscription the relay is reading.
+func (m *mac) send(t *testing.T, frame string) {
+	t.Helper()
+	m.mu.Lock()
+	conns := slices.Clone(m.conns)
+	m.mu.Unlock()
+	for _, c := range conns {
+		if err := c.Write(t.Context(), websocket.MessageText, []byte(frame)); err != nil {
+			t.Fatalf("send: %v", err)
+		}
+	}
+}
+
+// rename renames the station and returns once the relay has read its stations again: the second one it is given at the
+// same time cannot be subscribed to before that.
+func (rig *offlineRig) rename(name string) {
+	rig.t.Helper()
+	other := newMac(rig.t, shipsFrame(bID+"/other"))
+	rig.stations.set(auth.PairedStation{ID: aID, Name: name, URL: rig.mac.url, Token: "fake-token-call-a"},
+		auth.PairedStation{ID: bID, Name: "Station B", URL: other.url, Token: "fake-token-call-b"})
+	rig.eventually("the second station subscribed", other.subscribed)
+}
+
+func TestARenamedStationKeepsItsConnectionAndGoesOfflineByItsNewName(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var lines []string
+	rig := newOfflineRig(t, nil, func(r *relay.Relay) {
+		r.WentOffline = func(_, name string, _ time.Time) {
+			mu.Lock()
+			defer mu.Unlock()
+			lines = append(lines, name)
+		}
+	})
+	rig.waitHeld(aID + "/saltpaw")
+
+	rig.rename("Studio")
+	if n := rig.mac.dials.Load(); n != 1 {
+		t.Fatalf("dialed %d times, want the rename to keep the one connection", n)
+	}
+
+	rig.mac.goDark()
+	rig.at(time.Minute)
+	rig.wantOffline("a minute unreachable")
+	rig.eventually("the went offline line", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(lines) > 0
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if !slices.Equal(lines, []string{"Studio"}) {
+		t.Errorf("went offline lines name %q, want the new name once", lines)
+	}
+	for _, s := range rig.history() {
+		if !slices.Contains(s.ships, aID+"/saltpaw") {
+			t.Fatalf("the renamed station's ships were dropped: %+v", rig.history())
+		}
+	}
+}
+
+func TestAVersionReasonNamesARenamedStationByItsNextProbe(t *testing.T) {
+	t.Parallel()
+	rig := newOfflineRig(t, nil)
+	rig.waitHeld(aID + "/saltpaw")
+	rig.mac.set(func(m *mac) { m.versions = []int{0} })
+	rig.mac.cut()
+	reason := func() string { return rig.r.Offline()[aID].Reason }
+	rig.at(time.Minute)
+	if got, want := reason(), "on a different API version · update Mac Studio"; got != want {
+		t.Fatalf("before the rename: reason %q, want %q", got, want)
+	}
+
+	rig.rename("Studio")
+	rig.at(5 * time.Minute)
+	if got, want := reason(), "on a different API version · update Studio"; got != want {
+		t.Errorf("reason %q, want %q", got, want)
+	}
+}
+
+func TestEachNewConnectionThatListsIsReportedOnceBeforeItsShips(t *testing.T) {
+	t.Parallel()
+	var mu sync.Mutex
+	var events []string
+	record := func(e string) {
+		mu.Lock()
+		defer mu.Unlock()
+		events = append(events, e)
+	}
+	count := func() (n int) {
+		mu.Lock()
+		defer mu.Unlock()
+		for _, e := range events {
+			if e == "listed" {
+				n++
+			}
+		}
+		return n
+	}
+	rig := newOfflineRig(t, nil, func(r *relay.Relay) {
+		r.Listed = func() { record("listed") }
+		inner := r.Changed
+		r.Changed = func() {
+			if slices.Contains(held(t, r), aID+"/saltpaw") {
+				record("ships")
+			}
+			inner()
+		}
+	})
+	rig.waitHeld(aID + "/saltpaw")
+	rig.eventually("Changed telling of the ships", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Contains(events, "ships")
+	})
+	mu.Lock()
+	first := events[0]
+	mu.Unlock()
+	if first != "listed" || count() != 1 {
+		t.Fatalf("first connection: %q, want it reported once, before its ships", events)
+	}
+
+	rig.mac.send(t, shipsFrame(aID+"/saltpaw", aID+"/brinehook"))
+	rig.waitHeld(aID+"/brinehook", aID+"/saltpaw")
+	if n := count(); n != 1 {
+		t.Errorf("a second list on the connection made %d reports, want 1", n)
+	}
+
+	rig.mac.cut()
+	rig.at(time.Minute)
+	rig.eventually("the next connection reported", func() bool { return count() == 2 })
+}
+
+func TestAStationsCapabilitiesAreKeptFromItsLastVersionAnswerAndForgottenWithIt(t *testing.T) {
+	t.Parallel()
+	const cards = "crossed-need-cards"
+	var toldWithout atomic.Bool
+	rig := newOfflineRig(t, func(m *mac) { m.caps = []string{"ships", cards} }, func(r *relay.Relay) {
+		r.Changed = func() {
+			if !r.HasCapability(aID, cards) {
+				toldWithout.Store(true)
+			}
+		}
+	})
+	has := func() bool { return rig.r.HasCapability(aID, cards) }
+	rig.eventually("the capability", has)
+	if rig.r.HasCapability(bID, cards) || rig.r.HasCapability(aID, "launch-orders") {
+		t.Error("a capability is reported that no version answer listed")
+	}
+
+	rig.mac.set(func(m *mac) { m.silent = true })
+	rig.mac.cut()
+	rig.at(10 * time.Second)
+	rig.eventually("the next subscription", rig.mac.subscribed)
+	if !has() {
+		t.Error("a failed probe forgot the capability")
+	}
+
+	rig.mac.set(func(m *mac) { m.silent, m.caps = false, []string{"ships"} })
+	rig.mac.cut()
+	rig.at(20 * time.Second)
+	rig.eventually("the capability gone with an answer that lacks it", func() bool { return !has() })
+
+	rig.mac.set(func(m *mac) { m.caps = []string{cards} })
+	rig.mac.cut()
+	rig.at(30 * time.Second)
+	rig.eventually("the capability back", has)
+
+	toldWithout.Store(false)
+	rig.mac.set(func(m *mac) { m.versions = []int{99} })
+	rig.mac.cut()
+	rig.at(40 * time.Second)
+	rig.eventually("the capability gone from a station with no shared version", func() bool { return !has() })
+	rig.eventually("the change reported without it", toldWithout.Load)
+
+	rig.mac.set(func(m *mac) { m.versions = []int{1} })
+	rig.at(50 * time.Second)
+	rig.eventually("the capability back with a shared version", has)
+	rig.stations.set()
+	rig.eventually("the capability forgotten once unpaired", func() bool { return !has() })
 }

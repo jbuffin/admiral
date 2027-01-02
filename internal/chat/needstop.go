@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -14,55 +15,102 @@ import (
 	"github.com/jbuffin/admiral/internal/ships"
 )
 
+// maxFarStop caps the reason and stop id another station sends.
+const maxFarStop = 300
+
+// shipAt names a ship by the station that runs it, empty for this one.
+type shipAt struct{ station, session string }
+
 // stopPass posts a card for each ship's stop that has none, then settles the open ones whose stop has ended.
-func (s *Service) stopPass() {
+func (s *Service) stopPass(crossed []CrossedStation) {
 	if s.Ships == nil {
 		return
 	}
-	n := s.needs()
 	res := s.cardResolver()
-	list := s.Ships()
-	byName := make(map[string]ships.Ship, len(list))
-	for _, sh := range list {
-		byName[sh.Session] = sh
-		if sh.OwnerFleet(s.StationID) != sh.Fleet {
-			continue
+	byShip := map[shipAt]ships.Ship{}
+	for _, sh := range s.Ships() {
+		byShip[shipAt{"", sh.Session}] = sh
+		if sh.OwnerFleet(s.StationID) == sh.Fleet {
+			s.postStop(res, "", sh, true)
 		}
-		kind, identity := needcard.StopKind(sh.Reason), needcard.StopIdentity(sh)
-		id, _ := res.ForShip(sh)
-		if id == "" {
-			continue
-		}
-		if _, ok := n.get(id); ok {
-			continue
-		}
-		answerable := kind != needcard.StopNotStarted && needcard.StopAnswerable(sh)
-		card := map[string]any{"ship": sh.Session, "item": identity, "item_kind": kind, "answerable": answerable, "state": NeedOpen}
-		if kind == needcard.StopPermission && strings.HasPrefix(sh.Reason, "permission:") {
-			card["tool"] = strings.TrimPrefix(sh.Reason, "permission:")
-		}
-		raw, err := json.Marshal(card)
-		if err != nil {
-			continue
-		}
-		at, err := time.Parse(time.RFC3339Nano, sh.StopSince)
-		if err != nil {
-			at = time.Now()
-		}
-		// As for an Inbox card: reserved before the append, saved after it.
-		if !n.reserve(id, needRec{Fleet: sh.Fleet, Session: sh.Session, Item: identity, Created: needcard.Created(at), Kind: kind, Reason: sh.Reason, Answerable: answerable, State: NeedOpen}) {
-			continue
-		}
-		if _, err := s.history().Append(sh.Fleet, chatlog.Entry{ID: id, Kind: chatlog.KindNeedCard, Text: stopTitle(sh, kind), At: at, Card: raw}); err != nil {
-			log.Printf("admiral: stop card for %s: %v", sh.Session, err)
-			n.release(id)
-			continue
-		}
-		n.commit()
 	}
-	for _, id := range n.openStopIDs() {
-		s.settleStop(id, byName)
+	whole := map[string]bool{} // every paired station, and whether its list is whole
+	for _, st := range crossed {
+		whole[st.ID] = st.Whole
+		if !st.Whole {
+			continue
+		}
+		for _, far := range st.Ships {
+			fleet, ok := s.farFleet(far)
+			if !ok {
+				continue
+			}
+			sh := cleanFarShip(far, fleet)
+			sh.Reason = farText(sh.Reason, maxFarStop)
+			byShip[shipAt{st.ID, sh.Session}] = sh
+			// A rewritten stop id never matches the station's own, and a rewritten reason can't be answered.
+			if id := needcard.StopIdentity(sh); id == farText(id, maxFarStop) {
+				s.postStop(res, st.ID, sh, sh.Reason == far.Reason)
+			}
+		}
 	}
+	for _, id := range s.needs().openStopIDs() {
+		s.settleStop(id, byShip, whole)
+	}
+}
+
+// postStop posts the card of the ship's current stop unless it has one.
+func (s *Service) postStop(res needcard.Resolver, station string, sh ships.Ship, answerable bool) {
+	n := s.needs()
+	kind, identity := needcard.StopKind(sh.Reason), needcard.StopIdentity(sh)
+	id, _ := res.ForShip(sh)
+	if id == "" {
+		return
+	}
+	if station != "" {
+		id = needcard.CrossedStopCardID(station, sh.Session, identity)
+	}
+	if _, ok := n.get(id); ok {
+		return
+	}
+	answerable = answerable && kind != needcard.StopNotStarted && needcard.StopAnswerable(sh)
+	card := map[string]any{"ship": sh.Session, "item": identity, "item_kind": kind, "answerable": answerable, "state": NeedOpen}
+	if station != "" {
+		card["station"] = station
+	}
+	if kind == needcard.StopPermission && strings.HasPrefix(sh.Reason, "permission:") {
+		card["tool"] = strings.TrimPrefix(sh.Reason, "permission:")
+	}
+	raw, err := json.Marshal(card)
+	if err != nil {
+		return
+	}
+	at, err := time.Parse(time.RFC3339Nano, sh.StopSince)
+	if err != nil {
+		at = time.Now()
+	}
+	// As for an Inbox card: reserved before the append, saved after it.
+	if !n.reserve(id, needRec{Fleet: sh.Fleet, Session: sh.Session, Station: station, Item: identity, Created: needcard.Created(at), Kind: kind, Reason: sh.Reason, Answerable: answerable, State: NeedOpen}) {
+		return
+	}
+	if _, err := s.history().Append(sh.Fleet, chatlog.Entry{ID: id, Kind: chatlog.KindNeedCard, Text: stopTitle(sh, kind), At: at, Card: raw}); err != nil {
+		log.Printf("admiral: stop card for %s: %v", sh.Session, err)
+		n.release(id)
+		return
+	}
+	n.commit()
+}
+
+// stationName is what the paired station calls itself, or its id.
+func (s *Service) stationName(id string) string {
+	if s.CrossedStations != nil {
+		for _, st := range s.CrossedStations() {
+			if st.ID == id && st.Name != "" {
+				return farText(st.Name, maxFarName)
+			}
+		}
+	}
+	return id
 }
 
 func stopTitle(sh ships.Ship, kind string) string {
@@ -93,13 +141,17 @@ func (n *needStore) openStopIDs() []string {
 
 // settleStop ends an open stop card whose ship no longer waits on that stop: answered through a ships route, settled in the terminal, or moved on.
 // A card the chat's own route is answering stays open: that route settles it.
-func (s *Service) settleStop(id string, byName map[string]ships.Ship) {
+// So does one whose station is paired and has not listed everything; an unpaired station's ships are gone.
+func (s *Service) settleStop(id string, byShip map[shipAt]ships.Ship, whole map[string]bool) {
 	n := s.needs()
 	r, ok := n.get(id)
-	if !ok || r.State != NeedOpen || n.tapping(r.Session, r.Item) {
+	if !ok || r.State != NeedOpen || n.tapping(r) {
 		return
 	}
-	sh, listed := byName[r.Session]
+	if all, paired := whole[r.Station]; paired && !all {
+		return
+	}
+	sh, listed := byShip[shipAt{r.Station, r.Session}]
 	switch {
 	case listed && (sh.Status == ships.StatusNeedsYou || sh.Status == ships.StatusStandingBy) && needcard.StopIdentity(sh) == r.Item && sh.Reason == r.Reason:
 		// The stop still stands: a mark with no end to the stop (an Escape at an idle prompt) answers nothing.
@@ -116,7 +168,23 @@ func (s *Service) settleStop(id string, byName map[string]ships.Ship) {
 	}
 }
 
+// refuseThirdStation refuses a crossed card's answer from a station that is not the ship's: relaying it would let
+// that station answer a ship it did not reach itself.
+func (s *Service) refuseThirdStation(w http.ResponseWriter, r *http.Request, rec needRec) bool {
+	if rec.Station == "" || s.StationOf == nil {
+		return false
+	}
+	if from := s.StationOf(r); from == "" || from == rec.Station {
+		return false
+	}
+	writeError(w, http.StatusForbidden, "answer this on the ship's own station or on this one")
+	return true
+}
+
 func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n *needStore, cardID string, rec needRec) {
+	if s.refuseThirdStation(w, r, rec) {
+		return
+	}
 	var req struct {
 		Choice string `json:"choice"`
 		Text   string `json:"text"`
@@ -142,13 +210,22 @@ func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n 
 	case rec.Kind == needcard.StopTurn && (req.Choice != "" || strings.TrimSpace(req.Text) == ""):
 		writeError(w, http.StatusBadRequest, "a finished turn takes the text of its next prompt")
 		return
-	case s.AnswerStop == nil:
+	case rec.Station == "" && s.AnswerStop == nil, rec.Station != "" && s.AnswerCrossedStop == nil:
 		writeError(w, http.StatusInternalServerError, "ships cannot be answered here")
 		return
 	}
-	n.setTapping(rec.Session, rec.Item, true)
-	defer n.setTapping(rec.Session, rec.Item, false)
-	err := s.AnswerStop(r.Context(), rec.Session, ships.StopAnswer{StopID: rec.Item, Reason: rec.Reason, Choice: req.Choice, Text: req.Text})
+	// A pass that ran during the tap left the card alone, so one more runs once it is over.
+	defer s.ShipsChanged()
+	n.setTapping(rec, true)
+	defer n.setTapping(rec, false)
+	answer := ships.StopAnswer{StopID: rec.Item, Reason: rec.Reason, Choice: req.Choice, Text: req.Text}
+	var err error
+	if rec.Station == "" {
+		err = s.AnswerStop(r.Context(), rec.Session, answer)
+	} else {
+		// A browser that goes away must not cut short an answer already on its way.
+		err = s.AnswerCrossedStop(context.WithoutCancel(r.Context()), rec.Station, rec.Session, answer)
+	}
 	var refused *ships.StopRefused
 	switch {
 	case err == nil:
@@ -159,6 +236,8 @@ func (s *Service) serveStopCardAnswer(w http.ResponseWriter, r *http.Request, n 
 	case errors.As(err, &refused):
 		writeError(w, http.StatusBadRequest, refused.Msg)
 	case errors.Is(err, keymap.ErrHeld), errors.Is(err, keymap.ErrUnconfirmed):
+		writeError(w, http.StatusBadGateway, err.Error())
+	case rec.Station != "":
 		writeError(w, http.StatusBadGateway, err.Error())
 	default:
 		writeError(w, http.StatusInternalServerError, err.Error())

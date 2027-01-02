@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -656,4 +657,70 @@ func TestAMoveWindowsRefusesAnswersTheRequestInFlightFirst(t *testing.T) {
 	if err := l.Err(); err != nil {
 		t.Errorf("Err() = %v, want the move", err)
 	}
+}
+
+// chanListener does its waiting on channels, which synctest can see, where a socket's Accept is invisible to it.
+type chanListener struct {
+	failed chan error
+	closed chan struct{}
+	once   sync.Once
+}
+
+func newChanListener() *chanListener {
+	return &chanListener{failed: make(chan error), closed: make(chan struct{})}
+}
+
+func (c *chanListener) Accept() (net.Conn, error) {
+	select {
+	case err := <-c.failed:
+		return nil, err
+	case <-c.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (c *chanListener) Close() error {
+	c.once.Do(func() { close(c.closed) })
+	return nil
+}
+
+func (c *chanListener) Addr() net.Addr { return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 1} }
+
+func TestAShutDownServerIsNotAFailedListener(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &http.Server{}
+		l := newListener(newChanListener(), "127.0.0.1:1", false)
+		l.serveWith(srv)
+		l.start()
+		synctest.Wait()
+		if err := srv.Shutdown(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait() // the goroutine that serves has ended, so what it was going to report is there
+		select {
+		case err := <-l.fatal:
+			t.Fatalf("a shut down server was reported as a failed listener: %v", err)
+		default:
+		}
+	})
+}
+
+func TestAListenerThatFailsUnaskedIsFatal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ln := newChanListener()
+		l := newListener(ln, "127.0.0.1:1", false)
+		l.serveWith(&http.Server{})
+		l.start()
+		broken := errors.New("the socket broke")
+		ln.failed <- broken
+		synctest.Wait()
+		select {
+		case err := <-l.fatal:
+			if !errors.Is(err, broken) {
+				t.Fatalf("fatal = %v, want %v", err, broken)
+			}
+		default:
+			t.Fatal("a failed listener was not reported")
+		}
+	})
 }

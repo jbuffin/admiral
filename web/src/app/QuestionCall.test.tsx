@@ -11,8 +11,13 @@ import { SLOW_TIMEOUT_MS, type Item } from "./api";
 import { silentStation } from "./testRelay";
 import type { AnswerCard } from "./answerCard";
 import { QuestionCall } from "./QuestionCall";
+import { ReasonContext } from "./Button";
+import { offline } from "./shipsLink";
+import { loadStations } from "./stations";
+import { STUDIO, stubStations } from "./testStations";
 
 afterEach(() => {
+  offline.value = {};
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -632,4 +637,69 @@ test("a lone single-choice question the server cannot answer from the card goes 
   expect(screen.queryByRole("button", { name: "Green" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Send answers" })).toBeNull();
   expect(screen.getByRole("button", { name: "Open terminal" })).toBeTruthy();
+});
+
+/** Studio, paired and loaded, then gone offline or behind on the capability that relays an action. */
+async function studio(state: 'offline' | 'needs an update') {
+  stubStations(state === 'offline' ? undefined : { [STUDIO]: { name: 'Studio', missing: ['fleet-relay'] } });
+  await loadStations();
+  if (state === 'offline') offline.value = { [STUDIO]: {} };
+}
+const SAID = { offline: 'Studio is offline', 'needs an update': 'Studio needs an update for this' } as const;
+
+const away = (asked: Asked[], session: string) => (
+  <QuestionCall items={callOf(asked)} card={cardOf(asked, "question")} ship={{ session, station: STUDIO }} openTerminal={() => undefined} />
+);
+
+test.each(["offline", "needs an update"] as const)("a lone question of a station that is %s sends on neither a tap of an option nor Send, and says why", async (state) => {
+  await studio(state);
+  const posts = stubPosts();
+  render(away([four[0]!], `lone-${state}`));
+
+  const option = screen.getByRole("button", { name: /^Green/ });
+  expect(option.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(option);
+  expect(screen.getByRole("tooltip").textContent).toBe(SAID[state]);
+  fireEvent.input(screen.getByLabelText("Other answer"), { target: { value: "Mauve" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+  expect(screen.getByRole("button", { name: "Send" }).getAttribute("aria-disabled")).toBe("true");
+  expect(posts).toEqual([]);
+});
+
+test("a several-question call of an offline station can be stepped through under a shared reason, and only Submit is off", async () => {
+  await studio("offline");
+  const posts = stubPosts();
+  render(<ReasonContext.Provider value={SAID.offline}>{away(four, "stepped")}</ReasonContext.Provider>);
+
+  for (const name of [/^Green/, /^Cheese/, null, /^Courier/]) {
+    if (name) {
+      const option = screen.getByRole(/Cheese/.test(String(name)) ? "checkbox" : "radio", { name });
+      expect(option.getAttribute("aria-disabled")).toBeNull();
+      fireEvent.click(option);
+    } else fireEvent.input(screen.getByLabelText("Other answer"), { target: { value: "Medium" } });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(screen.getByRole("button", { name: "Next" }));
+  fireEvent.click(screen.getByRole("button", { name: "Submit answers" }));
+
+  expect(screen.getByRole("tooltip").textContent).toBe(SAID.offline);
+  expect(posts).toEqual([]);
+});
+
+test("after a refusal, a station that has since gone offline turns Send answers off and leaves Copy answer usable", async () => {
+  await studio("offline");
+  offline.value = {};
+  const posts = stubPosts(() => new Response(JSON.stringify({ error: "That answer is not valid." }), { status: 400 }));
+  render(<ReasonContext.Provider value={undefined}>{away([four[0]!], "refused-then-gone")}</ReasonContext.Provider>);
+  fireEvent.click(screen.getByRole("button", { name: /^Green/ }));
+  await screen.findByRole("alert");
+
+  await act(async () => void (offline.value = { [STUDIO]: {} }));
+  fireEvent.click(screen.getByRole("button", { name: "Send answers" }));
+
+  expect(screen.getByRole("button", { name: "Send answers" }).getAttribute("aria-disabled")).toBe("true");
+  expect(screen.getByRole("button", { name: "Copy answer" }).getAttribute("aria-disabled")).toBeNull();
+  expect(posts).toHaveLength(1);
 });

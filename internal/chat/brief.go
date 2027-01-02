@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,7 @@ type tickState struct {
 type tickInputs struct {
 	ships     []ships.Ship
 	campaigns []follow.Followed
+	crossed   []CrossedStation
 }
 
 func (s *Service) tickInputs() tickInputs {
@@ -43,6 +45,9 @@ func (s *Service) tickInputs() tickInputs {
 	}
 	if s.Campaigns != nil {
 		in.campaigns = s.Campaigns()
+	}
+	if s.CrossedStations != nil {
+		in.crossed = s.CrossedStations()
 	}
 	return in
 }
@@ -138,6 +143,17 @@ func (s *fleetChat) renderBrief(ti tickInputs) {
 	for _, sh := range ti.ships {
 		if sh.OwnerFleet(s.StationID) == s.key {
 			in.Ships = append(in.Ships, brief.Ship{Name: sh.Name, Status: sh.Status, Via: sh.Via, Title: sh.Title})
+		}
+	}
+	for _, st := range ti.crossed {
+		if !st.Whole {
+			continue
+		}
+		for _, sh := range st.Ships {
+			if fleet, ok := s.farFleet(sh); ok && fleet == s.key && sh.Status == ships.StatusNeedsYou {
+				sh = cleanFarShip(sh, fleet)
+				in.Ships = append(in.Ships, brief.Ship{Name: sh.Name, Status: sh.Status, Title: sh.Title, Station: farText(cmp.Or(st.Name, st.ID), maxFarName)})
+			}
 		}
 	}
 	for _, c := range ti.campaigns {

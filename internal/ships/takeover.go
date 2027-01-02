@@ -26,7 +26,7 @@ func (s *Service) groupView() groupView {
 	return groupView{peers: s.peerShips(), unsettled: s.unsettledStations()}
 }
 
-// peerShips is the ships the paired stations list, with their station's name. A PR a ship only reviews is not one it carries.
+// peerShips is the ships the paired stations list, with their station's name.
 func (s *Service) peerShips() []takeover.Peer {
 	if s.StationShips == nil {
 		return nil
@@ -41,27 +41,72 @@ func (s *Service) peerShips() []takeover.Peer {
 		if json.Unmarshal(raw, &sh) != nil {
 			continue
 		}
-		p := takeover.Peer{Session: sh.Session, Name: sh.Name, Station: cmp.Or(names[sh.Station], "another station"), StationID: sh.Station,
-			FirstLaunched: sh.FirstLaunched, Launched: sh.Launched, URL: sh.URL}
-		reviewed := map[string]bool{}
-		for _, pr := range sh.PRs {
-			if pr.Reviewing {
-				if k, ok := PRKey(pr.URL); ok {
-					reviewed[k] = true
-				}
-				continue
-			}
-			p.PRs = append(p.PRs, pr.URL)
-		}
-		if k, ok := PRKey(p.URL); ok && reviewed[k] {
-			p.URL = ""
-		}
-		out = append(out, p)
+		out = append(out, takeoverPeer(sh, cmp.Or(names[sh.Station], "another station"), sh.Station))
 	}
 	return out
 }
 
-// dropTakenOver lets each moored ship give up the PRs a later ship on another station carries, and returns the records as they
+// takeoverPeer is sh as the takeover rule reads it. A PR a ship only reviews is not one it carries.
+func takeoverPeer(sh Ship, station, stationID string) takeover.Peer {
+	p := takeover.Peer{Session: sh.Session, Name: sh.Name, Station: station, StationID: stationID,
+		FirstLaunched: sh.FirstLaunched, Launched: sh.Launched, URL: sh.URL}
+	reviewed := map[string]bool{}
+	for _, pr := range sh.PRs {
+		if pr.Reviewing {
+			if k, ok := PRKey(pr.URL); ok {
+				reviewed[k] = true
+			}
+			continue
+		}
+		p.PRs = append(p.PRs, pr.URL)
+	}
+	if k, ok := PRKey(p.URL); ok && reviewed[k] {
+		p.URL = ""
+	}
+	return p
+}
+
+// sentShips is this station's ships that a paired station's request launched: to an older moored ship here, each is
+// as good as a ship on that station. It stays out of groupView, which is what the paired stations tell.
+func (s *Service) sentShips() []takeover.Peer {
+	name := "this station"
+	if s.StationName != nil {
+		name = cmp.Or(s.StationName(), name)
+	}
+	var out []takeover.Peer
+	for _, sh := range s.List() {
+		if sh.SentByStation != "" {
+			out = append(out, takeoverPeer(sh, name, s.StationID))
+		}
+	}
+	return out
+}
+
+// mooredCarrier is this station's moored ship that carries one of the pull requests among urls.
+func (s *Service) mooredCarrier(urls []string) (Ship, bool) {
+	wanted := map[string]bool{}
+	for _, u := range urls {
+		if k, ok := PRKey(u); ok {
+			wanted[k] = true
+		}
+	}
+	if len(wanted) == 0 {
+		return Ship{}, false
+	}
+	for _, sh := range s.List() {
+		if sh.Status != StatusMoored {
+			continue
+		}
+		for _, u := range takeoverPeer(sh, "", "").PRs {
+			if k, ok := PRKey(u); ok && wanted[k] {
+				return sh, true
+			}
+		}
+	}
+	return Ship{}, false
+}
+
+// dropTakenOver lets each moored ship give up the PRs that a later ship carries, on another station or sent here by one, and returns the records as they
 // stand; changed is whether one only lost some of its PRs, which the caller broadcasts (a ship that sails off broadcasts itself).
 func (s *Service) dropTakenOver(recs []moor.Record, peers []takeover.Peer) (out []moor.Record, changed bool) {
 	if len(peers) == 0 {
@@ -116,12 +161,29 @@ func (s *Service) rewriteWithout(session string, gone []string) (rest moor.Recor
 	return moor.Record{}, false, false
 }
 
-// noteTakeover leaves one Inbox line per PR, naming the ship that took it.
+// noteTakeover leaves one Inbox notice for each ship that took any of the PRs, in the order each one's first PR appears.
 func (s *Service) noteTakeover(r moor.Record, taken []takeover.Taken) {
+	type ship struct{ station, session string }
+	var order []ship
+	by, prs := map[ship]takeover.Peer{}, map[ship][]string{}
 	for _, t := range taken {
-		body := fmt.Sprintf("%s let go of %s because %s on %s carries it now.", mdEscape(cmp.Or(r.Name, r.Session)), t.PR,
-			mdEscape(cmp.Or(t.By.Name, t.By.Session)), mdEscape(t.By.Station))
-		if _, err := inbox.WriteNotice(s.Launcher.Home, "A ship took over a pull request", body); err != nil {
+		k := ship{t.By.StationID, t.By.Session}
+		if _, seen := by[k]; !seen {
+			order, by[k] = append(order, k), t.By
+		}
+		prs[k] = append(prs[k], t.PR)
+	}
+	for _, k := range order {
+		old := mdEscape(cmp.Or(r.Name, r.Session))
+		name, station := mdEscape(cmp.Or(by[k].Name, by[k].Session)), mdEscape(by[k].Station)
+		title := "A ship took over a pull request"
+		body := fmt.Sprintf("%s let go of %s because %s on %s carries it now.", old, prs[k][0], name, station)
+		if len(prs[k]) > 1 {
+			title = "A ship took over several pull requests"
+			body = fmt.Sprintf("%s let go of these pull requests because %s on %s carries them now:\n\n- %s",
+				old, name, station, strings.Join(prs[k], "\n- "))
+		}
+		if _, err := inbox.WriteNotice(s.Launcher.Home, title, body); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its takeover notice cannot be written: %v\n", r.Name, err)
 		}
 	}

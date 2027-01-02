@@ -44,9 +44,9 @@ func TestALaunchOnAnotherStationPostsTheSameLineALocalOneWould(t *testing.T) {
 		caught := &lineCatcher{}
 		s := &Service{PostLaunchLine: caught.post}
 		s.PostChatLaunch(launcher.Request{Fleet: "work", Skill: c.skill, Scout: c.scout, Reason: "to look", Text: "look"},
-			launcher.ChatShip{Session: "saltpaw", Name: "Saltpaw", Title: "Torn sail", FirstLaunched: "2026-12-31T10:00:00Z"})
+			launcher.ChatShip{Session: "saltpaw", Name: "Saltpaw", Title: "Torn sail", FirstLaunched: "2026-12-31T10:00:00Z", Station: thereID})
 		fleets, lines := caught.got()
-		want := LaunchLine{Ship: "saltpaw", Name: "Saltpaw", Title: "Torn sail", FirstLaunched: "2026-12-31T10:00:00Z", Kind: c.kind, Reason: "to look", Text: "look"}
+		want := LaunchLine{Ship: "saltpaw", Name: "Saltpaw", Title: "Torn sail", FirstLaunched: "2026-12-31T10:00:00Z", Kind: c.kind, Reason: "to look", Text: "look", Station: thereID}
 		if len(lines) != 1 || fleets[0] != "work" || lines[0] != want {
 			t.Errorf("%s: posted %v %+v, want work %+v", c.kind, fleets, lines, want)
 		}

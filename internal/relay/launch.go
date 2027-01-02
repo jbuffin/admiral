@@ -47,6 +47,9 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	_ = json.Unmarshal(body, &fields)
 	route := launchRoute
 	route.merges = anyTrue(fields, "auto_merge")
+	if anyTrue(fields, "clone") {
+		route.wait = cloneLaunchWait
+	}
 	// AdmiralBot turns auto-merge on for its fleet's launch with no merge token, as on this station.
 	botFleet, isBot := actor.FleetOf(req.Context())
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
@@ -65,9 +68,13 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 }
 
 func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.PairedStation, route stationRoute, body []byte, bot *botLaunch) {
-	body, link, claim, ok := r.launchFor(w, station, body, bot)
+	body, link, claim, release, ok := r.launchFor(w, station, body, bot)
 	if !ok {
 		return
+	}
+	// Nothing is kept of an issue claim: once the station answers, its ship's claim is the one the group reads.
+	if release != nil {
+		defer release()
 	}
 	// A browser that goes away must not cut a launch short, or leave its ship without the link.
 	path := "/api/v1/ships"
@@ -89,11 +96,15 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 	if status == http.StatusCreated {
 		r.recordLaunch(station.ID)
 	}
-	if bot != nil {
-		answer = r.botAnswer(bot, status, answer)
+	reworded := false
+	if bot == nil {
+		answer = heldThere(station, status, answer)
+	} else if answer, reworded = r.botHeld(station, status, answer); !reworded {
+		answer = r.botAnswer(bot, station.ID, status, answer)
 	}
 	switch {
-	case status >= http.StatusBadRequest:
+	// The wording for AdmiralBot already names the station.
+	case status >= http.StatusBadRequest && !reworded:
 		answer = namedRefusal(station.Name, status, answer)
 	case status == http.StatusCreated && link != nil:
 		if _, _, why := r.Links.MakeLink(link); why != "" {
@@ -193,9 +204,9 @@ func (w *statusWriter) WriteHeader(status int) {
 
 func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-// launchFor is the body to send station, the link to make once it has started the ship and the claim on the order it
-// names, or the refusal it writes.
-func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, ok bool) {
+// launchFor is the body to send station, the link to make once it has started the ship and the claim on the order or
+// issues it names, or the refusal it writes.
+func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, body []byte, bot *botLaunch) (forward []byte, link []auth.FleetRef, claim *launcher.OrderClaim, release func(), ok bool) {
 	var asked struct {
 		Fleet        string   `json:"fleet"`
 		StationFleet string   `json:"station_fleet"`
@@ -208,9 +219,9 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 	}
 	var fields map[string]json.RawMessage
 	err := cmp.Or(json.Unmarshal(body, &asked), json.Unmarshal(body, &fields))
-	refuse := func(status int, msg string) ([]byte, []auth.FleetRef, *launcher.OrderClaim, bool) {
+	refuse := func(status int, msg string) ([]byte, []auth.FleetRef, *launcher.OrderClaim, func(), bool) {
 		writeError(w, status, msg)
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	ordered := asked.Source != "" || asked.OrderID != ""
 	switch {
@@ -218,16 +229,16 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		return refuse(http.StatusBadRequest, "request is not a JSON object")
 	case asked.Source == config.ReservedSourceKey:
 		return refuse(http.StatusBadRequest, "launch a campaign's child through its campaign")
-	case len(asked.Issues) > 0:
-		return refuse(http.StatusBadRequest, "a launch claiming issues runs only on this station for now")
-	case ordered && r.Orders == nil:
+	case ordered && len(asked.Issues) > 0:
+		return refuse(http.StatusBadRequest, "issues go only on a launch with no source")
+	case (ordered || len(asked.Issues) > 0) && r.Orders == nil:
 		return refuse(http.StatusServiceUnavailable, "this station can't launch its orders on another station yet")
 	case !r.HasFleet(asked.Fleet):
 		return refuse(http.StatusNotFound, "this station has no fleet "+asked.Fleet)
 	}
 	fleet, link, ok := r.fleetOn(w, station, asked.Fleet, asked.StationFleet, asked.Link)
 	if !ok {
-		return nil, nil, nil, false
+		return nil, nil, nil, nil, false
 	}
 	drop := []string{"fleet", "station_fleet", "link", "source", "order_id", "issues", "order", "order_station", "launching_fleet", "launching_station"}
 	if ordered {
@@ -246,9 +257,13 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		fields["text"], _ = json.Marshal(launcher.ForwardedClosingSteps(bot.req, bot.req.Text))
 	}
 	fields["fleet"], _ = json.Marshal(fleet)
+	// What is claimed here is what is sent.
+	if len(asked.Issues) > 0 {
+		fields["issues"], _ = json.Marshal(asked.Issues)
+	}
 	// The running station can't know which fleet launched, so the relay names it; the station comes from the caller's token.
 	fields["launching_fleet"], _ = json.Marshal(asked.Fleet)
-	// Claimed last, so a refusal above leaves no order held.
+	// Claimed last, so a refusal above leaves no order or issue held.
 	if ordered {
 		got, lerr := r.Orders.ClaimOrder(launcher.OrderAsk{Source: asked.Source, OrderID: asked.OrderID,
 			Stack: asked.Stack, Anyway: asked.Anyway, Station: station.ID, StationName: station.Name, ByFleet: byFleet})
@@ -258,7 +273,7 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 				delete(refusal, "held_by")
 			}
 			writeJSON(w, lerr.Status, refusal)
-			return nil, nil, nil, false
+			return nil, nil, nil, nil, false
 		}
 		claim = &got
 		if bot != nil {
@@ -268,14 +283,34 @@ func (r *Relay) launchFor(w http.ResponseWriter, station auth.PairedStation, bod
 		fields["order_id"], _ = json.Marshal(got.OrderID)
 		fields["order"], _ = json.Marshal(got.Order)
 	}
+	if len(asked.Issues) > 0 {
+		var lerr *launcher.Error
+		if release, lerr = r.Orders.ClaimIssues(asked.Issues, asked.Anyway, byFleet); lerr != nil {
+			// The holder is this station's ship, and the sheet offers Launch anyway only when the holder's station is named.
+			// AdmiralBot's names no ship, so it gets no holder fields at all.
+			if bot != nil {
+				lerr.HeldBy = ""
+			} else if lerr.HeldBy != "" {
+				lerr.HeldStationID = r.Self
+				if r.SelfName != nil {
+					lerr.HeldStation = r.SelfName()
+				}
+			}
+			writeJSON(w, lerr.Status, lerr.Body())
+			return nil, nil, nil, nil, false
+		}
+	}
 	forward, err = json.Marshal(fields)
 	if err != nil {
 		if claim != nil {
 			claim.Refused()
 		}
+		if release != nil {
+			release()
+		}
 		return refuse(http.StatusBadRequest, "request is not valid JSON: "+err.Error())
 	}
-	return forward, link, claim, true
+	return forward, link, claim, release, true
 }
 
 // dropKeys deletes every spelling of names: a station matches keys in any case, so one could outrank what was checked here.
@@ -303,15 +338,12 @@ func (r *Relay) fleetOn(w http.ResponseWriter, station auth.PairedStation, fleet
 		writeJSON(w, http.StatusConflict, map[string]string{"error": msg, "code": code})
 		return "", nil, false
 	}
-	member, held, linked := r.Links.LinkedFleet(r.Self, fleet, station.ID)
+	member, _, _ := r.Links.LinkedFleet(r.Self, fleet, station.ID)
 	switch {
-	case linked && member == "":
-		return refuse("link_conflict", fmt.Sprintf("fleet %s is in a link (%s) with no fleet on %s; edit the links in Settings first",
-			fleet, r.describe(held), station.Name))
-	case linked && makeLink && chosen != "" && chosen != member:
+	case member != "" && makeLink && chosen != "" && chosen != member:
 		return refuse("link_conflict", fmt.Sprintf("fleet %s is already linked with fleet %s on %s; change the link in Settings",
 			fleet, member, station.Name))
-	case linked:
+	case member != "":
 		return cmp.Or(chosen, member), nil, true
 	case chosen == "" || !makeLink:
 		return refuse("link_needed", fmt.Sprintf("no link joins fleet %s with a fleet on %s", fleet, station.Name))
@@ -324,19 +356,71 @@ func (r *Relay) fleetOn(w http.ResponseWriter, station auth.PairedStation, fleet
 	return chosen, link, true
 }
 
-// describe names a link's fleets and their stations.
-func (r *Relay) describe(link []auth.FleetRef) string {
-	names := make([]string, len(link))
-	for i, f := range link {
-		on := "this station"
-		if f.Station != r.Self {
-			// A member that is no longer paired has only its ID.
-			other, _ := r.paired(f.Station)
-			on = cmp.Or(other.Name, f.Station)
-		}
-		names[i] = f.Fleet + " on " + on
+// heldRefusal is what this station reads of a held-issue refusal another one answers.
+type heldRefusal struct {
+	Error         string `json:"error"`
+	Cause         string `json:"cause"`
+	HeldBy        string `json:"held_by"`
+	HeldStation   string `json:"held_station"`
+	HeldStationID string `json:"held_station_id"`
+}
+
+func heldShip(status int, answer []byte) (heldRefusal, bool) {
+	var got heldRefusal
+	ok := status == http.StatusConflict && json.Unmarshal(answer, &got) == nil && got.Cause == launcher.CauseIssueHeld && got.HeldBy != ""
+	return got, ok
+}
+
+// heldThere names station as the holder's when a held refusal names none, so it is the station's own ship.
+// The name and ID are the paired record's, never the answer's.
+func heldThere(station auth.PairedStation, status int, answer []byte) []byte {
+	got, ok := heldShip(status, answer)
+	if !ok || got.HeldStation != "" || got.HeldStationID != "" {
+		return answer
 	}
-	return strings.Join(names, ", ")
+	return withField(withField(answer, "held_station", station.Name), "held_station_id", station.ID)
+}
+
+// botHeld rewords a held refusal for AdmiralBot, which is told the holder's fleet and station and never its ship.
+// ok is false for any other answer.
+func (r *Relay) botHeld(station auth.PairedStation, status int, answer []byte) ([]byte, bool) {
+	got, ok := heldShip(status, answer)
+	if !ok {
+		return answer, false
+	}
+	id, name := station.ID, station.Name
+	if got.HeldStationID != "" {
+		id, name = got.HeldStationID, cmp.Or(chatText(got.HeldStation, maxChatName), "another station")
+	}
+	ship := "a ship"
+	listed, _ := r.Listing(id)
+	for _, raw := range listed {
+		var sh struct {
+			Session   string `json:"session"`
+			Fleet     string `json:"fleet"`
+			FleetName string `json:"fleet_name"`
+		}
+		if json.Unmarshal(raw, &sh) == nil && sh.Session == got.HeldBy {
+			if fleet := chatText(cmp.Or(sh.FleetName, sh.Fleet), maxChatName); fleet != "" {
+				ship = "a ship in fleet " + fleet
+			}
+		}
+	}
+	if id == r.Self && r.OwnFleet != nil {
+		if fleet := chatText(r.OwnFleet(got.HeldBy), maxChatName); fleet != "" {
+			ship = "a ship in fleet " + fleet
+		}
+	}
+	what := "issue"
+	if strings.HasPrefix(got.Error, "this PR ") {
+		what = "PR"
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(answer, &fields)
+	dropKeys(fields, "error", "held_by", "held_station", "held_station_id")
+	fields["error"], _ = json.Marshal("this " + what + " already has a ship (" + ship + " on " + name + ")")
+	out, _ := json.Marshal(fields)
+	return out, true
 }
 
 // namedRefusal puts the station's name on its error and keeps whatever else it said.

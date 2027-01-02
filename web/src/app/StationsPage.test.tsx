@@ -172,7 +172,7 @@ test('an offline station is a dimmed row with when it was seen and what it last 
   render(<Stations />);
   const dock = await findRow('Dock');
   expect(dock.classList.contains('offline')).toBe(true);
-  expect(within(dock).getByText('Offline · seen 3m ago')).toBeTruthy();
+  expect(within(dock).getByText('Offline · seen 3 min ago')).toBeTruthy();
   expect(text(dock)).toContain('0.42.0');
   expect(text(dock)).toMatch(/3 ships/);
   expect(text(dock)).toContain('Work Fleet');
@@ -184,7 +184,7 @@ test('a station on another API version shows the reason as written in place of w
   render(<Stations />);
   const dock = await findRow('Dock');
   expect(within(dock).getByText(`Offline · ${reason}`)).toBeTruthy();
-  expect(text(dock)).not.toContain('seen 3m ago');
+  expect(text(dock)).not.toContain('seen 3 min ago');
 });
 
 test.each(['', '0001-01-01T00:00:00Z'])('an offline station with the last-seen time "%s" shows never seen', async (lastSeen) => {
@@ -202,10 +202,13 @@ test('a station missing a capability keeps its row and shows Needs update with w
   expect(text(row('Studio'))).not.toContain('Needs update');
 });
 
-test('the Needs update badge names a station missing the AdmiralBot terminal', async () => {
-  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: ['fleet-chat-bridge'] })]));
+test.each([
+  ['fleet-chat-bridge', 'Needs update: AdmiralBot terminal'],
+  ['station-update', 'Needs update: Station update'],
+])('the Needs update badge names what a station missing %s lacks', async (capability, badge) => {
+  vi.mocked(api.fetchStations).mockResolvedValue(view([station({ missing: [capability] })]));
   render(<Stations />);
-  expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe('Needs update: AdmiralBot terminal');
+  expect((await findRow('Dock')).querySelector('.station-update')?.textContent).toBe(badge);
 });
 
 test('the Needs update badge leaves out station-load, which a build that reads no load lacks for good', async () => {
@@ -423,6 +426,73 @@ test('adding is busy while it runs, and its error stays in the panel with what w
   expect(input(panel, 'Code').value).toBe('ABCD-EFGH');
 });
 
+const REASON = /Stations pair only over Tailscale\./;
+const MISSING = 'A computer missing from this list may not be running Admiral with Tailscale mode on.';
+const keyWarning = (name: string) => `The Tailscale key of ${name} expires on March 3, 2027.`;
+
+test('a computer whose key will expire shows the warning and can still be picked', async () => {
+  const warning = keyWarning('attic.tailnet.ts.net');
+  vi.mocked(api.fetchDiscovered).mockResolvedValue(ok([mac('attic', { warning })]));
+  render(<Stations />);
+  const panel = await openAdd();
+  expect(await panel.findByText(warning)).toBeTruthy();
+  fireEvent.click(panel.getByRole('button', { name: /attic/ }));
+  await waitFor(() => expect(input(panel, 'Tailnet name').value).toBe('attic.tailnet.ts.net'));
+});
+
+const addAttic = async (warnings?: string[]) => {
+  vi.mocked(api.addStation).mockResolvedValue(ok({ station: { id: 's-attic', name: 'Attic' }, ...(warnings && { warnings }) }));
+  const panel = await openAdd();
+  type(panel, 'Tailnet name', 'attic');
+  type(panel, 'Code', 'ABCD-EFGH');
+  submit(panel);
+  await waitFor(() => expect(screen.queryByRole('group', { name: 'Add a station' })).toBeNull());
+};
+
+test('the warnings of an add stay on the page after the panel closes, until Dismiss', async () => {
+  const theirs = keyWarning('attic.tailnet.ts.net');
+  const own = keyWarning('this Mac');
+  render(<Stations />);
+  await findRow('Dock');
+  const loads = listLoads();
+  await addAttic([theirs, own]);
+  await waitFor(() => expect(listLoads()).toBeGreaterThan(loads));
+  expect(screen.getByText(theirs)).toBeTruthy();
+  expect(screen.getByText(own)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+  await waitFor(() => expect(screen.queryByText(theirs)).toBeNull());
+  expect(screen.queryByText(own)).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+});
+
+test.each([
+  ['with its own warning', [keyWarning('second')]],
+  ['without warnings', undefined],
+])('the next add, %s, replaces the warnings of the one before', async (_, next) => {
+  const first = keyWarning('first');
+  render(<Stations />);
+  await addAttic([first]);
+  await screen.findByText(first);
+  await addAttic(next);
+  await waitFor(() => expect(screen.queryByText(first)).toBeNull());
+  if (next) expect(screen.getByText(next[0]!)).toBeTruthy();
+  else expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
+});
+
+test.each([
+  ['some computers are found', [mac('attic')]],
+  ['none are found', []],
+])('Add a station says why a computer may be missing once %s', async (_, found) => {
+  let answer!: (r: Awaited<ReturnType<typeof api.fetchDiscovered>>) => void;
+  vi.mocked(api.fetchDiscovered).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+  render(<Stations />);
+  const panel = await openAdd();
+  await waitFor(() => expect(api.fetchDiscovered).toHaveBeenCalled());
+  expect(panel.queryByText(MISSING)).toBeNull();
+  await act(async () => answer(ok(found)));
+  expect(await panel.findByText(MISSING)).toBeTruthy();
+});
+
 test('with Tailscale mode off, Add a station offers only the way to Remote access', async () => {
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
   vi.mocked(api.fetchDiscovered).mockResolvedValue({ ok: false, status: 400, error: 'Tailscale mode is off' });
@@ -430,6 +500,7 @@ test('with Tailscale mode off, Add a station offers only the way to Remote acces
   const panel = await openAdd();
   const link = await panel.findByRole('link', { name: /Remote access/ });
   expect(link.getAttribute('href')).toMatch(/^\/app\/preferences\/admiral\/remote/);
+  expect(panel.getByText(REASON)).toBeTruthy();
   expect(panel.queryByText('Tailscale mode is off')).toBeNull();
   expect(panel.queryByRole('textbox')).toBeNull();
   expect(panel.queryByRole('button', { name: 'Add station' })).toBeNull();
@@ -442,6 +513,7 @@ test('with Tailscale mode off, Join stations is replaced by the way to Remote ac
   vi.mocked(api.fetchRemote).mockResolvedValue(remote(false));
   render(<Stations />);
   expect(await screen.findByRole('link', { name: /Remote access/ })).toBeTruthy();
+  expect(screen.getByText(REASON)).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Join stations' })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Add a station' })).toBeNull();
 });
@@ -468,10 +540,13 @@ test('Join stations is offered when Remote access cannot be read', async () => {
 
 test('a refused discovery points to Remote access before the Tailscale mode is known', async () => {
   vi.mocked(api.fetchRemote).mockImplementation(never);
-  vi.mocked(api.fetchDiscovered).mockResolvedValue({ ok: false, status: 400, error: 'Tailscale mode is off' });
+  const error = 'stations pair only over Tailscale; turn Tailscale mode on first';
+  vi.mocked(api.fetchDiscovered).mockResolvedValue({ ok: false, status: 400, error });
   render(<Stations />);
   const panel = await openAdd();
   expect(await panel.findByRole('link', { name: /Remote access/ })).toBeTruthy();
+  expect(document.body.textContent?.match(/stations pair only over Tailscale/gi)).toHaveLength(1);
+  expect(panel.queryByText(MISSING)).toBeNull();
 });
 
 test('a discovery answer that arrives after the panel is closed is dropped', async () => {

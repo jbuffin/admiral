@@ -17,6 +17,7 @@ type launchLineView struct {
 	Kind          string `json:"kind"`
 	Reason        string `json:"reason"`
 	Text          string `json:"text"`
+	Station       string `json:"station"`
 }
 
 func launchLinesIn(t *testing.T, r *briefRig, fleet string) []launchLineView {
@@ -42,7 +43,7 @@ func launchLinesIn(t *testing.T, r *briefRig, fleet string) []launchLineView {
 func TestALaunchLineCarriesTheShipItsKindTheReasonAndTheLaunchText(t *testing.T) {
 	t.Parallel()
 	r := newBriefRig(t)
-	line := ships.LaunchLine{Ship: "calm-otter", Name: "Calm Otter", FirstLaunched: "2026-11-17T10:00:00Z", Kind: "quick_ship", Reason: "to read the AWS logs", Text: "Read the logs and fix the 500."}
+	line := ships.LaunchLine{Ship: "calm-otter", Name: "Calm Otter", FirstLaunched: "2026-11-17T10:00:00Z", Kind: "quick_ship", Reason: "to read the AWS logs", Text: "Read the logs and fix the 500.", Station: thereStation}
 	if err := r.PostLaunchLine("work", line); err != nil {
 		t.Fatalf("PostLaunchLine = %v", err)
 	}
@@ -50,7 +51,7 @@ func TestALaunchLineCarriesTheShipItsKindTheReasonAndTheLaunchText(t *testing.T)
 	if len(got) != 1 {
 		t.Fatalf("%d launch lines in the work chat, want 1", len(got))
 	}
-	want := launchLineView{Ship: "calm-otter", Name: "Calm Otter", FirstLaunched: "2026-11-17T10:00:00Z", Fleet: "work", Kind: "quick_ship", Reason: "to read the AWS logs", Text: "Read the logs and fix the 500."}
+	want := launchLineView{Ship: "calm-otter", Name: "Calm Otter", FirstLaunched: "2026-11-17T10:00:00Z", Fleet: "work", Kind: "quick_ship", Reason: "to read the AWS logs", Text: "Read the logs and fix the 500.", Station: thereStation}
 	if got[0] != want {
 		t.Errorf("launch line = %+v, want %+v", got[0], want)
 	}
@@ -111,7 +112,7 @@ func TestALaunchLineCarriesTheShipsTitleBesideItsName(t *testing.T) {
 	}
 }
 
-func TestALaunchLineWithNoTitleHasNoTitleKey(t *testing.T) {
+func TestALaunchLineForALocalShipWithNoTitleHasNoTitleOrStationKey(t *testing.T) {
 	t.Parallel()
 	r := newBriefRig(t)
 	line := ships.LaunchLine{Ship: "calm-otter", Name: "Calm Otter", FirstLaunched: "2026-11-17T10:00:00Z", Kind: "scout", Reason: "to look", Text: "look"}
@@ -122,5 +123,7 @@ func TestALaunchLineWithNoTitleHasNoTitleKey(t *testing.T) {
 		t.Fatalf("launch line = %v, want name Calm Otter", m)
 	} else if _, has := m["title"]; has {
 		t.Errorf("launch line = %v, want no title key", m)
+	} else if _, has := m["station"]; has {
+		t.Errorf("launch line = %v, want no station key", m)
 	}
 }

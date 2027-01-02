@@ -151,7 +151,7 @@ These limits keep things in hand:
 
 Some ships started by outside events are **restricted**: they can't push, have no GitHub token, and on the network reach only package registries, where an upload is still possible. They run on Claude Code only, and not on Windows.
 
-**Usage**, under **Preferences**, shows plan and token use for one fleet or for all of them.
+**Usage**, under **Preferences**, shows plan and token use for one fleet or for all of this station's fleets.
 
 A **resource** is something only a few ships can use at once, such as a test phone. Set them in [`config.json`](config.md), name them at launch, or hold one from a shell with `admiral lock`.
 

@@ -55,6 +55,8 @@ export interface ShipCard {
   /** The branch a local-only ship committed its work on, on a done card. */
   branch?: string;
   findings?: boolean;
+  /** The paired station a crossed ship runs on. */
+  station?: string;
 }
 
 /** The line AdmiralBot's launch posts in the chat: what it sent and why, with its launch text as written. */
@@ -138,6 +140,8 @@ interface NeedCardBase {
 }
 interface ShipNeedBase extends NeedCardBase {
   ship: string;
+  /** The paired station that runs the ship; unset for this station's. */
+  station?: string;
 }
 
 /** The card Admiral posts in a fleet's chat for each thing in its Inbox, and each stop of a ship, that needs the engineer. */
@@ -217,6 +221,9 @@ type Unfolded = ThreadItem | EndedTurn;
 
 const isTurnMember = (i: Unfolded): i is TurnMember => (i.kind === 'admiralbot_message' && !!i.card.nudge) || (i.kind === 'need' && i.card.item_kind === 'stop');
 
+/** The same session on two stations is two ships. */
+const shipKey = (c: { ship: string; station?: string }) => `${c.station ?? ''}/${c.ship}`;
+
 /** Folds each ship's nudges and ended turns into one entry, placed where the newest falls, until something else is said. */
 function foldTurns(items: Unfolded[]): ThreadItem[] {
   const out: (ThreadItem | null)[] = [];
@@ -224,18 +231,19 @@ function foldTurns(items: Unfolded[]): ThreadItem[] {
   for (const item of items) {
     if (!isTurnMember(item)) {
       if (item.kind === 'message' || item.kind === 'reset' || item.kind === 'interrupted' || item.kind === 'stall') open.clear();
-      else if ('card' in item && 'ship' in item.card && item.card.ship) open.delete(item.card.ship);
+      else if ('card' in item && 'ship' in item.card && item.card.ship) open.delete(shipKey({ ship: item.card.ship, station: 'station' in item.card ? item.card.station : undefined }));
       // Every ended turn is a member, so what is left is a thread entry.
       out.push(item as ThreadItem);
       continue;
     }
     const member = item;
     const voyage = member.kind === 'admiralbot_message' ? (member.card.first_launched ?? '') : '';
-    let fold = open.get(member.card.ship);
+    const key = shipKey(member.card);
+    let fold = open.get(key);
     if (fold && voyage && fold.voyage && voyage !== fold.voyage) fold = undefined;
     if (fold) out[fold.index] = null;
     const members = [...(fold?.members ?? []), member];
-    open.set(member.card.ship, { index: out.length, voyage: voyage || fold?.voyage || '', members });
+    open.set(key, { index: out.length, voyage: voyage || fold?.voyage || '', members });
     out.push({ kind: 'ship_turns', id: members[0].id, at: member.at, members });
   }
   return out.filter((i) => i !== null);
@@ -355,8 +363,9 @@ export function shipTurnsView(item: Extract<ThreadItem, { kind: 'ship_turns' }>,
   const { members } = item;
   const session = members[0].card.ship;
   const nudges = members.filter((m): m is Nudge => m.kind === 'admiralbot_message');
-  const found = shipAt(ships, { station, session });
   const stop = members.filter((m): m is EndedTurn => m.kind === 'need').at(-1)?.card;
+  const at = stop?.station ?? station;
+  const found = shipAt(ships, { station: at, session });
   const needsYou = stop?.state === 'open' && found?.status === 'needs_you' && found.reason === 'stop';
   // A nudge of another voyage means the listed ship isn't the one this entry is about, unless that ship needs the engineer.
   const listed = !needsYou && nudges.some((n) => n.card.first_launched && n.card.first_launched !== found?.first_launched) ? undefined : found;
@@ -365,7 +374,7 @@ export function shipTurnsView(item: Extract<ThreadItem, { kind: 'ship_turns' }>,
   const nudged = count === 0 ? '' : count === 1 ? 'nudged once' : `nudged ${count} times`;
   const view = {
     name: listed?.name || nudges.find((n) => n.card.name)?.card.name || session,
-    shipHref: listed ? shipPath({ session, station }) : '',
+    shipHref: listed ? shipPath({ session, station: at }) : '',
     needsYou: false,
     words: '',
     tail: '',
@@ -389,6 +398,7 @@ export function shipTurnsView(item: Extract<ThreadItem, { kind: 'ship_turns' }>,
 export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships: Ship[], station?: string): { eyebrow: string; name: string; title: string; kind: string; result: string; prs: { label: string; url: string; href: string }[]; shipHref: string; findings: boolean; branch: string } {
   const c = item.card;
   const name = c.name || c.ship;
+  const at = c.station ?? station;
   const kind = c.skill_kind === 'commodore' ? 'Commodore' : c.skill_kind === 'scout' ? 'Scout' : c.skill_kind === 'quick' ? 'Quick ship' : c.skill_kind === 'none' ? 'No skill' : c.skill || 'No skill';
   return {
     eyebrow: `${name} · ${kind}`,
@@ -397,7 +407,7 @@ export function shipCardView(item: Extract<ThreadItem, { kind: 'ship' }>, ships:
     kind,
     result: Object.hasOwn(SHIP_RESULT, c.result) ? SHIP_RESULT[c.result] : 'Result unknown',
     prs: c.prs.map((p) => ({ label: `PR #${p.number}`, url: p.url, href: httpsHref(p.url) })),
-    shipHref: isAfloat(ships, c, station) ? shipPath({ session: c.ship, station }) : '',
+    shipHref: isAfloat(ships, c, at) ? shipPath({ session: c.ship, station: at }) : '',
     findings: c.findings === true,
     branch: c.branch ?? '',
   };

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Stations on one fake tailnet, and the stand-in for the tailscale serve in front of each.
@@ -32,6 +33,8 @@ type stationSpec struct {
 	seed func(t *testing.T, home string)
 	// world, when set, lets the station launch fake harness ships: its config, environment and directories.
 	world *world
+	// keyExpiry, when set, is when this station's Tailscale key expires.
+	keyExpiry time.Time
 }
 
 type station struct {
@@ -87,6 +90,9 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 		r.writeStatus(tsStatus(func(m map[string]any) {
 			me := m["Self"].(map[string]any)
 			me["DNSName"], me["UserID"], me["TailscaleIPs"] = self.dns+".", userID(self), []string{self.ip}
+			if e := specs[i].keyExpiry; !e.IsZero() {
+				me["KeyExpiry"] = e.Format(time.RFC3339)
+			}
 			m["CertDomains"] = []string{self.dns}
 			users, peers := map[string]any{}, map[string]any{}
 			for _, n := range nodes {
@@ -124,7 +130,8 @@ func startMesh(t *testing.T, specs ...stationSpec) mesh {
 				peers = append(peers, n.dns+"="+m.fronts[i][j])
 			}
 		}
-		r.env = []string{"ADMIRAL_STATION_TEST_PEERS=" + strings.Join(peers, ",")}
+		// Unset, every station is named Admiral, and a group refuses two of one name.
+		r.env = []string{"ADMIRAL_STATION_TEST_PEERS=" + strings.Join(peers, ","), "ADMIRAL_COMPUTER_NAME_TEST=Station " + string(rune('A'+i))}
 		if spec.env != nil {
 			var first *station
 			if i > 0 {

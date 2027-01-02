@@ -15,6 +15,7 @@ type needCardMsg struct {
 	Kind string
 	Card struct {
 		Ship       string
+		Station    string
 		Item       string
 		ItemKind   string `json:"item_kind"`
 		State      string

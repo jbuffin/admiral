@@ -14,18 +14,24 @@ export const skillOfValue = (v: string): SkillChoice | null => (v === 'commodore
 
 const target = (e: Event) => e.target as HTMLInputElement & HTMLSelectElement;
 
-export function DockPicker({ docks, harness, onChange, note }: { docks: { harness: string }[] | Dock[]; harness: string; onChange: (h: string) => void; note?: (harness: string) => string }) {
+export function DockPicker({ docks, harness, onChange, note }: { docks: { harness: string }[] | Dock[]; harness: string; onChange: (h: string) => void; note?: (harness: string) => string | undefined }) {
   return (
     <fieldset class="docks">
       <legend>Dock</legend>
-      {docks.map((d) => (
-        <label key={d.harness} class={harness === d.harness ? 'dock on' : 'dock'}>
-          <input type="radio" name="dock" checked={harness === d.harness} onChange={() => onChange(d.harness)} />
-          <Flag harness={d.harness} size="row" />
-          {cap(d.harness)}
-          {note ? <span class="meta">{note(d.harness)}</span> : null}
-        </label>
-      ))}
+      {docks.map((d) => {
+        const said = note?.(d.harness);
+        return (
+          <label key={d.harness} class={harness === d.harness ? 'dock on' : 'dock'}>
+            <input type="radio" name="dock" checked={harness === d.harness} onChange={() => onChange(d.harness)} />
+            <Flag harness={d.harness} size="row" />
+            {/* Under the name: beside it, two docks wrap on a phone and push the form down. */}
+            <span class="dock-id">
+              {cap(d.harness)}
+              {said ? <span class="meta">{said}</span> : null}
+            </span>
+          </label>
+        );
+      })}
     </fieldset>
   );
 }

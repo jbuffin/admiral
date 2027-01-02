@@ -7,11 +7,12 @@ import { lacks, LAUNCH_NEEDS_UPDATE } from './stations';
 import { thisCap, thisOne } from './platform';
 
 const OTHER_LINKS = 'All fleets linked';
+export const NO_FLEET = 'No fleet there can launch';
 
-/** The fleet on `station` that a link joins with this station's `fleet`: `null` with no link holding it, `''` when that link has no fleet there. */
+/** The fleet on `station` that a link joins with this station's `fleet`; `null` when none does. */
 export function linkedFleet(view: StationsView, fleet: string, station: string): string | null {
   const link = view.links.find((l) => l.fleets.some((f) => f.station === view.self.id && f.fleet === fleet));
-  return link ? (link.fleets.find((f) => f.station === station)?.fleet ?? '') : null;
+  return link?.fleets.find((f) => f.station === station)?.fleet ?? null;
 }
 
 const inALink = (view: StationsView, station: string, fleet: string) => view.links.some((l) => l.fleets.some((f) => f.station === station && f.fleet === fleet));
@@ -22,8 +23,10 @@ export function greyed(view: StationsView, fleet: string, station: string): stri
   if (!s.online) return 'Offline';
   if (lacks(s.missing, 'launchHere')) return LAUNCH_NEEDS_UPDATE;
   const linked = linkedFleet(view, fleet, station);
-  if (linked === '') return 'Not linked there';
-  return linked === null && s.fleets.length > 0 && s.fleets.every((f) => inALink(view, station, f.key)) ? OTHER_LINKS : '';
+  const open = s.fleets.filter((f) => linked !== null || !inALink(view, station, f.key));
+  if (s.fleets.length && !open.length) return OTHER_LINKS;
+  // A fleet that doesn't say may be able to.
+  return open.length && open.every((f) => f.can_launch === false) ? NO_FLEET : '';
 }
 
 // With no link: a fleet sharing an owner with the launching one, else the only one that can launch.
@@ -36,23 +39,26 @@ function preselect(fleets: StationFleet[], owners: string[]): string {
 /** `message` after the station's name, unless the relay already opened with it. */
 export const namedBy = (name: string, message: string) => (message.startsWith(`${name}:`) || message.startsWith(`${name} `) ? message : `${name}: ${message}`);
 
-// Why the home station can't be used, as the line under the picker says it.
-function homeLine(name: string, why: string) {
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+// Why a station can't be used, as the line under the picker says it.
+function cantUse(who: string, why: string) {
   const said = why === 'offline' ? 'is offline' : `can't launch: ${why}`;
-  return `${name}, the home station, ${said}. Pick a station to launch.`;
+  return `${who} ${said}. Pick a station to launch.`;
 }
 
-export function useStationResources(station: string | undefined) {
-  const [resources, setResources] = useState<LaunchView['resources']>([]);
+/** The launch view of `station`, empty for this one; nothing is read while it is undefined. */
+export function useStationView(station: string | undefined) {
+  const [read, setRead] = useState<{ station: string; view: LaunchView } | null>(null);
   useEffect(() => {
-    if (!station) return;
+    if (station === undefined) return;
     let live = true;
-    void fetchLaunchView(station).then((r) => live && r.ok && setResources(r.data.resources ?? []));
+    void fetchLaunchView(station).then((r) => live && r.ok && setRead({ station, view: r.data }));
     return () => {
       live = false;
     };
   }, [station]);
-  return resources;
+  return read && read.station === station ? read.view : undefined;
 }
 
 /** The station a hand or order launch goes to, the home station until a tap; `onSwitch` runs before the station or its fleet changes. */
@@ -67,6 +73,8 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
   // Stations whose launch view ruled them out, with why.
   const [failed, setFailed] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<Record<string, string>>({});
+  // The line for a tapped station that turned out unusable.
+  const [turnedBack, setTurnedBack] = useState('');
   const switched = useRef(onSwitch);
   switched.current = onSwitch;
 
@@ -98,13 +106,14 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
       line = `The home station isn't one ${thisOne()} knows. Pick a station to launch.`;
     } else if (why) {
       target = null;
-      line = homeLine(s.name, why);
+      line = cantUse(`${s.name}, the home station,`, why);
     } else target = home;
   }
 
   const switchTo = useCallback((id: string | null) => {
     switched.current();
     setFar(null);
+    setTurnedBack('');
     setChosen(id);
   }, []);
   // A layout effect, so Launch is never drawn enabled for a station the home value has moved off.
@@ -127,21 +136,27 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     const refuse = (card: string, why = card) => {
       setFailed((cur) => ({ ...cur, [chosen]: card }));
       if (!tapped.current) return setRefused((cur) => ({ ...cur, [chosen]: why }));
-      switched.current();
-      setChosen('');
+      // Nothing is reset here, so what was typed stays until the next pick.
+      setTurnedBack(cantUse(name, why));
+      setChosen(null);
+    };
+    const noFleet = (fleets: StationFleet[]) => {
+      const reason = fleets.find((f) => f.reason)?.reason;
+      refuse(reason ?? NO_FLEET, lowerFirst(reason ?? NO_FLEET));
     };
     void fetchLaunchView(chosen).then((r) => {
       if (!live) return;
       // The card is already titled with the name, so offline reads as it does before the sheet's pick.
       if (!r.ok) return r.error === `${name} is offline` ? refuse('Offline', 'offline') : refuse(namedBy(name, r.error), r.error);
       const linked = linkedFleet(view, fleet.key, chosen);
-      if (linked !== null) return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
+      if (linked !== null) {
+        if (r.data.fleets.every((f) => f.can_launch === false)) return noFleet(r.data.fleets);
+        return setFar({ id: chosen, view: r.data, fleet: r.data.fleets.some((f) => f.key === linked) ? linked : '' });
+      }
       const free = r.data.fleets.filter((f) => !inALink(view, chosen, f.key));
-      const usable = free.filter((f) => f.can_launch);
+      const usable = free.filter((f) => f.can_launch !== false);
       if (usable.length === 0) {
-        const reason = free.find((f) => f.reason)?.reason;
-        if (reason) return refuse(reason, reason.charAt(0).toLowerCase() + reason.slice(1));
-        return !free.length && r.data.fleets.length ? refuse(OTHER_LINKS, OTHER_LINKS.toLowerCase()) : refuse("Can't launch", 'no fleet there can launch');
+        return !free.length && r.data.fleets.length ? refuse(OTHER_LINKS, OTHER_LINKS.toLowerCase()) : noFleet(free);
       }
       setFar({ id: chosen, view: r.data, fleet: preselect(usable, fleet.owners ?? []) });
     });
@@ -156,14 +171,14 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     const linked = linkedFleet(view, fleet.key, chosen);
     const there = read?.view.fleets.find((f) => f.key === read.fleet);
     return {
-      cant: there && (!there.can_launch || !there.docks.length) ? there.reason || "That fleet can't launch" : '',
+      cant: there && (there.can_launch === false || !there.docks.length) ? there.reason || "That fleet can't launch" : '',
       id: chosen,
       name: view.stations.find((s) => s.id === chosen)!.name,
       view: read?.view,
       fleet: read?.fleet ?? '',
       docks: there?.docks ?? [],
       // A link's own fleet stays listed even when it can't launch, so the sheet says why.
-      offered: (read?.view.fleets ?? []).filter((f) => f.key === linked || (f.can_launch && (linked !== null || !inALink(view, chosen, f.key)))),
+      offered: (read?.view.fleets ?? []).filter((f) => f.key === linked || (f.can_launch !== false && (linked !== null || !inALink(view, chosen, f.key)))),
       linked: linked !== null,
     };
   };
@@ -183,7 +198,7 @@ export function useLaunchStation(fleet: Fleet, offered: boolean, onSwitch: () =>
     home: elsewhere ? home : undefined,
     // The picker also shows with no list read when that leaves the home station unchecked.
     picker: !!view || (list !== undefined && (elsewhere || tapped.current)),
-    line: chosen === null ? line : '',
+    line: chosen === null ? turnedBack || line : '',
     // Nothing is read or launched here while the list is unread or the pick has yet to move to the home station.
     blocked: chosen === null || (!tapped.current && target !== chosen),
   };

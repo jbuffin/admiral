@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/chatlog"
 	"github.com/jbuffin/admiral/internal/inbox"
@@ -44,6 +45,8 @@ type needRec struct {
 	// Kind is the Inbox item's kind, empty on a card posted before other kinds had one (a question), or a stop card's kind (stopKinds).
 	Kind    string `json:"kind,omitempty"`
 	Created string `json:"created"`
+	// Station is the paired station a crossed ship's card is for, empty for a ship here.
+	Station string `json:"station,omitempty"`
 	Sig     string `json:"sig,omitempty"`
 	// Reason is the ship's reason a stop card was posted for.
 	Reason string `json:"reason,omitempty"`
@@ -57,7 +60,7 @@ type needStore struct {
 	mu      sync.Mutex
 	path    string
 	recs    map[string]*needRec
-	pending map[string]bool // items the card route is answering, by session and item
+	pending map[string]bool // items the card route is answering, by station, session and item
 	poke    chan struct{}
 }
 
@@ -130,19 +133,21 @@ func (n *needStore) settle(id, state, in string) {
 	}
 }
 
-func (n *needStore) tapping(session, item string) bool {
+func (r needRec) tapKey() string { return r.Station + "\x00" + r.Session + "\x00" + r.Item }
+
+func (n *needStore) tapping(r needRec) bool {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.pending[session+"\x00"+item]
+	return n.pending[r.tapKey()]
 }
 
-func (n *needStore) setTapping(session, item string, on bool) {
+func (n *needStore) setTapping(r needRec, on bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	if on {
-		n.pending[session+"\x00"+item] = true
+		n.pending[r.tapKey()] = true
 	} else {
-		delete(n.pending, session+"\x00"+item)
+		delete(n.pending, r.tapKey())
 	}
 }
 
@@ -151,7 +156,7 @@ func (n *needStore) openIDs(session, item string) []string {
 	defer n.mu.Unlock()
 	var ids []string
 	for id, r := range n.recs {
-		if r.State == NeedOpen && (session == "" || !needcard.StopKinds[r.Kind] && r.Session == session && r.Item == item) {
+		if r.State == NeedOpen && (session == "" || !needcard.StopKinds[r.Kind] && r.Station == "" && r.Session == session && r.Item == item) {
 			ids = append(ids, id)
 		}
 	}
@@ -210,7 +215,14 @@ func (s *Service) RunNeedCards(ctx context.Context) {
 }
 
 func (s *Service) needPass() {
-	s.stopPass()
+	var crossed []CrossedStation
+	if s.CrossedStations != nil {
+		crossed = s.CrossedStations()
+	}
+	s.stopPass(crossed)
+	if s.CrossedStations != nil {
+		s.crossedItemPass(crossed)
+	}
 	if !s.Inbox.Scanned() { // before the first scan the list is empty, not settled
 		return
 	}
@@ -222,35 +234,39 @@ func (s *Service) needPass() {
 		if id == "" {
 			continue
 		}
-		fleet := needcard.Fleet(it)
-		created := needcard.Created(it.Created)
 		body, ok := needcard.Body(it)
 		if !ok {
-			continue
-		}
-		card, err := json.Marshal(body)
-		if err != nil {
 			continue
 		}
 		sig := needSig(it.Field(it.Kind))
 		if it.Kind == inbox.KindAllowRules {
 			sig = "" // the item grows in place under its id and created; its card follows
 		}
-		// Known to the route before it is in the log, so a client that sees the card and taps at once finds its record; saved only once the entry is in, so a crash between posts it again.
-		if !n.reserve(id, needRec{Fleet: fleet, Session: it.Session, Item: it.ID, Kind: it.Kind, Created: created, Sig: sig, State: NeedOpen}) {
-			continue
-		}
-		if _, err := s.history().Append(fleet, chatlog.Entry{ID: id, Kind: chatlog.KindNeedCard, Text: title(it), At: it.Created, Card: card}); err != nil {
-			log.Printf("admiral: need card for %s/%s: %v", it.Session, it.ID, err)
-			n.release(id)
-			continue
-		}
-		n.commit()
+		s.postItem(id, needRec{Fleet: needcard.Fleet(it), Session: it.Session, Item: it.ID, Kind: it.Kind, Created: needcard.Created(it.Created), Sig: sig, State: NeedOpen}, title(it), it.Created, body)
 	}
 	open := s.openItems(items)
 	for _, id := range n.openIDs("", "") {
 		s.needState(id, open)
 	}
+}
+
+// postItem logs an item's card unless its id has one.
+func (s *Service) postItem(id string, rec needRec, text string, at time.Time, body map[string]any) {
+	card, err := json.Marshal(body)
+	if err != nil {
+		return
+	}
+	n := s.needs()
+	// Known to the route before it is in the log, so a client that sees the card and taps at once finds its record; saved only once the entry is in, so a crash between posts it again.
+	if !n.reserve(id, rec) {
+		return
+	}
+	if _, err := s.history().Append(rec.Fleet, chatlog.Entry{ID: id, Kind: chatlog.KindNeedCard, Text: text, At: at, Card: card}); err != nil {
+		log.Printf("admiral: need card for %s/%s: %v", rec.Session, rec.Item, err)
+		n.release(id)
+		return
+	}
+	n.commit()
 }
 
 // openItems is the items the Inbox lists that post a card, keyed by session, item and created stamp.
@@ -268,12 +284,12 @@ func (s *Service) openItems(items []inbox.Item) map[string]bool {
 func (s *Service) needState(id string, open map[string]bool) (needRec, bool) {
 	n := s.needs()
 	r, ok := n.get(id)
-	if !ok || needcard.StopKinds[r.Kind] || r.State != NeedOpen || s.Inbox == nil || !s.Inbox.Scanned() || open[r.Session+"\x00"+r.Item+"\x00"+r.Created] {
+	if !ok || needcard.StopKinds[r.Kind] || r.Station != "" || r.State != NeedOpen || s.Inbox == nil || !s.Inbox.Scanned() || open[r.Session+"\x00"+r.Item+"\x00"+r.Created] {
 		return r, ok
 	}
 	if r.Kind == inbox.KindRoutineProposal {
 		// An engineer's launch wins over expiry: a launch in flight, from the chat or the Inbox, leaves the card open until its answer file is written.
-		if n.tapping(r.Session, r.Item) {
+		if n.tapping(r) {
 			return r, ok
 		}
 		moved, launching := s.Inbox.MovedOn(r.Session, r.Item)
@@ -289,7 +305,7 @@ func (s *Service) needState(id string, open map[string]bool) (needRec, bool) {
 	switch {
 	case !present || mark:
 		n.settle(id, NeedRemoved, "")
-	case n.tapping(r.Session, r.Item):
+	case n.tapping(r):
 		// A tap in flight settles the card itself through OnSettled; guessing here could read an answer from the Inbox as the chat's.
 		return r, ok
 	default:
@@ -344,7 +360,11 @@ func (s *fleetChat) needCardHeader(cardID string) (string, *launcher.Error) {
 	if rec.State != NeedOpen {
 		return "", &launcher.Error{Status: http.StatusConflict, Msg: "item " + rec.Item + " is already answered"}
 	}
-	return "[Need card: " + headerField(cardID, 80) + " · ship " + headerField(rec.Session, 120) + " · item " + headerField(rec.Item, 120) + " · " + headerField(rec.Kind, 40) + "]", nil
+	ship := headerField(rec.Session, 120)
+	if rec.Station != "" {
+		ship += " on station " + headerField(s.stationName(rec.Station), maxFarName)
+	}
+	return "[Need card: " + headerField(cardID, 80) + " · ship " + ship + " · item " + headerField(rec.Item, 120) + " · " + headerField(rec.Kind, 40) + "]", nil
 }
 
 // headerField is one line with no bracket or separator, so a hostile name cannot fake a second header.
@@ -368,27 +388,21 @@ func (s *Service) serveNeedCardAnswer(w http.ResponseWriter, r *http.Request) {
 		s.serveStopCardAnswer(w, r, n, cardID, rec)
 		return
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "the request is not a valid JSON object: "+err.Error())
+	if rec.Station != "" {
+		s.serveCrossedItemAnswer(w, r, n, cardID, rec)
 		return
 	}
-	if rec.State != NeedOpen {
-		if !json.Valid(body) {
-			writeError(w, http.StatusBadRequest, "the request is not a valid JSON object")
-			return
-		}
-		writeError(w, http.StatusConflict, "item "+rec.Item+" is already answered")
+	body, choice, ok := readTap(w, r, rec)
+	if !ok {
 		return
 	}
-	var top map[string]json.RawMessage
-	if json.Unmarshal(body, &top) == nil && string(top["choice"]) != "null" && top["choice"] != nil {
-		if body = s.choiceBody(w, rec, top["choice"]); body == nil {
+	if choice != nil {
+		if body = s.choiceBody(w, rec, choice); body == nil {
 			return
 		}
 	}
-	n.setTapping(rec.Session, rec.Item, true)
-	defer n.setTapping(rec.Session, rec.Item, false)
+	n.setTapping(rec, true)
+	defer n.setTapping(rec, false)
 	// The item must still be the one the card showed; via marks the answer as given in the chat once it is written.
 	g := &inbox.Guard{Via: AnsweredChat, Check: func(it inbox.Item) error {
 		if !rec.sameItem(it) {
@@ -396,29 +410,37 @@ func (s *Service) serveNeedCardAnswer(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	}}
+	var err error
 	out := map[string]any{"answered": rec.Item}
 	switch rec.Kind {
-	case inbox.KindReview:
-		var req struct {
-			inbox.SubmitRequest
-			Discard bool `json:"discard"`
+	case inbox.KindReview, inbox.KindFindings, inbox.KindQuestion, "":
+		var action string
+		var req any
+		if action, req, err = cardAction(rec.Kind, body); err != nil {
+			break
 		}
-		if err = json.Unmarshal(body, &req); err == nil {
+		switch req := req.(type) {
+		case inbox.SubmitRequest:
 			var res inbox.ReviewResult
-			if req.Discard {
+			if action == "discard" {
 				res, err = s.Inbox.DiscardReviewGuarded(rec.Session, rec.Item, g)
 			} else {
-				res, err = s.Inbox.SubmitReviewGuarded(rec.Session, rec.Item, req.SubmitRequest, g)
+				res, err = s.Inbox.SubmitReviewGuarded(rec.Session, rec.Item, req, g)
 			}
 			out["action"] = res.Action
 			if res.InvalidTarget {
 				out["invalid_target"] = true
 			}
-		}
-	case inbox.KindFindings:
-		var req inbox.FindingsRequest
-		if err = json.Unmarshal(body, &req); err == nil {
+		case inbox.FindingsRequest:
 			err = s.Inbox.AnswerFindingsGuarded(rec.Session, rec.Item, req, g)
+		case inbox.QuestionRequest:
+			err = s.Inbox.AnswerGuarded(rec.Session, rec.Item, inbox.KindQuestion, g, func(it inbox.Item) (any, []outcomes.Record, error) {
+				file, err := inbox.BuildQuestionAnswer(it, req)
+				if err != nil {
+					return nil, nil, err
+				}
+				return file, []outcomes.Record{{Event: "answered", Fields: map[string]any{"item": rec.Item, "kind": inbox.KindQuestion}}}, nil
+			})
 		}
 	case inbox.KindRoutineProposal:
 		var req struct {
@@ -458,17 +480,6 @@ func (s *Service) serveNeedCardAnswer(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	case inbox.KindQuestion, "":
-		var req inbox.QuestionRequest
-		if err = json.Unmarshal(body, &req); err == nil {
-			err = s.Inbox.AnswerGuarded(rec.Session, rec.Item, inbox.KindQuestion, g, func(it inbox.Item) (any, []outcomes.Record, error) {
-				file, err := inbox.BuildQuestionAnswer(it, req)
-				if err != nil {
-					return nil, nil, err
-				}
-				return file, []outcomes.Record{{Event: "answered", Fields: map[string]any{"item": rec.Item, "kind": inbox.KindQuestion}}}, nil
-			})
-		}
 	default:
 		err = fmt.Errorf("need card %s is for a %s item, which has no answer path", cardID, rec.Kind)
 	}
@@ -502,6 +513,54 @@ func (s *Service) serveNeedCardAnswer(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// cardAction is the Inbox item route that answers a card of the kind with the body, and the request it takes. A card
+// of a ship here and of a ship another station runs both answer by it.
+func cardAction(kind string, body []byte) (action string, req any, err error) {
+	switch kind {
+	case inbox.KindReview:
+		var r struct {
+			inbox.SubmitRequest
+			Discard bool `json:"discard"`
+		}
+		if err := json.Unmarshal(body, &r); err != nil {
+			return "", nil, err
+		}
+		if r.Discard {
+			return "discard", r.SubmitRequest, nil
+		}
+		return "submit", r.SubmitRequest, nil
+	case inbox.KindFindings:
+		var r inbox.FindingsRequest
+		err := json.Unmarshal(body, &r)
+		return "findings", r, err
+	}
+	var r inbox.QuestionRequest
+	err = json.Unmarshal(body, &r)
+	return "answer", r, err
+}
+
+// readTap is a card answer's body and the generic choice it names, if any, or ok false once it has written the refusal.
+func readTap(w http.ResponseWriter, r *http.Request, rec needRec) (body []byte, choice json.RawMessage, ok bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "the request is not a valid JSON object: "+err.Error())
+		return nil, nil, false
+	}
+	if rec.State != NeedOpen {
+		if !json.Valid(body) {
+			writeError(w, http.StatusBadRequest, "the request is not a valid JSON object")
+			return nil, nil, false
+		}
+		writeError(w, http.StatusConflict, "item "+rec.Item+" is already answered")
+		return nil, nil, false
+	}
+	var top map[string]json.RawMessage
+	if json.Unmarshal(body, &top) == nil && string(top["choice"]) != "null" {
+		choice = top["choice"]
+	}
+	return body, choice, true
+}
+
 // choiceBody is the body of the kind's own path that a generic {"choice": id} stands for, or nil once it has written the refusal: 409 for an item that is no longer the one the card showed, before the id is judged, then 400.
 func (s *Service) choiceBody(w http.ResponseWriter, rec needRec, raw json.RawMessage) []byte {
 	var cur *inbox.Item
@@ -515,9 +574,14 @@ func (s *Service) choiceBody(w http.ResponseWriter, rec needRec, raw json.RawMes
 		writeError(w, http.StatusConflict, "item "+rec.Item+" is already answered")
 		return nil
 	}
+	return choiceOf(w, *cur, raw)
+}
+
+// choiceOf is choiceBody once the item is known to be the card's.
+func choiceOf(w http.ResponseWriter, cur inbox.Item, raw json.RawMessage) []byte {
 	var id string
 	if json.Unmarshal(raw, &id) == nil {
-		if b, ok := needcard.AnswerBody(*cur, id); ok {
+		if b, ok := needcard.AnswerBody(cur, id); ok {
 			return b
 		}
 	}
@@ -533,5 +597,5 @@ func (r needRec) sameItem(it inbox.Item) bool {
 // cardResolver reads cards by the same rule that posts them.
 func (s *Service) cardResolver() needcard.Resolver {
 	cfg := s.Config()
-	return needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.ChatFleet(fleet); return ok }}
+	return needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.ChatFleet(fleet); return ok }, StandsBack: s.StandsBack}
 }

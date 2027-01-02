@@ -201,3 +201,75 @@ func TestAShipsOwnWakeIsNotRefusedByAnotherStationsClaim(t *testing.T) {
 		t.Fatalf("Wake = %v, want the ship's own round to launch", lerr)
 	}
 }
+
+func sendOrder(f *mooredFixture, anyway bool) (launcher.OrderClaim, *launcher.Error) {
+	return f.s.ClaimOrder(launcher.OrderAsk{Source: "s", OrderID: "o9", Station: thereID, StationName: "Studio Mac", Anyway: anyway})
+}
+
+func TestASentOrderHoldsItsIssueHereUntilItsLaunchEnds(t *testing.T) {
+	t.Parallel()
+	for name, end := range map[string]func(launcher.OrderClaim){
+		"started":    func(c launcher.OrderClaim) { c.Sent("dory") },
+		"refused":    func(c launcher.OrderClaim) { c.Refused() },
+		"unanswered": func(c launcher.OrderClaim) { c.Unanswered() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := claimRig(t)
+			f.s.Orders = issueOrder{}
+			claim, lerr := sendOrder(f, false)
+			if lerr != nil {
+				t.Fatalf("ClaimOrder = %+v, want the order claimed", lerr)
+			}
+			for _, anyway := range []bool{false, true} {
+				wantClaimRefused(t, f, []string{otherSpelling}, anyway, "")
+			}
+			rec := launchPost(t, f.s, `{"fleet":"work","harness":"claude","anyway":true,"issues":["`+keyIssueA+`"]}`)
+			wantRefusalBody(t, rec, map[string]string{"cause": "issue_held", "held_by": ""})
+			end(claim)
+			mustClaim(t, f, false, keyIssueA)()
+		})
+	}
+}
+
+func TestAnOrderWhoseIssueALaunchInFlightHoldsIsRefusedEvenAnywayAndLeavesThatClaim(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	f.s.Orders = issueOrder{}
+	release := mustClaim(t, f, false, otherSpelling)
+	for _, anyway := range []bool{false, true} {
+		if _, lerr := sendOrder(f, anyway); lerr == nil || lerr.Cause != launcher.CauseIssueHeld || lerr.HeldBy != "" {
+			t.Fatalf("ClaimOrder anyway %v = %+v, want %s with no ship", anyway, lerr, launcher.CauseIssueHeld)
+		}
+	}
+	wantClaimRefused(t, f, []string{keyIssueA}, false, "")
+	release()
+	claim, lerr := sendOrder(f, false)
+	if lerr != nil {
+		t.Fatalf("ClaimOrder after the release = %+v, want the order claimed", lerr)
+	}
+	claim.Refused()
+}
+
+func TestAnOrderRefusedForAShipHereLeavesItsIssueFree(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	f.s.Orders = issueOrder{}
+	ownClaim(t, f, keyIssueA)
+	if _, lerr := sendOrder(f, false); lerr == nil {
+		t.Fatal("ClaimOrder claimed an issue a ship here holds")
+	}
+	mustClaim(t, f, true, keyIssueA)()
+}
+
+func TestTheFleetOfAShipHereIsReadFromThisStationsList(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	ownClaim(t, f, keyIssueA)
+	if got := f.s.ShipFleet("saltpaw"); got != "Work" {
+		t.Errorf("ShipFleet(saltpaw) = %q, want Work", got)
+	}
+	if got := f.s.ShipFleet("nobody"); got != "" {
+		t.Errorf("ShipFleet(nobody) = %q, want none", got)
+	}
+}

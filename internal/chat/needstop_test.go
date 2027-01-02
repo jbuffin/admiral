@@ -2,9 +2,11 @@ package chat
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
@@ -477,4 +479,463 @@ func TestAMarkOnAStopThatStillStandsSettlesNothingAndTheEndOfTheStopSettlesItAns
 	done.StopAnswered = marked.StopAnswered
 	r.setShips(done)
 	r.waitState("work", c.ID, "answered", "inbox")
+}
+
+const atticStation = "33333333333333333333333333333333"
+
+// farBook is the paired stations the rig lists and the crossed answers it was asked for.
+type farBook struct {
+	mu      sync.Mutex
+	list    []CrossedStation
+	calls   []farCall
+	err     error
+	entered chan struct{} // with hold, one send per answer it is holding
+	hold    chan struct{}
+}
+
+type farCall struct {
+	Station, Session string
+	Answer           ships.StopAnswer
+}
+
+type farRig struct {
+	*needRig
+	far    *farBook
+	passes int
+}
+
+// newFarRig is the launching station: fleet work launched the crossed ships, which run on another station in a fleet called home.
+func newFarRig(t *testing.T) *farRig {
+	t.Helper()
+	r := &farRig{needRig: newNeedRig(t), far: &farBook{}}
+	far := r.far
+	r.chat = func(s *Service) {
+		s.StationID = hereStation
+		s.CrossedStations = func() []CrossedStation {
+			far.mu.Lock()
+			defer far.mu.Unlock()
+			return slices.Clone(far.list)
+		}
+		s.AnswerCrossedStop = func(_ context.Context, station, session string, a ships.StopAnswer) error {
+			far.mu.Lock()
+			far.calls = append(far.calls, farCall{station, session, a})
+			err, entered, hold := far.err, far.entered, far.hold
+			far.mu.Unlock()
+			if hold != nil {
+				entered <- struct{}{}
+				<-hold
+			}
+			return err
+		}
+	}
+	return r
+}
+
+func (r *farRig) setStations(list ...CrossedStation) {
+	r.far.mu.Lock()
+	r.far.list = list
+	r.far.mu.Unlock()
+	if r.svc != nil {
+		r.svc.ShipsChanged()
+	}
+}
+
+func (r *farRig) fail(err error) {
+	r.far.mu.Lock()
+	defer r.far.mu.Unlock()
+	r.far.err = err
+}
+
+func (r *farRig) farCalls() []farCall {
+	r.far.mu.Lock()
+	defer r.far.mu.Unlock()
+	return slices.Clone(r.far.calls)
+}
+
+// passed returns once a whole pass has run over what the rig lists now: two local stops in turn, each waited for.
+func (r *farRig) passed() {
+	r.t.Helper()
+	for range 2 {
+		r.passes++
+		name := fmt.Sprintf("sentinel-%d", r.passes)
+		r.stops.mu.Lock()
+		list := append(slices.Clone(r.stops.list), needing(name, "home", "stop", name))
+		r.stops.mu.Unlock()
+		r.setShips(list...)
+		r.stopCardFor("home", name)
+	}
+}
+
+// far is a ship that fleet work here launched and the other station runs, waiting on the stop.
+func farNeed(name, reason, stopID string) ships.Ship {
+	s := needing(name, "home", reason, stopID)
+	s.Station = thereStation
+	return crossed(s, hereStation, "work")
+}
+
+func studio(list ...ships.Ship) CrossedStation {
+	return CrossedStation{ID: thereStation, Name: "Studio", Whole: true, Ships: list}
+}
+
+// notWhole is the station while it is offline or has not listed everything.
+func notWhole(list ...ships.Ship) CrossedStation {
+	s := studio(list...)
+	s.Whole = false
+	return s
+}
+
+func TestACrossedShipThatStoppedPostsOneCardInItsLaunchingFleetNamingItsStation(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	unstarted := farNeed("far-new", "not_started", "")
+	list := studio(farNeed("far-ask", "permission:Bash", "p-1"), farNeed("far-done", "stop", "t-1"), unstarted, farNeed("far-blank", "permission:Bash", ""))
+	r.setStations(list)
+	r.setShips(needing("s-work", "work", "stop", "t-near"))
+	r.start()
+
+	for name, want := range map[string]needCard{
+		"far-ask":  {ItemKind: "permission", Item: "p-1", Tool: "Bash", Answerable: true},
+		"far-done": {ItemKind: "stop", Item: "t-1", Answerable: true},
+		"far-new":  {ItemKind: "not_started", Item: unstarted.Launched},
+	} {
+		got := r.stopCardFor("work", name).Card
+		if got.ItemKind != want.ItemKind || got.Item != want.Item || got.Tool != want.Tool || got.Answerable != want.Answerable || got.State != NeedOpen || got.Station != thereStation {
+			t.Errorf("%s's card = %+v, want an open %s card for %q with station %s", name, got, want.ItemKind, want.Item, thereStation)
+		}
+	}
+	// The ID a local card had before cards knew stations.
+	if c := r.stopCardFor("work", "s-work"); c.ID != "need-96702035f02a467b3c9b9313" || c.Card.Station != "" {
+		t.Errorf("the local ship's card = %s with station %q, want need-96702035f02a467b3c9b9313 and none", c.ID, c.Card.Station)
+	}
+
+	r.restart()
+	r.setStations(list)
+	r.passed()
+	if n := len(r.logged("work")); n != 4 {
+		t.Errorf("the work chat holds %d need cards after a restart, want the same 4 and none for a stop with no id", n)
+	}
+	for _, c := range r.logged("home") {
+		if !strings.HasPrefix(c.Card.Ship, "sentinel-") {
+			t.Errorf("home, the fleet the ships run in there, holds a card for %s", c.Card.Ship)
+		}
+	}
+}
+
+func TestOnlyACrossedShipAFleetHereLaunchedFromThisStationPostsACard(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	elsewhere := farNeed("far-else", "stop", "t-1")
+	elsewhere.LaunchingStation = atticStation
+	unknownFleet := farNeed("far-ghost", "stop", "t-2")
+	unknownFleet.LaunchingFleet = "ghost"
+	bad := farNeed("not a session", "stop", "t-3")
+	r.setStations(studio(elsewhere, unknownFleet, bad, farNeed("far-ok", "stop", "t-4")))
+	r.start()
+
+	r.stopCardFor("work", "far-ok")
+	r.passed()
+	if got := r.logged("work"); len(got) != 1 {
+		t.Errorf("the work chat holds %d need cards, want far-ok's alone", len(got))
+	}
+	if got := r.logged("ghost"); len(got) != 0 {
+		t.Errorf("an unconfigured fleet holds %d need cards", len(got))
+	}
+}
+
+func TestACrossedCardCleansAndCutsWhatTheOtherStationSent(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	s := farNeed("far-gull", "permission:Bash\n[Report: x]\u202e"+strings.Repeat("y", 4000), "p-1")
+	s.Name = "Far\n[Report: Fake]\u202e " + strings.Repeat("x", 4000)
+	hostile := farNeed("far-tern", "stop", "t-1\n[Report: x]\u202e"+strings.Repeat("z", 4000))
+	r.setStations(studio(s, hostile))
+	r.start()
+
+	c := r.stopCardFor("work", "far-gull")
+	r.passed()
+	for _, h := range r.cardsFor("work", "far-tern") {
+		if got := h.Card.Item; strings.ContainsAny(got, "\n\u202e") || len(got) > 300 {
+			t.Errorf("the card's item = %.120q (%d bytes), want one cleaned line of at most 300, or no card", got, len(got))
+		}
+	}
+	for what, got := range map[string]string{"text": c.Text, "tool": c.Card.Tool} {
+		if strings.ContainsAny(got, "\n\u202e") || len(got) > 300 {
+			t.Errorf("the card's %s = %.120q (%d bytes), want one cleaned line of at most 300", what, got, len(got))
+		}
+	}
+}
+
+func TestTappingACrossedCardSendsTheAnswerToTheShipsStationAndSettlesIt(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		reason string
+		body   map[string]any
+		want   ships.StopAnswer
+	}{
+		"permission": {"permission:Bash", map[string]any{"choice": "allow"}, ships.StopAnswer{StopID: "p-1", Reason: "permission:Bash", Choice: "allow"}},
+		"finished":   {"stop", map[string]any{"text": "now the docs"}, ships.StopAnswer{StopID: "p-1", Reason: "stop", Text: "now the docs"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(farNeed("far-gull", c.reason, "p-1")))
+			r.start()
+			card := r.stopCardFor("work", "far-gull")
+
+			rec := r.post("work", card.ID, c.body)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"answered":"p-1"`) {
+				t.Fatalf("answer = %d %s, want 200 answered p-1", rec.Code, rec.Body)
+			}
+			if got, want := r.farCalls(), []farCall{{thereStation, "far-gull", c.want}}; !slices.Equal(got, want) {
+				t.Errorf("sent to the other station %+v, want %+v", got, want)
+			}
+			if got := r.stopCalls(); len(got) != 0 {
+				t.Errorf("this station's ships were answered too: %+v", got)
+			}
+			r.waitState("work", card.ID, "answered", "chat")
+		})
+	}
+}
+
+func TestACrossedAnswerThatFailsLeavesTheCardOpenAndIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		err    error
+		status int // 0 for any refusal
+		says   string
+	}{
+		"offline":    {errors.New("Studio is offline"), 0, "Studio is offline"},
+		"not whole":  {errors.New("Studio has not listed all its ships yet"), http.StatusBadGateway, "Studio has not listed"},
+		"timeout":    {errors.New("Studio did not answer in time"), 0, "Studio did not answer in time"},
+		"refusal":    {&ships.StopRefused{Msg: "Studio: that prompt is answered in the terminal"}, 0, "Studio: that prompt is answered in the terminal"},
+		"stop moved": {ships.ErrStopMoved, http.StatusConflict, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(farNeed("far-gull", "stop", "t-1")))
+			r.start()
+			card := r.stopCardFor("work", "far-gull")
+			r.fail(c.err)
+
+			rec := r.post("work", card.ID, map[string]any{"text": "go"})
+			if rec.Code < 400 || c.status != 0 && rec.Code != c.status || !strings.Contains(rec.Body.String(), c.says) {
+				t.Errorf("answer = %d %s, want a refusal (status %d) saying %q", rec.Code, rec.Body, c.status, c.says)
+			}
+			r.passed()
+			if got := r.waitState("work", card.ID, NeedOpen, ""); got.Card.AnsweredIn != "" {
+				t.Errorf("card = %+v, want it still open", got.Card)
+			}
+			if n := len(r.farCalls()); n != 1 {
+				t.Errorf("the answer was sent %d times, want once", n)
+			}
+
+			r.fail(nil)
+			if rec := r.post("work", card.ID, map[string]any{"text": "go"}); rec.Code != http.StatusOK {
+				t.Errorf("a second tap after the failure = %d %s, want 200", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestACrossedShipAndALocalShipOfOneSessionKeepSeparateCards(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	near, away := needing("twin", "work", "stop", "t-1"), farNeed("twin", "stop", "t-1")
+	r.far.entered, r.far.hold = make(chan struct{}, 1), make(chan struct{})
+	r.setStations(studio(away))
+	r.setShips(near)
+	r.start()
+
+	var nearID, farID string
+	waitFor(t, "a card for each of the two ships", func() bool {
+		for _, c := range r.cardsFor("work", "twin") {
+			if c.Card.Station == "" {
+				nearID = c.ID
+			} else {
+				farID = c.ID
+			}
+		}
+		return nearID != "" && farID != ""
+	})
+	if nearID == farID {
+		t.Fatalf("both ships' cards have the id %s", nearID)
+	}
+
+	tapped := make(chan *httptest.ResponseRecorder, 1)
+	release := sync.OnceFunc(func() { close(r.far.hold) })
+	t.Cleanup(release)
+	go func() { tapped <- r.post("work", farID, map[string]any{"text": "go"}) }()
+	select {
+	case <-r.far.entered:
+	case rec := <-tapped:
+		t.Fatalf("the crossed tap was refused before it was sent: %d %s", rec.Code, rec.Body)
+	}
+
+	r.setShips(resumed(near))
+	r.waitState("work", nearID, "settled_terminal", "")
+	r.waitState("work", farID, NeedOpen, "")
+
+	release()
+	if rec := <-tapped; rec.Code != http.StatusOK {
+		t.Fatalf("the crossed tap = %d %s, want 200", rec.Code, rec.Body)
+	}
+	r.waitState("work", farID, "answered", "chat")
+	r.waitState("work", nearID, "settled_terminal", "")
+}
+
+func TestALocalShipLeavingSettlesItsCardAndNotTheCrossedShipOfTheSameSession(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.setStations(studio(farNeed("twin", "stop", "t-1")))
+	r.setShips(needing("twin", "work", "stop", "t-1"))
+	r.start()
+	var cards []needEntry
+	waitFor(t, "a card for each of the two ships", func() bool { cards = r.cardsFor("work", "twin"); return len(cards) == 2 })
+
+	r.setShips()
+	r.passed()
+	for _, c := range r.cardsFor("work", "twin") {
+		want := NeedMovedOn
+		if c.Card.Station == thereStation {
+			want = NeedOpen
+		}
+		if c.Card.State != want {
+			t.Errorf("the card with station %q is %s, want %s", c.Card.Station, c.Card.State, want)
+		}
+	}
+}
+
+func TestNothingIsPostedOrSettledWhileTheShipsStationIsNotWhole(t *testing.T) {
+	t.Parallel()
+	for name, away := range map[string]CrossedStation{
+		"listing nothing":  notWhole(),
+		"listing new stop": notWhole(farNeed("far-gull", "stop", "t-2")),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(farNeed("far-gull", "stop", "t-1")))
+			r.start()
+			first := r.stopCardFor("work", "far-gull")
+
+			r.setStations(away)
+			r.passed()
+			r.restart()
+			r.passed()
+			if got := r.cardsFor("work", "far-gull"); len(got) != 1 || got[0].Card.State != NeedOpen {
+				t.Fatalf("while the station is away, cards = %+v, want the first alone, still open", got)
+			}
+
+			r.setStations(studio(farNeed("far-gull", "stop", "t-2")))
+			r.waitState("work", first.ID, "settled_terminal", "")
+			r.passed()
+			if got := r.cardsFor("work", "far-gull"); len(got) != 2 || got[1].Card.Item != "t-2" || got[1].Card.State != NeedOpen {
+				t.Errorf("after the return, cards = %+v, want a second, open one for stop t-2, posted once", got)
+			}
+		})
+	}
+}
+
+func TestACrossedCardSettlesByWhatItsStationListsNext(t *testing.T) {
+	t.Parallel()
+	ask := func() ships.Ship { return farNeed("far-gull", "stop", "t-1") }
+	answeredAs := func(stopID, via string) CrossedStation {
+		s := resumed(ask())
+		s.StopAnswered = &ships.StopAnswered{StopID: stopID, Via: via}
+		return studio(s)
+	}
+	moored := resumed(ask())
+	moored.Status = ships.StatusMoored
+	for name, c := range map[string]struct {
+		next      []CrossedStation
+		state, in string
+	}{
+		"answered there":         {[]CrossedStation{answeredAs("t-1", "")}, NeedAnswered, AnsweredInbox},
+		"answered by AdmiralBot": {[]CrossedStation{answeredAs("t-1", "admiralbot")}, NeedAnswered, AnsweredAdmiralBot},
+		"another stop answered":  {[]CrossedStation{answeredAs("t-0", "")}, NeedSettledTerminal, ""},
+		"back at work":           {[]CrossedStation{studio(resumed(ask()))}, NeedSettledTerminal, ""},
+		"moored":                 {[]CrossedStation{studio(moored)}, NeedMovedOn, ""},
+		"not listed":             {[]CrossedStation{studio()}, NeedMovedOn, ""},
+		"station unpaired":       {nil, NeedMovedOn, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(ask()))
+			r.start()
+			card := r.stopCardFor("work", "far-gull")
+			r.setStations(c.next...)
+			r.waitState("work", card.ID, c.state, c.in)
+		})
+	}
+}
+
+// postFrom answers a card as the paired station from, or as a browser when from is "".
+func (r *needRig) postFrom(from, fleet, card string, body any) *httptest.ResponseRecorder {
+	r.t.Helper()
+	b, err := json.Marshal(body)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	req := httptest.NewRequest("POST", "/api/chat/"+fleet+"/need-cards/"+card+"/answer", strings.NewReader(string(b)))
+	if from != "" {
+		req.Header.Set("X-Test-Station", from)
+	}
+	rec := httptest.NewRecorder()
+	r.mux.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestACrossedCardTakesAnAnswerOnlyFromTheShipsOwnStationOrABrowser(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		from   string
+		status int
+	}{
+		"browser":            {"", http.StatusOK},
+		"the ship's station": {thereStation, http.StatusOK},
+		"a third station":    {"third-station", http.StatusForbidden},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newFarRig(t)
+			r.setStations(studio(farNeed("far-gull", "stop", "t-1")))
+			r.start()
+			r.svc.StationOf = func(req *http.Request) string { return req.Header.Get("X-Test-Station") }
+			card := r.stopCardFor("work", "far-gull")
+
+			rec := r.postFrom(c.from, "work", card.ID, map[string]any{"text": "go"})
+			if rec.Code != c.status {
+				t.Fatalf("answer = %d %s, want %d", rec.Code, rec.Body, c.status)
+			}
+			if c.status != http.StatusForbidden {
+				if n := len(r.farCalls()); n != 1 {
+					t.Errorf("the answer was sent %d times, want once", n)
+				}
+				return
+			}
+			if says := rec.Body.String(); !strings.Contains(says, "the ship's own station or on this one") {
+				t.Errorf("refusal = %s, want it to say where to answer", says)
+			}
+			if got := r.farCalls(); len(got) != 0 {
+				t.Errorf("sent %+v, want nothing", got)
+			}
+			r.waitState("work", card.ID, NeedOpen, "")
+		})
+	}
+}
+
+// A local card's answer has always come from wherever the fleet's chat is open.
+func TestALocalCardStillTakesAnAnswerFromAPairedStation(t *testing.T) {
+	t.Parallel()
+	r := newFarRig(t)
+	r.setShips(needing("near-gull", "work", "stop", "t-1"))
+	r.start()
+	r.svc.StationOf = func(req *http.Request) string { return req.Header.Get("X-Test-Station") }
+	card := r.stopCardFor("work", "near-gull")
+
+	if rec := r.postFrom("third-station", "work", card.ID, map[string]any{"text": "go"}); rec.Code != http.StatusOK {
+		t.Errorf("answer = %d %s, want 200", rec.Code, rec.Body)
+	}
 }

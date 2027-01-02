@@ -279,6 +279,10 @@ func (a *Auth) serveStationPair(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusConflict, why)
 		return
 	}
+	if why := a.refuseName(members, peer, body.Listed); why != "" {
+		fail(http.StatusConflict, why)
+		return
+	}
 	// Asked before the code is spent, and again under the lock a leave starts in.
 	if a.isLeaving() {
 		fail(http.StatusConflict, errLeaving.Error())
@@ -360,6 +364,12 @@ func (a *Auth) serveStations(w http.ResponseWriter, r *http.Request) {
 			status.Version, status.Missing = p.version, p.missing
 			if p.summary != nil {
 				status.Ships, status.Fleets = p.summary.Ships, p.summary.Fleets
+			} else {
+				// Stored flags are old news from a station that is online and did not say.
+				status.Fleets = slices.Clone(status.Fleets)
+				for i := range status.Fleets {
+					status.Fleets[i].CanLaunch = nil
+				}
 			}
 		}
 		if status.Fleets == nil {

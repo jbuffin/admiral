@@ -82,7 +82,7 @@ export function MergeControl({ ship, pr, stack = false, onMerged, onError, stale
         </>
       ) : methods.length > 1 ? (
         <>
-          <select class="merge-method" aria-label="Merge method" id={pickId} value={fields.merge_method} disabled={locked} onChange={(e) => void choose((e.target as HTMLSelectElement).value as MergeMethod)}>
+          <select class="merge-method" aria-label="Merge method" id={pickId} value={fields.merge_method} disabled={locked || !!relayReason(ship.station)} onChange={(e) => void choose((e.target as HTMLSelectElement).value as MergeMethod)}>
             {methods.map((m) => (
               <option key={m} value={m}>
                 {METHOD_LABELS[m]}

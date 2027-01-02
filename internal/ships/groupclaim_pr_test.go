@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -175,6 +176,27 @@ func TestAShipsOwnWakeIsNotRefusedByAnotherStationsPullRequestClaim(t *testing.T
 	}
 }
 
+func TestACrossedShipsOwnWakeIsNotRefusedForAPullRequestAMooredShipHereCarries(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.StationOf = testStationOf
+	r.moored(t, 0) // Saltpaw carries wakePR
+	err := moor.Write(r.home, moor.Record{Name: "Barnacle Bo", Session: "barnacle-bo", Fleet: "work", Harness: "claude", Model: "opus",
+		Skill: moor.Skill{Kind: "skill", Name: "review"}, Checkout: r.checkout, LaunchingStation: thereID, LaunchingFleet: "zulu",
+		SentByStation: thereID, Source: "s", OrderID: "o1", OrderStation: thereID,
+		URL: wakePR, PRs: []string{wakePR}, Resources: r.resources,
+		Resume: "/commodore resume run-8", MooredAt: time.Now().UTC().Truncate(time.Second)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.s.mooredMu.Lock()
+	r.s.mooredLoaded = false
+	r.s.mooredMu.Unlock()
+	if _, lerr := r.s.Wake(context.Background(), "barnacle-bo", ""); lerr != nil {
+		t.Fatalf("Wake = %v, want the ship's own round to launch", lerr)
+	}
+}
+
 // layeredOrder is a stack of PRs: its Stack is reviewStack and its layers are layerPRs.
 type layeredOrder struct {
 	urlOrder
@@ -294,5 +316,81 @@ func TestAStackSentToAnotherStationCarriesItsLayersWithTheClaim(t *testing.T) {
 	defer got.Refused()
 	if got.Order.URL != reviewStack || !slices.Equal(got.Order.Layers, layers) {
 		t.Errorf("claim order = url %q layers %q, want %q and %q", got.Order.URL, got.Order.Layers, reviewStack, layers)
+	}
+}
+
+// fromStation is a launch the paired station sends this one, over either route it uses.
+func fromStation(s *Service, path, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", path, strings.NewReader(body))
+	req.Header.Set("X-Test-Station", thereID)
+	rec := httptest.NewRecorder()
+	s.serveLaunch(rec, req)
+	return rec
+}
+
+const (
+	plainRoute = "/api/v1/ships"
+	fleetRoute = "/api/v1/ships?fleet_launch=1"
+)
+
+// ownMoored leaves this station a moored ship Saltpaw on an issue, carrying prs.
+func ownMoored(t *testing.T, f *mooredFixture, reviewing []string, prs ...string) {
+	t.Helper()
+	err := moor.Write(f.home, moor.Record{Name: "Saltpaw", Session: "saltpaw", Fleet: "work", Harness: "claude",
+		URL: keyIssueA, PRs: prs, Reviewing: reviewing, MooredAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAStationsLaunchIsRefusedForAPullRequestThisStationsMooredShipCarries(t *testing.T) {
+	t.Parallel()
+	const head = `{"fleet":"work","harness":"claude",`
+	relayed := func(url, layers string) string {
+		return head + `"source":"gh","order_id":"o9","order":{"text":"review it","title":"Review","url":"` + url + `","view":"v"` + layers + `}}`
+	}
+	prompt := head + `"text":"review ` + peerPR + `"}`
+	for name, tc := range map[string]struct{ path, body string }{
+		"an order it sends":                    {plainRoute, relayed(peerPR, "")},
+		"a stack with the PR as a layer":       {plainRoute, relayed(layerURL(5), `,"layers":["`+layerURL(5)+`","`+peerPR+`"]`)},
+		"a prompt naming it, across a link":    {plainRoute, prompt},
+		"a prompt naming it, as a fleet's own": {fleetRoute, prompt},
+		"a fleet launch of this station's own": {fleetRoute, head + `"source":"s","order_id":"o1"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := claimRig(t)
+			ownMoored(t, f, nil, peerPR)
+			f.s.Orders, f.s.StationOf = urlOrder{url: peerPR}, testStationOf
+			wantRefusalBody(t, fromStation(f.s, tc.path, tc.body), map[string]string{"error": "this PR already has a ship (Saltpaw)",
+				"cause": "issue_held", "held_by": "saltpaw", "held_station": "", "held_station_id": ""})
+		})
+	}
+}
+
+func TestAPullRequestAMooredShipOnlyReviewsRefusesNoStationsLaunch(t *testing.T) {
+	t.Parallel()
+	f := claimRig(t)
+	ownMoored(t, f, []string{peerPR}, peerPR)
+	f.s.StationOf = testStationOf
+	if rec := fromStation(f.s, plainRoute, `{"fleet":"work","harness":"claude","text":"review `+peerPR+`"}`); rec.Code == http.StatusConflict {
+		t.Errorf("launch = %d %s, want no hold from a PR only reviewed", rec.Code, rec.Body)
+	}
+}
+
+func TestAStationsLaunchOnACarriedPullRequestGetsThroughWithAnywayAsALocalOneDoes(t *testing.T) {
+	t.Parallel()
+	r := newWakeRig(t, 0)
+	r.s.StationOf = testStationOf
+	r.moored(t, 0) // Saltpaw carries wakePR
+	body := func(extra string) string {
+		return `{"fleet":"work","harness":"claude","model":"opus","skill":{"kind":"none"},"dir":"` + r.checkout + `","text":"review ` + wakePR + `"` + extra + `}`
+	}
+	if rec := launchPost(t, r.s, body("")); rec.Code != http.StatusCreated {
+		t.Errorf("launch made here = %d %s, want 201 as before", rec.Code, rec.Body)
+	}
+	wantRefusalBody(t, fromStation(r.s, fleetRoute, body("")), map[string]string{"cause": "issue_held", "held_by": "saltpaw"})
+	if rec := fromStation(r.s, fleetRoute, body(`,"anyway":true`)); rec.Code != http.StatusCreated {
+		t.Errorf("launch anyway = %d %s, want 201", rec.Code, rec.Body)
 	}
 }

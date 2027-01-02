@@ -34,6 +34,7 @@ export interface CampaignNode {
   blockers?: Blocker[];
   ship?: string;
   ship_station?: string;
+  ship_station_id?: string;
   ship_lost?: boolean;
   children?: CampaignNode[];
 }

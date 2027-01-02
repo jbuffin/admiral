@@ -109,6 +109,14 @@ type Service struct {
 	// StationID is this station's ID, and StationShips the ships the paired stations list; with Ships they say which ships a fleet here launched on another station.
 	StationID    string
 	StationShips func() []ships.Ship
+	// AnswerCrossedStop answers a stop of a ship on a paired station, failing as AnswerStop does.
+	AnswerCrossedStop func(ctx context.Context, station, session string, a ships.StopAnswer) error
+	// CrossedStations is every paired station's ships as it last listed them; nil when none is paired.
+	CrossedStations func() []CrossedStation
+	// AnswerCrossedItem takes action on an item of a ship on a paired station and returns that station's reply.
+	AnswerCrossedItem func(ctx context.Context, station, session, item, action string, body []byte) ([]byte, error)
+	// StandsBack says the station that launched the session's ship posts its item cards, so none is posted here.
+	StandsBack func(session string) bool
 	// AnswerStop answers a ship's stop through the ship answer gate; the need card route calls it. Nil refuses every answer.
 	AnswerStop func(ctx context.Context, session string, a ships.StopAnswer) error
 	Campaigns  func() []follow.Followed

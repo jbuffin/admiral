@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/config"
@@ -296,6 +297,10 @@ func TestCopilotChatServesOnlyTheAdmiralMCPServer(t *testing.T) {
 	}
 	if _, has := s.Env["ADMIRAL_ACTOR_TOKEN"]; has {
 		t.Error("the server's env carries the token itself, which argv would then show")
+	}
+	// Longer than the 14 minutes a launch that clones on another station may take.
+	if want := (15 * time.Minute).Milliseconds(); s.Timeout != want {
+		t.Errorf("admiral server timeout = %d ms, want %d", s.Timeout, want)
 	}
 }
 

@@ -71,7 +71,9 @@ func CodexMCPServerArgs(name, command string, args []string, env map[string]stri
 	}
 	p := "mcp_servers." + name
 	return []string{"-c", p + ".command=" + strconv.Quote(command), "-c", p + ".args=[" + strings.Join(quoted, ",") + "]",
-		"-c", p + ".env={" + strings.Join(pairs, ",") + "}"}
+		"-c", p + ".env={" + strings.Join(pairs, ",") + "}",
+		// Codex's default of 60 seconds would cut off a launch while it can still succeed.
+		"-c", p + ".tool_timeout_sec=" + strconv.Itoa(int(ChatToolTimeout.Seconds()))}
 }
 
 // LinkCodexLogin makes the engineer's login the only thing a Codex home takes from them: a link at rel under root to

@@ -25,9 +25,9 @@ var _ Stations = (*auth.Auth)(nil)
 type Links interface {
 	// LinkedFleet is the link holding fleet on station, and its fleet on other, empty when it has none there.
 	LinkedFleet(station, fleet, other string) (member string, link []auth.FleetRef, linked bool)
-	// CheckLink is why these fleets can't become a new link, with the status to answer; why is empty when they can.
+	// CheckLink is why a launch can't make or join a link of these fleets, its own first, with the status; why is empty when it can.
 	CheckLink(fleets []auth.FleetRef) (status int, why string)
-	// MakeLink makes the link and tells the group; why is empty when it did.
+	// MakeLink links a launch's fleets, its own first, by a new link or by joining that one's; why is empty when it did.
 	MakeLink(fleets []auth.FleetRef) (id string, status int, why string)
 }
 
@@ -47,6 +47,8 @@ type Orders interface {
 	ResolveOrder(source, id string) (launcher.SentOrder, *launcher.Error)
 	// ClaimOrder reads an order and holds it until the claim's outcome.
 	ClaimOrder(launcher.OrderAsk) (launcher.OrderClaim, *launcher.Error)
+	// ClaimIssues holds this station's claim on issues until release; byFleet is set for AdmiralBot's launch.
+	ClaimIssues(issues []string, anyway bool, byFleet string) (release func(), lerr *launcher.Error)
 }
 
 type Relay struct {
@@ -81,12 +83,16 @@ type Relay struct {
 	AfterFunc func(time.Duration, func()) (stop func())
 	// SelfName is this station's name.
 	SelfName func() string
+	// OwnFleet is the fleet name of a ship of this station, which no station feed lists, else "".
+	OwnFleet func(session string) string
 	// Dial makes each connection to a station; nil means the system's own.
 	Dial func(ctx context.Context, network, addr string) (net.Conn, error)
 	// OfflineAfter is how long a station is unreachable before it counts as offline; zero means the default.
 	OfflineAfter time.Duration
 	// Changed is called, with no lock held, when any station's ships change.
 	Changed func()
+	// Listed is called, with no lock held, before Changed when a new connection gives its first list.
+	Listed func()
 	// ItemsChanged and AttentionChanged are Changed for the items and the attention entries.
 	ItemsChanged     func()
 	AttentionChanged func()

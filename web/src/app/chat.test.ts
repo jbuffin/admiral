@@ -329,6 +329,31 @@ describe("folding a ship's nudges and ended turns", () => {
   const drawn = (messages: Entry[]) =>
     threadOf(snap({ messages })).map((i) => ('members' in i ? (i as unknown as { members: { id: string }[] }).members.map((m) => m.id) : [i.id]));
 
+  const FAR = 'b'.repeat(32);
+  const farStop = (id: string, n: number) => stop(id, n, 'calm-otter', { station: FAR });
+
+  it('folds a crossed ship apart from the local ship of the same session', () => {
+    expect(drawn([stop('s1', 1), farStop('f1', 2), stop('s2', 3), farStop('f2', 4)])).toEqual([['s1', 's2'], ['f1', 'f2']]);
+  });
+
+  it.each([
+    ['local', stop, { station: FAR }],
+    ['crossed', (id: string, n: number) => farStop(id, n), {}],
+  ])("keeps the %s ship's fold open past the other same-session ship's card", (_name, ownStop, other) => {
+    const card = entry('x', 2, { kind: 'ship_card', card: { ship: 'calm-otter', first_launched: VOYAGE, prs: [], ...other } });
+    expect(drawn([ownStop('s1', 1), card, ownStop('s2', 3)])).toEqual([['x'], ['s1', 's2']]);
+  });
+
+  it("names and links a crossed ship's entry on its own station, not the local ship of the same session", () => {
+    const [item] = threadOf(snap({ messages: [farStop('f1', 1)] }));
+    const listed = [
+      { session: 'calm-otter', name: 'Near Otter', status: 'underway' },
+      { session: 'calm-otter', station: FAR, name: 'Far Otter', status: 'needs_you', reason: 'stop' },
+    ];
+    const view = shipTurnsView(item as Extract<ThreadItem, { kind: 'ship_turns' }>, listed as never);
+    expect([view.name, view.shipHref, view.needsYou]).toEqual(['Far Otter', shipPath({ session: 'calm-otter', station: FAR }), true]);
+  });
+
   it('folds nudges and stops of one ship, settled stops included, into one entry', () => {
     expect(drawn([nudge('n1', 1), stop('s1', 2, 'calm-otter', { state: 'moved_on' }), nudge('n2', 3), stop('s2', 4)])).toEqual([['n1', 's1', 'n2', 's2']]);
   });

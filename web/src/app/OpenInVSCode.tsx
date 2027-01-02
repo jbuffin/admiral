@@ -44,7 +44,7 @@ export function OpenInVSCode({ ship, editors, phone = false }: { ship: Ship; edi
   if (!url) return null;
   const open = !!editors && editors.local && editors.vscode.installed;
   if (phone) return <MenuItem label="Open in VS Code" link href={open ? url : undefined} disabled={!open} reason={unavailable(editors)} />;
-  return <Button label="Open in VS Code" class="open-in-vscode" href={open ? url : undefined} disabled={!open} />;
+  return <Button local label="Open in VS Code" class="open-in-vscode" href={open ? url : undefined} disabled={!open} />;
 }
 
 function unavailable(editors: Editors | null): string | undefined {

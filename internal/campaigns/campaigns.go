@@ -51,10 +51,13 @@ type Override struct {
 type Input struct {
 	Tree      *github.TreeNode
 	Claims    map[string]string   // issue URL to the name of the live ship holding the claim
-	Stations  map[string]string   // issue URL to the station of a claiming ship on another station
+	Stations  map[string]Station  // issue URL to the station of a claiming ship on another station
 	Lost      map[string]bool     // issue URLs whose claiming ship is lost
 	Overrides map[string]Override // issue URL to the campaign's override
 }
+
+// Station is a paired station, by name and ID.
+type Station struct{ Name, ID string }
 
 // Node is one issue of the folded tree. A nested parent has Parent set and no
 // Status, Mode or Skill. The root has them too, so it can be launched by hand, but it is
@@ -72,7 +75,8 @@ type Node struct {
 	Blockers   []github.Blocker // the open blockers, for a blocked child
 	Ship       string           // the ship holding the claim, for an underway child
 	// ShipStation is the other station Ship runs on; empty for this station's own.
-	ShipStation string
+	ShipStation   string
+	ShipStationID string
 	// ShipLost says Ship is lost; the child stays Underway, so nothing launches it twice.
 	ShipLost bool
 	Mode     Mode
@@ -149,7 +153,8 @@ func (b *builder) launchable(out *Node, n *github.TreeNode, above []github.Block
 	case n.Closed:
 		out.Status = Done
 	case held:
-		out.Status, out.Ship, out.ShipStation, out.ShipLost = Underway, ship, b.in.Stations[n.URL], b.in.Lost[n.URL]
+		station := b.in.Stations[n.URL]
+		out.Status, out.Ship, out.ShipStation, out.ShipStationID, out.ShipLost = Underway, ship, station.Name, station.ID, b.in.Lost[n.URL]
 	default:
 		if open := mergeBlockers(openBlockers(n.BlockedBy), above); len(open) > 0 {
 			out.Status, out.Blockers = Blocked, open

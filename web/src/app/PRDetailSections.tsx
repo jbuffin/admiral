@@ -62,7 +62,7 @@ function Description({ body }: { body: string }) {
         <>
           <MarkdownView elRef={desc} src={source} class={`desc${open ? '' : ' clamped'}`} />
           {open || overflows ? (
-            <Button label={open ? 'Show less' : 'Show more'} variant="link" expanded={open} onClick={() => setOpen(!open)} />
+            <Button local label={open ? 'Show less' : 'Show more'} variant="link" expanded={open} onClick={() => setOpen(!open)} />
           ) : null}
         </>
       ) : (
@@ -164,7 +164,7 @@ function Item({ item, now, folded, onToggle }: { item: TimelineItem; now: number
       </div>
       {hasBody ? <Body source={source} line={folded ? line : undefined} /> : null}
       {item.author.bot && hasBody ? (
-        <Button label={folded ? 'Show all' : 'Show less'} variant="link" expanded={!folded} onClick={onToggle} />
+        <Button local label={folded ? 'Show all' : 'Show less'} variant="link" expanded={!folded} onClick={onToggle} />
       ) : null}
       {item.replies.map((r, i) => (
         <div key={i} class="reply">

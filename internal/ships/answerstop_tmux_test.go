@@ -305,3 +305,91 @@ func TestAShipListsOnlyAStopIdAndAnAnsweredMarkTheHostCouldHaveMinted(t *testing
 		}
 	}
 }
+
+func (p *answerPane) next(body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/alpha/next", strings.NewReader(body)))
+	return rec
+}
+
+const stopMovedSays = `"error":"ship alpha no longer waits on that stop"`
+
+func TestNextNamingAStopTheShipNoLongerWaitsOnTypesNothing(t *testing.T) {
+	t.Parallel()
+	for name, move := range map[string]func(p *answerPane) (stale string){
+		"an earlier finished turn": func(p *answerPane) string {
+			p.needsYou("stop")
+			old := p.stopID()
+			p.needsYou("stop")
+			return old
+		},
+		"an unknown stop id": func(p *answerPane) string {
+			p.needsYou("stop")
+			return "never-minted"
+		},
+		"a turn the ship has left": func(p *answerPane) string {
+			p.needsYou("stop")
+			id := p.stopID()
+			p.working()
+			return id
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "claude", nil)
+			rec := p.next(`{"text":"too late","stop_id":"` + move(p) + `"}`)
+			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), stopMovedSays) {
+				t.Errorf("next = %d %s, want 409 %s", rec.Code, rec.Body, stopMovedSays)
+			}
+			p.holdSent("")
+		})
+	}
+}
+
+func TestNextNamingTheShipsStopTypesOnceAndASecondOneIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "claude", nil)
+	p.needsYou("stop")
+	id := p.stopID()
+	if rec := p.next(`{"text":"first","stop_id":"` + id + `"}`); rec.Code != http.StatusOK {
+		t.Fatalf("next = %d %s, want 200", rec.Code, rec.Body)
+	}
+	sent := p.sentWith("first\r")
+	if got := p.option(sessionhost.OptStopAnswered); got != id {
+		t.Errorf("@admiral-stop-answered = %q, want %q", got, id)
+	}
+	rec := p.next(`{"text":"second","stop_id":"` + id + `"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), stopMovedSays) {
+		t.Errorf("a second next for that stop = %d %s, want 409 %s", rec.Code, rec.Body, stopMovedSays)
+	}
+	p.holdSent(sent)
+}
+
+func TestAdmiralBotsNextNamingAStopKeepsWhatItsNextDoes(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "claude", nil)
+	home := p.s.Launcher.Home
+	p.s.Outcomes = newOutcomes(t, home)
+	p.needsYou("stop")
+	id := p.stopID()
+	next := func(text string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/ships/alpha/next", strings.NewReader(`{"text":"`+text+`","stop_id":"`+id+`"}`))
+		p.mux.ServeHTTP(rec, req.WithContext(actor.WithFleet(req.Context(), "work")))
+		return rec
+	}
+	if rec := next("!rm -rf x"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "never a harness command") {
+		t.Errorf("a shell line = %d %s, want 400 never a harness command", rec.Code, rec.Body)
+	}
+	p.holdSent("")
+	if rec := next("carry on"); rec.Code != http.StatusOK {
+		t.Fatalf("next = %d %s, want 200", rec.Code, rec.Body)
+	}
+	p.sentWith("carry on\r")
+	records := outcomeLines(t, home, "alpha", "resumed")
+	if len(records) != 1 || records[0]["via"] != actor.Via || records[0]["sent"] == nil {
+		t.Errorf("resumed records = %v, want one via AdmiralBot that says where its words are", records)
+	}
+	if held := p.s.PendingBotSends("alpha"); len(held) != 0 {
+		t.Errorf("held sends once the record is written = %v, want none", held)
+	}
+}
