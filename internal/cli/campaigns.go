@@ -210,7 +210,7 @@ const shipNote = `Admiral commands, from inside a ship:
 - For pull request state and checks, run: admiral github prs [--watch] <url>... (one read for them all), not gh pr view or gh pr checks in a loop.
 - When gh says the API rate limit is exceeded, run: admiral github limit --wait
 - When you need the engineer to answer, decide or do something before you can go on, ask with your question prompt (AskUserQuestion on Claude, the harness's question form elsewhere).
-- If you end your turn waiting on them, set "result": "partial" in the version 2 JSON report at $ADMIRAL_REPORT, keeping its other fields such as prs and resume, and listing in "inbox" only the items you still wait on; if there is none, create {"version": 2, "result": "partial", "prs": []}. A need written only in your last message shows as Standing by and asks for no attention.
+- If you end your turn waiting on them, set "result": "partial" in the version 2 JSON report at $ADMIRAL_REPORT, keeping its other fields such as prs and resume, and listing in "inbox" only the items you still wait on; if there is no report, create {"version": 2, "result": "partial", "prs": []}. A need written only in your last message shows as Standing by and asks for no attention.
 - Once they have answered and you carry on working, remove "result" from the report, and don't set "done" yet.
 - Set the result to "done" when you finish and are no longer waiting.`
 

@@ -429,7 +429,7 @@ _Avoid_: crew boat (for a subagent), mark
 The ocean in the middle of the screen where ships sail once launched. Work Fleet ships drift toward the top and Home Fleet ships toward the bottom.
 
 **Needs you**:
-A ship whose session cannot move until the engineer does: a question, an approval, a finished turn whose report is failed or partial (a partial counts until every Inbox item it lists has been answered since it was written), a crew boat that needs you, or a session that has not started (no hook since launch, often Claude's folder-trust prompt, which the engineer answers in its Terminal tab). It waves its flag fast, plays a chime, pushes and counts toward the attention number.
+A ship whose session cannot move until the engineer does: a question, an approval, a finished turn whose report is failed or partial (a partial stops counting once it lists at least one Inbox item and every one it lists has been answered since it was written), a crew boat that needs you, or a session that has not started (no hook since launch, often Claude's folder-trust prompt, which the engineer answers in its Terminal tab). It waves its flag fast, plays a chime, pushes and counts toward the attention number.
 _Avoid_: alert, blocked, error
 
 **Standing by**:
