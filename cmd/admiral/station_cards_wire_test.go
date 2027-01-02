@@ -35,7 +35,7 @@ func TestAPassedStopOnAnotherStationIsThisStationsPassedStop(t *testing.T) {
 	t.Cleanup(there.Close)
 	r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
 	c := &chat.Service{Home: t.TempDir()}
-	wireStationCards(r, c, wholeList)
+	wireStationCards(r, c, wholeList, wholeList)
 	err := c.AnswerCrossedStop(context.Background(), "far", "saltpaw", ships.StopAnswer{StopID: "one", Reason: "permission:Bash", Choice: "allow"})
 	if !errors.Is(err, ships.ErrStopMoved) {
 		t.Errorf("answering a passed stop = %v, want ships.ErrStopMoved", err)
@@ -62,7 +62,7 @@ func TestAnAnswerToAnotherStationsItemReachesItAndItsAlreadyAnsweredIsTheChats(t
 			t.Cleanup(there.Close)
 			r := &relay.Relay{Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
 			svc := &chat.Service{Home: t.TempDir()}
-			wireStationCards(r, svc, wholeList)
+			wireStationCards(r, svc, wholeList, wholeList)
 			if svc.AnswerCrossedItem == nil {
 				t.Fatal("the chat has no way to answer another station's item")
 			}
@@ -90,7 +90,7 @@ func TestAChangeInAnotherStationsShipsRunsTheNeedCardPass(t *testing.T) {
 			}
 			return nil
 		}}
-	wireStationCards(r, c, wholeList, func() { others++ })
+	wireStationCards(r, c, wholeList, wholeList, func() { others++ })
 	done := make(chan struct{})
 	go func() { defer close(done); c.RunNeedCards(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
@@ -115,7 +115,7 @@ func TestAChangeInAnotherStationsItemsRunsTheNeedCardPass(t *testing.T) {
 			}
 			return nil
 		}}
-	wireStationCards(r, c, wholeList)
+	wireStationCards(r, c, wholeList, wholeList)
 	done := make(chan struct{})
 	go func() { defer close(done); c.RunNeedCards(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
@@ -139,11 +139,13 @@ func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCa
 	for name, c := range map[string]struct {
 		caps  string
 		whole bool
+		ships bool
 		want  bool
 	}{
-		"it says it posts them":                   {posts, true, true},
-		"an older station":                        {`["ships"]`, true, false},
-		"this Inbox's list does not go out whole": {posts, false, false},
+		"it says it posts them":                   {posts, true, true, true},
+		"an older station":                        {`["ships"]`, true, true, false},
+		"this Inbox's list does not go out whole": {posts, false, true, false},
+		"this station's ship list is not whole":   {posts, true, false, false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -164,7 +166,7 @@ func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCa
 			svc := &chat.Service{Home: t.TempDir(), StationID: "here", Ships: func() []ships.Ship {
 				return []ships.Ship{{Session: "from-far", LaunchingStation: "far"}, {Session: "from-gone", LaunchingStation: "gone"}, {Session: "own"}}
 			}}
-			wireStationCards(r, svc, func() bool { return c.whole })
+			wireStationCards(r, svc, func() bool { return c.whole }, func() bool { return c.ships })
 			ctx, cancel := context.WithCancel(context.Background())
 			done := make(chan struct{})
 			go func() { defer close(done); r.Run(ctx) }()

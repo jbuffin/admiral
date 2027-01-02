@@ -957,7 +957,7 @@ func serve(args []string) error {
 	wireStationLaunches(stationRelay, shipService)
 	// Set before wireStationCards, which chains it.
 	stationRelay.ItemsChanged = inboxService.StationItemsChanged
-	wireStationCards(stationRelay, chatService, inboxService.StationListWhole, shipService.StationShipsChanged, shipCards.Changed)
+	wireStationCards(stationRelay, chatService, inboxService.StationListWhole, sessionHost.ReadAll, shipService.StationShipsChanged, shipCards.Changed)
 	pushFeed.Watcher.WithCards(pushCards(func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }, chatService))
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
