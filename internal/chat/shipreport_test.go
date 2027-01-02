@@ -527,6 +527,12 @@ func farLine(t *testing.T, r *briefRig, ship, station, kind string) {
 func TestACrossedShipReportsOnlyWhenTheLaunchingFleetHoldsItsLaunchLine(t *testing.T) {
 	t.Parallel()
 	x, f := newFarReporting(t)
+	f.d.QueueReports(func(fleet string, c ShipCard) error {
+		if err := x.log.report(fleet, c); err != nil {
+			return err
+		}
+		return x.r.EnqueueShipReport(fleet, c, "done")
+	})
 	farLine(t, x.r, "far-gull", thereStation, "quick_ship")
 	farLine(t, x.r, "far-skua", "33333333333333333333333333333333", "quick_ship")
 	claimsBot := farMoored("far-tern")
@@ -541,10 +547,8 @@ func TestACrossedShipReportsOnlyWhenTheLaunchingFleetHoldsItsLaunchLine(t *testi
 	if got := f.farCards("home"); len(got) != 3 {
 		t.Errorf("home's ship cards = %v, want all three crossed ships'", got)
 	}
-	for _, text := range queuedTexts(x.r, "home") {
-		if lineWithPrefix(text, "station: ") == "" {
-			t.Errorf("report turn has no station line:\n%s", text)
-		}
+	if texts := queuedTexts(x.r, "home"); len(texts) != 1 || lineWithPrefix(texts[0], "station: ") == "" {
+		t.Errorf("queued report turns = %q, want one with a station line", texts)
 	}
 }
 
@@ -599,9 +603,8 @@ func TestEachCrossedScoutReportsOnceAloneUnderItsCardAndPointsAtItsStation(t *te
 	farLine(t, x.r, "far-gull", thereStation, "scout")
 	farLine(t, x.r, "far-tern", thereStation, "scout")
 	scouts := []ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}
-	for i := range scouts {
-		scouts[i].Scout = true
-	}
+	// Only far-tern is listed as a scout: this station's launch line is what says so.
+	scouts[1].Scout = true
 	f.observeFar(time.Minute, there(scouts))
 	// A scout's end is its own kill: its stopped mark, then an unclean end.
 	kill := func(name string) []ShipRecord {
