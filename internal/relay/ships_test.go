@@ -5,6 +5,8 @@ package relay_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/relay"
 	"github.com/jbuffin/admiral/internal/server"
+	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/testnet"
 )
 
@@ -600,6 +603,175 @@ func TestALongConversationPageArrivesWhole(t *testing.T) {
 			rec := newBoard(t, b).send(t, http.MethodGet, shipRoute(bID, rest), "")
 			if rec.Code != http.StatusOK || rec.Body.String() != page {
 				t.Errorf("answered %d with %d bytes, want 200 with all %d", rec.Code, rec.Body.Len(), len(page))
+			}
+		})
+	}
+}
+
+// stopList is a station that lists saltpaw waiting on stop t-1 and answers HTTP calls with post.
+type stopList struct {
+	*watched
+	link  *link
+	calls chan seen
+	url   string
+}
+
+func saltpawFrame(whole bool, stopID string) string {
+	ships := `{"station":"` + aID + `","session":"saltpaw","status":"standing_by","reason":"stop","stop_id":"` + stopID + `"}`
+	frame := `{"type":"ships","ships":[` + ships + `]}`
+	if whole {
+		frame = complete(frame)
+	}
+	return frame
+}
+
+func stopStation(t *testing.T, post http.HandlerFunc, edit func(*relay.Relay)) *stopList {
+	t.Helper()
+	l := &stopList{calls: make(chan seen, 8)}
+	f := newFakeStation(t, nil)
+	f.posts = func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		l.calls <- seen{method: r.Method, path: r.URL.EscapedPath(), authorization: r.Header.Get("Authorization"), body: string(b)}
+		post(w, r)
+	}
+	l.url = f.url
+	l.watched = watch(t, f, edit)
+	l.link = recv(t, l.ctx, f.links, "the station's connection")
+	l.link.send <- saltpawFrame(true, "t-1")
+	l.waitComplete([]string{aID}, nil)
+	return l
+}
+
+func (l *stopList) sent() []seen {
+	var all []seen
+	for len(l.calls) > 0 {
+		all = append(all, <-l.calls)
+	}
+	return all
+}
+
+var (
+	permissionAnswer = ships.StopAnswer{StopID: "t-1", Reason: "permission:Bash", Choice: "allow"}
+	turnAnswer       = ships.StopAnswer{StopID: "t-1", Reason: "stop", Text: "now the docs"}
+)
+
+func TestACrossedAnswerGoesToTheShipsStationWithItsCallToken(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		answer     ships.StopAnswer
+		path, body string
+	}{
+		"permission": {permissionAnswer, "/api/v1/ships/saltpaw/answer", `{"card":"permission","choice":"allow","reason":"permission:Bash","stop_id":"t-1"}`},
+		"finished":   {turnAnswer, "/api/v1/ships/saltpaw/next", `{"stop_id":"t-1","text":"now the docs"}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := stopStation(t, answers(http.StatusOK, "application/json", `{"typed":true}`), nil)
+			if err := l.r.AnswerStop(l.ctx, aID, "saltpaw", c.answer); err != nil {
+				t.Fatalf("AnswerStop = %v, want nil", err)
+			}
+			got := l.sent()
+			if len(got) != 1 || got[0].method != http.MethodPost || got[0].path != c.path || got[0].authorization != "Bearer fake-token-call-a" {
+				t.Fatalf("the station got %+v, want one POST %s with its call token", got, c.path)
+			}
+			var body map[string]any
+			if err := json.Unmarshal([]byte(got[0].body), &body); err != nil {
+				t.Fatalf("body %q: %v", got[0].body, err)
+			}
+			if b, _ := json.Marshal(body); string(b) != c.body {
+				t.Errorf("body = %s, want %s", b, c.body)
+			}
+		})
+	}
+}
+
+func TestACrossedAnswerTheStationRefusesSaysWhichStationAndWhy(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]ships.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
+		for _, status := range []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError} {
+			t.Run(fmt.Sprintf("%s %d", name, status), func(t *testing.T) {
+				t.Parallel()
+				l := stopStation(t, answers(status, "application/json", `{"error":"the pane is busy"}`), nil)
+				err := l.r.AnswerStop(l.ctx, aID, "saltpaw", answer)
+				// A 409 may also read as a moved stop, which the card already words for the engineer.
+				if err == nil || !(strings.Contains(err.Error(), "Station") && strings.Contains(err.Error(), "the pane is busy") ||
+					status == http.StatusConflict && errors.Is(err, ships.ErrStopMoved)) {
+					t.Errorf("AnswerStop = %v, want an error naming Station and what it said", err)
+				}
+				if n := len(l.sent()); n != 1 {
+					t.Errorf("the station was called %d times, want once", n)
+				}
+			})
+		}
+	}
+}
+
+func TestACrossedAnswerToAStationThatIsGoneSaysItIsOffline(t *testing.T) {
+	t.Parallel()
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	stations := &paired{}
+	stations.set(auth.PairedStation{ID: aID, Name: "Barnacle", URL: gone.URL, Token: "fake-token-call-a"})
+	r := &relay.Relay{Self: selfID, Stations: stations}
+	err := r.AnswerStop(testCtx(t), aID, "saltpaw", permissionAnswer)
+	if err == nil || !strings.Contains(err.Error(), "Barnacle is offline") {
+		t.Errorf("AnswerStop = %v, want Barnacle is offline", err)
+	}
+}
+
+func TestACrossedAnswerTheStationNeverAnswersTimesOutAndIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	for name, answer := range map[string]ships.StopAnswer{"permission": permissionAnswer, "finished": turnAnswer} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			b := hangsOnce(t)
+			var expire atomic.Pointer[func(context.Context, time.Duration) (context.Context, context.CancelFunc)]
+			l := stopStation(t, func(w http.ResponseWriter, r *http.Request) {
+				b.hung <- struct{}{}
+				<-r.Context().Done()
+			}, func(r *relay.Relay) {
+				r.Timeout, r.AnswerTimeout = picked, picked
+				r.Deadline = func(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+					if f := expire.Load(); f != nil && d == picked {
+						return (*f)(ctx, d)
+					}
+					return context.WithTimeout(ctx, d)
+				}
+			})
+			f := expiresOnArrival(t, b)
+			expire.Store(&f)
+			err := l.r.AnswerStop(l.ctx, aID, "saltpaw", answer)
+			if err == nil || !strings.Contains(err.Error(), "Station did not answer in time") {
+				t.Errorf("AnswerStop = %v, want Station did not answer in time", err)
+			}
+			if n := len(l.sent()); n != 1 {
+				t.Errorf("the station was called %d times, want once", n)
+			}
+		})
+	}
+}
+
+// An older station ignores stop_id on next, so the text goes only while its whole list still shows that stop.
+func TestAFinishedTurnsTextIsNotSentOnceTheStationsListNoLongerShowsThatStop(t *testing.T) {
+	t.Parallel()
+	for name, frame := range map[string]string{
+		"another stop":      saltpawFrame(true, "t-2"),
+		"back at work":      complete(`{"type":"ships","ships":[{"station":"` + aID + `","session":"saltpaw","status":"underway"}]}`),
+		"not listed":        complete(`{"type":"ships","ships":[]}`),
+		"list is not whole": saltpawFrame(false, "t-1"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			l := stopStation(t, answers(http.StatusOK, "application/json", `{"typed":true}`), nil)
+			l.link.send <- frame
+			l.link.send <- inboxFrame("mark") // frames arrive in order, so the list is in once this item is
+			l.waitItems(aID + "/mark")
+			err := l.r.AnswerStop(l.ctx, aID, "saltpaw", turnAnswer)
+			if !errors.Is(err, ships.ErrStopMoved) {
+				t.Errorf("AnswerStop = %v, want ships.ErrStopMoved", err)
+			}
+			if got := l.sent(); len(got) != 0 {
+				t.Errorf("the station got %+v, want nothing", got)
 			}
 		})
 	}

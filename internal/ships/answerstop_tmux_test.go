@@ -305,3 +305,61 @@ func TestAShipListsOnlyAStopIdAndAnAnsweredMarkTheHostCouldHaveMinted(t *testing
 		}
 	}
 }
+
+func (p *answerPane) next(body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	p.mux.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/ships/alpha/next", strings.NewReader(body)))
+	return rec
+}
+
+const stopMovedSays = `"error":"ship alpha no longer waits on that stop"`
+
+func TestNextNamingAStopTheShipNoLongerWaitsOnTypesNothing(t *testing.T) {
+	t.Parallel()
+	for name, move := range map[string]func(p *answerPane) (stale string){
+		"an earlier finished turn": func(p *answerPane) string {
+			p.needsYou("stop")
+			old := p.stopID()
+			p.needsYou("stop")
+			return old
+		},
+		"an unknown stop id": func(p *answerPane) string {
+			p.needsYou("stop")
+			return "never-minted"
+		},
+		"a turn the ship has left": func(p *answerPane) string {
+			p.needsYou("stop")
+			id := p.stopID()
+			p.working()
+			return id
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newAnswerPane(t, "claude", nil)
+			rec := p.next(`{"text":"too late","stop_id":"` + move(p) + `"}`)
+			if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), stopMovedSays) {
+				t.Errorf("next = %d %s, want 409 %s", rec.Code, rec.Body, stopMovedSays)
+			}
+			p.holdSent("")
+		})
+	}
+}
+
+func TestNextNamingTheShipsStopTypesOnceAndASecondOneIsRefused(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "claude", nil)
+	p.needsYou("stop")
+	id := p.stopID()
+	if rec := p.next(`{"text":"first","stop_id":"` + id + `"}`); rec.Code != http.StatusOK {
+		t.Fatalf("next = %d %s, want 200", rec.Code, rec.Body)
+	}
+	sent := p.sentWith("first\r")
+	if got := p.option(sessionhost.OptStopAnswered); got != id {
+		t.Errorf("@admiral-stop-answered = %q, want %q", got, id)
+	}
+	rec := p.next(`{"text":"second","stop_id":"` + id + `"}`)
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), stopMovedSays) {
+		t.Errorf("a second next for that stop = %d %s, want 409 %s", rec.Code, rec.Body, stopMovedSays)
+	}
+	p.holdSent(sent)
+}

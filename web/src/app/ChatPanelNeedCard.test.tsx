@@ -68,6 +68,27 @@ test('an open need card shows the ship, the title and its choices', async () => 
   expect(screen.getByRole('button', { name: 'Send answers' })).not.toBeNull();
 });
 
+const FAR = 'b'.repeat(32);
+const farOtter = () => [live({ name: 'Near Otter' }), live({ name: 'Far Otter', station: FAR })];
+
+test("a crossed ship's card names it and opens it on its own station", async () => {
+  ships.value = farOtter();
+  serve(() => [entry('need-1', 'Far Otter asks to run a tool', { item: 'p-1', item_kind: 'permission', tool: 'Bash', answerable: true, station: FAR })]);
+  const el = await shown();
+  expect(el.textContent).not.toContain('Near Otter');
+  const open = screen.getByRole('link', { name: 'Open ship Far Otter' });
+  expect(open.getAttribute('href')).toContain(`/app/stations/${FAR}/ships/calm-otter`);
+  fireEvent.click(open, { button: 0 });
+  expect(nav.go).toHaveBeenCalledWith(`/app/stations/${FAR}/ships/calm-otter`, expect.anything());
+});
+
+test("a crossed ship's settled card names that ship", async () => {
+  ships.value = farOtter();
+  serve(() => [entry('need-1', 'It finished its turn', { item: 't-1', item_kind: 'stop', state: 'moved_on', station: FAR })]);
+  const el = await shown();
+  expect(el.textContent).toContain('Far Otter ·');
+});
+
 test('a ship not in the list shows by its session', async () => {
   ships.value = [];
   serve(() => [entry('need-1', 'Pick a port')]);

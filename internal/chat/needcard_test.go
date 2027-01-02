@@ -167,6 +167,7 @@ type needCard struct {
 	AnsweredIn string           `json:"answered_in"`
 	Tool       string           `json:"tool"`
 	Answerable bool             `json:"answerable"`
+	Station    string           `json:"station"`
 }
 
 type needEntry struct {
