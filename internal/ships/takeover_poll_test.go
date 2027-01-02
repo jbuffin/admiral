@@ -116,17 +116,20 @@ func (f *mooredFixture) moorStamped(t *testing.T, name, stamp string, prs ...str
 	return session
 }
 
-// notices are the bodies of the Inbox notices Admiral wrote on this station.
-func (f *mooredFixture) notices(t *testing.T) []string {
+type takeoverNotice struct{ Title, Body string }
+
+// written are the Inbox notices Admiral wrote on this station, ordered by body.
+func (f *mooredFixture) written(t *testing.T) []takeoverNotice {
 	t.Helper()
 	files, _ := filepath.Glob(filepath.Join(f.home, "inbox", "_admiral", "notice-*.json"))
-	var out []string
+	var out []takeoverNotice
 	for _, file := range files {
 		b, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var n struct {
+			Title  string `json:"title"`
 			Notice struct {
 				Body string `json:"body"`
 			} `json:"notice"`
@@ -134,7 +137,18 @@ func (f *mooredFixture) notices(t *testing.T) []string {
 		if err := json.Unmarshal(b, &n); err != nil {
 			t.Fatal(err)
 		}
-		out = append(out, n.Notice.Body)
+		out = append(out, takeoverNotice{n.Title, n.Notice.Body})
+	}
+	slices.SortFunc(out, func(a, b takeoverNotice) int { return strings.Compare(a.Body, b.Body) })
+	return out
+}
+
+// notices are the bodies of those notices.
+func (f *mooredFixture) notices(t *testing.T) []string {
+	t.Helper()
+	var out []string
+	for _, n := range f.written(t) {
+		out = append(out, n.Body)
 	}
 	return out
 }
@@ -165,9 +179,73 @@ func TestAMooredShipDropsAPRALaterShipOnAnotherStationCarries(t *testing.T) {
 	if sh, _ := f.ship(t, "Nelson"); sh.Waiting != "" {
 		t.Errorf("waiting = %q, want no round for the review on the PR Dory took", sh.Waiting)
 	}
-	notes := f.notices(t)
-	if len(notes) != 1 || !strings.Contains(notes[0], "Dory") || !strings.Contains(notes[0], "Studio Mac") || !strings.Contains(notes[0], prSeven) {
-		t.Errorf("notices = %q, want one naming Dory, Studio Mac and %s", notes, prSeven)
+	want := []takeoverNotice{{"A ship took over a pull request",
+		"Nelson let go of " + prSeven + " because Dory on Studio Mac carries it now."}}
+	if notes := f.written(t); !slices.Equal(notes, want) {
+		t.Errorf("notices = %q, want %q", notes, want)
+	}
+}
+
+func TestATakeoverLeavesOneNoticeForEachShipThatTookPRs(t *testing.T) {
+	t.Parallel()
+	const otherID = "33333333333333333333333333333333"
+	// one and several are the notices for one PR and for more, from the moored ship Nelson.
+	one := func(ship, station, pr string) takeoverNotice {
+		return takeoverNotice{"A ship took over a pull request",
+			"Nelson let go of " + pr + " because " + ship + " on " + station + " carries it now."}
+	}
+	several := func(ship, station string, prs ...string) takeoverNotice {
+		return takeoverNotice{"A ship took over several pull requests",
+			"Nelson let go of these pull requests because " + ship + " on " + station + " carries them now:\n\n- " +
+				strings.Join(prs, "\n- ")}
+	}
+	at := func(sh map[string]any, session, station string) map[string]any {
+		sh["session"], sh["station"] = session, station
+		return sh
+	}
+	a, b, c, d := layerURL(11), layerURL(12), layerURL(13), layerURL(14)
+	for name, tc := range map[string]struct {
+		peers  []map[string]any
+		moored []string
+		want   []takeoverNotice
+	}{
+		"one ship takes three, listed in the moored record's order": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, c, a, b)},
+			moored: []string{a, b, c},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, b, c)},
+		},
+		"two ships share three": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, c), peerShip("Marlin", firstLate, b)},
+			moored: []string{a, b, c},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, c), one("Marlin", "Studio Mac", b)},
+		},
+		"two ships of one name on one station": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, b), at(peerShip("Dory", firstLate, c, d), "dory-2", thereID)},
+			moored: []string{a, b, c, d},
+			want:   []takeoverNotice{several("Dory", "Studio Mac", a, b), several("Dory", "Studio Mac", c, d)},
+		},
+		"one session name on two stations": {
+			peers:  []map[string]any{peerShip("Dory", firstLate, a, b), at(peerShip("Dory", firstLate, c, d), "dory", otherID)},
+			moored: []string{a, b, c, d},
+			want:   []takeoverNotice{several("Dory", "Galley Mac", c, d), several("Dory", "Studio Mac", a, b)},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := mooredService(t, nil)
+			settledPeer(f, tc.peers...)
+			f.s.PairedStations = func() map[string]string {
+				return map[string]string{thereID: "Studio Mac", otherID: "Galley Mac"}
+			}
+			f.moorStamped(t, "Nelson", firstEarly, tc.moored...)
+
+			f.s.PollMoored(context.Background())
+
+			slices.SortFunc(tc.want, func(x, y takeoverNotice) int { return strings.Compare(x.Body, y.Body) })
+			if notes := f.written(t); !slices.Equal(notes, tc.want) {
+				t.Errorf("notices = %q, want %q", notes, tc.want)
+			}
+		})
 	}
 }
 
@@ -216,26 +294,38 @@ func TestTheDropNeedsNoGitHubClient(t *testing.T) {
 
 func TestTheNoticeEscapesMarkdownInAPeersNames(t *testing.T) {
 	t.Parallel()
-	g := &pollGitHub{}
-	g.set(prSeven, moor.Status{State: "OPEN"})
-	f := mooredService(t, map[string]*pollGitHub{"work": g})
-	const shipName, station = "Dory*_[x]`<b>", "Studio*_[Mac]"
-	p := settledPeer(f, peerShip(shipName, firstLate, prSeven))
-	f.s.PairedStations = func() map[string]string { return map[string]string{thereID: station} }
-	p.ships[0]["session"] = "dory"
-	f.moorStamped(t, "Nelson", firstEarly, prSeven)
+	const shipName, station = "Dory*_[x]`<b>\nURGENT", "Studio*_[Mac]\n- more"
+	for name, tc := range map[string]struct {
+		prs   []string
+		lines int
+	}{
+		"one PR":      {prs: []string{prSeven}, lines: 1},
+		"several PRs": {prs: []string{prSeven, prNine}, lines: 4},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := mooredService(t, nil)
+			p := settledPeer(f, peerShip(shipName, firstLate, tc.prs...))
+			f.s.PairedStations = func() map[string]string { return map[string]string{thereID: station} }
+			p.ships[0]["session"] = "dory"
+			f.moorStamped(t, "Nelson", firstEarly, tc.prs...)
 
-	f.s.PollMoored(context.Background())
+			f.s.PollMoored(context.Background())
 
-	notes := f.notices(t)
-	if len(notes) != 1 {
-		t.Fatalf("notices = %q, want one", notes)
-	}
-	body := notes[0]
-	for i, c := range body {
-		if strings.ContainsRune("*_[]`<>", c) && (i == 0 || body[i-1] != '\\') {
-			t.Errorf("notice %q has an unescaped %q at %d: a peer's name must not render as markdown", body, c, i)
-		}
+			notes := f.notices(t)
+			if len(notes) != 1 {
+				t.Fatalf("notices = %q, want one", notes)
+			}
+			body := notes[0]
+			for i, c := range body {
+				if strings.ContainsRune("*_[]`<>", c) && (i == 0 || body[i-1] != '\\') {
+					t.Errorf("notice %q has an unescaped %q at %d: a peer's name must not render as markdown", body, c, i)
+				}
+			}
+			if got := len(strings.Split(strings.TrimRight(body, "\n"), "\n")); got != tc.lines {
+				t.Errorf("notice %q has %d lines, want %d: a peer's name must not add one", body, got, tc.lines)
+			}
+		})
 	}
 }
 
