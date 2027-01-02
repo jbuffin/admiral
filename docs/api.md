@@ -1142,7 +1142,7 @@ What the shapes mean is in [crew sharing](crew-sharing.md#missions). The routes 
 | `POST /api/fleets/{key}/missions/{name}/make-mine` | none |
 | `GET`, `DELETE /api/fleets/{key}/missions/published/{name}` | the file is `missions/<name>.md` |
 
-Each entry of `missions` in the list carries `published` (bool), `shared` (`{owner, repo, commit, tag, detached}` or null), `shared_url` (or null) and `sidecar_unreadable` (bool) and `update` (`"none"`, `"available"`, `"removed"`, `"unknown"`, `"no_access"` or null with no sidecar; the last check's answer, and reading it calls no GitHub); an unreadable sidecar also gives a `shared-unreadable` entry in `warnings`. Rename moves a mission's sidecar and Delete removes it.
+Each entry of `missions` in the list carries `published` (bool), `shared` (`{owner, repo, commit, tag, detached}` or null), `shared_url` (or null), `sidecar_unreadable` (bool) and `update` (`"none"`, `"available"`, `"removed"`, `"unknown"`, `"no_access"` or null with no sidecar; the last check's answer, and reading it calls no GitHub); an unreadable sidecar also gives a `shared-unreadable` entry in `warnings`. Rename moves a mission's sidecar and Delete removes it.
 
 ### Importing missions
 
