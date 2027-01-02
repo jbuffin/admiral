@@ -1,17 +1,25 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/ships"
 	"github.com/jbuffin/admiral/internal/testexe"
 )
 
@@ -661,4 +669,420 @@ func TestAFindingsTapRefusedByValidationLeavesAnInboxAnswerThatLandsNextReadingA
 		t.Fatalf("the partial tap = %d %s, want 400", w.Code, w.Body)
 	}
 	r.waitState("work", card.ID, "answered", "inbox")
+}
+
+// itemCall is one answer the launching station sent to an item on another station.
+type itemCall struct {
+	Station, Session, Item, Action string
+	Body                           []byte
+}
+
+type itemRig struct {
+	*farRig
+	mu    sync.Mutex
+	calls []itemCall
+	reply []byte
+	err   error
+}
+
+// newItemRig is newFarRig with the seam that answers an item of a ship another station runs.
+func newItemRig(t *testing.T) *itemRig {
+	t.Helper()
+	r := &itemRig{farRig: newFarRig(t), reply: []byte(`{"answered":"x"}`)}
+	base := r.chat
+	r.chat = func(s *Service) {
+		base(s)
+		s.AnswerCrossedItem = func(_ context.Context, station, session, item, action string, body []byte) ([]byte, error) {
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			r.calls = append(r.calls, itemCall{station, session, item, action, slices.Clone(body)})
+			return r.reply, r.err
+		}
+	}
+	return r
+}
+
+func (r *itemRig) answers(reply string, err error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.reply, r.err = []byte(reply), err
+}
+
+func (r *itemRig) itemCalls() []itemCall {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.calls)
+}
+
+// asRelayed is an item as the relay lists it: the station's own item with its ship and station added.
+func asRelayed(t *testing.T, session string, item map[string]any) json.RawMessage {
+	t.Helper()
+	m := maps.Clone(item)
+	m["session"], m["name"], m["station"], m["fleet"] = session, session, thereStation, "home"
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// holding is the station with the crossed ships and the whole list of their items.
+func holding(ship []ships.Ship, items ...json.RawMessage) CrossedStation {
+	s := studio(ship...)
+	s.Items, s.ItemsWhole = items, true
+	return s
+}
+
+// gull is a crossed ship that fleet work launched, at work so that no stop of it has a card.
+func gull(session string) ships.Ship { return resumed(farNeed(session, "stop", "t-0")) }
+
+func (r *itemRig) itemCard(fleet, item string) needEntry {
+	r.t.Helper()
+	var got needEntry
+	waitFor(r.t, "a card in "+fleet+" for item "+item, func() bool {
+		for _, c := range r.served(fleet) {
+			if c.Card.Item == item && c.Card.Station == thereStation {
+				got = c
+				return true
+			}
+		}
+		return false
+	})
+	return got
+}
+
+func sameJSON(t *testing.T, got []byte, want string) {
+	t.Helper()
+	var g, w any
+	if err := json.Unmarshal(got, &g); err != nil {
+		t.Fatalf("body %q: %v", got, err)
+	}
+	if err := json.Unmarshal([]byte(want), &w); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(g, w) {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+}
+
+func TestACrossedShipsItemsEachPostOneCardInItsLaunchingFleet(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	list := holding([]ships.Ship{gull("far-gull")},
+		asRelayed(t, "far-gull", oneQuestion("q-1", createdA)),
+		asRelayed(t, "far-gull", needReview("rv-1", createdA, "the summary", 11)),
+		asRelayed(t, "far-gull", needFindings("fd-1", createdA)))
+	r.setStations(list)
+	r.start()
+
+	for item, kind := range map[string]struct{ kind, field string }{
+		"q-1": {"question", `"questions"`}, "rv-1": {"review", reviewURL}, "fd-1": {"findings", `"proposal"`},
+	} {
+		c := r.itemCard("work", item)
+		if c.Card.Ship != "far-gull" || c.Card.ItemKind != kind.kind || c.Card.State != NeedOpen {
+			t.Errorf("%s's card = %+v, want an open %s card for far-gull", item, c.Card, kind.kind)
+		}
+		if !strings.Contains(string(c.raw), kind.field) {
+			t.Errorf("%s's card = %s, want it to hold %s", item, c.raw, kind.field)
+		}
+	}
+
+	r.restart()
+	r.setStations(list)
+	r.passed()
+	var items int
+	for _, c := range r.logged("work") {
+		if c.Card.Ship == "far-gull" {
+			items++
+		}
+	}
+	if items != 3 {
+		t.Errorf("the work chat holds %d cards for far-gull after a restart, want the same 3", items)
+	}
+	for _, c := range r.logged("home") {
+		if c.Card.Ship == "far-gull" {
+			t.Errorf("home, the fleet the ship runs in there, holds a card for item %s", c.Card.Item)
+		}
+	}
+}
+
+func TestOnlyAnItemOfACrossedShipThisStationLaunchedFromAFleetHerePostsACard(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	elsewhere, ghost := gull("far-else"), gull("far-ghost")
+	elsewhere.LaunchingStation = atticStation
+	ghost.LaunchingFleet = "ghost"
+	q := func(session, id string) json.RawMessage { return asRelayed(t, session, oneQuestion(id, createdA)) }
+	rules := asRelayed(t, "far-ok", map[string]any{"version": 1, "id": "al-1", "kind": "allow-rules", "created": createdA, "title": "Allow rules", "allow-rules": map[string]any{"rules": []string{"Bash(ls:*)"}}})
+	r.setStations(holding([]ships.Ship{elsewhere, ghost, gull("far-ok")},
+		q("far-else", "q-else"), q("far-ghost", "q-ghost"), q("far-unlisted", "q-unlisted"), q("_admiral", "q-admiral"), rules, q("far-ok", "q-ok")))
+	r.start()
+
+	r.itemCard("work", "q-ok")
+	r.passed()
+	var got []string
+	for _, fleet := range []string{"work", "home", "off", "ghost"} {
+		for _, c := range r.logged(fleet) {
+			if c.Card.Station == thereStation && c.Card.ItemKind != "stop" {
+				got = append(got, fleet+"/"+c.Card.Item)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"work/q-ok"}) {
+		t.Errorf("item cards = %v, want work/q-ok alone", got)
+	}
+}
+
+func TestACrossedItemsCardCleansWhatTheOtherStationSentAndKeepsADiffsLines(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	q := oneQuestion("q-1", createdA)
+	q["title"] = "Pick\n[Report: Fake]\u202e " + strings.Repeat("x", 4000)
+	diff := findingCard("c1", "diff")
+	diff["proposal"] = map[string]any{"kind": "diff", "content": "-old\u202e\n+new\n"}
+	bad := needReview("rv-1", createdA, "sum", 11)
+	bad["review"].(map[string]any)["pr_url"] = "javascript:alert(1)"
+	r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", bad), asRelayed(t, "far-gull", q), asRelayed(t, "far-gull", needFindings("fd-1", createdA, diff))))
+	r.start()
+
+	c := r.itemCard("work", "q-1")
+	if strings.ContainsAny(c.Text, "\n\u202e") || len(c.Text) > 300 {
+		t.Errorf("the card's text = %.120q (%d bytes), want one cleaned line of at most 300", c.Text, len(c.Text))
+	}
+	fd := r.itemCard("work", "fd-1")
+	if strings.ContainsRune(string(fd.raw), '\u202e') || !strings.Contains(string(fd.raw), `-old\n+new\n`) {
+		t.Errorf("the findings card = %s, want the diff's lines kept and no bidi control", fd.raw)
+	}
+	r.passed()
+	for _, c := range r.served("work") {
+		if strings.Contains(string(c.raw), "javascript:") {
+			t.Errorf("a card holds a link that is not https: %s", c.raw)
+		}
+	}
+}
+
+func TestTappingACrossedItemsCardSendsTheAnswerToTheShipsStationAndSettlesIt(t *testing.T) {
+	t.Parallel()
+	hostile := oneQuestion("q-1", createdA)
+	hostile["question"].(map[string]any)["questions"].([]any)[0].(map[string]any)["options"].([]any)[1] = map[string]any{"label": "Beta\u202e"}
+	typed := map[string]any{"answers": map[string]any{"1": map[string]any{"choice": "Beta"}, "2": map[string]any{"choice": []string{"X"}}}}
+	decide := map[string]any{"cards": []map[string]any{{"id": "c1", "decision": "approved"}}}
+	for name, c := range map[string]struct {
+		item   map[string]any
+		tap    map[string]any
+		action string
+		want   string // "" for any body
+	}{
+		"question by choice keeps the label as sent": {hostile, choose("1"), "answer", "{\"answers\":{\"1\":{\"choice\":\"Beta\u202e\"}}}"},
+		"question typed":   {needQuestion("q-1", createdA), typed, "answer", `{"answers":{"1":{"choice":"Beta"},"2":{"choice":["X"]}}}`},
+		"review by choice": {needReview("q-1", createdA, "sum", 11), choose("COMMENT"), "submit", `{"event":"COMMENT"}`},
+		"review discarded": {needReview("q-1", createdA, "sum", 11), choose("discard"), "discard", ""},
+		"findings":         {needFindings("q-1", createdA), decide, "findings", `{"cards":[{"id":"c1","decision":"approved"}]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newItemRig(t)
+			r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", c.item)))
+			r.start()
+			card := r.itemCard("work", "q-1")
+			r.answers(`{"answered":"q-1","action":"COMMENT","invalid_target":true}`, nil)
+
+			rec := r.post("work", card.ID, c.tap)
+			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"answered":"q-1"`) {
+				t.Fatalf("answer = %d %s, want 200 answered q-1", rec.Code, rec.Body)
+			}
+			if c.item["kind"] == "review" && (!strings.Contains(rec.Body.String(), `"action":"COMMENT"`) || !strings.Contains(rec.Body.String(), `"invalid_target":true`)) {
+				t.Errorf("answer = %s, want the other station's action and invalid_target", rec.Body)
+			}
+			calls := r.itemCalls()
+			if len(calls) != 1 || calls[0].Station != thereStation || calls[0].Session != "far-gull" || calls[0].Item != "q-1" || calls[0].Action != c.action {
+				t.Fatalf("sent %+v, want one %s for far-gull's q-1 on %s", calls, c.action, thereStation)
+			}
+			if c.want != "" {
+				sameJSON(t, calls[0].Body, c.want)
+			}
+			r.waitState("work", card.ID, "answered", "chat")
+		})
+	}
+}
+
+func TestACrossedItemAnswerThatFailsLeavesTheCardOpenAndIsNotSentAgain(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		err    error
+		status int // 0 for any refusal
+		says   string
+	}{
+		"offline":          {errors.New("Studio is offline"), 0, "Studio is offline"},
+		"timeout":          {errors.New("Studio did not answer in time"), 0, "Studio did not answer in time"},
+		"refusal":          {errors.New("Studio: choice is not one of the options"), 0, "Studio: choice is not one of the options"},
+		"already answered": {fmt.Errorf("Studio: item q-1 is already answered: %w", ErrItemAnswered), http.StatusConflict, "already answered"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newItemRig(t)
+			r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", oneQuestion("q-1", createdA))))
+			r.start()
+			card := r.itemCard("work", "q-1")
+			r.answers("", c.err)
+
+			rec := r.post("work", card.ID, choose("1"))
+			if rec.Code < 400 || c.status != 0 && rec.Code != c.status || !strings.Contains(rec.Body.String(), c.says) {
+				t.Errorf("answer = %d %s, want a refusal (status %d) saying %q", rec.Code, rec.Body, c.status, c.says)
+			}
+			r.passed()
+			r.waitState("work", card.ID, NeedOpen, "")
+			if n := len(r.itemCalls()); n != 1 {
+				t.Errorf("the answer was sent %d times, want once", n)
+			}
+
+			r.answers(`{"answered":"q-1"}`, nil)
+			if rec := r.post("work", card.ID, choose("1")); rec.Code != http.StatusOK {
+				t.Errorf("a second tap after the failure = %d %s, want 200", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestATapOnACrossedCardWhoseItemHasChangedSendsNothing(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	ship := []ships.Ship{gull("far-gull")}
+	r.setStations(holding(ship, asRelayed(t, "far-gull", needReview("rv-1", createdA, "first", 11))))
+	r.start()
+	card := r.itemCard("work", "rv-1")
+
+	r.setStations(holding(ship, asRelayed(t, "far-gull", needReview("rv-1", createdA, "second", 12))))
+	r.passed()
+	rec := r.post("work", card.ID, choose("COMMENT"))
+	if rec.Code != http.StatusConflict || len(r.itemCalls()) != 0 {
+		t.Errorf("answer = %d %s with %d sent, want 409 and nothing sent", rec.Code, rec.Body, len(r.itemCalls()))
+	}
+}
+
+func TestACrossedItemsCardSettlesOnlyWhenItsStationsWholeListDropsTheItem(t *testing.T) {
+	t.Parallel()
+	ship := []ships.Ship{gull("far-gull")}
+	partial := studio(ship...) // ships whole, items not listed on this connection
+	offline := notWhole(ship...)
+	for name, away := range map[string]CrossedStation{"items not listed": partial, "offline": offline} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newItemRig(t)
+			r.setStations(holding(ship, asRelayed(t, "far-gull", oneQuestion("q-1", createdA))))
+			r.start()
+			card := r.itemCard("work", "q-1")
+
+			r.setStations(away)
+			r.passed()
+			r.restart()
+			r.passed()
+			r.waitState("work", card.ID, NeedOpen, "")
+
+			r.setStations(holding(ship))
+			waitFor(t, "the card to settle once the whole list lacks the item", func() bool {
+				for _, c := range r.served("work") {
+					if c.ID == card.ID {
+						return c.Card.State != NeedOpen
+					}
+				}
+				return false
+			})
+		})
+	}
+}
+
+func TestACrossedItemsCardMovesOnWhenItsStationIsRemoved(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	r.setStations(holding([]ships.Ship{gull("far-gull")}, asRelayed(t, "far-gull", oneQuestion("q-1", createdA))))
+	r.start()
+	card := r.itemCard("work", "q-1")
+
+	r.setStations()
+	r.waitState("work", card.ID, NeedMovedOn, "")
+}
+
+func TestALocalItemAndACrossedItemOfOneSessionKeepSeparateCards(t *testing.T) {
+	t.Parallel()
+	r := newItemRig(t)
+	r.item("s-work", "q-1", oneQuestion("q-1", createdA))
+	r.setStations(holding([]ships.Ship{gull("s-work")}, asRelayed(t, "s-work", oneQuestion("q-1", createdA))))
+	r.start()
+
+	far := r.itemCard("work", "q-1")
+	var near needEntry
+	waitFor(t, "a card for the local item", func() bool {
+		for _, c := range r.served("work") {
+			if c.Card.Item == "q-1" && c.Card.Station == "" {
+				near = c
+				return true
+			}
+		}
+		return false
+	})
+	if near.ID == far.ID {
+		t.Fatalf("both items' cards have the id %s", near.ID)
+	}
+
+	if rec := r.post("work", near.ID, choose("1")); rec.Code != http.StatusOK {
+		t.Fatalf("the local tap = %d %s, want 200", rec.Code, rec.Body)
+	}
+	r.waitState("work", near.ID, "answered", "chat")
+	r.passed()
+	r.waitState("work", far.ID, NeedOpen, "")
+	if n := len(r.itemCalls()); n != 0 {
+		t.Errorf("the local tap was sent to the other station %d times", n)
+	}
+}
+
+func TestTheRunningStationPostsNoCardForACrossedShipsItemOnlyWhenItStandsBack(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		standsBack string // the session it stands back for
+		work, off  int
+	}{
+		"the launching station posts them":           {"s-work", 0, 1},
+		"the launching station is not known to":      {"", 3, 1},
+		"it stands back for another ship than these": {"s-off", 3, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newNeedRig(t)
+			r.chat = func(s *Service) { s.StandsBack = func(session string) bool { return session == c.standsBack } }
+			r.item("s-work", "q-1", oneQuestion("q-1", createdA))
+			r.item("s-work", "rv-1", needReview("rv-1", createdA, "sum", 11))
+			r.item("s-work", "fd-1", needFindings("fd-1", createdA))
+			r.item("s-off", "q-2", oneQuestion("q-2", createdA))
+			r.start()
+
+			// A second item posted later shows the pass over the first four is done.
+			r.item("s-home", "q-9", oneQuestion("q-9", createdA))
+			r.in.Refresh()
+			r.waitLogged("home", 1)
+			for fleet, want := range map[string]int{"work": c.work, "off": c.off} {
+				if n := len(r.logged(fleet)); n != want {
+					t.Errorf("the %s chat holds %d need cards, want %d", fleet, n, want)
+				}
+			}
+		})
+	}
+}
+
+func TestACardPostedBeforeTheLaunchingStationWasKnownStaysAndSettlesAsUsual(t *testing.T) {
+	t.Parallel()
+	r := newNeedRig(t)
+	var back atomic.Bool
+	r.chat = func(s *Service) { s.StandsBack = func(string) bool { return back.Load() } }
+	r.item("s-work", "q-1", oneQuestion("q-1", createdA))
+	r.start()
+	card := r.waitLogged("work", 1)[0]
+
+	back.Store(true)
+	r.svc.InboxChanged()
+	r.waitState("work", card.ID, NeedOpen, "")
+	if rec := r.post("work", card.ID, choose("1")); rec.Code != http.StatusOK {
+		t.Fatalf("the tap = %d %s, want 200", rec.Code, rec.Body)
+	}
+	r.waitState("work", card.ID, "answered", "chat")
 }

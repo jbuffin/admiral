@@ -90,3 +90,33 @@ func TestAStationsShipsAreReadWithWhetherTheyAreWhole(t *testing.T) {
 		t.Errorf("an unknown station: Held = %d ships, whole %v; want none", len(got), ok)
 	}
 }
+
+func TestAStationsListedItemsAreReadWithWhetherTheyAreWhole(t *testing.T) {
+	t.Parallel()
+	f := newFakeStation(t, nil)
+	w := watch(t, f, nil)
+	l := recv(t, w.ctx, f.links, "the station's connection")
+	listed := func(station string, n int, whole bool) {
+		t.Helper()
+		items, got := w.r.ListedItems(station)
+		if len(items) != n || got != whole {
+			t.Errorf("ListedItems(%s) = %d items, whole %t, want %d, %t", station, len(items), got, n, whole)
+		}
+	}
+	listed(aID, 0, false)
+
+	l.send <- complete(shipsFrame())
+	w.waitComplete([]string{aID}, nil)
+	listed(aID, 0, false) // it has not listed its items on this connection
+	l.send <- complete(inboxFrame("mark"))
+	w.waitItems(aID + "/mark")
+	w.waitComplete([]string{aID}, []string{aID})
+	listed(aID, 1, true)
+	listed(bID, 0, false)
+
+	close(l.drop)
+	recv(t, w.ctx, w.delay.asked, "a reconnect delay")
+	if _, whole := w.r.ListedItems(aID); whole {
+		t.Error("a station that dropped still lists its items whole")
+	}
+}

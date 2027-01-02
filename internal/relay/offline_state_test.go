@@ -98,6 +98,7 @@ type mac struct {
 	refuse   bool // the subscription
 	silent   bool // the version route
 	versions []int
+	caps     []string // what the version route lists
 	greet    []string
 	conns    []*websocket.Conn
 	read     bool // the relay has read the latest connection's greeting
@@ -117,6 +118,7 @@ func newMac(t *testing.T, greet ...string) *mac {
 func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 	m.mu.Lock()
 	refuse, silent, versions, greet := m.refuse, m.silent, m.versions, m.greet
+	caps := append([]string{}, m.caps...)
 	status, body := m.status, m.body
 	m.mu.Unlock()
 	if status != 0 {
@@ -131,7 +133,7 @@ func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.42.0", "api_versions": versions, "capabilities": []string{}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": "0.42.0", "api_versions": versions, "capabilities": caps})
 	case "/ws/v1":
 		m.dials.Add(1)
 		if refuse {
@@ -684,4 +686,35 @@ func TestEachNewConnectionThatListsIsReportedOnceBeforeItsShips(t *testing.T) {
 	rig.mac.cut()
 	rig.at(time.Minute)
 	rig.eventually("the next connection reported", func() bool { return count() == 2 })
+}
+
+func TestAStationsCapabilitiesAreKeptFromItsLastVersionAnswerAndForgottenWithIt(t *testing.T) {
+	t.Parallel()
+	const cards = "crossed-need-cards"
+	rig := newOfflineRig(t, func(m *mac) { m.caps = []string{"ships", cards} })
+	has := func() bool { return rig.r.HasCapability(aID, cards) }
+	rig.eventually("the capability", has)
+	if rig.r.HasCapability(bID, cards) || rig.r.HasCapability(aID, "launch-orders") {
+		t.Error("a capability is reported that no version answer listed")
+	}
+
+	rig.mac.set(func(m *mac) { m.silent = true })
+	rig.mac.cut()
+	rig.at(10 * time.Second)
+	rig.eventually("the next subscription", rig.mac.subscribed)
+	if !has() {
+		t.Error("a failed probe forgot the capability")
+	}
+
+	rig.mac.set(func(m *mac) { m.silent, m.caps = false, []string{"ships"} })
+	rig.mac.cut()
+	rig.at(20 * time.Second)
+	rig.eventually("the capability gone with an answer that lacks it", func() bool { return !has() })
+
+	rig.mac.set(func(m *mac) { m.caps = []string{cards} })
+	rig.mac.cut()
+	rig.at(30 * time.Second)
+	rig.eventually("the capability back", has)
+	rig.stations.set()
+	rig.eventually("the capability forgotten once unpaired", func() bool { return !has() })
 }

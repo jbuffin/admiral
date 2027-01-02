@@ -6,7 +6,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/chat"
@@ -61,5 +63,75 @@ func TestAChangeInAnotherStationsShipsRunsTheNeedCardPass(t *testing.T) {
 	<-passes
 	if others != 1 {
 		t.Errorf("the other listeners were told %d times, want once", others)
+	}
+}
+
+func TestAChangeInAnotherStationsItemsRunsTheNeedCardPass(t *testing.T) {
+	t.Parallel()
+	passes, others := make(chan struct{}), 0
+	r := &relay.Relay{ItemsChanged: func() { others++ }}
+	ctx, cancel := context.WithCancel(context.Background())
+	c := &chat.Service{Home: t.TempDir(), Inbox: &inbox.Service{}, Config: func() *config.Config { return &config.Config{} }, Ships: func() []ships.Ship { return nil },
+		CrossedStations: func() []chat.CrossedStation {
+			select {
+			case passes <- struct{}{}:
+			case <-ctx.Done():
+			}
+			return nil
+		}}
+	wireStationCards(r, c)
+	done := make(chan struct{})
+	go func() { defer close(done); c.RunNeedCards(ctx) }()
+	t.Cleanup(func() { cancel(); <-done })
+	<-passes
+	r.ItemsChanged()
+	select {
+	case <-passes:
+	case <-time.After(10 * time.Second):
+		t.Fatal("a change in another station\x27s items ran no need card pass")
+	}
+	if others != 1 {
+		t.Errorf("the listener set before was told %d times, want once", others)
+	}
+}
+
+func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCardsFor(t *testing.T) {
+	t.Parallel()
+	for name, caps := range map[string]string{"it says it posts them": `["crossed-need-cards"]`, "an older station": `["ships"]`} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			probed := make(chan struct{})
+			var once sync.Once
+			there := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if req.URL.Path == "/api/version" {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, `{"api_versions":[1],"capabilities":`+caps+`}`)
+					return
+				}
+				// The relay subscribes only once it has read the version answer.
+				once.Do(func() { close(probed) })
+				w.WriteHeader(http.StatusNotFound)
+			}))
+			t.Cleanup(there.Close)
+			r := &relay.Relay{Self: "here", Stations: onePaired{ID: "far", Name: "Far Otter", URL: there.URL, Token: "fake-token-far"}}
+			c := &chat.Service{Home: t.TempDir(), StationID: "here", Ships: func() []ships.Ship {
+				return []ships.Ship{{Session: "from-far", LaunchingStation: "far"}, {Session: "from-gone", LaunchingStation: "gone"}, {Session: "own"}}
+			}}
+			wireStationCards(r, c)
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() { defer close(done); r.Run(ctx) }()
+			t.Cleanup(func() { cancel(); <-done })
+			<-probed
+			if c.StandsBack == nil {
+				t.Fatal("the chat is not told when to stand back")
+			}
+
+			for session, want := range map[string]bool{"from-far": name == "it says it posts them", "from-gone": false, "own": false, "no-such": false} {
+				if got := c.StandsBack(session); got != want {
+					t.Errorf("StandsBack(%s) = %t, want %t", session, got, want)
+				}
+			}
+		})
 	}
 }

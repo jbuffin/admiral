@@ -268,8 +268,8 @@ test("a closed card on another station's fleet chat names that station's ship, n
 describe("a review card on another station's fleet chat", () => {
   const reviewCard = { id: 'rv1', kind: 'need_card', text: 'Review the change', at, card: { ship: 'saltpaw', item: 'r1', item_kind: 'review', pr_url: 'https://github.com/acme/api/pull/7', state: 'open' } };
   const item = (station: string) => ({ station, id: 'r1', session: 'saltpaw', name: 'Saltpaw', kind: 'review', title: 'Review', version: 1, created: at, review: { pr_url: 'https://github.com/acme/api/pull/7', summary: 'Tidy change, one nit.' } }) as unknown as InboxItem;
-  const open = (items: InboxItem[]) => async () => {
-    const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(reviewCard)) });
+  const open = (items: InboxItem[], entry: typeof reviewCard & { card: { station?: string } } = reviewCard) => async () => {
+    const page = await show(remote, { setup: (server) => (server.answers[`/api/v1/stations/${STUDIO}/chat/zulu/session`] = session(entry)) });
     page.link.inboxItems.value = items;
     await screen.findByText('Review the change');
   };
@@ -284,6 +284,11 @@ describe("a review card on another station's fleet chat", () => {
     await open([item(SELF)])();
     expect(await screen.findByText('Details are in the Inbox')).toBeTruthy();
     expect(screen.queryByText(/Tidy change, one nit\./)).toBeNull();
+  });
+
+  test("shows the review summary from the station the card says its ship runs on", async () => {
+    await open([item(SELF)], { ...reviewCard, card: { ...reviewCard.card, station: SELF } })();
+    await vi.waitFor(() => expect(screen.getByText(/Tidy change, one nit\./)).toBeTruthy());
   });
 });
 
