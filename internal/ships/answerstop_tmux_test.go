@@ -363,3 +363,33 @@ func TestNextNamingTheShipsStopTypesOnceAndASecondOneIsRefused(t *testing.T) {
 	}
 	p.holdSent(sent)
 }
+
+func TestAdmiralBotsNextNamingAStopKeepsWhatItsNextDoes(t *testing.T) {
+	t.Parallel()
+	p := newAnswerPane(t, "claude", nil)
+	home := p.s.Launcher.Home
+	p.s.Outcomes = newOutcomes(t, home)
+	p.needsYou("stop")
+	id := p.stopID()
+	next := func(text string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/ships/alpha/next", strings.NewReader(`{"text":"`+text+`","stop_id":"`+id+`"}`))
+		p.mux.ServeHTTP(rec, req.WithContext(actor.WithFleet(req.Context(), "work")))
+		return rec
+	}
+	if rec := next("!rm -rf x"); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "never a harness command") {
+		t.Errorf("a shell line = %d %s, want 400 never a harness command", rec.Code, rec.Body)
+	}
+	p.holdSent("")
+	if rec := next("carry on"); rec.Code != http.StatusOK {
+		t.Fatalf("next = %d %s, want 200", rec.Code, rec.Body)
+	}
+	p.sentWith("carry on\r")
+	records := outcomeLines(t, home, "alpha", "resumed")
+	if len(records) != 1 || records[0]["via"] != actor.Via || records[0]["sent"] == nil {
+		t.Errorf("resumed records = %v, want one via AdmiralBot that says where its words are", records)
+	}
+	if held := p.s.PendingBotSends("alpha"); len(held) != 0 {
+		t.Errorf("held sends once the record is written = %v, want none", held)
+	}
+}

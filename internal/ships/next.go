@@ -18,6 +18,7 @@ import (
 	"github.com/jbuffin/admiral/internal/conversation"
 	"github.com/jbuffin/admiral/internal/inbox"
 	"github.com/jbuffin/admiral/internal/keymap"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 )
@@ -27,6 +28,8 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text        string   `json:"text"`
 		KnownClosed []string `json:"known_closed"`
+		// StopID, when given, is the one stop the text answers.
+		StopID string `json:"stop_id"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, "request is not valid JSON: "+err.Error())
@@ -49,6 +52,10 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session := r.PathValue("session")
+	if body.StopID != "" {
+		s.serveNextAtStop(w, r, session, StopAnswer{StopID: body.StopID, Reason: "stop", Text: body.Text}, unchecked)
+		return
+	}
 	sess, ok, err := s.findOne(session)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
@@ -105,6 +112,26 @@ func (s *Service) serveNext(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "the text is in the ship's prompt but could not be sent: "+err.Error())
 	default:
 		writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"typed": true}, unchecked))
+	}
+}
+
+// serveNextAtStop is serveNext for a caller that names the stop: the text is typed only while the ship waits on it.
+func (s *Service) serveNextAtStop(w http.ResponseWriter, r *http.Request, session string, a StopAnswer, unchecked []launcher.UncheckedURL) {
+	err := s.AnswerStop(r.Context(), session, a)
+	var refused *StopRefused
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, withUnchecked(map[string]any{"typed": true}, unchecked))
+	case errors.Is(err, ErrStopMoved):
+		writeError(w, http.StatusConflict, "ship "+session+" no longer waits on that stop")
+	case errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, "no ship "+session)
+	case errors.As(err, &refused):
+		writeError(w, http.StatusBadRequest, refused.Msg)
+	case errors.Is(err, keymap.ErrHeld), errors.Is(err, keymap.ErrUnconfirmed):
+		writeError(w, http.StatusBadGateway, err.Error())
+	default:
+		writeError(w, http.StatusInternalServerError, err.Error())
 	}
 }
 
