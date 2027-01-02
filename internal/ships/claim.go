@@ -132,6 +132,16 @@ func (s *Service) ownHolder(issues []string, self string) (Ship, bool) {
 	return Ship{}, false
 }
 
+// ShipFleet is the name of the fleet of a ship this station lists or is starting, else "".
+func (s *Service) ShipFleet(session string) string {
+	for _, sh := range append(s.List(), s.Pending()...) {
+		if sh.Session == session {
+			return cmp.Or(sh.FleetName, sh.Fleet)
+		}
+	}
+	return ""
+}
+
 // peerClaims is the issues other stations' listed ships hold and the pull requests their moored ships carry; their pending launches are not seen.
 func (s *Service) peerClaims() map[string]Holder {
 	out := map[string]Holder{}

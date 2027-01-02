@@ -406,6 +406,11 @@ func (r *Relay) botHeld(station auth.PairedStation, status int, answer []byte) (
 			}
 		}
 	}
+	if id == r.Self && r.OwnFleet != nil {
+		if fleet := chatText(r.OwnFleet(got.HeldBy), maxChatName); fleet != "" {
+			ship = "a ship in fleet " + fleet
+		}
+	}
 	what := "issue"
 	if strings.HasPrefix(got.Error, "this PR ") {
 		what = "PR"

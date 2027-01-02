@@ -297,3 +297,32 @@ func TestAdmiralBotIsToldOnlyTheFleetOfAStationsHolder(t *testing.T) {
 		})
 	}
 }
+
+func TestAdmiralBotIsToldTheFleetOfThisStationsOwnHolder(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ fleet, want string }{
+		"a ship listed here": {"Bilge", "this issue already has a ship (a ship in fleet Bilge on MacBook)"},
+		"one not listed":     {"", "this issue already has a ship (a ship on MacBook)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			answer := `{"error":"this issue already has a ship (Saltpaw)","cause":"issue_held","held_by":"saltpaw","held_station":"MacBook","held_station_id":"` + selfID + `"}`
+			b := newStation(t, answers(http.StatusConflict, "application/json", answer))
+			bd := botBoard(t, b, &ownOrders{}, &ownChat{}, linkedToBarnacle(), func(r *relay.Relay) {
+				r.OwnFleet = func(session string) string {
+					if session != "saltpaw" {
+						t.Errorf("asked the fleet of %q, want saltpaw", session)
+					}
+					return c.fleet
+				}
+			})
+			rec := bd.botLaunch(t, testCtx(t), nil)
+			if msg := wantError(t, rec, http.StatusConflict); msg != c.want {
+				t.Errorf("error = %q, want %q", msg, c.want)
+			}
+			if strings.Contains(strings.ToLower(rec.Body.String()), "saltpaw") {
+				t.Errorf("answered %.200s, want no ship name or session", rec.Body)
+			}
+		})
+	}
+}
