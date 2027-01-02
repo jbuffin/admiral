@@ -99,7 +99,8 @@ var itemRoutes = []stationRoute{
 	{method: http.MethodPost, name: "crew-notes/accept", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "crew-notes/undo", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "crew-member", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
-	{method: http.MethodPost, name: "mission", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
+	// A refusal carries the fields read from the mission, for the editor.
+	{method: http.MethodPost, name: "mission", admiral: true, maxBody: 1 << 20, maxAnswer: maxList},
 	{method: http.MethodPost, name: "allow-rules", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},
 	{method: http.MethodPost, name: "launch", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer, slow: true},
 	{method: http.MethodPost, name: "dismiss", admiral: true, maxBody: 1 << 20, maxAnswer: maxAnswer},

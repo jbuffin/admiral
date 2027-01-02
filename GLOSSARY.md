@@ -410,7 +410,7 @@ A shared member or shared mission whose file no longer matches the bytes Admiral
 A saved Commodore mission file: how a run does one kind of task. The fleet's missions directory, `$ADMIRAL_HOME/fleets/<fleet key>/missions/`, holds them and every ship of the fleet sees it as `ADMIRAL_MISSIONS_DIR`. Commodore owns the format of the files; Admiral checks a file against it before writing one. A ship's report can propose a mission; it waits in the Inbox, and Keep writes it there.
 
 **Dropped mission**:
-A proposed mission the engineer dropped from the Inbox. Nothing is written to the fleet, and the answered item keeps its text.
+A proposed mission the engineer dropped from the Inbox. Nothing is written to the fleet, and the answered item keeps its text, so the engineer can restore it from Dropped on Missions: saving it there is a Restore.
 _Avoid_: deleted mission (deleting a saved mission is permanent), rejected proposal
 
 **Stop ship**:

@@ -8,6 +8,7 @@ import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
 import { MarkdownView } from './MarkdownView';
 import { DROPS_UNKNOWN, MissionEditor, type Loaded } from './MissionEditor';
+import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
 import { go, loc, missionPath } from './router';
 import { Sheet } from './Sheet';
@@ -281,8 +282,14 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
   const [seed, setSeed] = useState<MissionFields | null>(null);
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
-  useExpire(!!fixing && fixing.on !== name, () => setFixing(null));
+  // Null until asked.
+  const [list, setDropped] = useState<Dropped[] | string | null>(null);
+  const dropped = Array.isArray(list) ? list : null;
+  const droppedError = typeof list === 'string' ? list : '';
+  // The dropped entry as it was when Restore was pressed: a reloaded list without it must not close the editor.
+  const [restoring, setRestoring] = useState<Dropped | null>(null);
   const seq = useRef(0);
+  const droppedSeq = useRef(0);
   const search = fleetSearch.value;
   const at: Where = { fleet: address, harness };
 
@@ -300,10 +307,18 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     setFailed('');
     return next;
   };
+  const reloadDropped = async () => {
+    const mine = ++droppedSeq.current;
+    const next = await loadDropped(address);
+    if (mine === droppedSeq.current) setDropped(next);
+  };
   const loader = useRef(load);
   loader.current = load;
+  const droppedLoader = useRef(reloadDropped);
+  droppedLoader.current = reloadDropped;
   usePollUntil(
     async () => {
+      void droppedLoader.current();
       await loader.current({ fleet: address, harness });
       return true;
     },
@@ -311,7 +326,13 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     { everyMs: 1000 },
   );
 
-  const adding = name === null && new URLSearchParams(loc.value.search).get('add') === '1';
+  const query = new URLSearchParams(loc.value.search);
+  const adding = name === null && query.get('add') === '1';
+  const droppedId = name === null && !adding ? query.get('dropped') : null;
+  // What the pane shows; picking something else leaves a broken file's editor.
+  const on = name ?? (droppedId && `?${droppedId}`);
+  useExpire(!!fixing && fixing.on !== on, () => setFixing(null));
+  useExpire(!!restoring && restoring.id !== droppedId, () => setRestoring(null));
   const toList = (replace = false) => go('/app/missions', search, replace);
   const openAdd = (from: MissionFields | null) => {
     setSeed(from);
@@ -342,10 +363,12 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
     );
   }
 
-  const fixed = fixing && fixing.on === name ? fixing : null;
+  const fixed = fixing && fixing.on === on ? fixing : null;
   const own = data.missions.find((m) => m.name === name);
   const selected = own ?? data.built_in.find((m) => m.name === name);
-  const showDetail = name !== null || adding || !!fixed;
+  const showDetail = name !== null || adding || !!droppedId || !!fixed;
+  const held = restoring && restoring.id === droppedId ? restoring : null;
+  const entry = held ?? dropped?.find((d) => d.id === droppedId);
   const showList = !phone || !showDetail;
   const dock = fleet.docks.length > 1 ? <DockPicker docks={fleet.docks} value={harness || data.harness || fleet.docks[0].harness} onPick={setHarness} /> : null;
 
@@ -357,7 +380,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
           {failed}
         </p>
       ) : null}
-      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file, draft) => setFixing({ file, on: name, draft })} onDeleted={(file) => setFixing((f) => (f?.file === file ? null : f))} /> : null}
+      {showList ? <BrokenNotice broken={data.broken} at={at} reload={load} onEdit={(file, draft) => setFixing({ file, on, draft })} onDeleted={(file) => setFixing((f) => (f?.file === file ? null : f))} /> : null}
       <Warnings warnings={data.warnings} />
       <div class={`crew-grid${showList && showDetail ? ' split' : ''}`}>
         {showList ? (
@@ -373,6 +396,7 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
             </p>
             <Group id="missions-fleet" title="Fleet" empty="No fleet missions yet." missions={data.missions} selected={name} />
             <Group id="missions-built-in" title="Built-in" empty={data.built_in_reason ?? 'No built-in missions.'} missions={data.built_in} selected={name} />
+            {droppedError ? <DroppedFailure error={droppedError} retry={reloadDropped} /> : <DroppedGroup dropped={dropped ?? []} selected={droppedId} />}
           </div>
         ) : null}
         {showDetail ? (
@@ -411,6 +435,27 @@ function OwnMissions({ fleet, at: address, name, title, phone }: MissionsProps &
                 onSaved={(to) => open(to)}
                 onCancel={() => toList()}
               />
+            ) : droppedId ? (
+              <>
+                {phone || !entry ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}
+                {entry ? (
+                  <DroppedDetail
+                    key={entry.id}
+                    dropped={entry}
+                    at={address}
+                    restoring={!!held}
+                    setRestoring={(open) => setRestoring(open ? entry : null)}
+                    onRestored={async (to) => {
+                      await Promise.all([load(), reloadDropped()]);
+                      go(missionPath(to), search);
+                    }}
+                  />
+                ) : !droppedError ? (
+                  <p class="line">{dropped ? 'Dropped mission not found.' : 'Loading…'}</p>
+                ) : phone ? (
+                  <DroppedFailure error={droppedError} retry={reloadDropped} />
+                ) : null}
+              </>
             ) : (
               <>
                 {phone || !selected ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}

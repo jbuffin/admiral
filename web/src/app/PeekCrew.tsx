@@ -1,11 +1,18 @@
+import { useRef } from 'preact/hooks';
+import { call, SLOW_TIMEOUT_MS } from './api';
 import type { Entry } from './inbox';
+import { MissionEditor, type Draft } from './MissionEditor';
+import { readFields } from './missions';
+import { pinnedPeek, useReleasePin } from './riskPin';
+import { Sheet } from './Sheet';
 import { crewMemberFold, missionFold, type MissionItem, type CrewMemberItem, type CrewNote, type NoteScope, markHidden, readCrewMember, scopeKey } from './crewItems';
 import { Actions, Button } from './Button';
 import { MarkdownView } from './MarkdownView';
 import { splitNote } from './crew';
 import { type Acting, itemKey } from './PeekItem';
-import { listedStationName } from './stations';
-import { otherStation } from './shipAddress';
+import { listedStationName, needsUpdate } from './stations';
+import { itemApi, otherStation } from './shipAddress';
+import { useFocusOnClose, useShowRefusal } from './hooks/focus';
 
 // Every string below was written by a ship and never renders as HTML: markdown goes through MarkdownView, whose renderer parses no raw HTML.
 
@@ -137,10 +144,52 @@ export function CrewMemberBody({ entry, item, step, setStep, acting, decided }: 
 
 const MISSION_CONFIRM: Record<'keep' | 'drop', string> = {
   keep: 'The mission is saved for every later ship in the fleet.',
-  drop: 'The mission is discarded and nothing is saved.',
+  drop: 'The mission is discarded. You can restore it from Dropped on Missions.',
 };
 
-export function MissionBody({ entry, item, step, setStep, acting, decided }: { entry: Entry; item: MissionItem; step: MemberStep; setStep: (s: MemberStep) => void; acting: Acting; decided: () => void }) {
+/** The editor over a refused Keep; saving there keeps the mission as edited. */
+function FixSheet({ entry, item, refusal, onKept, onClose }: { entry: Entry; item: MissionItem; refusal: NonNullable<Acting['refusal']>; onKept: (text: string) => void; onClose: () => void }) {
+  const saving = useRef(false);
+  const fields = readFields(refusal.fields);
+  const problems = refusal.problems ?? (refusal.field ? [{ field: refusal.field, message: refusal.error }] : []);
+  const kept = useRef<{ file_written?: boolean }>({});
+  const save = async (d: Draft) => {
+    saving.current = true;
+    const r = await call<{ name: string; file_written?: boolean }>('POST', itemApi(entry, entry.id!, '/mission'), { decision: 'edit', ...('fields' in d ? d.fields : d) }, undefined, { timeoutMs: SLOW_TIMEOUT_MS });
+    saving.current = false;
+    if (r.ok) kept.current = r.data;
+    return r;
+  };
+  return (
+    <Sheet label={`Fix ${shown(item.name)}`} kind="launch-backdrop stop-backdrop" wide onClose={() => !saving.current && onClose()}>
+      <MissionEditor
+        label={`Fix ${shown(item.name)}`}
+        initial={fields ? { fields } : { text: item.text }}
+        named
+        proposed={item.text}
+        refused={{ problems: problems.map((p) => ({ field: p.field, message: shown(p.message) })), error: problems.length ? '' : shown(refusal.error) }}
+        save={save}
+        onSaved={(name) => onKept(missionFold('keep', item.name, { ...kept.current, name }))}
+        onCancel={onClose}
+      />
+    </Sheet>
+  );
+}
+
+export function MissionBody({ entry, item, step, setStep, acting, decided, fix, removing }: { removing?: boolean; entry: Entry; item: MissionItem; step: MemberStep; setStep: (s: MemberStep) => void; acting: Acting; decided: () => void; fix?: { editing: boolean; setEditing: (open: boolean) => void; fold: (text: string) => void } }) {
+  const editing = !!fix?.editing;
+  const opener = useRef<HTMLDivElement>(null);
+  useFocusOnClose(editing, () => opener.current?.querySelector('button'));
+  useReleasePin(entry.key);
+  // The reason sits beside what it is about, where the phone's nav bar can't cover it.
+  const reason = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(acting.refusals ?? 0, reason);
+  // A station too old to read missions has no route to save one through.
+  const fixable = !!fix && acting.refusal?.code === 'editable' && !(entry.station && needsUpdate(entry.station, 'missions'));
+  const edit = (open: boolean) => {
+    pinnedPeek.value = open ? entry.key : '';
+    fix?.setEditing(open);
+  };
   const off = acting.busy || acting.locked;
   const go = (s: MemberStep) => {
     acting.clear();
@@ -163,13 +212,13 @@ export function MissionBody({ entry, item, step, setStep, acting, decided }: { e
         {hidden.count > 0 && <span class="inbox-hint">This mission has {hidden.count} hidden characters, shown as ⟨U+…⟩.</span>}
         <pre class="inbox-pre inbox-definition">{hidden.text}</pre>
       </div>
-      {step === 'idle' && (
+      {!editing && step === 'idle' && (
         <div class="inbox-send-row">
           <Button label="Keep" variant="primary" disabled={off} onClick={() => go('keep')} />
           <Button label="Drop" variant="danger" disabled={off} onClick={() => go('drop')} />
         </div>
       )}
-      {step !== 'idle' && (
+      {!editing && step !== 'idle' && (
         <div class={`inbox-ask confirm${step === 'drop' ? ' discard' : ''}`}>
           <p>{MISSION_CONFIRM[step]}</p>
           <Actions class="inbox-send-row">
@@ -178,6 +227,28 @@ export function MissionBody({ entry, item, step, setStep, acting, decided }: { e
           </Actions>
         </div>
       )}
+      {acting.error && !removing ? (
+        <p ref={reason} class="inbox-error peek-refusal" role="alert" tabIndex={-1}>
+          {acting.error}
+        </p>
+      ) : null}
+      {fixable && (
+        <div class="inbox-send-row" ref={opener}>
+          <Button local label="Open in editor" onClick={() => edit(true)} />
+        </div>
+      )}
+      {editing && acting.refusal ? (
+        <FixSheet
+          entry={entry}
+          item={item}
+          refusal={acting.refusal}
+          onKept={(text) => {
+            fix?.fold(text);
+            edit(false);
+          }}
+          onClose={() => edit(false)}
+        />
+      ) : null}
     </>
   );
 }

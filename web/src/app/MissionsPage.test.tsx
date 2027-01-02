@@ -69,6 +69,7 @@ function server(state: State, reply: (c: Call) => Response | undefined = () => u
       const method = init?.method ?? 'GET';
       const c: Call = { method, path, body: init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : undefined };
       if (method === 'GET') {
+        if (path.split('?')[0] === `${LIST}/dropped`) return new Response('{"dropped":[]}');
         if (path.split('?')[0] !== LIST) return new Response('{}', { status: 404 });
         return new Response(JSON.stringify({ harness: 'claude', commodore_reason: null, built_in_reason: null, missions: [], built_in: [], broken: [], warnings: [], ...state }));
       }

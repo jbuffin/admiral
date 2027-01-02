@@ -256,8 +256,11 @@ export function readMission(raw: unknown): MissionItem {
   return { fleet: str(o.fleet), ship: str(o.ship), run_date: str(o.run_date), name: str(o.name), scope: o.scope === 'repo' ? 'repo' : 'fleet', repo: str(o.repo), text: str(o.text) };
 }
 
-export const missionFold = (decision: 'keep' | 'drop', name: string, data: { file_written?: boolean }): string =>
-  decision === 'drop' ? `Dropped mission ${name}` : data.file_written === false ? `Kept mission ${name}; it was already saved` : `Kept mission ${name}`;
+export function missionFold(decision: 'keep' | 'drop', name: string, data: { name?: unknown; file_written?: boolean }): string {
+  if (decision === 'drop') return `Dropped mission ${name}`;
+  const saved = typeof data.name === 'string' && data.name ? markHidden(data.name).text : name;
+  return data.file_written === false ? `Kept mission ${saved}; it was already saved` : `Kept mission ${saved}`;
+}
 
 /** A tidy with nothing proposed: when it finds nothing to change, the server drops it and its item goes. A ready one planned again says `tidied`. */
 export function tidyOnly(raw: unknown): boolean {

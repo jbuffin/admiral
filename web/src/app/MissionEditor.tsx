@@ -3,6 +3,7 @@ import { useRef, useState } from 'preact/hooks';
 import type { Result } from './api';
 import { Actions, Button } from './Button';
 import { ROLES } from './crew';
+import { markHidden } from './crewItems';
 import { useShowRefusal } from './hooks/focus';
 import { Field } from './ListPage';
 import { ENGINEER, editable, FIELD_KEYS, withForce, type FieldKey, type MissionFields } from './missions';
@@ -30,6 +31,8 @@ export function MissionEditor({
   current,
   onSaved,
   onCancel,
+  refused,
+  proposed,
 }: {
   label: string;
   initial: Draft;
@@ -46,17 +49,23 @@ export function MissionEditor({
   current?: () => Promise<Loaded | string | undefined>;
   onSaved: (name: string) => Promise<void> | void;
   onCancel: () => void;
+  /** Why a save was already refused, shown from the start. */
+  refused?: { problems: Problem[]; error: string };
+  /** The text of the proposal the editor was filled from. */
+  proposed?: string;
 }) {
   const [draft, setDraft] = useState<Draft>(() => ('fields' in initial ? { fields: editable(initial.fields) } : initial));
   const [opened, setOpened] = useState(revision);
-  const [problems, setProblems] = useState<Problem[]>(found ?? []);
-  const [refused, setRefused] = useState(0);
+  const [problems, setProblems] = useState<Problem[]>(refused?.problems ?? found ?? []);
+  // A refusal the editor opens with is shown like a refused save.
+  const [refusals, setRefusals] = useState(refused ? 1 : 0);
   const form = useRef<HTMLFormElement>(null);
-  useShowRefusal(refused, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
-  const [error, setError] = useState('');
+  useShowRefusal(refusals, () => form.current?.querySelector<HTMLElement>('[aria-invalid="true"], fieldset[aria-describedby] input') ?? form.current?.querySelector<HTMLElement>('[role="alert"]'));
+  const [error, setError] = useState(refused?.error ?? '');
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const hidden = proposed ? markHidden(proposed).count : 0;
   const shown: string[] = 'fields' in draft ? FIELD_KEYS.filter((k) => k !== 'name' || named) : [];
   const at = (field: FieldKey) => problems.find((p) => p.field === field)?.message;
   const unplaced = problems.filter((p) => !shown.includes(p.field));
@@ -76,7 +85,7 @@ export function MissionEditor({
     const r = await save(draft, opened);
     if (r.ok) return onSaved(r.data.name);
     setBusy(false);
-    setRefused((n) => n + 1);
+    setRefusals((n) => n + 1);
     if (r.code === 'stale') setStale(true);
     else if (r.problems) setProblems(r.problems);
     else if (r.field) setProblems([{ field: r.field, message: r.error }]);
@@ -87,7 +96,7 @@ export function MissionEditor({
     setError('');
     const now = await current!();
     if (now === undefined || typeof now === 'string') {
-      setRefused((n) => n + 1);
+      setRefusals((n) => n + 1);
       if (now !== undefined) setStale(false);
       return setError(now ?? "Couldn't load the current file.");
     }
@@ -122,7 +131,8 @@ export function MissionEditor({
           File: <code>{file}</code>
         </p>
       ) : null}
-      {file && 'fields' in draft ? <p class="note">Saving keeps only the fields shown here. Anything else in the frontmatter is removed.</p> : null}
+      {hidden > 0 ? <p class="note">This mission has {hidden} hidden characters.</p> : null}
+      {(file || proposed) && 'fields' in draft ? <p class="note">Saving keeps only the fields shown here. Anything else in the frontmatter is removed.</p> : null}
       {drops ? <p class="note">{DROPS_UNKNOWN}</p> : null}
       {'text' in draft ? (
         <Field label="File text">{(a) => <textarea {...a} rows={16} value={draft.text} autocapitalize="off" spellcheck={false} onInput={(e) => setDraft({ text: (e.currentTarget as HTMLTextAreaElement).value })} />}</Field>
@@ -131,7 +141,7 @@ export function MissionEditor({
       )}
       <Actions class="crew-actions">
         <Button type="submit" variant="primary" label="Save" busy={busy} />
-        <Button label="Cancel" onClick={onCancel} />
+        <Button local label="Cancel" onClick={onCancel} />
       </Actions>
     </form>
   );

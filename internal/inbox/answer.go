@@ -200,15 +200,19 @@ func WriteAnswerFile(dir *os.Root, session, id, kind string, build func(Item) (a
 	return nil
 }
 
-// writeAnswer links rather than renames: a link fails when the answer exists, so
+func writeAnswer(dir *os.Root, id string, v any) error {
+	return writeOnce(dir, answerName(id), v)
+}
+
+// writeOnce links rather than renames: a link fails when the file exists, so
 // one written by a ship or another Admiral is never replaced. The dot temp name
 // is never taken for an item.
-func writeAnswer(dir *os.Root, id string, v any) error {
+func writeOnce(dir *os.Root, name string, v any) error {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	tmp := "." + answerName(id) + ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
+	tmp := "." + name + ".tmp-" + strconv.FormatUint(rand.Uint64(), 36)
 	f, err := dir.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		return err
@@ -221,7 +225,7 @@ func writeAnswer(dir *os.Root, id string, v any) error {
 		err = cerr
 	}
 	if err == nil {
-		err = dir.Link(tmp, answerName(id))
+		err = dir.Link(tmp, name)
 	}
 	_ = dir.Remove(tmp)
 	return err

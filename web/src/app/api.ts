@@ -393,7 +393,7 @@ export async function fetchFleetsView(station?: string): Promise<FleetsView> {
 
 export const logoUrl = (harness: string) => `${API}/logos/${encodeURIComponent(harness)}`;
 
-export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; problems?: { field: string; message: string }[]; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; stale?: string[]; change?: string; over_limit?: { scope: string; after: number; limit: number; excess: number }; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string };
+export type Result<T> = { ok: true; data: T } | { ok: false; error: string; status?: number; field?: string; problems?: { field: string; message: string }[]; note?: string; kind?: string; reason?: string; parent?: string; linked?: string[]; output?: string; commands?: string[]; command?: string; state?: string; loose?: boolean; path?: string; aborted?: boolean; timedOut?: boolean; use_existing?: string; suggested?: string; code?: string; cause?: string; held_by?: string; stale?: string[]; change?: string; over_limit?: { scope: string; after: number; limit: number; excess: number }; held_station?: string; held_station_id?: string; fleet?: string; harness?: string; platform?: string; fields?: unknown };
 
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const SLOW_TIMEOUT_MS = 3 * 60_000;
@@ -452,7 +452,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
     }
     if (res.status === 401) signedOut.value = true;
     if (!res.ok) {
-      const body = data as { error?: string; field?: string; note?: unknown; stale?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown; change?: unknown; over_limit?: unknown; problems?: unknown } | null;
+      const body = data as { error?: string; field?: string; note?: unknown; stale?: unknown; kind?: unknown; fleet?: unknown; harness?: unknown; platform?: unknown; reason?: unknown; parent?: unknown; linked?: unknown; output?: unknown; commands?: unknown; command?: unknown; state?: unknown; use_existing?: unknown; suggested?: unknown; code?: unknown; cause?: unknown; held_by?: unknown; held_station?: unknown; held_station_id?: unknown; change?: unknown; over_limit?: unknown; problems?: unknown; fields?: unknown } | null;
       return {
         ok: false,
         status: res.status,
@@ -480,6 +480,7 @@ export async function call<T>(method: string, path: string, body?: unknown, head
         ...(typeof body?.output === 'string' && { output: body.output }),
         ...(Array.isArray(body?.commands) && body.commands.every((x) => typeof x === 'string') && { commands: body.commands as string[] }),
         ...(typeof body?.command === 'string' && { command: body.command }),
+        ...(body?.fields !== undefined && { fields: body.fields }),
         ...dockState(body?.state),
       };
     }

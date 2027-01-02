@@ -43,7 +43,7 @@ func (s *Service) RemoveItem(session, id string) (ReviewResult, error) {
 		return ReviewResult{Forgotten: true}, s.dropCrewNotes(id)
 	}
 	if it.Kind == KindMission {
-		_, err := s.answerMission(id, "drop", false)
+		_, _, err := s.answerMission(id, "drop", nil, false)
 		return ReviewResult{Forgotten: true}, err
 	}
 	if it.Kind == KindCrewMember {

@@ -491,6 +491,13 @@ func serve(args []string) error {
 		}
 		return crewapi.BuiltInNames(f)
 	}
+	inboxService.BuiltInMissions = func(key string) []string {
+		f, ok := cfg.Current().Fleet(key)
+		if !ok {
+			return nil
+		}
+		return crewapi.BuiltInMissionNames(f)
+	}
 	inboxService.Afloat = func(session string) bool {
 		sh, ok := shipService.Get(session)
 		return ok && ships.IsLive(sh.Status)

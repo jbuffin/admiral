@@ -126,6 +126,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   const findings = useFindings(entry);
   const crewPlan = useCrewPlan(entry);
   const [member, setMember] = useState<MemberStep>('idle');
+  const [fixing, setFixing] = useState(false);
   const crew = readCrew(entry);
   const admiral = entry.session === '_admiral';
   const chat = isChatSession(entry.session);
@@ -160,6 +161,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
   // A chat question is dismissed by its own button, not the remove row a ship's item has.
   const removable = item && kind !== 'notice' && kind !== 'routine_proposal' && kind !== 'event_proposal' && kind !== 'campaign_draft' && kind !== 'risk_unaccepted' && !chat && !crewPlan.done && !tidiedAway;
   const mine = (a: KeyAct) => {
+    if (fixing) return;
     if (a.kind === 'remove' && chat && question) {
       if (!notice && !questionLocked && !draft.sending && !relayReason(entry.station)) void dismiss();
     } else if (a.kind === 'remove' && removable && !acting.busy && !relayReason(entry.station)) {
@@ -259,9 +261,9 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
       ) : kind === 'crew_member' ? (
         <CrewMemberBody entry={entry} item={crew} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
       ) : kind === 'mission' ? (
-        <MissionBody entry={entry} item={readMission(entry.item?.mission)} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} />
+        <MissionBody entry={entry} item={readMission(entry.item?.mission)} step={member} setStep={setMember} acting={acting} decided={() => setRemoving(false)} removing={removing} fix={{ editing: fixing, setEditing: setFixing, fold }} />
       ) : null}
-      {removable ? (
+      {removable && !fixing ? (
         <RemoveRow
           entry={entry}
           confirm={removing}
@@ -270,7 +272,7 @@ export function Peek({ entry, fold, back, gone = false, primary = false, onBridg
           fold={kind === 'crew_member' ? (data: { file_removed?: boolean }) => crewRemoveFold(data, crew.member) : undefined}
         />
       ) : null}
-      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'risk_unaccepted' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && !noteShown) ? <Failure message={acting.error} /> : null}
+      {kind === 'review' || kind === 'findings' || kind === 'routine_proposal' || kind === 'event_proposal' || kind === 'campaign_draft' || kind === 'risk_unaccepted' || kind === 'allow_rules' || kind === 'consolidation' || removing || (isCrewKind(kind) && kind !== 'mission' && !noteShown) ? <Failure message={acting.error} /> : null}
     </div>
   );
   return (

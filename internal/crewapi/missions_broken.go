@@ -25,24 +25,34 @@ func (c fleetCrew) entryAt(w http.ResponseWriter, file string) (dir string, f mi
 	return dir, f, ok
 }
 
-// checkedText is the name in a raw mission text, answering the request itself when the text breaks a rule.
-func checkedText(w http.ResponseWriter, raw []byte) (name string, ok bool) {
+// checkText reads the name a whole mission file gives itself, or every problem Commodore would have with it.
+func checkText(raw []byte) (string, []problem) {
 	m, _, _ := crew.CheckMission(raw, "")
-	if _, _, d := crew.CheckMission(raw, m.Name); d != nil {
-		problems := []problem{*problemOf(d)}
-		// Only a problem with a field means the frontmatter was read, so the other fields can be tested too.
-		if d.Field != nil {
-			for _, p := range fieldsOf(m).problems() {
-				if p.Field != problems[0].Field {
-					p.Message = fieldMessage(p.Field, p.Message)
-					problems = append(problems, p)
-				}
+	_, _, d := crew.CheckMission(raw, m.Name)
+	if d == nil {
+		return m.Name, nil
+	}
+	problems := []problem{*problemOf(d)}
+	// Only a problem with a field means the frontmatter was read, so the other fields can be tested too.
+	if d.Field != nil {
+		for _, p := range fieldsOf(m).problems() {
+			if p.Field != problems[0].Field {
+				p.Message = fieldMessage(p.Field, p.Message)
+				problems = append(problems, p)
 			}
 		}
+	}
+	return "", problems
+}
+
+// checkedText is the name in a raw mission text, answering the request itself when the text breaks a rule.
+func checkedText(w http.ResponseWriter, raw []byte) (name string, ok bool) {
+	name, problems := checkText(raw)
+	if problems != nil {
 		writeProblems(w, problems)
 		return "", false
 	}
-	return m.Name, true
+	return name, true
 }
 
 func (s *Service) serveFixMission(w http.ResponseWriter, r *http.Request) {

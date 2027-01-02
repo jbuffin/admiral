@@ -20,6 +20,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/actor"
 	"github.com/jbuffin/admiral/internal/allowrules"
+	"github.com/jbuffin/admiral/internal/crewapi"
 	"github.com/jbuffin/admiral/internal/fsnotify"
 	"github.com/jbuffin/admiral/internal/judge"
 	"github.com/jbuffin/admiral/internal/launcher"
@@ -69,7 +70,9 @@ type Service struct {
 	Fleet func(key string) (FleetInfo, bool)
 	// BuiltIns names a fleet's built-in crew members; Keep refuses an ad hoc member of one of those names.
 	BuiltIns func(key string) []string
-	Outcomes *outcomes.Writer
+	// BuiltInMissions names the missions the fleet's installed Commodore ships; no kept or restored mission takes one of them.
+	BuiltInMissions func(key string) []string
+	Outcomes        *outcomes.Writer
 	// AllowRules is where an answered allow rule proposal adds and skips rules.
 	AllowRules *allowrules.Store
 	// Dock's why says which of the ship and its dock is unknown.
@@ -396,6 +399,8 @@ func (s *Service) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fleets/{fleet}/crew/notes/change", s.serveLatestChange)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/crew-member", s.serveCrewMember)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/mission", s.serveMission)
+	mux.HandleFunc("GET /api/fleets/{fleet}/missions/dropped", s.serveDroppedMissions)
+	mux.HandleFunc("POST /api/fleets/{fleet}/missions/dropped/{id}/restore", s.serveRestoreMission)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/allow-rules", s.serveAllowRules)
 	mux.HandleFunc("GET /api/inbox/"+AdmiralSession+"/{id}/event", s.serveEventDetail)
 	mux.HandleFunc("POST /api/inbox/"+AdmiralSession+"/{id}/launch", s.serveLaunchProposal)
@@ -505,7 +510,10 @@ func respond(w http.ResponseWriter, session, id string, res ReviewResult, err er
 	var stale *crewStaleError
 	var choice *crewChoiceError
 	var refused *RefusedError
+	var missionRefused *crewapi.MissionRefusedError
 	switch {
+	case errors.As(err, &missionRefused):
+		writeMissionRefusal(w, missionRefused)
 	case errors.As(err, &refused):
 		writeError(w, http.StatusConflict, refused.Msg)
 	case err == nil:

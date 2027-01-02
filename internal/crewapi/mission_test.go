@@ -16,7 +16,7 @@ func TestKeepMissionCreatesTheMissionsDirectoryAndWritesTheTextOnce(t *testing.T
 	t.Parallel()
 	home := t.TempDir()
 	text := validMission("sweep") + "Read every file ✓\n"
-	written, err := crewapi.KeepMission(home, "work", "sweep", text)
+	written, err := crewapi.KeepMission(home, "work", nil, "sweep", text)
 	if err != nil || !written {
 		t.Fatalf("KeepMission = %v, %v, want written", written, err)
 	}
@@ -32,7 +32,7 @@ func TestKeepMissionCreatesTheMissionsDirectoryAndWritesTheTextOnce(t *testing.T
 	if entries, _ := os.ReadDir(dir); len(entries) != 1 {
 		t.Errorf("missions holds %v, want no temp file left", entries)
 	}
-	if written, err := crewapi.KeepMission(home, "work", "sweep", text); err != nil || written {
+	if written, err := crewapi.KeepMission(home, "work", nil, "sweep", text); err != nil || written {
 		t.Errorf("the same text again = %v, %v, want kept without a write", written, err)
 	}
 }
@@ -47,7 +47,7 @@ func TestKeepMissionRefusesADifferentFileWithAMissionRefusedErrorAndLeavesIt(t *
 	if err := os.WriteFile(filepath.Join(dir, "sweep.md"), []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	written, err := crewapi.KeepMission(home, "work", "sweep", validMission("sweep"))
+	written, err := crewapi.KeepMission(home, "work", nil, "sweep", validMission("sweep"))
 	var refused *crewapi.MissionRefusedError
 	if written || !errors.As(err, &refused) {
 		t.Fatalf("KeepMission = %v, %v, want a *MissionRefusedError", written, err)
@@ -62,7 +62,7 @@ func TestKeepMissionRefusesAnyNameOrKeyThatIsNotASafeSingleComponent(t *testing.
 	home := t.TempDir()
 	text := validMission("sweep")
 	for _, c := range [][2]string{{"work", "../x"}, {"work", "a/b"}, {"work", "Bad"}, {"work", ""}, {"../work", "sweep"}, {"", "sweep"}, {"a/b", "sweep"}} {
-		written, err := crewapi.KeepMission(home, c[0], c[1], text)
+		written, err := crewapi.KeepMission(home, c[0], nil, c[1], text)
 		var refused *crewapi.MissionRefusedError
 		if written || err == nil || errors.As(err, &refused) {
 			t.Errorf("KeepMission(%q, %q) = %v, %v, want a plain error", c[0], c[1], written, err)
@@ -71,7 +71,7 @@ func TestKeepMissionRefusesAnyNameOrKeyThatIsNotASafeSingleComponent(t *testing.
 	if entries, _ := os.ReadDir(home); len(entries) != 0 {
 		t.Errorf("home holds %v, want nothing written", entries)
 	}
-	if written, err := crewapi.KeepMission(home, "work", "sweep", text); err != nil || !written {
+	if written, err := crewapi.KeepMission(home, "work", nil, "sweep", text); err != nil || !written {
 		t.Errorf("a safe name and key = %v, %v, want written", written, err)
 	}
 }
@@ -113,7 +113,7 @@ func TestKeepMissionErrorsOnALinkOrANonDirectoryOnThePath(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home, outside := t.TempDir(), t.TempDir()
 			setup(t, home, outside)
-			if written, err := crewapi.KeepMission(home, "work", "sweep", validMission("sweep")); written || err == nil {
+			if written, err := crewapi.KeepMission(home, "work", nil, "sweep", validMission("sweep")); written || err == nil {
 				t.Errorf("KeepMission = %v, %v, want an error", written, err)
 			}
 			if entries, _ := os.ReadDir(outside); len(entries) != 0 {
@@ -121,7 +121,7 @@ func TestKeepMissionErrorsOnALinkOrANonDirectoryOnThePath(t *testing.T) {
 			}
 		})
 	}
-	if written, err := crewapi.KeepMission(t.TempDir(), "work", "sweep", validMission("sweep")); err != nil || !written {
+	if written, err := crewapi.KeepMission(t.TempDir(), "work", nil, "sweep", validMission("sweep")); err != nil || !written {
 		t.Errorf("with no link in the path = %v, %v, want written", written, err)
 	}
 }
@@ -136,7 +136,7 @@ func TestKeepMissionRacersWriteOneFileAndTheRestSeeItKept(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			written, err := crewapi.KeepMission(home, "work", "sweep", text)
+			written, err := crewapi.KeepMission(home, "work", nil, "sweep", text)
 			if err != nil {
 				t.Errorf("racer %d: %v", i, err)
 			}
@@ -203,7 +203,7 @@ func TestKeepMissionRefusesTextThatBreaksTheFormatNamingTheRuleAndCreatesNothing
 	} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			written, err := crewapi.KeepMission(home, "work", "sweep", c.text)
+			written, err := crewapi.KeepMission(home, "work", nil, "sweep", c.text)
 			wantRefusedNaming(t, written, err, c.says...)
 			wantNothingIn(t, home)
 		})
@@ -214,7 +214,7 @@ func TestKeepMissionSaysTheFrontmatterIsAtFaultInAShortMessage(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
 	key := strings.Repeat("k", 30000)
-	written, err := crewapi.KeepMission(home, "work", "sweep", "---\n"+key+": 1\n"+key+": 2\n---\n")
+	written, err := crewapi.KeepMission(home, "work", nil, "sweep", "---\n"+key+": 1\n"+key+": 2\n---\n")
 	wantRefusedNaming(t, written, err, "frontmatter", "repeated key")
 	if err != nil && len(err.Error()) > 500 {
 		t.Errorf("refusal is %d bytes, want it capped", len(err.Error()))
@@ -227,7 +227,7 @@ func TestKeepMissionRefusesInvalidTextEvenWhenTheSameFileIsAlreadyThere(t *testi
 	home := t.TempDir()
 	path := filepath.Join(home, "fleets", "work", "missions", "sweep.md")
 	writeFile(t, path, "Read every file.\n")
-	written, err := crewapi.KeepMission(home, "work", "sweep", "Read every file.\n")
+	written, err := crewapi.KeepMission(home, "work", nil, "sweep", "Read every file.\n")
 	wantRefusedNaming(t, written, err, "---")
 	if got := readFile(t, path); got != "Read every file.\n" {
 		t.Errorf("sweep.md = %q, want it unchanged", got)
@@ -239,7 +239,7 @@ func TestKeepMissionSaysBuiltInOrDeviceNameBeforeItChecksTheFormat(t *testing.T)
 	for name, says := range map[string]string{"build": "built-in", "nul": "Windows reserves"} {
 		t.Run(name, func(t *testing.T) {
 			home := t.TempDir()
-			written, err := crewapi.KeepMission(home, "work", name, "Read every file.\n")
+			written, err := crewapi.KeepMission(home, "work", nil, name, "Read every file.\n")
 			wantRefusedNaming(t, written, err, says)
 			wantNothingIn(t, home)
 		})
