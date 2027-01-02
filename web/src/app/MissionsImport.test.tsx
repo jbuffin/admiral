@@ -145,7 +145,7 @@ test('Import sends the preview back, reloads the list and opens the mission with
   const panel = await previewOf();
   fireEvent.click(await importButton(panel), { detail: 1 });
 
-  const link = await screen.findByRole('link', { name: /shared by hubot\/plans/i });
+  const link = await screen.findByRole('link', { name: /shared by hubot$/i });
   expect(link.getAttribute('href')).toBe(blob);
   expect(missionOf(loc.value.path)).toBe('sweep');
   expect(sent(calls, 'POST', '/imports')[0]!.body).toMatchObject({ repo: 'hubot/plans', path: 'missions/sweep.md', commit, sha256: 'abc' });
@@ -249,4 +249,42 @@ test('adding and removing a source save the one list both pages share', async ()
   await waitFor(() => expect(within(panel).getAllByRole('button', { name: 'Remove' })).toHaveLength(2));
   fireEvent.click(within(panel).getAllByRole('button', { name: 'Remove' })[0]!, { detail: 1 });
   await waitFor(() => expect(sent(calls, 'PUT', CREW_SOURCES)[1]?.body).toEqual({ sources: ['acme/more'] }));
+});
+
+test('a taken name with no suggestion keeps Import off until a name is typed', async () => {
+  page({ reply: (c) => previews(c, { clash: { name: 'sweep', suggested: null } }) });
+  const panel = await previewOf();
+
+  const button = (await importButton(panel)) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  fireEvent.input(within(panel).getByLabelText('Name in this fleet'), { target: { value: 'tidy' } });
+  await waitFor(() => expect(button.disabled).toBe(false));
+});
+
+test('a repo URL offers to add the repo as a source and lists its missions', async () => {
+  const calls = page({
+    reply: (c, world) => {
+      if (c.path === CREW_SOURCES) {
+        world.sources = c.body!.sources as string[];
+        return json({ sources: world.sources });
+      }
+      if (c.path === '/sources/hubot/plans') return json({ missions: rows });
+      return c.path === '/imports/preview' ? json({ source: 'hubot/plans' }) : undefined;
+    },
+  });
+  const panel = await previewOf('https://github.com/hubot/plans');
+  fireEvent.click(await within(panel).findByRole('button', { name: 'Add as a source' }), { detail: 1 });
+
+  await within(panel).findByRole('list', { name: 'hubot/plans' });
+  expect(sent(calls, 'PUT', CREW_SOURCES)[0]?.body).toEqual({ sources: ['hubot/plans'] });
+});
+
+test.each([
+  [{ state: 'clean', findings: [] }, 'Secret scan: nothing found'],
+  [{ state: 'failed', findings: [], error: 'gitleaks timed out' }, 'Secret scan did not run: gitleaks timed out.'],
+])('the preview says how the secret scan went: %j', async (scan, note) => {
+  page({ reply: (c) => previews(c, { scan }) });
+  const panel = await previewOf();
+
+  expect(await within(panel).findByText(note, { exact: false })).toBeTruthy();
 });

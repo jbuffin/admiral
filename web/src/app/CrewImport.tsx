@@ -1,16 +1,30 @@
-import { useId, useState } from 'preact/hooks';
+import { useId, useRef, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
-import { ConnectGitHubLink, CREW_FILES, noScan, type Scan, scanLine, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
+import { ConnectGitHubLink, CREW_FILES, noScan, type Scan, scanLine, type ShareKind, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
 import { type FleetAddress } from './fleetAddress';
+import { useShowRefusal } from './hooks/focus';
 import { usePollUntil } from './hooks/poll';
 import { MarkdownView } from './MarkdownView';
+import { MissionFacts } from './MissionFacts';
+import type { MissionFields } from './missions';
+
+interface MemberCard {
+  name: string;
+  role: string;
+  'based-on': string | null;
+  skills: string[];
+  model: string | null;
+  harness: string | null;
+  'pick-me-when': string;
+  instructions?: string;
+}
 
 interface Preview {
   source?: string;
   bytes: string;
-  card: { name: string; role: string; 'based-on': string | null; skills: string[]; model: string | null; harness: string | null; 'pick-me-when': string; instructions?: string };
+  card: MemberCard | MissionFields;
   owner: string;
   repo: string;
   path: string;
@@ -18,7 +32,9 @@ interface Preview {
   tag: string | null;
   sha256: string;
   clash: { name: string; suggested: string | null } | null;
-  missing_skills: string[];
+  /** A member's only. */
+  missing_skills?: string[];
+  warnings?: string[];
   scan: Scan;
 }
 
@@ -52,8 +68,45 @@ export function ScanNote({ scan }: { scan: Scan }) {
   return <p class="note">Secret scan did not run: {scan.error || scan.state}.</p>;
 }
 
-/** Previews a shared member by ref or URL, imports it, and manages the repos the fleet imports from. */
-export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAddress; harness: string; reload: () => Promise<void>; onClose: () => void }) {
+function MemberFacts({ card }: { card: MemberCard }) {
+  return (
+    <>
+      <p class="muted">{card.role}</p>
+      <dl class="crew-facts">
+        {[
+          ['Based on', card['based-on']],
+          ['Skills', card.skills.length > 0 ? card.skills.join(', ') : null],
+          ['Model', card.model],
+          ['Harness', card.harness],
+        ].map(([label, value]) =>
+          value ? (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ) : null,
+        )}
+      </dl>
+      <MarkdownView src={card['pick-me-when']} />
+      {card.instructions ? <MarkdownView src={card.instructions} /> : null}
+    </>
+  );
+}
+
+interface ImportProps {
+  kind?: ShareKind;
+  fleet: FleetAddress;
+  harness: string;
+  reload: () => Promise<void>;
+  /** Takes the imported file over from the panel, which would otherwise say what it imported. */
+  onImported?: (name: string) => Promise<void>;
+  /** The station has no import route; without it the panel shows the refusal. */
+  onMissing?: () => void;
+  onClose: () => void;
+}
+
+/** Previews a shared file by ref or URL, imports it, and manages the repos the fleet imports from. */
+export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImported, onMissing, onClose }: ImportProps) {
   const id = useId();
   const station = stationOf(fleet);
   const [view, setView] = useState<Sharing | null>(null);
@@ -71,19 +124,27 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
   const [unpublishing, setUnpublishing] = useState('');
   // The role of each browse row whose file has been read, by repo and path.
   const [roles, setRoles] = useState<Record<string, string>>({});
+  const alert = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(error && !busy ? 1 : 0, () => alert.current);
+
+  // A missing file or fleet is a 404 too; only a missing route answers with these words.
+  const refuse = (r: { status?: number; error: string }) => {
+    if (onMissing && fleet.station && r.status === 404 && r.error === 'not found') onMissing();
+    else setError(r.error);
+  };
 
   usePollUntil(
     async (isLive) => {
-      const r = await call<Sharing>('GET', crewApi(fleet, harness, '/sharing'), undefined, undefined, relayBudget(fleet));
+      const r = await call<Sharing>('GET', kind.api(fleet, harness, '/sharing'), undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
-      if (!r.ok) setError(r.error);
+      if (!r.ok) refuse(r);
       else {
         setView(r.data);
         setSources(r.data.crew_sharing.sources ?? []);
       }
       return true;
     },
-    [fleet, harness],
+    [kind, fleet, harness],
     { everyMs: 1000 },
   );
 
@@ -91,17 +152,20 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
     setBusy(true);
     setError('');
     setDone('');
-    const r = await call<Preview>('POST', crewApi(fleet, harness, '/imports/preview'), { ref: text }, undefined, relayBudget(fleet));
+    const r = await call<Preview>('POST', kind.api(fleet, harness, '/imports/preview'), { ref: text }, undefined, relayBudget(fleet));
     setBusy(false);
     if (!r.ok) {
       setPreview(null);
-      setError(r.error);
+      refuse(r);
       return;
     }
     setPreview(r.data);
     setPreviewed(text);
     setName(r.data.clash?.suggested ?? '');
-    if (!r.data.source) setRoles((was) => ({ ...was, [`${r.data.owner}/${r.data.repo}/${r.data.path}`]: r.data.card.role }));
+    if (!r.data.source && 'role' in r.data.card) {
+      const { role } = r.data.card;
+      setRoles((was) => ({ ...was, [`${r.data.owner}/${r.data.repo}/${r.data.path}`]: role }));
+    }
   };
 
   const putSources = async (next: string[]) => {
@@ -119,16 +183,19 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
 
   const browse = async (repo: string) => {
     setError('');
-    const r = await call<{ members: Row[] }>('GET', crewApi(fleet, harness, `/sources/${slash(repo)}`), undefined, undefined, relayBudget(fleet));
-    if (!r.ok) return setError(r.error);
-    setBrowsing({ repo, rows: r.data.members });
+    const r = await call<Record<string, Row[]>>('GET', kind.api(fleet, harness, `/sources/${slash(repo)}`), undefined, undefined, relayBudget(fleet));
+    if (!r.ok) return refuse(r);
+    setBrowsing({ repo, rows: r.data[`${kind.noun}s`] ?? [] });
   };
+
+  // A mission's ref names its folder; a member's doesn't.
+  const refOf = (repo: string, name: string) => (kind.folder === 'missions' ? `${repo}/missions/${name}` : `${repo}/${name}`);
 
   const doImport = async (p: Preview) => {
     setBusy(true);
     setError('');
     const typed = name.trim();
-    const r = await call<{ name: string; missing_skills: string[] }>('POST', crewApi(fleet, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) }, undefined, relayBudget(fleet));
+    const r = await call<{ name: string; missing_skills?: string[] }>('POST', kind.api(fleet, harness, '/imports'), { repo: `${p.owner}/${p.repo}`, path: p.path, commit: p.commit, sha256: p.sha256, ...(typed ? { name: typed } : {}) }, undefined, relayBudget(fleet));
     setBusy(false);
     if (!r.ok) {
       if (r.suggested !== undefined) {
@@ -138,12 +205,16 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
         return;
       }
       if (r.kind === 'changed') await loadPreview(previewed);
+      // The file is written even when saving who shared it failed.
+      if (r.status === 500) await reload();
       setError(r.error);
       return;
     }
     setPreview(null);
     setRef('');
-    setDone(`Imported as ${r.data.name}.${r.data.missing_skills.length > 0 ? ` Not installed ${station ? `on ${station}` : 'here'}: ${r.data.missing_skills.join(', ')}.` : ''}`);
+    if (onImported) return onImported(r.data.name);
+    const missing = r.data.missing_skills ?? [];
+    setDone(`Imported as ${r.data.name}.${missing.length > 0 ? ` Not installed ${station ? `on ${station}` : 'here'}: ${missing.join(', ')}.` : ''}`);
     await reload();
     if (browsing) await browse(browsing.repo);
   };
@@ -174,7 +245,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
             </Actions>
           </form>
           {error ? (
-            <p class="alert" role="alert">
+            <p ref={alert} class="alert" role="alert" tabIndex={-1}>
               {error}
             </p>
           ) : null}
@@ -182,7 +253,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
           {preview?.source ? (
             <Actions class="crew-actions">
               <Button
-                label="Add as a crew source"
+                label={kind === CREW_FILES ? 'Add as a crew source' : 'Add as a source'}
                 disabled={busy}
                 onClick={async () => {
                   const added = preview.source!;
@@ -204,31 +275,19 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
                 Commit {preview.commit.slice(0, 7)}
                 {preview.tag ? ` (tag ${preview.tag})` : ''}
               </p>
-              <div class="crew-card" role="group" aria-label="Member card">
+              <div class="crew-card" role="group" aria-label={`${kind.noun === 'member' ? 'Member' : 'Mission'} card`}>
                 <h3>{preview.card.name}</h3>
-                <p class="muted">{preview.card.role}</p>
-                <dl class="crew-facts">
-                  {[
-                    ['Based on', preview.card['based-on']],
-                    ['Skills', preview.card.skills.length > 0 ? preview.card.skills.join(', ') : null],
-                    ['Model', preview.card.model],
-                    ['Harness', preview.card.harness],
-                  ].map(([label, value]) =>
-                    value ? (
-                      <div key={label}>
-                        <dt>{label}</dt>
-                        <dd>{value}</dd>
-                      </div>
-                    ) : null,
-                  )}
-                </dl>
-                <MarkdownView src={preview.card['pick-me-when']} />
-                {preview.card.instructions ? <MarkdownView src={preview.card.instructions} /> : null}
+                {'role' in preview.card ? <MemberFacts card={preview.card} /> : <MissionFacts m={preview.card} />}
               </div>
               <pre class="line-diff" aria-label="File to import">
                 {preview.bytes}
               </pre>
-              {preview.missing_skills.map((s) => (
+              {preview.warnings?.map((w) => (
+                <p class="note" key={w}>
+                  {w}
+                </p>
+              ))}
+              {preview.missing_skills?.map((s) => (
                 <p class="note" key={s}>
                   Not installed: {s}
                 </p>
@@ -286,11 +345,16 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
           </form>
           {browsing ? (
             <ul class="crew-browse" aria-label={browsing.repo}>
+              {browsing.rows.length === 0 ? (
+                <li class="muted">
+                  {browsing.repo} has no {kind.plural}.
+                </li>
+              ) : null}
               {browsing.rows.map((m) => (
                 <li key={m.name}>
                   <span>{m.name}</span>
                   {roles[`${browsing.repo}/${m.path}`] ? <span class="muted">{roles[`${browsing.repo}/${m.path}`]}</span> : null}
-                  {m.imported ? <span class="pill">Imported</span> : <Button label="Import" disabled={busy} onClick={() => void loadPreview(`${browsing.repo}/${m.name}`)} />}
+                  {m.imported ? <span class="pill">Imported</span> : <Button label="Import" disabled={busy} onClick={() => void loadPreview(refOf(browsing.repo, m.name))} />}
                   {m.imported && updateStateWords(m.update, browsing.repo) ? <span class="pill">{updateStateWords(m.update, browsing.repo)}</span> : null}
                   {browsing.repo === shareRepo ? <Button label="Unpublish" onClick={() => setUnpublishing(m.name)} /> : null}
                 </li>
@@ -299,7 +363,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
           ) : null}
           {unpublishing ? (
             <UnpublishConfirm
-              kind={CREW_FILES}
+              kind={kind}
               name={unpublishing}
               fleet={fleet}
               harness={harness}

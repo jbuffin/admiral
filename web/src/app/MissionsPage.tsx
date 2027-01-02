@@ -1,14 +1,15 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
 import { call, relayBudget, type Fleet, type Result } from './api';
 import { Actions, Button } from './Button';
+import { CrewImport } from './CrewImport';
 import { ConnectGitHubNote, DetachedNote, DetachQuestion, MakeMineQuestion, MISSION_FILES, PublishedError, SharePanel, SharingMarks, UnpublishConfirm, type SharingView } from './CrewShare';
 import { fleetAddress, fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
 import { useExpire } from './hooks/expire';
 import { usePollUntil } from './hooks/poll';
 import { BackLink, Confirm, DockPicker, Field, Warnings } from './ListPage';
-import { MarkdownView } from './MarkdownView';
 import { MissionDraft } from './MissionDraft';
+import { MissionFacts } from './MissionFacts';
 import { DROPS_UNKNOWN, MissionEditor, type Draft as EditorDraft, type Loaded } from './MissionEditor';
 import { DroppedDetail, DroppedFailure, DroppedGroup, loadDropped, type Dropped } from './MissionsDropped';
 import { emptyMission, missionsApi, normalizeMissions, stemOf, type BrokenMission, type Mission, type MissionData, type MissionFields } from './missions';
@@ -101,32 +102,6 @@ function RenameSheet({ mission, at, drops, reload, onClose, onRenamed }: { missi
         </Actions>
       </form>
     </Sheet>
-  );
-}
-
-function Facts({ m }: { m: Mission }) {
-  const facts: [string, string][] = [
-    ['Pick me when', m['pick-me-when']],
-    ['Source of truth', m['source-of-truth']],
-    ['Task force', m['task-force'].join(', ')],
-    ['Builder', m.builder],
-    ['Checker', m.checker],
-    ['Stop rule', m['stop-rule']],
-    ['Delivery', m.delivery],
-  ];
-  return (
-    <dl class="crew-facts">
-      {facts.map(([term, value]) => (
-        <>
-          <dt key={term}>{term}</dt>
-          <dd>{value}</dd>
-        </>
-      ))}
-      <dt>Procedure</dt>
-      <dd>
-        <MarkdownView src={m.procedure} class="crew-instructions" />
-      </dd>
-    </dl>
   );
 }
 
@@ -241,7 +216,7 @@ function Detail({ name, mission, builtIn, at, sharing, drops, reload, onDuplicat
       ) : sharingOpen ? (
         <SharePanel kind={MISSION_FILES} name={name} dropsUnknown={drops} fleet={at.fleet} harness={at.harness} repo={sharing.repo} login={sharing.view?.login ?? ''} onRepo={sharing.onRepo} onPublished={async () => void (await reload())} onClose={() => setSharingOpen(false)} />
       ) : (
-        <Facts m={mission!} />
+        <MissionFacts m={mission!} />
       )}
       {renaming && mission ? (
         <RenameSheet
@@ -333,6 +308,9 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const [harness, setHarness] = useState('');
   // What the New mission form starts from, a duplicate or a blank one; until then Add mission asks for a description.
   const [seed, setSeed] = useState<MissionFields | null>(null);
+  const [importing, setImporting] = useState(false);
+  // The station that turned out to have no import route.
+  const [cannotImport, setCannotImport] = useState('');
   // The broken file being fixed as it was when opened, and the row selected then: picking another row leaves it.
   const [fixing, setFixing] = useState<{ file: string; on: string | null; draft: Loaded } | null>(null);
   // Null until asked.
@@ -399,6 +377,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const toList = (replace = false) => go('/app/missions', search, replace);
   const openAdd = (from: MissionFields | null) => {
     setSeed(from);
+    setImporting(false);
     setFixing(null);
     go('/app/missions', `${search}${search ? '&' : '?'}add=1`);
   };
@@ -431,6 +410,7 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
   const own = data.missions.find((m) => m.name === name);
   const selected = own ?? data.built_in.find((m) => m.name === name);
   const showDetail = name !== null || adding || !!droppedId || !!fixed;
+  const tooOld = !!address.station && cannotImport === address.station;
   const held = restoring && restoring.id === droppedId ? restoring : null;
   const entry = held ?? dropped?.find((d) => d.id === droppedId);
   const showList = !phone || !showDetail;
@@ -496,6 +476,20 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                 }}
                 onCancel={() => setFixing(null)}
               />
+            ) : adding && importing && !tooOld ? (
+              <CrewImport
+                key={fleetRef(address)}
+                kind={MISSION_FILES}
+                fleet={address}
+                harness={harness}
+                reload={async () => void (await load())}
+                onImported={(to) => {
+                  setImporting(false);
+                  return open(to);
+                }}
+                onMissing={() => setCannotImport(address.station ?? '')}
+                onClose={() => setImporting(false)}
+              />
             ) : adding && seed ? (
               <MissionEditor
                 key={`seed:${seed.name}`}
@@ -511,18 +505,22 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                 onCancel={() => toList()}
               />
             ) : adding ? (
-              <MissionDraft
-                fleet={address}
-                harness={harness}
-                described={described.current}
-                onDescribe={(description) => {
-                  described.current = description;
-                }}
-                save={saveNew}
-                onSaved={(to) => open(to)}
-                onWrite={() => setSeed(emptyMission())}
-                onClose={() => toList()}
-              />
+              <>
+                {tooOld ? <p class="note">{needsUpdateReason(stationName(address.station!))}</p> : null}
+                <MissionDraft
+                  fleet={address}
+                  harness={harness}
+                  described={described.current}
+                  onDescribe={(description) => {
+                    described.current = description;
+                  }}
+                  save={saveNew}
+                  onSaved={(to) => open(to)}
+                  onWrite={() => setSeed(emptyMission())}
+                  onImport={tooOld ? undefined : () => setImporting(true)}
+                  onClose={() => toList()}
+                />
+              </>
             ) : droppedId ? (
               <>
                 {phone || !entry ? <BackLink href={'/app/missions' + search} label="Back to missions" onBack={() => toList()} /> : null}

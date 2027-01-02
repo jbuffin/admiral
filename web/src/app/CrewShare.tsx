@@ -26,12 +26,13 @@ export interface Scan {
 export interface ShareKind {
   folder: 'crew' | 'missions';
   noun: 'member' | 'mission';
+  plural: 'crew members' | 'missions';
   api: (fleet: FleetAddress, harness: string, tail: string) => string;
   item: (name: string) => string;
 }
 
-export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
-export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
+export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', plural: 'crew members', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
+export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', plural: 'missions', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
 
 interface Preview {
   /** A mission's only: the fleet's own members and skills its text names. */
