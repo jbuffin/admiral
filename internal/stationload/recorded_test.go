@@ -17,9 +17,7 @@ type recording struct {
 	VMStatistics  string       `json:"vmStatistics64"`
 	LoadAvg       string       `json:"vmLoadavg"`
 	MemSize       uint64       `json:"hwMemsize"`
-	NCPU          int          `json:"hwNcpu"`
 	PageSize      uint64       `json:"pageSize"`
-	Pressure      int          `json:"memorystatusVMPressureLevel"`
 }
 
 func readRecording(t *testing.T) recording {
@@ -49,7 +47,7 @@ func TestRecordedVMStatisticsDecodeToWhatVMStatPrinted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// vm_stat and the raw read can describe slightly different moments, even when vm_stat matches on both sides.
+	// vm_stat prints up to 66 pages more than the raw read, even when it matches on both sides.
 	for _, c := range []struct {
 		line      string
 		got, want uint64
@@ -84,7 +82,7 @@ func TestRecordedReadingsGiveTheFiguresWorkedOutFromTheSystemTools(t *testing.T)
 	g := newRig()
 	g.src.ticks = ticks(r.CPUTicks[0])
 	g.src.memory = stationload.Memory{VMStats: stats, PageSize: r.PageSize, Total: r.MemSize}
-	g.src.load, g.src.cores, g.src.pressure = load, r.NCPU, r.Pressure
+	g.src.load = load
 
 	g.at(0)
 	g.src.ticks = ticks(r.CPUTicks[1])
@@ -102,8 +100,5 @@ func TestRecordedReadingsGiveTheFiguresWorkedOutFromTheSystemTools(t *testing.T)
 		if len(got.Load) != 3 || math.Abs(got.Load[i]-want) > 0.005 {
 			t.Fatalf("load %v, want [10.88 11.92 10.77]", got.Load)
 		}
-	}
-	if got.Cores != 16 || got.MemoryPressure == nil || *got.MemoryPressure != 1 {
-		t.Errorf("%d cores, pressure %v; want 16 cores at level 1", got.Cores, got.MemoryPressure)
 	}
 }

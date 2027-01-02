@@ -12,7 +12,7 @@ go run internal/stationload/testdata/record.go > internal/stationload/testdata/r
 
 It writes the raw readings to the file and prints the `vm_stat` and `sysctl` figures taken around them to stderr. Then rework the figures below from what it printed and put them in the test. Never take an expected figure from our code.
 
-The recorder pauses before each take. Back-to-back takes gave a raw answer further from `vm_stat`, probably because the kernel answers a caller that asks often from a cache.
+The recorder pauses before each take, because back-to-back takes gave a raw answer further from `vm_stat`. Expect a small gap even so.
 
 ## This recording
 
@@ -47,7 +47,7 @@ kern.memorystatus_vm_pressure_level: 1
 - `hw.memsize` is 51539607552 ÷ 16384 = 3145728 pages
 - 100 × 2418769 ÷ 3145728 = **76.890596%**
 
-`vm_stat` matched on both sides, yet the raw answer differs by up to 66 pages. One of the two was probably answered from a kernel cache, so matching output doesn't prove they describe the same moment. From this gap, the test allows 200 pages a field and 0.01 points on RAM.
+`vm_stat` matched on both sides, yet the raw answer differs by up to 66 pages. A second recording, not kept, gave almost the same gap, which may be the memory `vm_stat` itself uses while it runs. From this gap, the test allows 200 pages a field and 0.01 points on RAM.
 
 **CPU** is 100 × (user + system) ÷ (user + system + idle + nice), on the differences between two samples 10 s apart:
 
