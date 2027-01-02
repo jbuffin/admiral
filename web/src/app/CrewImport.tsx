@@ -193,9 +193,6 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
     setBrowsing({ repo, rows: r.data[`${kind.noun}s`] ?? [] });
   };
 
-  // A mission's ref names its folder; a member's doesn't.
-  const refOf = (repo: string, name: string) => (kind.folder === 'missions' ? `${repo}/missions/${name}` : `${repo}/${name}`);
-
   const doImport = async (p: Preview) => {
     setBusy(true);
     setError('');
@@ -247,7 +244,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
           >
             <div class="field crew-field">
               <label for={id}>Ref or URL</label>
-              <input id={id} type="text" value={ref} placeholder="owner/repo/name or a github.com URL" autocapitalize="none" autocomplete="off" onInput={(e) => setRef((e.currentTarget as HTMLInputElement).value)} />
+              <input id={id} type="text" value={ref} placeholder={`${kind.refOf('owner/repo', 'name')} or a github.com URL`} autocapitalize="none" autocomplete="off" onInput={(e) => setRef((e.currentTarget as HTMLInputElement).value)} />
             </div>
             <Actions class="crew-actions">
               <Button type="submit" variant="primary" label="Preview" busy={busy} disabled={!ref.trim()} />
@@ -262,7 +259,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
           {preview?.source ? (
             <Actions class="crew-actions">
               <Button
-                label={kind === CREW_FILES ? 'Add as a crew source' : 'Add as a source'}
+                label={kind.addSource}
                 disabled={busy}
                 onClick={async () => {
                   const added = preview.source!;
@@ -284,7 +281,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
                 Commit {preview.commit.slice(0, 7)}
                 {preview.tag ? ` (tag ${preview.tag})` : ''}
               </p>
-              <div class="crew-card" role="group" aria-label={`${kind.noun === 'member' ? 'Member' : 'Mission'} card`}>
+              <div class="crew-card" role="group" aria-label={kind.card}>
                 <h3>{preview.card.name}</h3>
                 {'role' in preview.card ? <MemberFacts card={preview.card} /> : <MissionFacts m={preview.card} />}
               </div>
@@ -363,7 +360,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
                 <li key={m.name}>
                   <span>{m.name}</span>
                   {roles[`${browsing.repo}/${m.path}`] ? <span class="muted">{roles[`${browsing.repo}/${m.path}`]}</span> : null}
-                  {m.imported ? <span class="pill">Imported</span> : <Button label="Import" disabled={busy} onClick={() => void loadPreview(refOf(browsing.repo, m.name))} />}
+                  {m.imported ? <span class="pill">Imported</span> : <Button label="Import" disabled={busy} onClick={() => void loadPreview(kind.refOf(browsing.repo, m.name))} />}
                   {m.imported && updateStateWords(m.update, browsing.repo) ? <span class="pill">{updateStateWords(m.update, browsing.repo)}</span> : null}
                   {browsing.repo === shareRepo ? <Button label="Unpublish" onClick={() => setUnpublishing(m.name)} /> : null}
                 </li>

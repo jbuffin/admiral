@@ -210,6 +210,14 @@ test('an import whose sidecar could not be saved says so and reloads the list', 
   await waitFor(() => expect(sent(calls, 'GET', '').length).toBeGreaterThan(lists));
 });
 
+test('the box asks for a ref the Missions page accepts', async () => {
+  page();
+  const panel = await openImport();
+
+  const box = (await within(panel).findByLabelText(/ref or url/i)) as HTMLInputElement;
+  expect(box.placeholder).toBe('owner/repo/missions/name or a github.com URL');
+});
+
 test('with GitHub not connected the Import panel says to connect it and shows no box', async () => {
   page({ connected: false });
   const panel = await openImport();
