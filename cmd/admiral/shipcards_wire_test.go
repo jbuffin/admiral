@@ -146,6 +146,7 @@ type farRunner struct {
 	local   []ships.Ship
 	far     []ships.Ship
 	answers map[string]farAnswer
+	partial bool // the station's list is not whole
 	at      time.Time
 }
 
@@ -154,12 +155,12 @@ type farAnswer struct {
 	err   error
 }
 
-func newFarRunner(t *testing.T) *farRunner {
+func newFarRunner(t *testing.T, home string) *farRunner {
 	t.Helper()
 	f := &farRunner{t: t, posted: make(chan string, 100), calls: make(chan string, 100), answers: map[string]farAnswer{},
 		at: time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)}
 	cfg := &config.Config{Fleets: []config.Fleet{{Key: "home", Name: "Home"}}}
-	f.shipCardRunner = newShipCardRunner(t.TempDir(), func(_ string, c chat.ShipCard) error {
+	f.shipCardRunner = newShipCardRunner(home, func(_ string, c chat.ShipCard) error {
 		f.posted <- c.Ship + ":" + c.Result
 		return nil
 	}, func() []ships.Ship {
@@ -176,12 +177,17 @@ func newFarRunner(t *testing.T) *farRunner {
 	f.follow(func() []chat.CrossedStation {
 		f.mu.Lock()
 		defer f.mu.Unlock()
-		return []chat.CrossedStation{{ID: wireThere, Name: "Studio", Whole: true, Ships: slices.Clone(f.far)}}
+		return []chat.CrossedStation{{ID: wireThere, Name: "Studio", Whole: !f.partial, Ships: slices.Clone(f.far)}}
 	}, func(_ context.Context, station, ship string) ([]json.RawMessage, error) {
 		f.mu.Lock()
-		a := f.answers[ship]
+		a, status := f.answers[ship], ""
+		for _, s := range f.far {
+			if s.Session == ship {
+				status = s.Status
+			}
+		}
 		f.mu.Unlock()
-		f.calls <- ship
+		f.calls <- ship + ":" + status
 		var out []json.RawMessage
 		for _, l := range a.lines {
 			out = append(out, json.RawMessage(l))
@@ -229,7 +235,7 @@ func endedLine(ship string) string {
 
 func TestACrossedShipWhoseRecordsWereNeverReadWaitsAlone(t *testing.T) {
 	t.Parallel()
-	f := newFarRunner(t)
+	f := newFarRunner(t, t.TempDir())
 	f.round(0)
 	f.answers["far-gull"] = farAnswer{err: errors.New("offline")}
 	f.far = []ships.Ship{farShip("far-gull", ships.StatusMoored), farShip("far-tern", ships.StatusMoored)}
@@ -246,7 +252,7 @@ func TestACrossedShipWhoseRecordsWereNeverReadWaitsAlone(t *testing.T) {
 
 func TestAFailedReadOfRecordsKeepsTheLastAnswer(t *testing.T) {
 	t.Parallel()
-	f := newFarRunner(t)
+	f := newFarRunner(t, t.TempDir())
 	f.round(0)
 	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
 	f.round(time.Minute)
@@ -261,7 +267,7 @@ func TestAFailedReadOfRecordsKeepsTheLastAnswer(t *testing.T) {
 
 func TestARecordNamingAnotherShipIsDropped(t *testing.T) {
 	t.Parallel()
-	f := newFarRunner(t)
+	f := newFarRunner(t, t.TempDir())
 	f.round(0)
 	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway), farShip("far-skua", ships.StatusUnderway), farShip("far-tern", ships.StatusUnderway)}
 	f.round(time.Minute)
@@ -293,7 +299,7 @@ func wireWait[T any](t *testing.T, ch <-chan T, what string) T {
 
 func TestAStationThatNeverAnswersDoesNotDelayALocalShipsCard(t *testing.T) {
 	t.Parallel()
-	f := newFarRunner(t)
+	f := newFarRunner(t, t.TempDir())
 	entered := make(chan string, 100)
 	f.follow(func() []chat.CrossedStation {
 		return []chat.CrossedStation{{ID: wireThere, Name: "Studio", Whole: true, Ships: []ships.Ship{farShip("far-gull", ships.StatusUnderway)}}}
@@ -320,7 +326,7 @@ func TestAStationThatNeverAnswersDoesNotDelayALocalShipsCard(t *testing.T) {
 
 func TestRecordsAreReadAgainOnAStationsChangeAndEveryThirtySeconds(t *testing.T) {
 	t.Parallel()
-	f := newFarRunner(t)
+	f := newFarRunner(t, t.TempDir())
 	asked, fire := make(chan time.Duration, 100), make(chan time.Time)
 	f.after = func(d time.Duration) <-chan time.Time {
 		asked <- d
@@ -332,16 +338,83 @@ func TestRecordsAreReadAgainOnAStationsChangeAndEveryThirtySeconds(t *testing.T)
 	go func() { defer close(done); f.Run(ctx) }()
 	defer func() { cancel(); <-done }()
 
-	wireWait(t, f.calls, "first read of the records")
+	readFor := func(want, what string) {
+		t.Helper()
+		for wireWait(t, f.calls, what) != want {
+		}
+	}
+	readFor("far-gull:"+ships.StatusUnderway, "first read of the records")
 	if d := wireWait(t, asked, "wait between reads"); d != 30*time.Second {
 		t.Errorf("reads are %v apart, want 30s", d)
 	}
 	f.set(func() { f.far = []ships.Ship{farShip("far-gull", ships.StatusAnchored)} })
 	f.Changed()
-	wireWait(t, f.calls, "read after the ship's status changed")
+	readFor("far-gull:"+ships.StatusAnchored, "read after the ship's status changed")
+	for len(f.calls) > 0 {
+		<-f.calls
+	}
+	ctx30, stop := context.WithTimeout(t.Context(), 10*time.Second)
+	defer stop()
 	select {
 	case fire <- time.Time{}:
-	case <-t.Context().Done():
+	case <-ctx30.Done():
+		t.Fatal("the runner is not waiting for its next read")
 	}
 	wireWait(t, f.calls, "read when thirty seconds passed")
+}
+
+func TestAShipThatEndedWhileItsStationWasOutOfSightIsStillCardedOnce(t *testing.T) {
+	t.Parallel()
+	for name, gap := range map[string]func(t *testing.T, home string, f *farRunner) *farRunner{
+		"this station restarted": func(t *testing.T, home string, _ *farRunner) *farRunner {
+			return newFarRunner(t, home)
+		},
+		"the station's list was not whole": func(_ *testing.T, _ string, f *farRunner) *farRunner {
+			f.set(func() { f.partial, f.far = true, nil })
+			f.round(time.Minute)
+			f.set(func() { f.partial = false })
+			return f
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			home := t.TempDir()
+			f := newFarRunner(t, home)
+			f.round(0)
+			f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
+			f.round(time.Minute)
+			f = gap(t, home, f)
+			f.set(func() { f.far, f.answers["far-gull"] = nil, farAnswer{lines: []string{endedLine("far-gull")}} })
+			f.round(time.Minute)
+			f.round(time.Hour)
+			f.round(time.Hour)
+			if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:sailed_off"}) {
+				t.Errorf("cards = %v, want far-gull sailed off, once", got)
+			}
+		})
+	}
+}
+
+// A crossed ship's live report is on its own station; a local ship may have the same session here.
+func TestACrossedShipsReportTurnNeverTakesThisStationsLiveReport(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ station, want string }{
+		"a local ship":   {"", "done"},
+		"a crossed ship": {wireThere, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			got := "never queued"
+			hook := shipReportHook(func(_ string, _ chat.ShipCard, result string) error {
+				got = result
+				return nil
+			}, func(string) string { return "done" })
+			if err := hook("home", chat.ShipCard{Ship: "calm-otter", Station: tc.station}); err != nil {
+				t.Fatal(err)
+			}
+			if got != tc.want {
+				t.Errorf("report result = %q, want %q", got, tc.want)
+			}
+		})
+	}
 }

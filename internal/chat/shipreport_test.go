@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jbuffin/admiral/internal/findings"
+	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -540,6 +541,11 @@ func TestACrossedShipReportsOnlyWhenTheLaunchingFleetHoldsItsLaunchLine(t *testi
 	if got := f.farCards("home"); len(got) != 3 {
 		t.Errorf("home's ship cards = %v, want all three crossed ships'", got)
 	}
+	for _, text := range queuedTexts(x.r, "home") {
+		if lineWithPrefix(text, "station: ") == "" {
+			t.Errorf("report turn has no station line:\n%s", text)
+		}
+	}
 }
 
 func TestALaunchLineLoggedAfterTheCrossedShipWasListedStillCounts(t *testing.T) {
@@ -592,15 +598,25 @@ func TestEachCrossedScoutReportsOnceAloneUnderItsCardAndPointsAtItsStation(t *te
 	keepFindings(t, x.r.home, "far-gull", "2026-11-17T10:00:00Z", "home")
 	farLine(t, x.r, "far-gull", thereStation, "scout")
 	farLine(t, x.r, "far-tern", thereStation, "scout")
-	f.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}))
-	gone := there(nil, cleanEnd("far-gull", 2*time.Minute), cleanEnd("far-tern", 2*time.Minute))
+	scouts := []ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}
+	for i := range scouts {
+		scouts[i].Scout = true
+	}
+	f.observeFar(time.Minute, there(scouts))
+	// A scout's end is its own kill: its stopped mark, then an unclean end.
+	kill := func(name string) []ShipRecord {
+		return []ShipRecord{{At: t0.Add(2 * time.Minute), Ship: name, Event: "stopped", Scout: true}, {At: t0.Add(2 * time.Minute), Ship: name, Event: "ended"}}
+	}
+	failed := kill("far-tern")
+	failed[1].Result = outcomes.ResultFailed
+	gone := there(nil, append(kill("far-gull"), failed...)...)
 	f.observeFar(5*time.Minute, gone)
 	f.observeFar(time.Hour, gone)
 	f.observeFar(2*time.Hour, gone)
 
 	want := []string{
 		"ship-@" + thereStation + "-far-gull-2026-11-17T10:00:00Z-sailed_off",
-		"ship-@" + thereStation + "-far-tern-2026-11-17T10:00:00Z-sailed_off",
+		"ship-@" + thereStation + "-far-tern-2026-11-17T10:00:00Z-failed",
 	}
 	got := x.r.QueuedTurns("home")
 	slices.Sort(got)

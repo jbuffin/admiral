@@ -59,13 +59,14 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
 	gh := wb.newFakeGH()
 	path := fakeStationPath(t)
+	grace := "ADMIRAL_SHIP_SETTLE_GRACE=1s"
 	a, b := startStations(t, stationSpec{world: wa,
-		env: func(*station, tailnetNode) []string { return []string{"ADMIRAL_SHIP_SETTLE_GRACE=1s"} }}, stationSpec{world: wb,
+		env: func(*station, tailnetNode) []string { return []string{grace} }}, stationSpec{world: wb,
 		seed: func(_ *testing.T, home string) {
 			wb.home = home
 			wb.proveGuard("w")
 		},
-		env: func(*station, tailnetNode) []string { return []string{path} }})
+		env: func(*station, tailnetNode) []string { return []string{path, grace} }})
 	wa.in, wb.in = &fleetInst{instance: a.instance}, &fleetInst{instance: b.instance}
 	// Each Admiral and its tmux live in the station's home, which the tmux helpers must use.
 	wa.home, wb.home = a.Home, b.Home
@@ -216,6 +217,12 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	eventually(t, "station A's fleet chat holding the sail-off card for the ship on station B", func() (bool, string) {
 		cards, body := shipCardsOf(t, a.LocalURL, "w")
 		return slices.Contains(cards, cardOnWire{Ship: ship.Session, Result: "sailed_off", Station: idB}), body
+	})
+	// B's own ship ending shows B's cards are running before the crossed ship's absence from them counts.
+	wb.release(own.Session, "go")
+	eventually(t, "station B's fleet chat holding the sail-off card for its own ship", func() (bool, string) {
+		cards, body := shipCardsOf(t, b.LocalURL, "w")
+		return slices.Contains(cards, cardOnWire{Ship: own.Session, Result: "sailed_off"}), body
 	})
 	if cards, body := shipCardsOf(t, b.LocalURL, "w"); slices.ContainsFunc(cards, func(c cardOnWire) bool { return c.Ship == ship.Session }) {
 		t.Errorf("station B's fleet chat cards the ship another station launched: %s", body)
