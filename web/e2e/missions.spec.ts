@@ -138,8 +138,9 @@ test('a mission is published, imported in another fleet, and updated', async ({ 
 
   await turnOnSharing(page, admiral.url, 'alpha');
   await page.goto(admiral.url + 'app/missions?fleet=alpha');
+  await main.getByRole('button', { name: 'Add mission', exact: true }).click();
   await main.getByRole('button', { name: 'Import' }).click();
-  await page.getByLabel(/ref or url/i).fill(`${REPO}/sweep`);
+  await page.getByLabel(/ref or url/i).fill(`${REPO}/missions/sweep`);
   await page.getByRole('button', { name: 'Preview' }).click();
   await page.getByRole('region', { name: 'Import' }).getByRole('button', { name: 'Import' }).click();
   await expect.poll(() => existsSync(copy)).toBe(true);
