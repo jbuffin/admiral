@@ -487,8 +487,8 @@ func TestAnEditedImportGetsNoCheckUntilItsBytesAreBack(t *testing.T) {
 
 	wantEdited(t, u, "edited")
 	u.wantStates("edited", map[string]string{})
-	u.wantRowUpdate("sweep", "none")
 	u.wantCalls("an edited import", 0)
+	u.wantRowUpdate("sweep", "none")
 
 	writeFile(t, u.file("sweep"), oldSweep)
 	u.wantStates("restored on disk", map[string]string{"sweep": "available"})
