@@ -1,0 +1,4 @@
+{
+  "description": "Each file has two faults; only the first in table order is reported, and the body is checked last.",
+  "admiral": true
+}

@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "blank.md",
+      "code": "missing-field",
+      "field": "body"
+    },
+    {
+      "layer": "fleet",
+      "file": "empty.md",
+      "code": "missing-field",
+      "field": "body"
+    }
+  ],
+  "warnings": []
+}

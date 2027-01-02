@@ -157,7 +157,10 @@ func (m *mac) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		m.mu.Lock()
-		m.read = slices.Contains(m.conns, conn)
+		// A handler can get here after a newer connection's, so only the latest one writes.
+		if n := len(m.conns); n > 0 && m.conns[n-1] == conn {
+			m.read = true
+		}
 		m.mu.Unlock()
 		<-ctx.Done()
 	default:

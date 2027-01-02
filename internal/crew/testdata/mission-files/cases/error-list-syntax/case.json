@@ -1,0 +1,4 @@
+{
+  "description": "Lists that do not parse: unclosed, an empty item, a nested list, an item with no empty key above it, and a quoted flow item holding a bracket.",
+  "admiral": true
+}

@@ -1,0 +1,30 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "boolean.md",
+      "code": "bad-field",
+      "field": "builder"
+    },
+    {
+      "layer": "fleet",
+      "file": "engineer.md",
+      "code": "bad-field",
+      "field": "builder"
+    },
+    {
+      "layer": "fleet",
+      "file": "list.md",
+      "code": "bad-field",
+      "field": "builder"
+    },
+    {
+      "layer": "fleet",
+      "file": "outside.md",
+      "code": "bad-field",
+      "field": "builder"
+    }
+  ],
+  "warnings": []
+}

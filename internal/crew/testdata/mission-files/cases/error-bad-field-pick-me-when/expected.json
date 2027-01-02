@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "boolean.md",
+      "code": "bad-field",
+      "field": "pick-me-when"
+    },
+    {
+      "layer": "fleet",
+      "file": "list.md",
+      "code": "bad-field",
+      "field": "pick-me-when"
+    }
+  ],
+  "warnings": []
+}

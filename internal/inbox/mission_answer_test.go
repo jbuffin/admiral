@@ -42,7 +42,7 @@ func (r *crewRig) outcomeNames() map[string]map[string]any {
 }
 
 func TestKeepingAMissionWritesItsTextByteForByteToTheFleetsMissionsDirectory(t *testing.T) {
-	for name, text := range map[string]string{"with a trailing newline": missionText, "without one": "no newline ✓", "with CRLF": "a\r\nb\r\n"} {
+	for name, text := range map[string]string{"with a trailing newline": missionText, "without one": strings.TrimSuffix(missionText, "\n"), "with CRLF": strings.ReplaceAll(missionText, "\n", "\r\n")} {
 		t.Run(name, func(t *testing.T) {
 			r := newCrewRig(t)
 			r.seedMission("sweep", "fleet", nil, text)
@@ -158,7 +158,7 @@ func TestAHandSeededMissionNamedLikeABuiltInIsListedAndKeepIsRefusedWith409(t *t
 	for _, name := range []string{"build", "pr-feedback", "review"} {
 		t.Run(name, func(t *testing.T) {
 			r := newCrewRig(t)
-			r.seedMission(name, "fleet", nil, missionText)
+			r.seedMission(name, "fleet", nil, validMission(name))
 			var listedIDs []string
 			for _, it := range listed(t, r.s) {
 				listedIDs = append(listedIDs, it["id"].(string))
@@ -166,8 +166,8 @@ func TestAHandSeededMissionNamedLikeABuiltInIsListedAndKeepIsRefusedWith409(t *t
 			if len(listedIDs) != 1 || listedIDs[0] != missionID {
 				t.Fatalf("listed %v, want the built-in-named item (the accessor checks shape only)", listedIDs)
 			}
-			if code, body := r.answerMission(missionID, "keep"); code != 409 {
-				t.Errorf("keep = %d %v, want 409", code, body)
+			if code, body := r.answerMission(missionID, "keep"); code != 409 || !strings.Contains(fmt.Sprint(body["error"]), "built-in") {
+				t.Errorf("keep = %d %v, want 409 saying built-in", code, body)
 			}
 			r.assertNoFleetDir()
 			r.assertUnanswered(missionID)
@@ -250,4 +250,35 @@ func TestKeepingAMissionThroughALinkOnThePathAnswers409AndLeavesTheItemUnanswere
 		t.Errorf("the link's target holds %v, want nothing written through it", entries)
 	}
 	r.assertUnanswered(missionID)
+}
+
+func TestAMissionProposalThatBreaksTheFormatIsListedAndKeepAnswers409NamingTheRule(t *testing.T) {
+	r := newCrewRig(t)
+	r.seedMission("sweep", "fleet", nil, strings.Replace(missionText, "stop-rule: CI is green.\n", "", 1))
+	listedIDs := func() []string {
+		var ids []string
+		for _, it := range listed(t, r.s) {
+			ids = append(ids, it["id"].(string))
+		}
+		return ids
+	}
+	if ids := listedIDs(); len(ids) != 1 {
+		t.Fatalf("listed %v, want the proposal whatever its text", ids)
+	}
+	code, body := r.answerMission(missionID, "keep")
+	msg := fmt.Sprint(body["error"])
+	if code != 409 || !strings.Contains(msg, "stop-rule") || strings.Contains(msg, "already answered") {
+		t.Errorf("keep = %d %v, want 409 naming stop-rule", code, body)
+	}
+	r.assertNoFleetDir()
+	r.assertUnanswered(missionID)
+	if ids := listedIDs(); len(ids) != 1 {
+		t.Errorf("listed %v, want the item left open", ids)
+	}
+	if r.outcomeNames()["mission_kept"] != nil {
+		t.Error("a mission_kept record was written for a refused Keep")
+	}
+	if code, body := r.answerMission(missionID, "drop"); code != 200 {
+		t.Errorf("drop = %d %v, want 200", code, body)
+	}
 }

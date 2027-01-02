@@ -1,0 +1,4 @@
+{
+  "description": "Lines that are neither a key nor a list item: an upper-case key, an indented key and list items with no indent.",
+  "admiral": true
+}

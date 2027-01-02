@@ -1,0 +1,4 @@
+{
+  "description": "Committed symlinks that lead out of their layer directory: elsewhere, into a sibling whose name starts with the layer's, and to an oversized file, which is outside-layer and not too-large.",
+  "admiral": true
+}

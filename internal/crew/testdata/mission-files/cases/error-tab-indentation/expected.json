@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "broken.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "comment.md",
+      "code": "bad-frontmatter",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

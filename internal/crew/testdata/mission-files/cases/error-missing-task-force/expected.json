@@ -1,0 +1,18 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "absent.md",
+      "code": "missing-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "empty.md",
+      "code": "missing-field",
+      "field": "task-force"
+    }
+  ],
+  "warnings": []
+}

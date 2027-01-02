@@ -1,0 +1,54 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "Build.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "leading.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "m-.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "m.x.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "m_x.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "other.md",
+      "code": "bad-name",
+      "field": "name"
+    },
+    {
+      "layer": "fleet",
+      "file": "true.md",
+      "code": "bad-name",
+      "field": "name"
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,49 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "Zed.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "able.md",
+      "code": "bad-frontmatter",
+      "field": null
+    },
+    {
+      "layer": "repo",
+      "file": "aaa.md",
+      "code": "bad-frontmatter",
+      "field": null
+    }
+  ],
+  "warnings": [
+    {
+      "layer": "fleet",
+      "file": "zulu.md",
+      "code": "unknown-field",
+      "field": "alpha"
+    },
+    {
+      "layer": "fleet",
+      "file": "zulu.md",
+      "code": "unknown-field",
+      "field": "zeta"
+    },
+    {
+      "layer": "repo",
+      "file": "bbb.md",
+      "code": "unknown-field",
+      "field": "owner"
+    },
+    {
+      "layer": "repo",
+      "file": "patrol.md",
+      "code": "builtin-name",
+      "field": null
+    }
+  ]
+}

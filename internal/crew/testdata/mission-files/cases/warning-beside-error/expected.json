@@ -1,0 +1,25 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "bad.md",
+      "code": "no-checker",
+      "field": "checker"
+    }
+  ],
+  "warnings": [
+    {
+      "layer": "fleet",
+      "file": "good.md",
+      "code": "unknown-field",
+      "field": "owner"
+    },
+    {
+      "layer": "fleet",
+      "file": "patrol.md",
+      "code": "builtin-name",
+      "field": null
+    }
+  ]
+}

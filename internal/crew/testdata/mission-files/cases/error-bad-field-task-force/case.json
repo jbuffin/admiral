@@ -1,0 +1,4 @@
+{
+  "description": "task-force is a string, a quoted blank, a boolean or an empty list, repeats a role, or names something that is not one of the nine roles.",
+  "admiral": true
+}

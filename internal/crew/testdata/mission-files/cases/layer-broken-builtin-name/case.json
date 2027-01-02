@@ -1,0 +1,4 @@
+{
+  "description": "A broken saved mission named like a built-in one is an error, not a builtin-name warning.",
+  "admiral": true
+}

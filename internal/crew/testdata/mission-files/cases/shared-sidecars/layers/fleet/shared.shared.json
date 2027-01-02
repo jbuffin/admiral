@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "host": "github.com",
+  "repo": "octocat/admiral-crew",
+  "path": "missions/shared.md",
+  "commit": "0123456789abcdef0123456789abcdef01234567",
+  "content_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "tag": null
+}

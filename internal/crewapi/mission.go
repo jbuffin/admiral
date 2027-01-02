@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/jbuffin/admiral/internal/crew"
 )
@@ -21,7 +22,8 @@ type MissionRefusedError struct{ Msg string }
 func (e *MissionRefusedError) Error() string { return e.Msg }
 
 // KeepMission writes text to the fleet's missions directory as <name>.md, once: a file already there with the same
-// bytes counts as kept (written false), one with other bytes is refused with a *MissionRefusedError.
+// bytes counts as kept (written false). Text that breaks the mission format, and a file with other bytes, are
+// refused with a *MissionRefusedError.
 func KeepMission(home, key, name, text string) (written bool, err error) {
 	if !safeKey(key) || !crew.ValidName(name) {
 		return false, errors.New("not a mission name")
@@ -31,15 +33,25 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
+	// A mission kept before the name rule still counts as kept.
+	if crew.ReservedName(name) {
+		dir, found, err := walk(home, false, "fleets", key, "missions")
+		if err != nil {
+			return false, unsafePath(err)
+		}
+		if _, err := os.Lstat(filepath.Join(dir, name+".md")); !found || err != nil {
+			return false, &MissionRefusedError{name + " " + reservedText}
+		}
+	}
+	// Before walk creates anything, so a refusal leaves nothing behind.
+	if _, _, problem := crew.CheckMission([]byte(text), name); problem != nil {
+		return false, &MissionRefusedError{"this mission can't be kept: " + refusalReason(problem) + "; nothing was changed"}
+	}
 	dir, _, err := walk(home, true, "fleets", key, "missions")
 	if err != nil {
 		return false, unsafePath(err)
 	}
 	dst := filepath.Join(dir, name+".md")
-	// A mission kept before the name rule still counts as kept.
-	if _, err := os.Lstat(dst); crew.ReservedName(name) && err != nil {
-		return false, &MissionRefusedError{name + " " + reservedText}
-	}
 	tmp, err := os.CreateTemp(dir, ".mission-*.tmp")
 	if err != nil {
 		return false, err
@@ -71,6 +83,18 @@ func KeepMission(home, key, name, text string) (written bool, err error) {
 		return false, nil
 	}
 	return false, &MissionRefusedError{"this fleet already has a mission " + name + " with other text; nothing was changed"}
+}
+
+// A message can repeat a key from the proposal, which has no length limit of its own.
+func refusalReason(problem *crew.Diagnostic) string {
+	reason := problem.Message
+	if len(reason) > 300 {
+		reason = strings.ToValidUTF8(reason[:300], "") + "…"
+	}
+	if problem.Code == "bad-frontmatter" {
+		return "its frontmatter can't be read: " + reason
+	}
+	return reason
 }
 
 // unsafePath turns a link, a non-directory or an unreadable file on the path into a refusal, so it is a conflict and not a server error.

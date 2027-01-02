@@ -1,0 +1,4 @@
+{
+  "description": "Inside Admiral the user-global layer is not read, broken files included.",
+  "admiral": true
+}

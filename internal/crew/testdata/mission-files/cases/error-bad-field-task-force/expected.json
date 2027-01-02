@@ -1,0 +1,48 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "boolean.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "custom-role.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "empty-list.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "engineer.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "quoted-blank.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "repeat.md",
+      "code": "bad-field",
+      "field": "task-force"
+    },
+    {
+      "layer": "fleet",
+      "file": "string.md",
+      "code": "bad-field",
+      "field": "task-force"
+    }
+  ],
+  "warnings": []
+}

@@ -1,0 +1,4 @@
+{
+  "description": "Plain values stay the strings they are written as: YAML words and numbers, ' #' and ': ', backslash sequences, trailing spaces; list items take comments and the body keeps its indentation.",
+  "admiral": true
+}

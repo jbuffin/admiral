@@ -11,7 +11,14 @@ import (
 	"github.com/jbuffin/admiral/internal/inbox"
 )
 
-const missionText = "---\nname: sweep\ndescription: sweep the repo ✓\n---\n\nRead every file.\n"
+var missionText = validMission("sweep")
+
+// validMission breaks no rule of the mission format.
+func validMission(name string) string {
+	return "---\nname: " + name + "\npick-me-when: Pick " + name + " ✓\nsource-of-truth: The issue.\n" +
+		"task-force: [implementer, reviewer]\nbuilder: implementer\nchecker: reviewer\n" +
+		"stop-rule: CI is green.\ndelivery: A pull request.\n---\n\nRead every file.\n"
+}
 
 func proposal(name, scope string, repo any, text string) map[string]any {
 	return map[string]any{"name": name, "scope": scope, "repo": repo, "text": text}

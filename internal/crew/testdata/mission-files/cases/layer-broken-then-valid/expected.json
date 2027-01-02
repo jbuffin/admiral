@@ -1,0 +1,12 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "deploy.md",
+      "code": "bad-frontmatter",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

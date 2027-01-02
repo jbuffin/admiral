@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "away.md",
+      "code": "outside-layer",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "large.md",
+      "code": "outside-layer",
+      "field": null
+    },
+    {
+      "layer": "fleet",
+      "file": "sibling.md",
+      "code": "outside-layer",
+      "field": null
+    }
+  ],
+  "warnings": []
+}

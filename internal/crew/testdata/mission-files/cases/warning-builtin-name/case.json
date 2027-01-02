@@ -1,0 +1,4 @@
+{
+  "description": "A valid saved mission named like a built-in one is dropped; its other warnings stay, after builtin-name.",
+  "admiral": true
+}

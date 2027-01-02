@@ -1,0 +1,24 @@
+{
+  "exit": 1,
+  "errors": [
+    {
+      "layer": "fleet",
+      "file": "absent.md",
+      "code": "no-checker",
+      "field": "checker"
+    },
+    {
+      "layer": "fleet",
+      "file": "empty.md",
+      "code": "no-checker",
+      "field": "checker"
+    },
+    {
+      "layer": "fleet",
+      "file": "quoted-blank.md",
+      "code": "no-checker",
+      "field": "checker"
+    }
+  ],
+  "warnings": []
+}
