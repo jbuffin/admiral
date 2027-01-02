@@ -42,8 +42,9 @@ var (
 
 // readmeFor is the README a new share repo starts with: it names the repo and gives the ref form that imports a member.
 func readmeFor(repo string) string {
-	return "# " + repo + "\n\nCrew members published from Admiral for Commodore and Admiral. Each file in `crew/` is one crew member.\n\n" +
-		"Import one from the Crew page of an Admiral fleet, with its ref:\n\n" +
+	return "# " + repo + "\n\nCrew members and missions published from Admiral for Commodore and Admiral. " +
+		"Each file in `crew/` is one crew member, and each file in `missions/` is one mission.\n\n" +
+		"Import a crew member from the Crew page of an Admiral fleet, with its ref:\n\n" +
 		"    " + repo + "/<member>\n" +
 		"    " + repo + "/<member>@<tag, branch or commit>\n"
 }
@@ -56,14 +57,41 @@ func commitURL(repo, sha string) string {
 	return "https://github.com/" + repo + "/commit/" + sha
 }
 
-// publishRoutes registers the publish and Unpublish routes.
-func (s *Service) publishRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("GET /api/fleets/{key}/crew/sharing", s.serveSharing)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/sharing/repo", s.serveShareRepo)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/share/preview", s.servePreview)
-	mux.HandleFunc("POST /api/fleets/{key}/crew/members/{name}/share", s.serveShare)
-	mux.HandleFunc("GET /api/fleets/{key}/crew/published/{name}", s.servePublished)
-	mux.HandleFunc("DELETE /api/fleets/{key}/crew/published/{name}", s.serveUnpublish)
+// sharedKind is a kind of file a share repo holds, one per folder.
+type sharedKind struct {
+	folder  string // in the share repo and in the fleet's directory
+	noun    string // in commit messages: "Share <noun> <name>"
+	short   string // in Make mine's 404: "a shared <short>"
+	listed  string // in a listing failure: "Listing <listed>"
+	changed string
+
+	name func(http.ResponseWriter, *http.Request) (string, bool)
+	// canonical is the bytes Share would commit, checked for format; it answers for itself when name can't be shared.
+	canonical func(http.ResponseWriter, *sharing, string) ([]byte, bool)
+	// own is the directory of the fleet's own file name; it answers for itself when there is none.
+	own func(*Service, http.ResponseWriter, *http.Request, fleetCrew, string) (string, bool)
+	// mentions, when set, is what the preview says the file names that its importers may not have.
+	mentions func(sh *sharing, name string, data []byte) []mention
+}
+
+var members = &sharedKind{
+	folder: crewDir, noun: "crew member", short: "member", listed: "the published crew",
+	changed: changedText,
+	name:    memberName, canonical: canonicalMember, own: (*Service).fleetFile,
+}
+
+// publishRoutes registers a kind's sharing routes: root holds the repo and its published files, item one of the fleet's files.
+func (s *Service) publishRoutes(mux *http.ServeMux, root, item string, k *sharedKind) {
+	handle := func(pattern string, h func(*sharedKind, http.ResponseWriter, *http.Request)) {
+		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) { h(k, w, r) })
+	}
+	handle("GET "+root+"/sharing", s.serveSharing)
+	mux.HandleFunc("POST "+root+"/sharing/repo", s.serveShareRepo)
+	handle("POST "+item+"/share/preview", s.servePreview)
+	handle("POST "+item+"/share", s.serveShare)
+	handle("POST "+item+"/make-mine", s.serveMakeMine)
+	handle("GET "+root+"/published/{name}", s.servePublished)
+	handle("DELETE "+root+"/published/{name}", s.serveUnpublish)
 }
 
 // sharing is what one publish request works on.
@@ -197,10 +225,10 @@ func boolField(w http.ResponseWriter, raw json.RawMessage, named string, require
 	return value, true
 }
 
-// fetchRepoListing reads a repo's crew/ directory afresh and caches the answer. A missing directory is an empty listing marked notFound.
-func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet, repo string) (listing, error) {
+// fetchRepoListing reads a repo's folder afresh and caches the answer. A missing folder is an empty listing marked notFound.
+func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet, repo, folder string) (listing, error) {
 	owner, name, _ := strings.Cut(repo, "/")
-	entries, err := gh.ListDir(ctx, owner, name, crewDir)
+	entries, err := gh.ListDir(ctx, owner, name, folder)
 	l := listing{}
 	if github.HTTPStatus(err) == http.StatusNotFound {
 		entries, err = nil, nil
@@ -213,47 +241,50 @@ func (s *Service) fetchRepoListing(ctx context.Context, gh *github.Client, fleet
 	if err != nil {
 		l.err = err.Error()
 	}
-	s.listings.put(s.now(), fleet, repo, l)
+	// A canceled request's failure says nothing about the repo, so the next request reads it again.
+	if ctx.Err() == nil {
+		s.listings.put(s.now(), fleet, repo, folder, l)
+	}
 	return l, err
 }
 
-// repoListing is a repo's cached crew/ listing, read afresh when there is none or it is stale.
-func (s *Service) repoListing(ctx context.Context, gh *github.Client, fleet, repo string) listing {
-	if l, ok := s.listings.get(s.now(), fleet, repo); ok {
+// repoListing is a repo's cached listing of folder, read afresh when there is none or it is stale.
+func (s *Service) repoListing(ctx context.Context, gh *github.Client, fleet, repo, folder string) listing {
+	if l, ok := s.listings.get(s.now(), fleet, repo, folder); ok {
 		return l
 	}
-	l, _ := s.fetchRepoListing(ctx, gh, fleet, repo)
+	l, _ := s.fetchRepoListing(ctx, gh, fleet, repo, folder)
 	return l
 }
 
-// fetchListing reads the share repo's crew/ directory afresh and caches the answer.
-func (s *Service) fetchListing(ctx context.Context, sh *sharing) (listing, error) {
-	return s.fetchRepoListing(ctx, sh.gh, sh.c.key, sh.repo)
+// fetchListing reads the share repo's folder afresh and caches the answer.
+func (s *Service) fetchListing(ctx context.Context, sh *sharing, folder string) (listing, error) {
+	return s.fetchRepoListing(ctx, sh.gh, sh.c.key, sh.repo, folder)
 }
 
 // publishedListing is the cached listing, read afresh unless the request is a non-engineer actor's, which never calls GitHub.
-func (s *Service) publishedListing(ctx context.Context, sh *sharing) (listing, bool) {
+func (s *Service) publishedListing(ctx context.Context, sh *sharing, folder string) (listing, bool) {
 	if sh.repo == "" {
 		return listing{}, false
 	}
-	if l, ok := s.listings.get(s.now(), sh.c.key, sh.repo); ok {
+	if l, ok := s.listings.get(s.now(), sh.c.key, sh.repo, folder); ok {
 		return l, true
 	}
 	if _, bot := actor.FleetOf(ctx); bot {
 		return listing{}, false
 	}
-	l, _ := s.fetchListing(ctx, sh)
+	l, _ := s.fetchListing(ctx, sh, folder)
 	return l, true
 }
 
-// publishedNames is the set of members the fleet's share repo holds, empty when there is none or it can't be read.
-func (s *Service) publishedNames(r *http.Request, c fleetCrew) map[string]bool {
+// publishedNames is the names the share repo's folder holds, empty when there is no repo or it can't be read.
+func (s *Service) publishedNames(r *http.Request, c fleetCrew, folder string) map[string]bool {
 	out := map[string]bool{}
 	sh := newSharing(s.Config.Current(), c, nil)
 	if sh.gh = s.client(s.Config.Current(), c.key); sh.gh == nil || sh.repo == "" {
 		return out
 	}
-	if l, ok := s.publishedListing(r.Context(), sh); ok && l.err == "" {
+	if l, ok := s.publishedListing(r.Context(), sh, folder); ok && l.err == "" {
 		for _, e := range l.entries {
 			out[strings.TrimSuffix(e.Name, ".md")] = true
 		}
@@ -283,8 +314,8 @@ type repoView struct {
 	Error    string `json:"error"`
 }
 
-// serveSharing answers the Crew page's sharing state; a GitHub failure goes in a field, never in the status.
-func (s *Service) serveSharing(w http.ResponseWriter, r *http.Request) {
+// serveSharing answers a page's sharing state; a GitHub failure goes in a field, never in the status.
+func (s *Service) serveSharing(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	c, ok := s.fleetCrew(w, r)
 	if !ok {
 		return
@@ -316,7 +347,7 @@ func (s *Service) serveSharing(w http.ResponseWriter, r *http.Request) {
 		default:
 			view.Repo = repoView{Exists: true, Private: info.Private, Archived: info.Archived, Pushable: info.Pushable}
 		}
-		if l, ok := s.publishedListing(r.Context(), sh); ok {
+		if l, ok := s.publishedListing(r.Context(), sh, k.folder); ok {
 			view.PublishedError = l.err
 			if l.noAccess {
 				view.PublishedError = noAccessText(sh.repo)
@@ -439,8 +470,22 @@ func (s *Service) saveShareRepo(w http.ResponseWriter, fleet, repo string) {
 	}
 }
 
-// shareable is the member's canonical file, or the answer to give for a member that can't be published.
-func (s *Service) shareable(w http.ResponseWriter, sh *sharing, name string) ([]byte, bool) {
+// shareable is name's canonical file after the privacy checks, or the answer to give for one that can't be published.
+func shareable(k *sharedKind, w http.ResponseWriter, sh *sharing, name string) ([]byte, bool) {
+	data, ok := k.canonical(w, sh, name)
+	if !ok {
+		return nil, false
+	}
+	home, _ := os.UserHomeDir()
+	paths := PublishPaths{AdmiralHome: sh.c.home, Home: home, CloneRoot: sh.fleet.CloneRoot, SearchRoots: sh.fleet.SearchRoots}
+	if ref := CheckPublish(data, paths); ref != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": ref.Message, "check": ref.Check, "line": ref.Line})
+		return nil, false
+	}
+	return data, true
+}
+
+func canonicalMember(w http.ResponseWriter, sh *sharing, name string) ([]byte, bool) {
 	res := crew.Resolve(sh.c.layers(true))
 	var found *crew.Member
 	for i := range res.Members {
@@ -469,12 +514,6 @@ func (s *Service) shareable(w http.ResponseWriter, sh *sharing, name string) ([]
 		writeError(w, http.StatusUnprocessableEntity, ferr.Message)
 		return nil, false
 	}
-	home, _ := os.UserHomeDir()
-	paths := PublishPaths{AdmiralHome: sh.c.home, Home: home, CloneRoot: sh.fleet.CloneRoot, SearchRoots: sh.fleet.SearchRoots}
-	if ref := CheckPublish(data, paths); ref != nil {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": ref.Message, "check": ref.Check, "line": ref.Line})
-		return nil, false
-	}
 	return data, true
 }
 
@@ -500,16 +539,16 @@ func sumOf(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (s *Service) servePreview(w http.ResponseWriter, r *http.Request) {
+func (s *Service) servePreview(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	sh, ok := s.shareFleet(w, r, true)
 	if !ok || !sh.needRepo(w) {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
-	data, ok := s.shareable(w, sh, name)
+	data, ok := shareable(k, w, sh, name)
 	if !ok {
 		return
 	}
@@ -518,14 +557,14 @@ func (s *Service) servePreview(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	l, err := s.fetchListing(ctx, sh)
+	l, err := s.fetchListing(ctx, sh, k.folder)
 	if err != nil {
-		ghFailed(w, "Listing the published crew", sh.repo, err)
+		ghFailed(w, "Listing "+k.listed, sh.repo, err)
 		return
 	}
-	out := map[string]any{"name": name, "path": crewDir + "/" + name + ".md", "repo": sh.repo, "private": info.Private, "bytes": string(data), "sha256": sumOf(data), "replaces_blob": nil}
+	out := map[string]any{"name": name, "path": k.folder + "/" + name + ".md", "repo": sh.repo, "private": info.Private, "bytes": string(data), "sha256": sumOf(data), "replaces_blob": nil}
 	if _, replaces := l.blob(name); replaces {
-		old, err := sh.gh.ReadFile(ctx, sh.owner, sh.name, crewDir+"/"+name+".md")
+		old, err := sh.gh.ReadFile(ctx, sh.owner, sh.name, k.folder+"/"+name+".md")
 		switch {
 		case errors.Is(err, github.ErrTooLarge):
 			writeError(w, http.StatusUnprocessableEntity, "The published "+name+" is over 64 KiB, so Admiral won't show what it replaces.")
@@ -540,6 +579,9 @@ func (s *Service) servePreview(w http.ResponseWriter, r *http.Request) {
 			out["published_bytes"] = string(old.Bytes)
 		}
 	}
+	if k.mentions != nil {
+		out["mentions"] = k.mentions(sh, name, data)
+	}
 	res := s.scan(ctx, sh, data)
 	out["scan"] = res
 	if res.State == gitleaks.Hit || res.State == gitleaks.Failed {
@@ -549,12 +591,12 @@ func (s *Service) servePreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *Service) serveShare(w http.ResponseWriter, r *http.Request) {
+func (s *Service) serveShare(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	sh, ok := s.shareFleet(w, r, true)
 	if !ok || !sh.needRepo(w) {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
@@ -581,7 +623,7 @@ func (s *Service) serveShare(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "The share repo changed since the preview. Preview it again.")
 		return
 	}
-	data, ok := s.shareable(w, sh, name)
+	data, ok := shareable(k, w, sh, name)
 	if !ok {
 		return
 	}
@@ -595,7 +637,7 @@ func (s *Service) serveShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if sumOf(data) != body.SHA256 {
-		writeError(w, http.StatusConflict, changedText)
+		writeError(w, http.StatusConflict, k.changed)
 		return
 	}
 	res := s.scan(ctx, sh, data)
@@ -615,8 +657,8 @@ func (s *Service) serveShare(w http.ResponseWriter, r *http.Request) {
 	if body.ReplacesBlob != nil {
 		blob = *body.ReplacesBlob
 	}
-	sha, err := sh.gh.PutFile(ctx, sh.owner, sh.name, crewDir+"/"+name+".md", "Share crew member "+name, data, blob)
-	s.listings.invalidate(sh.c.key, sh.repo)
+	sha, err := sh.gh.PutFile(ctx, sh.owner, sh.name, k.folder+"/"+name+".md", "Share "+k.noun+" "+name, data, blob)
+	s.listings.invalidate(sh.c.key, sh.repo, k.folder)
 	if status := github.HTTPStatus(err); status == http.StatusConflict || status == http.StatusUnprocessableEntity {
 		writeError(w, http.StatusConflict, fileChanged)
 		return
@@ -626,19 +668,19 @@ func (s *Service) serveShare(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"name": name, "repo": sh.repo, "path": crewDir + "/" + name + ".md", "commit_url": commitURL(sh.repo, sha)})
+	writeJSON(w, http.StatusOK, map[string]string{"name": name, "repo": sh.repo, "path": k.folder + "/" + name + ".md", "commit_url": commitURL(sh.repo, sha)})
 }
 
-func (s *Service) servePublished(w http.ResponseWriter, r *http.Request) {
+func (s *Service) servePublished(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	sh, ok := s.shareFleet(w, r, false)
 	if !ok || !sh.needRepo(w) {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
-	file, err := sh.gh.ReadFile(r.Context(), sh.owner, sh.name, crewDir+"/"+name+".md")
+	file, err := sh.gh.ReadFile(r.Context(), sh.owner, sh.name, k.folder+"/"+name+".md")
 	switch {
 	case github.HTTPStatus(err) == http.StatusNotFound:
 		if !repoUnreadable(w, r.Context(), sh.gh, sh.owner, sh.name) {
@@ -653,12 +695,12 @@ func (s *Service) servePublished(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Service) serveUnpublish(w http.ResponseWriter, r *http.Request) {
+func (s *Service) serveUnpublish(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	sh, ok := s.shareFleet(w, r, false)
 	if !ok || !sh.needRepo(w) {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
@@ -677,8 +719,8 @@ func (s *Service) serveUnpublish(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "The share repo changed since you looked. Reload and try again.")
 		return
 	}
-	sha, err := sh.gh.DeleteFile(r.Context(), sh.owner, sh.name, crewDir+"/"+name+".md", "Unpublish crew member "+name, body.Blob)
-	s.listings.invalidate(sh.c.key, sh.repo)
+	sha, err := sh.gh.DeleteFile(r.Context(), sh.owner, sh.name, k.folder+"/"+name+".md", "Unpublish "+k.noun+" "+name, body.Blob)
+	s.listings.invalidate(sh.c.key, sh.repo, k.folder)
 	switch status := github.HTTPStatus(err); {
 	case status == http.StatusConflict || status == http.StatusUnprocessableEntity:
 		writeError(w, http.StatusConflict, "The published file changed since you looked. Reload and try again.")

@@ -100,18 +100,18 @@ func CanonicalMemberBytes(m crew.Member) []byte {
 		PickMeWhen: m.PickMeWhen, Instructions: m.Instructions}.file(m.Name)
 }
 
-func (s *Service) serveMakeMine(w http.ResponseWriter, r *http.Request) {
+func (s *Service) serveMakeMine(k *sharedKind, w http.ResponseWriter, r *http.Request) {
 	c, ok := s.fleetCrew(w, r)
 	if !ok {
 		return
 	}
-	name, ok := memberName(w, r)
+	name, ok := k.name(w, r)
 	if !ok {
 		return
 	}
 	writeMu.Lock()
 	defer writeMu.Unlock()
-	dir, ok := s.fleetFile(w, r, c, name)
+	dir, ok := k.own(s, w, r, c, name)
 	if !ok {
 		return
 	}
@@ -121,7 +121,7 @@ func (s *Service) serveMakeMine(w http.ResponseWriter, r *http.Request) {
 		refuse(w, err)
 		return
 	case !present:
-		writeError(w, http.StatusNotFound, name+" has no "+sidecarFile(name)+": it isn't tracking a shared member")
+		writeError(w, http.StatusNotFound, name+" has no "+sidecarFile(name)+": it isn't tracking a shared "+k.short)
 		return
 	}
 	// A non-recursive remove takes a file, a link (never its target) or an empty directory.
@@ -145,7 +145,7 @@ type sidecarMove struct {
 
 // prepareSidecarMove decides, before anything moves, how the member's sidecar follows a rename. Only an attached one,
 // read through the resolver's guarded reader, is rewritten; everything else is moved as the entry it is.
-func prepareSidecarMove(dir, name string, oldMember, newMember []byte) (sidecarMove, error) {
+func prepareSidecarMove(folder, dir, name string, oldMember, newMember []byte) (sidecarMove, error) {
 	present, err := SidecarPresent(dir, name)
 	if err != nil || !present {
 		return sidecarMove{}, err
@@ -154,7 +154,7 @@ func prepareSidecarMove(dir, name string, oldMember, newMember []byte) (sidecarM
 	if rerr != nil {
 		layerReal = filepath.Clean(dir)
 	}
-	shared, raw, perr := crew.LoadSidecar(dir, layerReal, name, oldMember)
+	shared, raw, perr := crew.LoadSidecarIn(folder, dir, layerReal, name, oldMember)
 	if perr != nil || shared == nil || shared.Detached {
 		return sidecarMove{present: true}, nil
 	}
@@ -189,9 +189,14 @@ func (m sidecarMove) place(dir, from, to string) (undo func(), err error) {
 	return func() { _ = os.Rename(newPath, oldPath) }, nil
 }
 
-// removeMemberAndSidecar deletes name.md without ever leaving its sidecar behind: the sidecar steps aside first,
-// and goes back if the member can't be removed.
 func removeMemberAndSidecar(dir, name string) error {
+	return removeWithSidecar(dir, name+".md", os.Remove)
+}
+
+// removeWithSidecar deletes a .md file without ever leaving its sidecar behind: the sidecar steps aside first,
+// and goes back if the file can't be removed.
+func removeWithSidecar(dir, file string, remove func(string) error) error {
+	name := strings.TrimSuffix(file, ".md")
 	sidecar := filepath.Join(dir, sidecarFile(name))
 	aside := filepath.Join(dir, "."+sidecarFile(name)+".removing")
 	present, err := SidecarPresent(dir, name)
@@ -203,14 +208,15 @@ func removeMemberAndSidecar(dir, name string) error {
 			return err
 		}
 	}
-	if err := os.Remove(filepath.Join(dir, name+".md")); err != nil {
+	if err := remove(filepath.Join(dir, file)); err != nil {
 		if present {
 			_ = os.Rename(aside, sidecar)
 		}
 		return err
 	}
 	if present {
-		return os.Remove(aside)
+		// The file is gone, so a leftover here must not count as a failure that callers roll back.
+		_ = os.Remove(aside)
 	}
 	return nil
 }

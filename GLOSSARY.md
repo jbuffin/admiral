@@ -385,7 +385,7 @@ A fleet's one open Inbox item of proposed crew notes, which each ship's run merg
 _Avoid_: crew item, notes inbox
 
 **Share repo**:
-A GitHub repo on github.com, public or private, that a publisher owns, with one crew member file per member in `crew/<name>.md`, one mission file per mission in `missions/<name>.md`, and a README. Share on the Crew page commits one member's file to it through the fleet's `gh`, after the engineer reads the exact bytes and the engineer's `gitleaks` scans them. A fleet remembers its share repo, and can publish only once the engineer turns crew sharing on for it. A member or mission is **published** when its file is in the share repo's `crew/` or `missions/` listing; **Unpublish** deletes that file from the repo.
+A GitHub repo on github.com, public or private, that a publisher owns, with one crew member file per member in `crew/<name>.md`, one mission file per mission in `missions/<name>.md`, and a README. Share on the Crew or Missions page commits one member's or mission's file to it through the fleet's `gh`, after the engineer reads the exact bytes and the engineer's `gitleaks` scans them. A fleet remembers its share repo, and can publish only once the engineer turns crew sharing on for it. A member or mission is **published** when its file is in the share repo's `crew/` or `missions/` listing; **Unpublish** deletes that file from the repo.
 _Avoid_: registry, marketplace, crew pack
 
 **Crew source**:

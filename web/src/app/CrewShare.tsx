@@ -4,7 +4,11 @@ import { Actions, Button } from './Button';
 import { crewApi, type CrewMember } from './crew';
 import { fleetRef, type FleetAddress } from './fleetAddress';
 import { fleetSearch } from './fleets';
+import { Confirm } from './ListPage';
+import type { PendingKey } from './busy';
+import { missionsApi } from './missions';
 import { usePollUntil } from './hooks/poll';
+import { useShowRefusal } from './hooks/focus';
 import { LineDiff } from './LineDiff';
 import { MarkdownView } from './MarkdownView';
 import { githubPath, go } from './router';
@@ -18,7 +22,20 @@ export interface Scan {
   error?: string;
 }
 
+/** Which kind of file is shared: its folder in the share repo and the routes that serve it. */
+export interface ShareKind {
+  folder: 'crew' | 'missions';
+  noun: 'member' | 'mission';
+  api: (fleet: FleetAddress, harness: string, tail: string) => string;
+  item: (name: string) => string;
+}
+
+export const CREW_FILES: ShareKind = { folder: 'crew', noun: 'member', api: crewApi, item: (name) => `/members/${encodeURIComponent(name)}` };
+export const MISSION_FILES: ShareKind = { folder: 'missions', noun: 'mission', api: missionsApi, item: (name) => `/${encodeURIComponent(name)}` };
+
 interface Preview {
+  /** A mission's only: the fleet's own members and skills its text names. */
+  mentions?: { name: string; kind: string }[];
   path: string;
   repo: string;
   bytes: string;
@@ -29,7 +46,7 @@ interface Preview {
   scan: Scan;
 }
 
-/** What the Crew page learns from the fleet's sharing view. */
+/** What the Crew and Missions pages learn from the fleet's sharing view. */
 export interface SharingView {
   connected: boolean;
   login: string;
@@ -75,9 +92,9 @@ export function ConnectGitHubLink({ fleet }: { fleet: FleetAddress }) {
   );
 }
 
-function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harness: string; login: string; onRepo: (repo: string) => void }) {
+function RepoStep({ kind, fleet, harness, login, onRepo }: { kind: ShareKind; fleet: FleetAddress; harness: string; login: string; onRepo: (repo: string) => void }) {
   const [name, setName] = useState('admiral-crew');
-  const [description, setDescription] = useState('Crew members published from Admiral');
+  const [description, setDescription] = useState('Crew members and missions published from Admiral');
   const [existing, setExisting] = useState('');
   const [isPrivate, setPrivate] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -90,18 +107,18 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harn
   // The README is templated on the server, so what shows is what will be written.
   usePollUntil(
     async (isLive) => {
-      const r = await call<{ readme: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() }, undefined, relayBudget(fleet));
+      const r = await call<{ readme: string }>('POST', kind.api(fleet, harness, '/sharing/repo'), { preview: true, owner, name: name.trim() }, undefined, relayBudget(fleet));
       if (isLive()) setReadmeText(r.ok ? r.data.readme : '');
       return true;
     },
-    [fleet, harness, owner, name],
+    [kind, fleet, harness, owner, name],
     { everyMs: 1000 },
   );
   const send = async (body: object) => {
     setBusy(true);
     setError('');
     setOffer('');
-    const r = await call<{ share_repo: string }>('POST', crewApi(fleet, harness, '/sharing/repo'), body, undefined, relayBudget(fleet));
+    const r = await call<{ share_repo: string }>('POST', kind.api(fleet, harness, '/sharing/repo'), body, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) return onRepo(r.data.share_repo);
     setError(r.error);
@@ -115,7 +132,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harn
         if (!busy) void send({ name: name.trim(), description: description.trim(), private: isPrivate });
       }}
     >
-      <p class="note">{station ? `Crew members are published to a GitHub repo the fleet on ${station} owns. Admiral creates it under that fleet's GitHub account, or you can use one it has.` : 'Crew members are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.'}</p>
+      <p class="note">{station ? `Crew members and missions are published to a GitHub repo the fleet on ${station} owns. Admiral creates it under that fleet's GitHub account, or you can use one it has.` : 'Crew members and missions are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have.'}</p>
       <div class="field crew-field">
         <span>Owner</span>
         <strong>{owner}</strong>
@@ -127,7 +144,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harn
       <fieldset class="seg crew-visibility" role="radiogroup" aria-labelledby={`${id}-visibility`}>
         <legend id={`${id}-visibility`}>Visibility</legend>
         {[
-          { key: 'public', label: 'Public', on: !isPrivate, sentence: 'Anyone can read and import your crew members.' },
+          { key: 'public', label: 'Public', on: !isPrivate, sentence: 'Anyone can read and import your crew members and missions.' },
           { key: 'private', label: 'Private', on: isPrivate, sentence: 'Only you and people you add to the repo can read and import them.' },
         ].map((o) => (
           <div key={o.key}>
@@ -175,7 +192,7 @@ function RepoStep({ fleet, harness, login, onRepo }: { fleet: FleetAddress; harn
   );
 }
 
-function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { member: CrewMember; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
+function PreviewStep({ kind, name, dropsUnknown, fleet, harness, onDone, onClose, onChoose }: { kind: ShareKind; name: string; dropsUnknown?: boolean; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onClose: () => void; onChoose: () => void }) {
   const [preview, setPreview] = useState<Preview | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -184,11 +201,11 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
   const [busy, setBusy] = useState(false);
   const [commit, setCommit] = useState('');
   const station = stationOf(fleet);
-  const base = `/members/${encodeURIComponent(member.name)}/share`;
+  const base = `${kind.item(name)}/share`;
   // usePollUntil as a one-shot load: it runs while `loading` is true and a returned true ends it; the repo has no load hook of its own.
   usePollUntil(
     async (isLive) => {
-      const r = await call<Preview>('POST', crewApi(fleet, harness, `${base}/preview`), undefined, undefined, relayBudget(fleet));
+      const r = await call<Preview>('POST', kind.api(fleet, harness, `${base}/preview`), undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
       setLoading(false);
       if (r.ok) {
@@ -200,7 +217,7 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
       }
       return true;
     },
-    [fleet, harness, base],
+    [kind, fleet, harness, base],
     { everyMs: 1000, active: loading },
   );
   const reload = () => {
@@ -212,13 +229,13 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
     if (!preview || busy) return;
     setBusy(true);
     setError('');
-    const r = await call<{ commit_url: string }>('POST', crewApi(fleet, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) }, undefined, relayBudget(fleet));
+    const r = await call<{ commit_url: string }>('POST', kind.api(fleet, harness, base), { sha256: preview.sha256, repo: preview.repo, private: preview.private, replaces_blob: preview.replaces_blob, ...(skip && { skip_secret_scan: true }) }, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) return setCommit(r.data.commit_url);
     setError(r.error);
     if (isNoAccess(r)) return setRepoProblem(true);
     if (r.status === 409) {
-      // The share repo changed, or the member or the published file did; either way the preview is stale.
+      // The share repo changed, or the file here or the published one did; either way the preview is stale.
       setRepoProblem(r.error.includes(CHOOSE_ANOTHER));
       reload();
     }
@@ -276,6 +293,16 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
         </p>
       ) : null}
       {commit && !commitLink ? <p class="note">Published.</p> : null}
+      {preview && !commit && !loading ? (
+        <>
+          {preview.mentions?.map((m) => (
+            <p class="note" key={m.name}>
+              This mission names <code>{m.name}</code>. People who import it may not have it.
+            </p>
+          ))}
+          {dropsUnknown ? <p class="note">The published file leaves out the fields Commodore doesn't know.</p> : null}
+        </>
+      ) : null}
       <Actions class="crew-actions">
         {preview && !commit && !loading ? <Button variant="primary" label="Publish" busy={busy} disabled={unscanned && !skip} onClick={() => void publish()} /> : null}
         <Button label={commit ? 'Done' : 'Cancel'} onClick={() => void (commit ? onDone() : onClose())} />
@@ -284,20 +311,21 @@ function PreviewStep({ member, fleet, harness, onDone, onClose, onChoose }: { me
   );
 }
 
-/** Shows exactly the file that would go to the share repo and publishes it; with no share repo it first creates or adopts one. It stands in for the member's facts, so the file shows once. */
-export function SharePanel({ member, fleet, harness, repo, login, onRepo, onPublished, onClose }: { member: CrewMember; fleet: FleetAddress; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
+/** Shows exactly the file that would go to the share repo and publishes it; with no share repo it first creates or adopts one. It stands in for the item's facts, so the file shows once. */
+export function SharePanel({ kind, name, dropsUnknown, fleet, harness, repo, login, onRepo, onPublished, onClose }: { kind: ShareKind; name: string; dropsUnknown?: boolean; fleet: FleetAddress; harness: string; repo: string; login: string; onRepo: (repo: string) => void; onPublished: () => Promise<void>; onClose: () => void }) {
   const [choosing, setChoosing] = useState(false);
   const done = async () => {
     await onPublished();
     onClose();
   };
   return (
-    <section class="crew-share" aria-label={`Share ${member.name}`}>
-      <h3>Share {member.name}</h3>
+    <section class="crew-share" aria-label={`Share ${name}`}>
+      <h3>Share {name}</h3>
       {repo && !choosing ? (
-        <PreviewStep member={member} fleet={fleet} harness={harness} onDone={done} onClose={onClose} onChoose={() => setChoosing(true)} />
+        <PreviewStep kind={kind} name={name} dropsUnknown={dropsUnknown} fleet={fleet} harness={harness} onDone={done} onClose={onClose} onChoose={() => setChoosing(true)} />
       ) : (
         <RepoStep
+          kind={kind}
           fleet={fleet}
           harness={harness}
           login={login}
@@ -319,14 +347,17 @@ interface PublishedFile {
 }
 
 /** Takes the published file out of the share repo. It shows the file as GitHub holds it now, and deletes that blob, so a changed file is refused and reloaded. */
-export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCancel }: { name: string; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
+export function UnpublishConfirm({ kind, name, fleet, harness, onDone, onGone, onCancel }: { kind: ShareKind; name: string; fleet: FleetAddress; harness: string; onDone: () => Promise<void>; onGone: () => Promise<void>; onCancel: () => void }) {
   const [file, setFile] = useState<PublishedFile | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const gone = useRef(onGone);
   gone.current = onGone;
-  const url = crewApi(fleet, harness, `/published/${encodeURIComponent(name)}`);
+  const url = kind.api(fleet, harness, `/published/${encodeURIComponent(name)}`);
+  // Below the published file, the error can be off a phone's screen; after a 409 it waits for the file to be redrawn.
+  const alert = useRef<HTMLParagraphElement>(null);
+  useShowRefusal(error && !loading ? 1 : 0, () => alert.current);
   // One-shot load, as in the preview; setting `loading` again re-runs it after a 409.
   usePollUntil(
     async (isLive) => {
@@ -362,14 +393,14 @@ export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCance
       {loading ? <p class="line">Reading the published file…</p> : null}
       {file && !loading ? (
         <>
-          <p>Delete crew/{name}.md from {file.repo}? People who imported it keep their copy; they'll see it as removed upstream. It stays in the repo's history.</p>
+          <p>Delete {kind.folder}/{name}.md from {file.repo}? People who imported it keep their copy; they'll see it as removed upstream. It stays in the repo's history.</p>
           <pre class="line-diff" aria-label="Published file">
             {file.bytes}
           </pre>
         </>
       ) : null}
       {error ? (
-        <p class="alert" role="alert">
+        <p ref={alert} class="alert" role="alert" tabIndex={-1}>
           {error}
         </p>
       ) : null}
@@ -379,4 +410,74 @@ export function UnpublishConfirm({ name, fleet, harness, onDone, onGone, onCance
       </Actions>
     </div>
   );
+}
+
+type SharedFrom = CrewMember['shared'];
+
+/** Whether the share repo holds the file, and who it came from. */
+export function SharingMarks({ kind, item, repo }: { kind: ShareKind; item: { name: string; published?: boolean; shared?: SharedFrom; shared_url?: string | null }; repo: string }) {
+  const { shared } = item;
+  return (
+    <>
+      {item.published ? (
+        repo ? (
+          <a class="pill" href={`https://github.com/${repo}/blob/HEAD/${kind.folder}/${encodeURIComponent(item.name)}.md`} target="_blank" rel="noopener noreferrer">
+            Published
+          </a>
+        ) : (
+          <span class="pill">Published</span>
+        )
+      ) : null}
+      {shared ? (
+        <>
+          {item.shared_url ? (
+            <a class="pill" href={item.shared_url} target="_blank" rel="noopener noreferrer">
+              Shared by {shared.owner}
+            </a>
+          ) : (
+            <span class="pill">Shared by {shared.owner}</span>
+          )}
+          <span class="muted">
+            {shared.commit.slice(0, 7)}
+            {shared.tag ? ` ${shared.tag}` : ''}
+          </span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
+export function DetachedNote({ shared }: { shared?: SharedFrom }) {
+  if (!shared?.detached) return null;
+  return (
+    <p class="note">
+      Edited here, so it no longer gets updates from {shared.owner}/{shared.repo}.
+    </p>
+  );
+}
+
+export function ConnectGitHubNote({ fleet }: { fleet: FleetAddress }) {
+  return (
+    <p class="note">
+      Sharing needs GitHub. <ConnectGitHubLink fleet={fleet} />
+    </p>
+  );
+}
+
+export function PublishedError({ view }: { view?: SharingView | null }) {
+  if (!view?.published_error) return null;
+  return (
+    <p class="alert" role="alert">
+      Admiral could not read what is published, so Published marks are missing: {view.published_error}
+    </p>
+  );
+}
+
+export function DetachQuestion({ kind, shared, onContinue, onCancel }: { kind: ShareKind; shared: NonNullable<SharedFrom>; onContinue: () => void; onCancel: () => void }) {
+  return <Confirm question={`Editing detaches this ${kind.noun} from ${shared.owner}/${shared.repo}. It won't get updates.`} answer={{ variant: 'primary', label: 'Continue', onClick: onContinue }} onCancel={onCancel} />;
+}
+
+export function MakeMineQuestion({ kind, shared, pending, onConfirm, onCancel }: { kind: ShareKind; shared?: SharedFrom; pending: PendingKey; onConfirm: () => unknown; onCancel: () => void }) {
+  const from = shared ? `Stop tracking ${shared.owner}/${shared.repo}?` : `Stop tracking where this ${kind.noun} came from?`;
+  return <Confirm question={`${from} This ${kind.noun} will no longer get updates or show who shared it.`} answer={{ variant: 'primary', label: 'Confirm', pending, onClick: onConfirm }} onCancel={onCancel} />;
 }

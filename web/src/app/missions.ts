@@ -1,6 +1,6 @@
 // What the Missions page reads and writes; the shapes are in docs/api.md.
 import { fleetApi, type FleetAddress } from './fleetAddress';
-import { ROLES } from './crew';
+import { ROLES, type CrewMember } from './crew';
 
 export const ENGINEER = 'engineer';
 
@@ -19,7 +19,13 @@ export interface MissionFields {
 export type FieldKey = keyof MissionFields;
 export const FIELD_KEYS: FieldKey[] = ['name', 'pick-me-when', 'source-of-truth', 'task-force', 'builder', 'checker', 'stop-rule', 'delivery', 'procedure'];
 
-export type Mission = MissionFields & { revision?: string };
+export type Mission = MissionFields & {
+  revision?: string;
+  published?: boolean;
+  shared?: CrewMember['shared'];
+  shared_url?: string | null;
+  sidecar_unreadable?: boolean;
+};
 
 export interface BrokenMission {
   file: string;

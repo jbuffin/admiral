@@ -19,6 +19,9 @@ import (
 	"github.com/jbuffin/admiral/internal/savefile"
 )
 
+// crewFolder is where a share repo keeps crew members.
+const crewFolder = "crew"
+
 // SidecarSuffix names the provenance file beside a shared member's file.
 const SidecarSuffix = ".shared.json"
 
@@ -84,6 +87,11 @@ func ReadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, error) 
 
 // LoadSidecar is ReadSidecar that also returns the bytes it parsed, for a caller that rewrites an attached sidecar.
 func LoadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, []byte, error) {
+	return LoadSidecarIn(crewFolder, dir, layerDir, stem, memberRaw)
+}
+
+// LoadSidecarIn is LoadSidecar for a file that a share repo keeps in folder.
+func LoadSidecarIn(folder, dir, layerDir, stem string, memberRaw []byte) (*Shared, []byte, error) {
 	path := filepath.Join(dir, stem+SidecarSuffix)
 	if _, err := os.Lstat(path); err != nil {
 		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
@@ -103,15 +111,25 @@ func LoadSidecar(dir, layerDir, stem string, memberRaw []byte) (*Shared, []byte,
 	case err != nil:
 		return nil, nil, sidecarProblem("sidecar can't be read: " + strerror(err))
 	}
-	shared, err := ParseSidecar(raw, memberRaw)
+	shared, err := parseSidecar(folder, raw, memberRaw)
 	if err != nil {
 		return nil, nil, err
 	}
 	return shared, raw, nil
 }
 
+// ReadSidecarIn is ReadSidecar for a file that a share repo keeps in folder.
+func ReadSidecarIn(folder, dir, layerDir, stem string, raw []byte) (*Shared, error) {
+	shared, _, err := LoadSidecarIn(folder, dir, layerDir, stem, raw)
+	return shared, err
+}
+
 // ParseSidecar reads sidecar bytes against the member file's bytes; a problem names the rule it breaks.
 func ParseSidecar(raw, memberRaw []byte) (*Shared, error) {
+	return parseSidecar(crewFolder, raw, memberRaw)
+}
+
+func parseSidecar(folder string, raw, memberRaw []byte) (*Shared, error) {
 	if !utf8.Valid(raw) {
 		return nil, sidecarProblem("sidecar is not valid UTF-8")
 	}
@@ -137,8 +155,8 @@ func ParseSidecar(raw, memberRaw []byte) (*Shared, error) {
 	if !ok || !validSegment(owner) || !validSegment(name) {
 		return nil, sidecarProblem("repo must be owner/name")
 	}
-	if path, ok := stringField(fields, "path"); !ok || !validSharePath(path) {
-		return nil, sidecarProblem("path must be crew/<file>.md")
+	if path, ok := stringField(fields, "path"); !ok || !validSharePath(folder, path) {
+		return nil, sidecarProblem("path must be " + folder + "/<file>.md")
 	}
 	commit, ok := stringField(fields, "commit")
 	if !ok || !commitPattern.MatchString(commit) {
@@ -253,7 +271,7 @@ func checkIntegerLiterals(raw []byte) error {
 
 func validSegment(s string) bool { return s != "." && s != ".." && repoSegmentPattern.MatchString(s) }
 
-func validSharePath(p string) bool {
-	file, ok := strings.CutPrefix(p, "crew/")
+func validSharePath(folder, p string) bool {
+	file, ok := strings.CutPrefix(p, folder+"/")
 	return ok && strings.HasSuffix(file, ".md") && !strings.HasPrefix(file, ".") && !strings.Contains(file, "/")
 }

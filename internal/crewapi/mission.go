@@ -59,7 +59,24 @@ func KeepMission(home, key string, builtIns []string, name, text string) (writte
 		p := problemOf(problem)
 		return false, fixable(text, name, p.Field, "this mission can't be kept: "+refusalReason(problem)+"; nothing was changed")
 	}
-	dir, _, err := walk(home, true, "fleets", key, "missions")
+	dir, found, err := walk(home, false, "fleets", key, "missions")
+	if err != nil {
+		return false, unsafePath(err)
+	}
+	if found {
+		entries, _, err := dirEntries(dir)
+		if err != nil {
+			return false, unsafePath(err)
+		}
+		// A disk that keeps names apart by case would otherwise get a second file beside that one.
+		if _, err := os.Lstat(filepath.Join(dir, name+".md")); err != nil && slices.ContainsFunc(entries, func(e string) bool { return strings.EqualFold(e, name+".md") }) {
+			return false, fixable(text, name, "name", "this fleet already has a file "+name+".md; nothing was changed")
+		}
+		if leftoverSidecar(dir, entries, name) {
+			return false, fixable(text, name, "name", leftoverText(name)+"; nothing was changed")
+		}
+	}
+	dir, _, err = walk(home, true, "fleets", key, "missions")
 	if err != nil {
 		return false, unsafePath(err)
 	}

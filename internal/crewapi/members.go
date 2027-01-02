@@ -373,7 +373,7 @@ func (s *Service) serveRename(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusConflict, "the file can't be renamed: "+fieldMessage(ferr.Field, ferr.Message))
 		return
 	}
-	move, err := prepareSidecarMove(dir, name, raw, data)
+	move, err := prepareSidecarMove(crewDir, dir, name, raw, data)
 	if err != nil {
 		writeError(w, http.StatusConflict, err.Error())
 		return

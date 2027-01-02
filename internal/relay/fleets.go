@@ -87,6 +87,13 @@ var fleetRoutes = []stationRoute{
 	{method: http.MethodPost, name: "fleets/{key}/missions/{name}/rename"},
 	{method: http.MethodPut, name: "fleets/{key}/missions/broken/{file}"},
 	{method: http.MethodDelete, name: "fleets/{key}/missions/broken/{file}"},
+	{method: http.MethodGet, name: "fleets/{key}/missions/sharing", slow: true},
+	{method: http.MethodPost, name: "fleets/{key}/missions/sharing/repo", slow: true},
+	{method: http.MethodPost, name: "fleets/{key}/missions/{name}/share/preview", slow: true},
+	{method: http.MethodPost, name: "fleets/{key}/missions/{name}/share", slow: true},
+	{method: http.MethodPost, name: "fleets/{key}/missions/{name}/make-mine"},
+	{method: http.MethodGet, name: "fleets/{key}/missions/published/{name}", slow: true},
+	{method: http.MethodDelete, name: "fleets/{key}/missions/published/{name}", slow: true},
 
 	{method: http.MethodGet, name: "fleets/{key}/hold-fire"},
 	{method: http.MethodPost, name: "fleets/{key}/hold-fire/on"},

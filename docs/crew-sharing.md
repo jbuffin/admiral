@@ -2,9 +2,9 @@
 
 Status: agreed by the engineer on 2026-11-24 ([ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md), accepted).
 
-How an engineer publishes a crew member to a GitHub repo they own, public or private, imports one someone else published, keeps it up to date, and takes a published member back down. The decision and its trade-offs are in [ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md); this file is the build spec. Read it before changing crew sharing, the crew directory's file rules, or the Crew page's Share, Import and Unpublish flows.
+How an engineer publishes a crew member or a mission to a GitHub repo they own, public or private, and takes it back down; and imports a member someone else published and keeps it up to date. The decision and its trade-offs are in [ADR 0049](adr/0049-crew-members-are-shared-as-files-in-a-public-repo-the-engineer-owns.md); this file is the build spec. Read it before changing crew sharing, the crew directory's file rules, the Crew page's Share, Import and Unpublish flows, or the Missions page's Share and Unpublish. The sections describe crew members; [Missions](#missions) says what differs for a mission.
 
-The member file format belongs to Commodore (`jbuffin/skills`, `skills/engineering/commodore/references/crew-members.md`). Admiral publishes and imports that format as it is and adds nothing to it. Provenance lives in a separate file, the sidecar, whose schema Commodore also owns (see [Commodore and the sidecar](#commodore-and-the-sidecar)). Sharing missions is out of scope (see [Future work](#future-work)).
+The member file format belongs to Commodore (`jbuffin/skills`, `skills/engineering/commodore/references/crew-members.md`). Admiral publishes and imports that format as it is and adds nothing to it. Provenance lives in a separate file, the sidecar, whose schema Commodore also owns (see [Commodore and the sidecar](#commodore-and-the-sidecar)). Importing a mission is not built (see [Future work](#future-work)).
 
 ## Words
 
@@ -18,12 +18,14 @@ The terms (Share repo, Crew source, Shared member, Sidecar, Detached, Make mine,
   crew/
     reviewer.md           # one member file, the member format, nothing else
     test-writer.md
+  missions/
+    sweep.md              # one mission file, Commodore's mission format
 ```
 
 - There is no manifest. A member is a file `crew/<name>.md` whose stem is a valid member name (`crew.ValidName`); anything else in `crew/` is ignored when browsing (a subfolder, another extension, a dotfile).
-- Admiral reads only `crew/` on the repo's default branch, or at the ref an import names.
-- Admiral writes only `README.md` (at creation) and `crew/<name>.md` (on Share), and deletes only `crew/<name>.md` (on Unpublish, after a confirm).
-- The scaffold README is templated from `<owner>/<repo>`: it names the repo, says it holds Admiral crew members (each file in `crew/` is one, for Commodore and Admiral), and gives the import ref forms below with this repo filled in. The Create dialog shows it before anything is written (`POST .../crew/sharing/repo` with `"preview": true`). Nothing in it is fixed to a particular user.
+- Admiral reads only `crew/` on the repo's default branch, or at the ref an import names, and `missions/` on the default branch.
+- Admiral writes only `README.md` (at creation) and `crew/<name>.md` or `missions/<name>.md` (on Share), and deletes only one of those (on Unpublish, after a confirm).
+- The scaffold README is templated from `<owner>/<repo>`: it names the repo, says it holds Admiral crew members and missions (each file in `crew/` is one member, each in `missions/` one mission), and gives the member import ref forms below with this repo filled in. The Create dialog shows it before anything is written (`POST .../crew/sharing/repo` with `"preview": true`). Nothing in it is fixed to a particular user.
 
 ## Refs
 
@@ -100,7 +102,7 @@ A new object on the fleet in `config.json`, edited through `PUT /api/fleets/{key
 }
 ```
 
-- `enabled` gates **publishing only**: creating the share repo and Share. It is false when the object is missing. Turning it on is a toggle on the fleet's Preferences page, with one sentence under it: "Lets you publish this fleet's crew members to a GitHub repo you own, public or private." The web app uses this exact text. The share repo field on the same page says "The GitHub repo, as owner/repo, that this fleet's crew is published to. Sharing a member can create it." (the web app copies that too).
+- `enabled` gates **publishing only**: creating the share repo and Share. It is false when the object is missing. Turning it on is a toggle on the fleet's Preferences page, with one sentence under it: "Lets you publish this fleet's crew members and missions to a GitHub repo you own, public or private." The web app uses this exact text. The share repo field on the same page says "The GitHub repo, as owner/repo, that this fleet's crew members and missions are published to. Sharing one can create it." (the web app copies that too).
 - Import, crew sources, update checks, Update, Make mine and Unpublish work whatever `enabled` says. Each write is still the engineer's click.
 - `share_repo` is set when the scaffold creates the repo or the engineer picks an existing one on first Share. It can be cleared or changed in Preferences.
 - `sources` is the list of crew source repos, in the order added, without duplicates. Adding a source from the Crew page writes it here.
@@ -299,12 +301,25 @@ All under `/api/fleets/{key}/crew/`, JSON in and out, the `?harness=` dock query
 
 Rename and Delete change as well: Rename moves `<name>.shared.json` with the member (the sidecar's `upstream_name` stays), and Delete removes it. Both refuse when the sidecar's target name is taken by some other file.
 
+## Missions
+
+A fleet's own mission is shared as `missions/<name>.md` in the same share repo, behind the same `enabled` switch. Share, the privacy checks, the secret scan, preview equals commit, Make mine, Unpublish and the errors work as they do for a member, with these differences. The routes are in [the API](api.md#sharing-missions).
+
+- **Calls, listing and access.** Where the calls under [GitHub access](#github-access), [No access](#no-access) and Unpublish name `crew/<name>.md` or the `crew/` listing, a mission uses `missions/<name>.md` and the `missions/` listing. A readable repo with no `missions/` folder has published none.
+- **Acceptance criteria.** AC1 to AC11b, AC22 to AC27, AC32, AC33, AC39 and AC40 hold for a mission too, read with its routes, page and folder; the parts about importing don't apply yet.
+- **Canonical bytes** are the file a save would write ([fleet missions](api.md#fleet-missions)): fields Commodore doesn't know are left out, and the preview says so above Publish: "The published file leaves out the fields Commodore doesn't know."
+- **Never shared:** a built-in mission, a broken one, and one with a sidecar (`missions/<name>.shared.json`, [the member schema](#the-sidecar) with `path` under `missions/`). Admiral writes no mission sidecar itself, since it imports no mission; Rename moves one that is there; Make mine and Delete remove it.
+- **Mentions.** The preview lists the fleet's own members and skills the text names, and the page shows "This mission names `<name>`. People who import it may not have it." for each. Publish stays enabled.
+- **Marks.** The Missions page shows Published, "Shared by `<owner>`" with the short SHA and tag, and the "Edited here" and sidecar-unreadable states, as the Crew page does.
+- **Wording.** The detach and Make mine questions, the Published link and the Unpublish confirm say "mission" and `missions/`.
+- **Older station.** A station without these routes shows no Share and no marks.
+
 ## Crew page
 
 - **Detail header.** A shared member shows "shared by `<owner>`" under its name, linked to the file on GitHub at the pinned commit, and the tag or short SHA. It shows "Update available", "Removed upstream" or "Edited here" when they apply. A published member shows "Published", linked to the file in the share repo. Both links are plain GitHub links (see [GitHub access](#github-access)); for a private repo they open only for a signed-in reader with access. When the published listing failed, the page says so (`published_error`) instead of showing the marks as if none existed.
 - **Actions.** A fleet member with no sidecar gets **Share** beside Edit, Rename and Delete, when sharing is on for the fleet and GitHub is connected; with GitHub not connected the page shows "Connect GitHub" linking to the fleet's GitHub page instead. Built-in members never show Share. A shared member gets **Make mine**, and **Update** when one is available, and never Share. A published member gets **Unpublish**.
 - **List toolbar.** **Import** beside "Add crew" opens the Import dialog: a box for a ref or URL, "Your share repo" when there is one, and the fleet's sources, each with Browse (and Remove for sources), and Add source.
-- **Share flow.** With no share repo, Share first opens "Create your share repo": the owner (the `gh` login, read only), the name (`admiral-crew`, editable), a description, the README it will write, then Create; or "Use an existing repo", which takes `owner/name`. The dialog also asks for the repo's visibility, **Public** or **Private**, with Public preselected, in a radio group under the name. Public says "Anyone can read and import your crew members." and Private says "Only you and people you add to the repo can read and import them." The button reads "Create public repo" or "Create private repo". The choice sends `private` and applies only to creating a repo: "Use an existing repo" takes none and keeps that repo's own visibility. The repo step's note reads "Crew members are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have." (the account is the fleet station's `gh` login; for a fleet on another station the note names that station) (it said "a public GitHub repo"). The share preview answers `private` from the repo check it makes, and the page words the preview from that answer, not from the setup view: under the target line, "`<owner>/<repo>` is private. Anyone with access to it can read this file." or "`<owner>/<repo>` is public. Anyone can read this file." The preview's "The file that goes public, exactly:" becomes "The file that goes to `<owner>/<repo>`, exactly:" (the aria label, "File to publish"). A `no_access` answer from the share preview or Publish shows its text with **Choose another repo**, the way a 409 does. The setup view carries `repo` (the web `SharingView` type has it), and the repo step doesn't use it: Public stays preselected whatever the saved repo is. Then the preview: the target (`<owner>/<repo>/crew/<name>.md`, and "Replaces the published version" with a diff when it does), the exact bytes in a monospace block, the secret scan's state (always shown, clean or not), and Publish. A refusal shows in place of Publish. A share repo that can't be written shows its message with **Choose another repo**, which opens the repo step. A 409 on Publish (the member, the published file or the repo changed) shows its message and loads the preview again. Without gitleaks, or with one older than 8.19, the install or upgrade hint, a link to gitleaks' install guide and **Publish without a secret scan** with its warning show; Publish stays disabled until the box is ticked.
+- **Share flow.** With no share repo, Share first opens "Create your share repo": the owner (the `gh` login, read only), the name (`admiral-crew`, editable), a description, the README it will write, then Create; or "Use an existing repo", which takes `owner/name`. The dialog also asks for the repo's visibility, **Public** or **Private**, with Public preselected, in a radio group under the name. Public says "Anyone can read and import your crew members and missions." and Private says "Only you and people you add to the repo can read and import them." The button reads "Create public repo" or "Create private repo". The choice sends `private` and applies only to creating a repo: "Use an existing repo" takes none and keeps that repo's own visibility. The repo step's note reads "Crew members and missions are published to a GitHub repo you own. Admiral creates it under your account, or you can use one you have." (the account is the fleet station's `gh` login; for a fleet on another station the note names that station) (it said "a public GitHub repo"). The share preview answers `private` from the repo check it makes, and the page words the preview from that answer, not from the setup view: under the target line, "`<owner>/<repo>` is private. Anyone with access to it can read this file." or "`<owner>/<repo>` is public. Anyone can read this file." The preview's "The file that goes public, exactly:" becomes "The file that goes to `<owner>/<repo>`, exactly:" (the aria label, "File to publish"). A `no_access` answer from the share preview or Publish shows its text with **Choose another repo**, the way a 409 does. The setup view carries `repo` (the web `SharingView` type has it), and the repo step doesn't use it: Public stays preselected whatever the saved repo is. Then the preview: the target (`<owner>/<repo>/crew/<name>.md`, and "Replaces the published version" with a diff when it does), the exact bytes in a monospace block, the secret scan's state (always shown, clean or not), and Publish. A refusal shows in place of Publish. A share repo that can't be written shows its message with **Choose another repo**, which opens the repo step. A 409 on Publish (the member, the published file or the repo changed) shows its message and loads the preview again. Without gitleaks, or with one older than 8.19, the install or upgrade hint, a link to gitleaks' install guide and **Publish without a secret scan** with its warning show; Publish stays disabled until the box is ticked.
 - **Diff.** Update and "Replaces the published version" show a line diff. There is no diff component yet; the build adds a small one in `web/src/app/` (an LCS line diff, removed and added lines marked in text as well as color).
 - Member text from GitHub is shown with `renderMarkdown` (`web/src/app/markdown.ts`) for the card and as plain text for the raw file, never as HTML.
 
@@ -438,7 +453,7 @@ None. The engineer answered the last ones on 2026-11-24.
 
 - GitHub Enterprise hosts.
 - Creating a share repo under an organization, public or private.
-- Sharing missions (`crew/missions/`), with the same repo and checks.
+- Importing missions: sources, browsing and update checks.
 - A search across sources.
 
 ## Suggested build order

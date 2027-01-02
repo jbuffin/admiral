@@ -2,7 +2,7 @@ import { useId, useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
 import { crewApi, updateStateWords } from './crew';
-import { ConnectGitHubLink, noScan, type Scan, scanLine, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
+import { ConnectGitHubLink, CREW_FILES, noScan, type Scan, scanLine, stationOf, UnpublishConfirm, type SharingView } from './CrewShare';
 import { type FleetAddress } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { MarkdownView } from './MarkdownView';
@@ -299,6 +299,7 @@ export function CrewImport({ fleet, harness, reload, onClose }: { fleet: FleetAd
           ) : null}
           {unpublishing ? (
             <UnpublishConfirm
+              kind={CREW_FILES}
               name={unpublishing}
               fleet={fleet}
               harness={harness}

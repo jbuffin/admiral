@@ -338,23 +338,25 @@ func TestSharingAMemberWithASidecarOrABuiltInIs409AndPutsNothing(t *testing.T) {
 	wantNoWrites(t, p)
 }
 
+type privacyCase struct {
+	name, body string
+	want       []string
+}
+
+// bodyIn is the case's text, naming a file under home for the paths check.
+func (c privacyCase) bodyIn(home string) string { return strings.ReplaceAll(c.body, "$HOME", home) }
+
+var privacyCases = []privacyCase{
+	{"hidden", "Do\u202e the work.", []string{"U+202E on line"}},
+	{"path", "Read $HOME/secrets.txt first.", []string{"line"}},
+	{"allow", "Do it. gitleaks:allow", []string{"gitleaks:allow", "line"}},
+}
+
 func TestPreviewRefusesAHiddenRuneAPathAndGitleaksAllowWith422AndPutsNothing(t *testing.T) {
-	cases := []struct {
-		name, body string
-		want       []string
-	}{
-		{"hidden", "Do‮ the work.", []string{"U+202E on line"}},
-		{"path", "Read /Users/someone/secrets.txt first.", []string{"line"}},
-		{"allow", "Do it. gitleaks:allow", []string{"gitleaks:allow", "line"}},
-	}
-	for _, c := range cases {
+	for _, c := range privacyCases {
 		t.Run(c.name, func(t *testing.T) {
 			p := newPub(t, pubOpts{})
-			body := c.body
-			if c.name == "path" {
-				body = "Read " + p.home + "/secrets.txt first."
-			}
-			p.ready("bosun", body)
+			p.ready("bosun", c.bodyIn(p.home))
 			status, out := p.preview("bosun")
 			wantStatus(t, c.name, status, 422, out)
 			wantText(t, c.name, out, c.want...)

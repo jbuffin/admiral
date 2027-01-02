@@ -571,6 +571,21 @@ func TestRenameCarryIntoANameWithNotesIs409AndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestDeletingAMemberWhoseSidecarCannotBeClearedStillDeletesIt(t *testing.T) {
+	commodoreAt(t)
+	f := newFixture(t)
+	writeFile(t, filepath.Join(f.crewDir(), "bosun.md"), memberText("bosun", "triager", "Mine.", ""))
+	// A directory with something in it moves aside and then can't be removed.
+	writeFile(t, filepath.Join(f.crewDir(), "bosun.shared.json", "held"), "")
+
+	if status, out := f.do("DELETE", "/api/fleets/work/crew/members/bosun", nil); status != 200 {
+		t.Fatalf("delete: %d %s", status, out)
+	}
+	if exists(filepath.Join(f.crewDir(), "bosun.md")) || exists(filepath.Join(f.crewDir(), "bosun.shared.json")) {
+		t.Error("the member or its sidecar is still there")
+	}
+}
+
 func TestDeletingACustomizedBuiltInFallsBackToTheBuiltInAndKeepsNotes(t *testing.T) {
 	builtIn := commodoreAt(t)
 	f := newFixture(t)
