@@ -90,6 +90,17 @@ func (r *Relay) Listing(station string) ([]json.RawMessage, bool) {
 	return slices.Clone(f.ships), f.listed
 }
 
+// Held is one station's last ships, and whether they are whole now: a ship not among whole ones is gone.
+func (r *Relay) Held(station string) (ships []json.RawMessage, whole bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	f := r.feeds[station]
+	if f == nil {
+		return nil, false
+	}
+	return slices.Clone(f.ships), f.shipsWhole && !f.offline
+}
+
 // Unlisted is when the station last had no list, from its pairing or its last disconnect on; ok is false while it is
 // listed or unknown. A retry that fails to list does not move it.
 func (r *Relay) Unlisted(station string) (since time.Time, ok bool) {

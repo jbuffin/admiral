@@ -15,6 +15,9 @@ func (s *Service) PostLaunchLine(fleet string, l ships.LaunchLine) error {
 	if l.Title != "" {
 		body["title"] = l.Title
 	}
+	if l.Station != "" {
+		body["station"] = l.Station
+	}
 	card, err := json.Marshal(body)
 	if err != nil {
 		return err
