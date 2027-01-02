@@ -81,27 +81,21 @@ func (s *Service) openPRsOf(session string) []string {
 	return nil
 }
 
-// reportResult is the result of the ship's latest report as last read, or "".
-func (s *Service) reportResult(session string) string {
-	s.openMu.Lock()
-	defer s.openMu.Unlock()
-	if st := s.open[session]; st != nil {
-		return st.result
-	}
-	return ""
-}
-
-// escalation is reportResult, less a partial whose every listed item was answered after the report was written.
+// escalation is the result of the ship's latest report as last read, or "", less a partial whose every listed item was answered after the report was written.
 func (s *Service) escalation(session string) string {
-	result := s.reportResult(session)
+	var result string
+	var ids []string
+	var written time.Time
+	s.openMu.Lock()
+	if st := s.open[session]; st != nil {
+		result, ids, written = st.result, st.inbox, st.stamp.mtime
+	}
+	s.openMu.Unlock()
 	if result != "partial" {
 		return result
 	}
-	s.openMu.Lock()
-	st := s.open[session]
-	s.openMu.Unlock()
 	// Checked on each read, since an answer leaves the report as it was.
-	if home, _, _, ok := s.shipFiles(session); ok && st != nil && inbox.AnsweredSince(home, session, st.inbox, st.stamp.mtime) {
+	if home, _, _, ok := s.shipFiles(session); ok && inbox.AnsweredSince(home, session, ids, written) {
 		return ""
 	}
 	return result

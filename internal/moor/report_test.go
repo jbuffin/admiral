@@ -3,6 +3,7 @@ package moor
 import (
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -118,6 +119,8 @@ func TestParseReportReadsTheInboxOfAVersionTwoReport(t *testing.T) {
 		"a list of ids":        {v2(`,"inbox":["q-1","q-2"]`), []string{"q-1", "q-2"}},
 		"no inbox":             {v2(``), nil},
 		"an empty list":        {v2(`,"inbox":[]`), nil},
+		"a list at the cap":    {v2(`,"inbox":[` + strings.Repeat(`"q-1",`, 99) + `"q-1"]`), slices.Repeat([]string{"q-1"}, 100)},
+		"a list over the cap":  {v2(`,"inbox":[` + strings.Repeat(`"q-1",`, 100) + `"q-1"]`), nil},
 		"a string":             {v2(`,"inbox":"q-1"`), nil},
 		"an object":            {v2(`,"inbox":{"id":"q-1"}`), nil},
 		"a list with a number": {v2(`,"inbox":["q-1",2]`), nil},
