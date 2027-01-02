@@ -285,6 +285,9 @@ func TestAdmiralBotsLaunchPostsOneChatLineInItsOwnFleet(t *testing.T) {
 	if got.ship.Session != "saltpaw" || got.ship.Name != "Saltpaw" || got.ship.FirstLaunched != "2026-12-31T10:00:00Z" {
 		t.Errorf("line's ship = %+v, want saltpaw as the station answered it", got.ship)
 	}
+	if got.ship.Station != bID {
+		t.Errorf("line's station = %q, want the station the ship was launched on", got.ship.Station)
+	}
 }
 
 func TestTheChatLineCarriesTheKindOfShipLaunched(t *testing.T) {

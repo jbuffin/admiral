@@ -1,13 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jbuffin/admiral/internal/chat"
+	"github.com/jbuffin/admiral/internal/config"
 	"github.com/jbuffin/admiral/internal/moor"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/ships"
@@ -125,4 +129,219 @@ func TestTheShipCardRunnerReadsAnEndedRecordsResult(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("records = %+v, want %+v", got, want)
 	}
+}
+
+const (
+	wireHere  = "11111111111111111111111111111111"
+	wireThere = "22222222222222222222222222222222"
+)
+
+// farRunner is a card runner that follows one paired station whose list and records the test sets.
+type farRunner struct {
+	*shipCardRunner
+	t       *testing.T
+	posted  chan string
+	calls   chan string
+	mu      sync.Mutex
+	local   []ships.Ship
+	far     []ships.Ship
+	answers map[string]farAnswer
+	at      time.Time
+}
+
+type farAnswer struct {
+	lines []string
+	err   error
+}
+
+func newFarRunner(t *testing.T) *farRunner {
+	t.Helper()
+	f := &farRunner{t: t, posted: make(chan string, 100), calls: make(chan string, 100), answers: map[string]farAnswer{},
+		at: time.Date(2026, 11, 17, 10, 0, 0, 0, time.UTC)}
+	cfg := &config.Config{Fleets: []config.Fleet{{Key: "home", Name: "Home"}}}
+	f.shipCardRunner = newShipCardRunner(t.TempDir(), func(_ string, c chat.ShipCard) error {
+		f.posted <- c.Ship + ":" + c.Result
+		return nil
+	}, func() []ships.Ship {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return slices.Clone(f.local)
+	}, nil)
+	f.now = func() time.Time {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return f.at
+	}
+	f.cards.LaunchingStation(&chat.Service{StationID: wireHere, Config: func() *config.Config { return cfg }, Home: t.TempDir()})
+	f.follow(func() []chat.CrossedStation {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return []chat.CrossedStation{{ID: wireThere, Name: "Studio", Whole: true, Ships: slices.Clone(f.far)}}
+	}, func(_ context.Context, station, ship string) ([]json.RawMessage, error) {
+		f.mu.Lock()
+		a := f.answers[ship]
+		f.mu.Unlock()
+		f.calls <- ship
+		var out []json.RawMessage
+		for _, l := range a.lines {
+			out = append(out, json.RawMessage(l))
+		}
+		return out, a.err
+	})
+	return f
+}
+
+func (f *farRunner) set(change func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	change()
+}
+
+// round is one fetch of the station's records and the pass that reads them.
+func (f *farRunner) round(after time.Duration) {
+	f.t.Helper()
+	f.set(func() { f.at = f.at.Add(after) })
+	f.fetch(f.t.Context())
+	f.pass()
+}
+
+func (f *farRunner) cardsPosted() []string {
+	var out []string
+	for {
+		select {
+		case c := <-f.posted:
+			out = append(out, c)
+		default:
+			slices.Sort(out)
+			return out
+		}
+	}
+}
+
+func farShip(name, status string) ships.Ship {
+	return ships.Ship{Session: name, Name: name, Fleet: "theirs", Status: status, FirstLaunched: "2026-11-17T10:00:00Z",
+		LaunchingStation: wireHere, LaunchingFleet: "home", Station: wireThere}
+}
+
+func endedLine(ship string) string {
+	return `{"ts":"2026-11-17T10:00:30Z","ship":"` + ship + `","event":"ended","exit_code":0,"signal":null}`
+}
+
+func TestACrossedShipWhoseRecordsWereNeverReadWaitsAlone(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t)
+	f.round(0)
+	f.answers["far-gull"] = farAnswer{err: errors.New("offline")}
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusMoored), farShip("far-tern", ships.StatusMoored)}
+	f.round(time.Minute)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-tern:moored"}) {
+		t.Errorf("cards = %v, want far-tern's alone", got)
+	}
+	f.set(func() { f.answers["far-gull"] = farAnswer{} })
+	f.round(time.Minute)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:moored"}) {
+		t.Errorf("cards = %v, want far-gull's once its records are read", got)
+	}
+}
+
+func TestAFailedReadOfRecordsKeepsTheLastAnswer(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t)
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
+	f.round(time.Minute)
+	f.set(func() { f.far, f.answers["far-gull"] = nil, farAnswer{lines: []string{endedLine("far-gull")}} })
+	f.round(time.Second)
+	f.set(func() { f.answers["far-gull"] = farAnswer{err: errors.New("offline")} })
+	f.round(time.Hour)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-gull:sailed_off"}) {
+		t.Errorf("cards = %v, want far-gull sailed off", got)
+	}
+}
+
+func TestARecordNamingAnotherShipIsDropped(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t)
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway), farShip("far-skua", ships.StatusUnderway), farShip("far-tern", ships.StatusUnderway)}
+	f.round(time.Minute)
+	f.set(func() {
+		f.far = nil
+		f.answers["far-gull"] = farAnswer{lines: []string{endedLine("far-tern")}}
+		f.answers["far-skua"] = farAnswer{lines: []string{endedLine("far-skua")}}
+	})
+	f.round(time.Second)
+	f.round(time.Hour)
+	if got := f.cardsPosted(); !slices.Equal(got, []string{"far-skua:sailed_off"}) {
+		t.Errorf("cards = %v, want far-skua's alone", got)
+	}
+}
+
+// wireWait reads the next value; the deadline only ends a run in which it never comes.
+func wireWait[T any](t *testing.T, ch <-chan T, what string) T {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case v := <-ch:
+		return v
+	case <-ctx.Done():
+		t.Fatalf("no %s", what)
+		panic("unreachable")
+	}
+}
+
+func TestAStationThatNeverAnswersDoesNotDelayALocalShipsCard(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t)
+	entered := make(chan string, 100)
+	f.follow(func() []chat.CrossedStation {
+		return []chat.CrossedStation{{ID: wireThere, Name: "Studio", Whole: true, Ships: []ships.Ship{farShip("far-gull", ships.StatusUnderway)}}}
+	}, func(ctx context.Context, _, ship string) ([]json.RawMessage, error) {
+		entered <- ship
+		<-ctx.Done()
+		return nil, ctx.Err()
+	})
+	own := ships.Ship{Session: "calm-otter", Fleet: "home", Status: ships.StatusUnderway, FirstLaunched: "2026-11-17T10:00:00Z"}
+	f.local = []ships.Ship{own}
+	f.pass()
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+
+	wireWait(t, entered, "read of the station's records")
+	f.set(func() { own.Status = ships.StatusMoored; f.local = []ships.Ship{own} })
+	f.Changed()
+	if got := wireWait(t, f.posted, "card for the local ship"); got != "calm-otter:moored" {
+		t.Errorf("card = %q, want calm-otter:moored", got)
+	}
+}
+
+func TestRecordsAreReadAgainOnAStationsChangeAndEveryThirtySeconds(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t)
+	asked, fire := make(chan time.Duration, 100), make(chan time.Time)
+	f.after = func(d time.Duration) <-chan time.Time {
+		asked <- d
+		return fire
+	}
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); f.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+
+	wireWait(t, f.calls, "first read of the records")
+	if d := wireWait(t, asked, "wait between reads"); d != 30*time.Second {
+		t.Errorf("reads are %v apart, want 30s", d)
+	}
+	f.set(func() { f.far = []ships.Ship{farShip("far-gull", ships.StatusAnchored)} })
+	f.Changed()
+	wireWait(t, f.calls, "read after the ship's status changed")
+	select {
+	case fire <- time.Time{}:
+	case <-t.Context().Done():
+	}
+	wireWait(t, f.calls, "read when thirty seconds passed")
 }

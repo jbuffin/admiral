@@ -91,4 +91,11 @@ describe('the ship card view', () => {
     expect(shipCardView(item(), [live({ session: 'brisk-heron' })]).shipHref).toBe('');
     expect(shipCardView(item(), [live({ first_launched: '2026-02-03T04:05:06Z' })]).shipHref).toBe('');
   });
+
+  it('links a crossed ship’s card to the ship on its station, never to a local ship of the same name', () => {
+    const station = '2'.repeat(32);
+    const far = item({ station } as Partial<ShipCard>);
+    expect(shipCardView(far, [live(), live({ station })]).shipHref).toBe(shipPath({ session: 'calm-otter', station }));
+    expect(shipCardView(far, [live()]).shipHref).toBe('');
+  });
 });

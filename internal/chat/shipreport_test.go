@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jbuffin/admiral/internal/findings"
 	"github.com/jbuffin/admiral/internal/sessionhost"
 	"github.com/jbuffin/admiral/internal/ships"
 )
@@ -501,6 +502,125 @@ func TestBidiControlsAndLineSeparatorsAreDroppedFromShipTextInAReportTurn(t *tes
 	for _, r := range []string{"\u202e", "\u2028", "\u2066"} {
 		if strings.Contains(text, r) {
 			t.Errorf("the report turn keeps %U:\n%q", []rune(r)[0], text)
+		}
+	}
+}
+
+// newFarReporting is a launching station's reporting detector that has seeded thereStation.
+func newFarReporting(t *testing.T) (*reporting, farDetector) {
+	x := newReporting(t)
+	f := farDetector{x.detector}
+	f.wire()
+	f.observeFar(0, there(nil))
+	return x, f
+}
+
+func farLine(t *testing.T, r *briefRig, ship, station, kind string) {
+	t.Helper()
+	l := ships.LaunchLine{Ship: ship, FirstLaunched: "2026-11-17T10:00:00Z", Station: station, Kind: kind, Reason: "the engineer asked", Text: "do it"}
+	if err := r.PostLaunchLine("home", l); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestACrossedShipReportsOnlyWhenTheLaunchingFleetHoldsItsLaunchLine(t *testing.T) {
+	t.Parallel()
+	x, f := newFarReporting(t)
+	farLine(t, x.r, "far-gull", thereStation, "quick_ship")
+	farLine(t, x.r, "far-skua", "33333333333333333333333333333333", "quick_ship")
+	claimsBot := farMoored("far-tern")
+	claimsBot.Via = "admiralbot" // the far station's word alone is no evidence
+	st := there([]ships.Ship{claimsBot, farMoored("far-skua"), farMoored("far-gull")})
+	f.observeFar(time.Minute, st)
+	f.observeFar(2*time.Minute, st)
+	x.want("far-gull:moored")
+	if !slices.Equal(x.log.fleet, []string{"home"}) {
+		t.Errorf("report turns went to %v, want home", x.log.fleet)
+	}
+	if got := f.farCards("home"); len(got) != 3 {
+		t.Errorf("home's ship cards = %v, want all three crossed ships'", got)
+	}
+}
+
+func TestALaunchLineLoggedAfterTheCrossedShipWasListedStillCounts(t *testing.T) {
+	t.Parallel()
+	x, f := newFarReporting(t)
+	f.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+	farLine(t, x.r, "far-gull", thereStation, "quick_ship")
+	f.observeFar(2*time.Minute, there([]ships.Ship{farMoored("far-gull")}))
+	x.want("far-gull:moored")
+}
+
+// An older build's launch line names no station.
+func TestALaunchLineWithNoStationCountsOnlyWhenNoLocalShipHasThatSessionAndStamp(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		local []ships.Ship
+		want  []string
+	}{
+		"no local namesake": {nil, []string{"far-gull:moored"}},
+		"a local namesake":  {[]ships.Ship{ship("far-gull", "home", ships.StatusUnderway)}, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			x, f := newFarReporting(t)
+			farLine(t, x.r, "far-gull", "", "quick_ship")
+			for _, at := range []time.Duration{time.Minute, 2 * time.Minute} {
+				if err := f.d.Observe(tc.local, nil, t0.Add(at), there([]ships.Ship{farMoored("far-gull")})); err != nil {
+					t.Fatal(err)
+				}
+			}
+			x.want(tc.want...)
+			if got := f.farCards("home"); !slices.Contains(got, "far-gull:moored") {
+				t.Errorf("home's ship cards = %v, want the crossed ship's either way", got)
+			}
+		})
+	}
+}
+
+func TestEachCrossedScoutReportsOnceAloneUnderItsCardAndPointsAtItsStation(t *testing.T) {
+	t.Parallel()
+	x, f := newFarReporting(t)
+	var grouped []string
+	f.d.QueueScoutReports(func(_ string, c ShipCard, _ []ShipCard) error {
+		grouped = append(grouped, c.Ship)
+		return nil
+	})
+	f.d.QueueReports(func(fleet string, c ShipCard) error { return x.r.EnqueueShipReport(fleet, c, "done") })
+	// Findings this station keeps under the same name belong to some local voyage, never to the crossed one.
+	x.r.Service.Findings = findings.Open(x.r.home)
+	keepFindings(t, x.r.home, "far-gull", "2026-11-17T10:00:00Z", "home")
+	farLine(t, x.r, "far-gull", thereStation, "scout")
+	farLine(t, x.r, "far-tern", thereStation, "scout")
+	f.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway), far("far-tern", ships.StatusUnderway)}))
+	gone := there(nil, cleanEnd("far-gull", 2*time.Minute), cleanEnd("far-tern", 2*time.Minute))
+	f.observeFar(5*time.Minute, gone)
+	f.observeFar(time.Hour, gone)
+	f.observeFar(2*time.Hour, gone)
+
+	want := []string{
+		"ship-@" + thereStation + "-far-gull-2026-11-17T10:00:00Z-sailed_off",
+		"ship-@" + thereStation + "-far-tern-2026-11-17T10:00:00Z-sailed_off",
+	}
+	got := x.r.QueuedTurns("home")
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Errorf("queued turns = %v, want %v", got, want)
+	}
+	if len(grouped) != 0 {
+		t.Errorf("crossed scouts joined a scout group: %v", grouped)
+	}
+	for _, text := range queuedTexts(x.r, "home") {
+		if lineWithPrefix(text, "station: ") == "" {
+			t.Errorf("report turn has no station line:\n%s", text)
+		}
+		if strings.Contains(text, "read_findings") || !strings.Contains(lineWithPrefix(text, "findings: "), "station") {
+			t.Errorf("a crossed scout's turn must say its findings are on its station, and offer no read_findings:\n%s", text)
+		}
+	}
+	for _, c := range servedCards(t, x.r, "home") {
+		if c["findings"] != nil {
+			t.Errorf("a crossed card offers this station's findings: %v", c)
 		}
 	}
 }

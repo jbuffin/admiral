@@ -59,7 +59,8 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	wb.cloneRoot = wb.mkdir(filepath.Join(wb.work, "clones"))
 	gh := wb.newFakeGH()
 	path := fakeStationPath(t)
-	a, b := startStations(t, stationSpec{world: wa}, stationSpec{world: wb,
+	a, b := startStations(t, stationSpec{world: wa,
+		env: func(*station, tailnetNode) []string { return []string{"ADMIRAL_SHIP_SETTLE_GRACE=1s"} }}, stationSpec{world: wb,
 		seed: func(_ *testing.T, home string) {
 			wb.home = home
 			wb.proveGuard("w")
@@ -210,6 +211,39 @@ func TestAShipLaunchedOnAnotherStationRunsThereUnderItsFleet(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(wa.work, "widget")); !os.IsNotExist(err) {
 		t.Errorf("station A has a clone too (%v)", err)
 	}
+
+	wb.release(ship.Session, "go")
+	eventually(t, "station A's fleet chat holding the sail-off card for the ship on station B", func() (bool, string) {
+		cards, body := shipCardsOf(t, a.LocalURL, "w")
+		return slices.Contains(cards, cardOnWire{Ship: ship.Session, Result: "sailed_off", Station: idB}), body
+	})
+	if cards, body := shipCardsOf(t, b.LocalURL, "w"); slices.ContainsFunc(cards, func(c cardOnWire) bool { return c.Ship == ship.Session }) {
+		t.Errorf("station B's fleet chat cards the ship another station launched: %s", body)
+	}
+}
+
+type cardOnWire struct{ Ship, Result, Station string }
+
+func shipCardsOf(t *testing.T, base, fleet string) ([]cardOnWire, string) {
+	t.Helper()
+	code, body := send(t, http.MethodGet, base+"/api/chat/"+fleet+"/session", nil)
+	var v struct {
+		Messages []struct {
+			Kind string
+			Card json.RawMessage
+		}
+	}
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &v) != nil {
+		t.Fatalf("GET /api/chat/%s/session: %d %s", fleet, code, body)
+	}
+	var out []cardOnWire
+	for _, m := range v.Messages {
+		var c cardOnWire
+		if m.Kind == "ship_card" && json.Unmarshal(m.Card, &c) == nil {
+			out = append(out, c)
+		}
+	}
+	return out, string(body)
 }
 
 func stationName(t *testing.T, s *station) string {
