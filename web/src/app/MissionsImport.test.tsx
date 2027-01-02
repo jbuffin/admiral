@@ -315,15 +315,17 @@ test.each([
 });
 
 // An import whose answer the test holds back.
-function heldImport() {
+function heldImport(first?: (c: Call) => Response | undefined, sweep = mission('sweep')) {
   let answer = () => {};
   const calls = page({
     reply: (c, world) => {
+      const own = first?.(c);
+      if (own) return own;
       if (c.path === '/api/v1/fleets/yankee/missions') return json({ harness: 'claude', missions: [mission('patrol')], built_in: [], broken: [], warnings: [] });
       if (c.path !== '/imports') return previews(c);
       return new Promise<Response>((done) => {
         answer = () => {
-          world.missions = [mission('audit'), mission('sweep')];
+          world.missions = [mission('audit'), sweep];
           done(json({ name: 'sweep' }));
         };
       });
@@ -332,8 +334,7 @@ function heldImport() {
   return { calls, answer: () => answer() };
 }
 
-async function sendImport() {
-  const held = heldImport();
+async function sendImport(held = heldImport()) {
   const panel = await previewOf();
   fireEvent.click(await importButton(panel), { detail: 1 });
   await waitFor(() => expect(sent(held.calls, 'POST', '/imports')).toHaveLength(1));
@@ -384,4 +385,37 @@ test('an import answered after the panel was closed lists the mission and stays 
 
   await screen.findByRole('link', { name: /sweep/ });
   expect(route()).toBe(before);
+});
+
+// A state the page check found for another file that stood at this name.
+const followed = mission('sweep', { shared: { owner: 'hubot', repo: 'plans', commit, tag: 'v1', detached: false }, update: 'none' });
+const stale = () => json({ updates: { sweep: 'available' } });
+const rowOf = async (name: string) => (await screen.findByRole('link', { name: new RegExp(name) })).closest('li')!;
+
+test('an imported mission shows no update state found before it, even with the panel closed', async () => {
+  const held = heldImport((c) => (c.path === '/updates' ? stale() : undefined), followed);
+  const { answer } = await sendImport(held);
+  await click('Close');
+
+  answer();
+
+  const row = await rowOf('sweep');
+  expect(within(row).getByText('Shared by hubot')).toBeTruthy();
+  expect(within(row).queryByText('Update available')).toBeNull();
+});
+
+test('an import answered after a fleet switch keeps the other fleet’s update states', async () => {
+  const held = heldImport((c) => {
+    if (c.path === '/api/v1/fleets/yankee/missions') return json({ harness: 'claude', missions: [followed], built_in: [], broken: [], warnings: [] });
+    return c.path === '/api/v1/fleets/yankee/missions/updates' ? stale() : undefined;
+  });
+  const { calls, answer } = await sendImport(held);
+  shown.value = { ...shown.value!, key: 'yankee', name: 'Yankee' };
+  await waitFor(async () => expect(within(await rowOf('sweep')).getByText('Update available')).toBeTruthy());
+  const askedThere = sent(calls, 'GET', '/api/v1/fleets/yankee/missions').length;
+
+  answer();
+
+  await waitFor(() => expect(sent(calls, 'GET', '/api/v1/fleets/yankee/missions').length).toBeGreaterThan(askedThere));
+  expect(within(await rowOf('sweep')).getByText('Update available')).toBeTruthy();
 });
