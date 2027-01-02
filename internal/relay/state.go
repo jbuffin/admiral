@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -108,16 +109,27 @@ func (r *Relay) probe(ctx context.Context, f *stationFeed) (reason string, err e
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&v); err != nil {
 		return "", err
 	}
-	r.mu.Lock()
-	if r.feeds[s.ID] == f {
-		f.capabilities = v.Capabilities
-	}
-	r.mu.Unlock()
 	var self string
 	if r.SelfName != nil {
 		self = r.SelfName()
 	}
-	return server.OtherVersionReason(server.APIVersions, v.APIVersions, self, s.Name), nil
+	reason = server.OtherVersionReason(server.APIVersions, v.APIVersions, self, s.Name)
+	// With no API version shared, nothing it says it does reaches this station.
+	if reason != "" {
+		v.Capabilities = nil
+	}
+	dropped := false
+	r.mu.Lock()
+	if r.feeds[s.ID] == f {
+		dropped = slices.ContainsFunc(f.capabilities, func(c string) bool { return !slices.Contains(v.Capabilities, c) })
+		f.capabilities = v.Capabilities
+	}
+	r.mu.Unlock()
+	// An expiry's probe refuses no version, so a lost capability reports itself.
+	if dropped {
+		r.changed()
+	}
+	return reason, nil
 }
 
 // startOutage starts the wait before f's station counts as offline, unless it is running or has run out.

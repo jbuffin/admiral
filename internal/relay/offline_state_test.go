@@ -691,7 +691,14 @@ func TestEachNewConnectionThatListsIsReportedOnceBeforeItsShips(t *testing.T) {
 func TestAStationsCapabilitiesAreKeptFromItsLastVersionAnswerAndForgottenWithIt(t *testing.T) {
 	t.Parallel()
 	const cards = "crossed-need-cards"
-	rig := newOfflineRig(t, func(m *mac) { m.caps = []string{"ships", cards} })
+	var toldWithout atomic.Bool
+	rig := newOfflineRig(t, func(m *mac) { m.caps = []string{"ships", cards} }, func(r *relay.Relay) {
+		r.Changed = func() {
+			if !r.HasCapability(aID, cards) {
+				toldWithout.Store(true)
+			}
+		}
+	})
 	has := func() bool { return rig.r.HasCapability(aID, cards) }
 	rig.eventually("the capability", has)
 	if rig.r.HasCapability(bID, cards) || rig.r.HasCapability(aID, "launch-orders") {
@@ -715,6 +722,17 @@ func TestAStationsCapabilitiesAreKeptFromItsLastVersionAnswerAndForgottenWithIt(
 	rig.mac.cut()
 	rig.at(30 * time.Second)
 	rig.eventually("the capability back", has)
+
+	toldWithout.Store(false)
+	rig.mac.set(func(m *mac) { m.versions = []int{99} })
+	rig.mac.cut()
+	rig.at(40 * time.Second)
+	rig.eventually("the capability gone from a station with no shared version", func() bool { return !has() })
+	rig.eventually("the change reported without it", toldWithout.Load)
+
+	rig.mac.set(func(m *mac) { m.versions = []int{1} })
+	rig.at(50 * time.Second)
+	rig.eventually("the capability back with a shared version", has)
 	rig.stations.set()
 	rig.eventually("the capability forgotten once unpaired", func() bool { return !has() })
 }
