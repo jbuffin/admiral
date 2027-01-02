@@ -151,12 +151,16 @@ func stationsAdd(args []string, std IO) error {
 		return errors.New(printable(err.Error()))
 	}
 	var got struct {
-		Station stationRow `json:"station"`
+		Station  stationRow `json:"station"`
+		Warnings []string   `json:"warnings"`
 	}
 	if err := json.Unmarshal(raw, &got); err != nil || got.Station.Name == "" {
 		return errors.New("POST /api/stations: unexpected answer")
 	}
 	fmt.Fprintf(std.Out, "Paired with %s.\n", printable(got.Station.Name))
+	for _, w := range got.Warnings {
+		fmt.Fprintln(std.Out, printable(w))
+	}
 	return nil
 }
 

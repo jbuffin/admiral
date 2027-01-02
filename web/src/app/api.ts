@@ -1404,6 +1404,7 @@ export interface DiscoveredMac {
   hostName: string;
   ok: boolean;
   reason: string;
+  warning?: string;
 }
 
 // Station records, not ships, so these paths are not built by shipAddress.ts.
@@ -1448,4 +1449,4 @@ export async function fetchDiscovered(): Promise<Result<DiscoveredMac[]>> {
   const r = await call<{ discovered: DiscoveredMac[] }>('GET', `${STATIONS}/discovered`);
   return r.ok ? { ok: true, data: r.data.discovered } : r;
 }
-export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string } }>('POST', STATIONS, { name, code });
+export const addStation = (name: string, code: string) => call<{ station: { id: string; name: string }; warnings?: string[] }>('POST', STATIONS, { name, code });

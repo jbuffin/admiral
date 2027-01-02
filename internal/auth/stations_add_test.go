@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ import (
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/station"
 	"github.com/jbuffin/admiral/internal/testexe"
+	"github.com/jbuffin/admiral/internal/testnet"
 )
 
 // Add station on the Mac that types the code: its checks, the redeem at the other station and the record it keeps.
@@ -100,6 +102,9 @@ type adder struct {
 	peers    []auth.TailnetPeer
 	peersErr error
 	apis     []int
+	// When this computer's Tailscale key expires.
+	ownExpiry    time.Time
+	ownExpiryErr error
 }
 
 func newAdder(t *testing.T, change ...func(*adder)) *adder {
@@ -136,6 +141,7 @@ func (b *adder) open(t *testing.T, home string, extra ...auth.Option) *rig {
 		auth.WithStation(station.Identity{ID: stationBID, Name: "Station B"}),
 		auth.WithPeers(func(context.Context) ([]auth.TailnetPeer, error) { return b.peers, b.peersErr }),
 		auth.WithAPIVersions(b.apis),
+		auth.WithOwnKeyExpiry(func(context.Context) (time.Time, error) { return b.ownExpiry, b.ownExpiryErr }),
 		auth.WithPeerURL(func(dns string) string {
 			if dns == "station-c.tailnet.ts.net" {
 				return stationC.URL
@@ -615,4 +621,84 @@ func TestAddStationRefusalCallsALinuxMachineAComputer(t *testing.T) {
 	defer computer.SetGOOS("linux")()
 	b := newAdder(t)
 	b.wantRefusedAdd(b.add("nowhere"), "no computer named", "nowhere")
+}
+
+// localNoon is a date that reads the same in every time zone.
+func localNoon(year int, month time.Month, day int) time.Time {
+	return time.Date(year, month, day, 12, 0, 0, 0, time.Local)
+}
+
+func keyWarning(computerName, date string) string {
+	return "The Tailscale key of " + computerName + " expires on " + date +
+		". If it stays on all the time, turn key expiry off for it in the Tailscale admin console, or it goes offline that day."
+}
+
+func TestAddStationWarnsWhenAKeyWillExpire(t *testing.T) {
+	// The rig's clock reads January 1, 2026.
+	theirs, own, past := localNoon(2026, time.March, 3), localNoon(2026, time.April, 4), localNoon(2025, time.December, 1)
+	theirLine, ownLine := keyWarning(aDNS, "March 3, 2026"), keyWarning(computer.Here(), "April 4, 2026")
+	cases := []struct {
+		name         string
+		theirs, own  time.Time
+		ownExpiryErr error
+		want         []string
+	}{
+		{"the added computer's", theirs, time.Time{}, nil, []string{theirLine}},
+		{"this computer's", time.Time{}, own, nil, []string{ownLine}},
+		{"both, the added one first", theirs, own, nil, []string{theirLine, ownLine}},
+		{"neither, with key expiry off", time.Time{}, time.Time{}, nil, []string{}},
+		{"dates already past", past, past, nil, []string{}},
+		{"this computer's can't be read", theirs, time.Time{}, errors.New("tailscale status timed out"), []string{theirLine}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			b := newAdder(t, func(b *adder) {
+				b.peers[0].KeyExpiry = c.theirs
+				b.ownExpiry, b.ownExpiryErr = c.own, c.ownExpiryErr
+			})
+			rec := b.add("station-a")
+			b.wantAdded(rec)
+			var out struct{ Warnings []string }
+			if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.Warnings == nil || !slices.Equal(out.Warnings, c.want) {
+				t.Errorf("answer %s, want warnings %q", rec.Body, c.want)
+			}
+		})
+	}
+}
+
+// Only a typed name shows these, since the picker leaves out a computer that does not answer as Admiral.
+func TestAddStationSaysToCheckTailscaleModeWhenAComputerDoesNotAnswerAsAdmiral(t *testing.T) {
+	const advice = "; check that Admiral is running there with Tailscale mode on"
+	answers := func(status int, body string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(body))
+		})
+	}
+	cases := []struct {
+		name   string
+		serves http.Handler // nil drops the connection
+		reason string
+	}{
+		{"no answer", nil, ""},
+		{"another status", answers(http.StatusNotFound, "no such page"), "it answered 404 Not Found"},
+		{"not JSON", answers(http.StatusOK, "<html>a NAS</html>"), "its version answer is not JSON"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDiscovery(t)
+			dns := d.machine("nas")
+			if c.serves == nil {
+				d.urls[dns] = testnet.DroppedURL(t)
+			} else {
+				d.serves(dns, c.serves)
+			}
+			rec := d.add(dns)
+			d.wantRefusedAdd(rec)
+			got, start := errorText(t, rec), dns+" is not reachable as Admiral: "+c.reason
+			if !strings.HasPrefix(got, start) || !strings.HasSuffix(got, advice) || c.reason != "" && got != start+advice {
+				t.Errorf("reason %q, want %q then %q", got, start, advice)
+			}
+		})
+	}
 }

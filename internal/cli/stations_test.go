@@ -215,6 +215,34 @@ func TestStationsAddSendsTheNameAndTheCodeFromStdin(t *testing.T) {
 	}
 }
 
+func TestStationsAddPrintsTheWarningsAfterWhatItPaired(t *testing.T) {
+	const theirs = "The Tailscale key of studio.tailnet.ts.net expires on March 3, 2027."
+	const own = "The Tailscale key of this Mac expires on April 4, 2027."
+	cases := []struct {
+		name     string
+		warnings []string
+		want     string
+	}{
+		{"none", []string{}, "Paired with Mac Studio.\n"},
+		{"one a computer", []string{theirs, own}, "Paired with Mac Studio.\n" + theirs + "\n" + own + "\n"},
+		{"holding escapes", []string{"x\x1b[2J\u009by"}, "Paired with Mac Studio.\nx [2J y\n"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := startStationsFake(t)
+			body, err := json.Marshal(map[string]any{"station": map[string]string{"id": studioID, "name": "Mac Studio"}, "warnings": c.warnings})
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.addBody = string(body)
+			out, err := runStations("ABCD-EFGH\n", "add", "studio", "--port", f.port)
+			if err != nil || out != c.want {
+				t.Errorf("output %q (err %v), want %q and success", out, err, c.want)
+			}
+		})
+	}
+}
+
 func TestStationsAddReadsACodeWithNoNewline(t *testing.T) {
 	f := startStationsFake(t)
 	if _, err := runStations("ABCD-EFGH", "add", "--port", f.port, "studio"); err != nil {

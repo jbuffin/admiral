@@ -27,11 +27,18 @@ type TailnetPeer struct {
 	HostName string
 	IPs      []string
 	Online   bool
+	// KeyExpiry is zero when key expiry is off.
+	KeyExpiry time.Time
 }
 
 // WithPeers gives the tailnet's machines; without it no station can be added.
 func WithPeers(peers func(context.Context) ([]TailnetPeer, error)) Option {
 	return func(a *Auth) { a.peers = peers }
+}
+
+// WithOwnKeyExpiry gives when this station's Tailscale key expires; without it no add warns about it.
+func WithOwnKeyExpiry(expiry func(context.Context) (time.Time, error)) Option {
+	return func(a *Auth) { a.ownKeyExpiry = expiry }
 }
 
 // WithAPIVersions gives the API versions this build serves, which a station to add must share.
@@ -164,7 +171,32 @@ func (a *Auth) serveAddStation(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusInternalServerError, fmt.Sprintf("paired with %s, but could not queue the home station for it; add it again", other.Name))
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"station": other})
+	writeJSON(w, http.StatusOK, map[string]any{"station": other, "warnings": a.keyWarnings(ctx, peer)})
+}
+
+// keyWarnings is a line for each of the two computers whose key will expire, the added one first. It never fails an add.
+func (a *Auth) keyWarnings(ctx context.Context, peer TailnetPeer) []string {
+	warnings := []string{}
+	if w := a.keyWarning(peer.DNSName, peer.KeyExpiry); w != "" {
+		warnings = append(warnings, w)
+	}
+	if a.ownKeyExpiry != nil {
+		if expiry, err := a.ownKeyExpiry(ctx); err == nil {
+			if w := a.keyWarning(computer.Here(), expiry); w != "" {
+				warnings = append(warnings, w)
+			}
+		}
+	}
+	return warnings
+}
+
+// keyWarning is "" unless the key has yet to expire.
+func (a *Auth) keyWarning(name string, expiry time.Time) string {
+	if !expiry.After(a.now()) {
+		return ""
+	}
+	return fmt.Sprintf("The Tailscale key of %s expires on %s. If it stays on all the time, turn key expiry off for it in the Tailscale admin console, or it goes offline that day.",
+		name, expiry.Local().Format("January 2, 2006"))
 }
 
 // pairingsFor is a new pairing id for the station being added, and this station's own.
@@ -299,15 +331,18 @@ func (a *Auth) checkVersion(ctx context.Context, dns, nodeID string) *addRefusal
 		no.notAdmiral = true
 		return no
 	}
+	unreachable := func(why any) *addRefusal {
+		return notAdmiral("%s is not reachable as Admiral: %v; check that Admiral is running there with Tailscale mode on", dns, why)
+	}
 	switch {
 	case errors.As(err, new(*tailscale.LookupError)):
 		return notAdmiral("%v", err)
 	case err != nil:
-		return notAdmiral("%s is not reachable as Admiral: %v", dns, err)
+		return unreachable(err)
 	case status != http.StatusOK:
-		return notAdmiral("%s is not reachable as Admiral: it answered %d %s", dns, status, http.StatusText(status))
+		return unreachable(fmt.Sprintf("it answered %d %s", status, http.StatusText(status)))
 	case json.Unmarshal(raw, &v) != nil:
-		return notAdmiral("%s is not reachable as Admiral: its version answer is not JSON", dns)
+		return unreachable("its version answer is not JSON")
 	case !slices.ContainsFunc(v.APIVersions, func(n int) bool { return slices.Contains(a.apiVersions, n) }):
 		return refuse("%s shares no API version with "+computer.Here()+"; update Admiral on the older one", dns)
 	case !slices.Contains(v.Capabilities, "stations"):
