@@ -35,7 +35,7 @@ const imported = (name: string, over: Record<string, unknown> = {}) => mission(n
 
 const preview = (over: Record<string, unknown> = {}) => ({
   name: 'sweep', repo: 'hubot/plans', path: 'missions/sweep.md', current_bytes: 'Read the task.\n', current_sha256: 'c'.repeat(64), bytes: 'Read the task twice.\n', sha256: 'd'.repeat(64),
-  commit: 'b'.repeat(40), tag: 'v2', blob: 'e'.repeat(40), card: mission('sweep'), missing_skills: [], scan: { state: 'clean', findings: [] }, up_to_date: false, ...over,
+  commit: 'b'.repeat(40), tag: 'v2', blob: 'e'.repeat(40), card: mission('sweep'), warnings: ['unknown field cadence, ignored'], scan: { state: 'clean', findings: [] }, up_to_date: false, ...over,
 });
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -134,6 +134,7 @@ test('Update shows the diff without writing, and Apply sends what was previewed 
   expect(await screen.findByText(/Read the task twice\./)).toBeTruthy();
   expect(screen.getByText(/hubot\/plans/)).toBeTruthy();
   expect(screen.getByText(/bbbbbbb/)).toBeTruthy();
+  expect(screen.getByText('unknown field cadence, ignored')).toBeTruthy();
   const writes = () => calls.filter((c) => c.method !== 'GET').map((c) => c.path);
   expect(writes()).toEqual(['/missions/sweep/update/preview']);
 
