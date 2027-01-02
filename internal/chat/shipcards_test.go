@@ -1031,7 +1031,9 @@ func TestACrossedSailOffSettlesByThisStationsClockWhateverTheFarClockSays(t *tes
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			x := newFarDetector(t)
-			x.observeFar(time.Minute, there([]ships.Ship{far("far-gull", ships.StatusUnderway)}))
+			listed := far("far-gull", ships.StatusUnderway)
+			listed.FirstLaunched = t0.Add(skew).Format(time.RFC3339) // its launch is on that clock too
+			x.observeFar(time.Minute, there([]ships.Ship{listed}))
 			gone := there(nil, cleanEnd("far-gull", 5*time.Minute+skew))
 			x.observeFar(5*time.Minute, gone)
 			x.restart()
