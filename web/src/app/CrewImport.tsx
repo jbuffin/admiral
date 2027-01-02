@@ -99,7 +99,7 @@ interface ImportProps {
   harness: string;
   reload: () => Promise<void>;
   /** Takes the imported file over from the panel, which would otherwise say what it imported. */
-  onImported?: (name: string) => Promise<void>;
+  onImported?: (name: string) => void;
   /** The station has no import route; without it the panel shows the refusal. */
   onMissing?: () => void;
   onClose: () => void;
@@ -125,6 +125,8 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
   // The role of each browse row whose file has been read, by repo and path.
   const [roles, setRoles] = useState<Record<string, string>>({});
   const alert = useRef<HTMLParagraphElement>(null);
+  // Null once this panel is closed, so a late answer can't move the page.
+  const panel = useRef<HTMLElement>(null);
   useShowRefusal(error && !busy ? 1 : 0, () => alert.current);
 
   // A missing file or fleet is a 404 too; only a missing route answers with these words.
@@ -215,7 +217,11 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
     }
     setPreview(null);
     setRef('');
-    if (onImported) return onImported(r.data.name);
+    if (onImported) {
+      await reload();
+      if (panel.current) onImported(r.data.name);
+      return;
+    }
     const missing = r.data.missing_skills ?? [];
     setDone(`Imported as ${r.data.name}.${missing.length > 0 ? ` Not installed ${station ? `on ${station}` : 'here'}: ${missing.join(', ')}.` : ''}`);
     await reload();
@@ -225,7 +231,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
   const shareRepo = view?.crew_sharing.share_repo ?? '';
   const repos = [...(shareRepo ? [shareRepo] : []), ...sources];
   return (
-    <section class="crew-import" aria-label="Import">
+    <section ref={panel} class="crew-import" aria-label="Import">
       {view && !view.connected ? (
         <p class="note">
           Connect GitHub (github.com) for this fleet first. <ConnectGitHubLink fleet={fleet} />

@@ -483,10 +483,11 @@ function OwnMissions({ fleet, at: address, name, title, phone, described }: Miss
                 kind={MISSION_FILES}
                 fleet={address}
                 harness={harness}
-                reload={async () => void (await load())}
+                // The latest load: an answer can arrive after the fleet has changed.
+                reload={async () => void (await loader.current())}
                 onImported={(to) => {
                   setImporting(false);
-                  return open(to);
+                  go(missionPath(to), fleetSearch.value);
                 }}
                 onMissing={onMissing}
                 onClose={() => setImporting(false)}

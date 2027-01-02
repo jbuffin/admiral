@@ -1,4 +1,5 @@
 // Importing a fleet mission from a source repo, and the source list, with the server stubbed.
+import { signal } from '@preact/signals';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, expect, test, vi } from 'vitest';
 import type { Fleet } from './api';
@@ -61,8 +62,11 @@ interface World {
   missions?: unknown[];
   sources?: string[];
   connected?: boolean;
-  reply?: (c: Call, world: World) => Response | undefined;
+  reply?: (c: Call, world: World) => Response | Promise<Response> | undefined;
 }
+
+// The fleet on screen, which a test switches.
+const shown = signal<Fleet | null>(null);
 
 function page(world: World = {}) {
   const calls: Call[] = [];
@@ -85,7 +89,8 @@ function page(world: World = {}) {
   );
   const fleet = { key: 'zulu', name: 'Zulu', docks: [{ harness: 'claude', models: ['opus'], models_source: 'listed' }], crew_sharing } as unknown as Fleet;
   go(missionPath('audit'), '');
-  const Routed = () => <MissionsPage fleet={fleet} name={missionOf(loc.value.path)} title phone={false} />;
+  shown.value = fleet;
+  const Routed = () => <MissionsPage fleet={shown.value!} name={missionOf(loc.value.path)} title phone={false} />;
   render(<Routed />);
   return calls;
 }
@@ -213,7 +218,7 @@ test('with GitHub not connected the Import panel says to connect it and shows no
   expect(within(panel).queryByLabelText(/ref or url/i)).toBeNull();
 });
 
-const rows = [{ name: 'sweep', path: 'missions/sweep.md', blob: 'c'.repeat(40), imported: false, update: null, published: false }];
+const rows = [{ name: 'sweep', path: 'missions/sweep.md', blob: 'c'.repeat(40), imported: null, update: null, published: false }];
 
 test('Browse lists a source and a row previews it as a mission without importing', async () => {
   const calls = page({ sources: ['hubot/plans'], reply: (c) => (c.path === '/sources/hubot/plans' ? json({ missions: rows }) : previews(c)) });
@@ -287,4 +292,76 @@ test.each([
   const panel = await previewOf();
 
   expect(await within(panel).findByText(note, { exact: false })).toBeTruthy();
+});
+
+// An import whose answer the test holds back.
+function heldImport() {
+  let answer = () => {};
+  const calls = page({
+    reply: (c, world) => {
+      if (c.path === '/api/v1/fleets/yankee/missions') return json({ harness: 'claude', missions: [mission('patrol')], built_in: [], broken: [], warnings: [] });
+      if (c.path !== '/imports') return previews(c);
+      return new Promise<Response>((done) => {
+        answer = () => {
+          world.missions = [mission('audit'), mission('sweep')];
+          done(json({ name: 'sweep' }));
+        };
+      });
+    },
+  });
+  return { calls, answer: () => answer() };
+}
+
+async function sendImport() {
+  const held = heldImport();
+  const panel = await previewOf();
+  fireEvent.click(await importButton(panel), { detail: 1 });
+  await waitFor(() => expect(sent(held.calls, 'POST', '/imports')).toHaveLength(1));
+  return held;
+}
+
+const route = () => loc.value.path + loc.value.search;
+
+test('an import answered after a fleet switch leaves the other fleet on screen', async () => {
+  const { calls, answer } = await sendImport();
+  shown.value = { ...shown.value!, key: 'yankee', name: 'Yankee' };
+  await screen.findByRole('link', { name: /patrol/ });
+  const before = route();
+  const asked = sent(calls, 'GET', '').length;
+  const askedThere = sent(calls, 'GET', '/api/v1/fleets/yankee/missions').length;
+
+  answer();
+
+  await waitFor(() => expect(sent(calls, 'GET', '/api/v1/fleets/yankee/missions').length).toBeGreaterThan(askedThere));
+  expect(sent(calls, 'GET', '')).toHaveLength(asked);
+  expect(screen.queryByRole('link', { name: /sweep/ })).toBeNull();
+  expect(screen.getByRole('link', { name: /patrol/ })).toBeTruthy();
+  expect(route()).toBe(before);
+});
+
+test('an import answered after another mission was opened leaves its editor alone', async () => {
+  const { answer } = await sendImport();
+  go(missionPath('audit'), '');
+  await click('Edit');
+  const box = (await screen.findByLabelText(/pick me when/i)) as HTMLTextAreaElement;
+  fireEvent.input(box, { target: { value: 'half typed' } });
+
+  answer();
+
+  await screen.findByRole('link', { name: /sweep/ });
+  expect(route()).toBe(missionPath('audit'));
+  expect(box.isConnected).toBe(true);
+  expect(box.value).toBe('half typed');
+});
+
+test('an import answered after the panel was closed lists the mission and stays put', async () => {
+  const { answer } = await sendImport();
+  await click('Close');
+  await waitFor(() => expect(screen.queryByRole('region', { name: 'Import' })).toBeNull());
+  const before = route();
+
+  answer();
+
+  await screen.findByRole('link', { name: /sweep/ });
+  expect(route()).toBe(before);
 });
