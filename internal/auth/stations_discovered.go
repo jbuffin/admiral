@@ -32,6 +32,7 @@ type discoveredMac struct {
 	HostName  string `json:"hostName"`
 	OK        bool   `json:"ok"`
 	Reason    string `json:"reason"`
+	Warning   string `json:"warning,omitempty"`
 }
 
 // serveDiscovered lists the tailnet's machines that could be added, each with the check it failed.
@@ -100,6 +101,8 @@ func (a *Auth) discover(ctx context.Context, p TailnetPeer, logins []string) *di
 	m := &discoveredMac{DNSName: p.DNSName, ShortName: short, HostName: cleanName(p.HostName), OK: no == nil}
 	if no != nil {
 		m.Reason = no.reason
+	} else {
+		m.Warning = a.keyWarning(p.DNSName, p.KeyExpiry)
 	}
 	return m
 }

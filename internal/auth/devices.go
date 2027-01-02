@@ -81,6 +81,7 @@ type Auth struct {
 	statusWait    time.Duration
 	whois         func(context.Context, string) (TailnetNode, error)
 	peers         func(context.Context) ([]TailnetPeer, error)
+	ownKeyExpiry  func(context.Context) (time.Time, error)
 	apiVersions   []int
 	peerURL       func(dnsName string) string
 	dial          func(ctx context.Context, network, addr string) (net.Conn, error)

@@ -592,7 +592,7 @@ func serve(args []string) error {
 				s.Fleets = append(s.Fleets, auth.FleetSummary{Key: f.Key, Name: f.Name, Color: f.Color, Ink: f.Ink, ColorIndex: f.ColorIndex, CanLaunch: &can})
 			}
 			return s
-		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
+		}), auth.WithCapabilities(capabilityList), auth.WithPeers(tailnetPeers), auth.WithOwnKeyExpiry(tailscale.OwnKeyExpiry), auth.WithAPIVersions(server.APIVersions), auth.WithPeerURL(stationPeerURL()), auth.WithDial(stationDialer.DialContext),
 		auth.WithHomeMirror(func() string { return cfg.Current().HomeStation }, func(stationID string) error {
 			err := cfg.SetHomeStation(stationID)
 			if errors.Is(err, config.ErrConflict) {
