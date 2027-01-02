@@ -821,7 +821,7 @@ const replyOn = () => {
   fireEvent.input(screen.getByRole('textbox', { name: 'Reply to AdmiralBot' }), { target: { value: 'wait' } });
   return !off('Send reply') && !inCard('Send reply').hasAttribute('disabled');
 };
-const finding = { id: 'c1', source: 'alice', quote: 'Rename this.', verdict: 'agree', reason: 'Clearer.', evidence: [] };
+const finding = { id: 'c1', source: 'alice', quote: 'Rename this.', verdict: 'agree', reason: 'Clearer.', proposal: { kind: 'diff', content: '-a\n+b' }, evidence: [] };
 
 test.each([
   ['permission', farStop as Partial<NeedCard>, ['Allow once', 'Deny']],
