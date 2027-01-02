@@ -725,6 +725,8 @@ A ship card is a chat entry with `kind: "ship_card"` that the server posts when 
 - `result` is `sailed_off` (the ship ended clean with no PR to moor on and has left the ship list, a scout ran to its own end and has left it, or its moored PRs all closed; each waits 15 s for a moor or a return to port to follow), `anchored` (it ended with an error), `moored` (it first moored with an open PR; a later re-moor posts nothing), `ready_to_merge` (a moored ship's stack became ready to merge; once per voyage), `returned` (it returned to port), `failed` (a scout ended with no findings, so its `ended` record says `result: "failed"`; posted where `sailed_off` would be, instead of it) or `lost` (its tmux session disappeared; posted once per loss).
 - Every ship posts `ready_to_merge`, whoever launched it, along with the other results. A scout's own end posts `sailed_off` once, told from an engineer's Stop ship by the `scout` mark on its `stopped` record. Stop ship, Dismiss and a Hand to Commodore relaunch post no card.
 - `prs` are the ship's PRs as last seen, in order; `number` is read from the URL.
+- Ships already moored or anchored when the server first runs this feature post nothing, and a moored one's `ready_to_merge` waits out its first answered poll: if that poll shows the stack ready, no card. Admiral records them as seen in `$ADMIRAL_HOME/ship-cards.json`, which also keeps each voyage's posted results across restarts.
+
 #### A crossed ship's cards
 
 The launching station builds a [crossed ship](../GLOSSARY.md)'s cards from what the station running it sends: its ship list and its outcome records. Every field is that station's word, cleaned and cut before it is stored, and a PR that isn't a plain `https` URL is left out. The running fleet's chat gets no card.
@@ -735,8 +737,6 @@ The launching station builds a [crossed ship](../GLOSSARY.md)'s cards from what 
 - How a ship ended comes from an outcome record, never from the ship leaving the list. The settle grace is timed by this station's clock.
 - A station that is offline, or whose list isn't whole, posts nothing until its list is whole again. The first whole list of a station posts nothing for ships already moored, anchored or lost. Removing a station forgets its ships.
 - A ship counts as AdmiralBot's only when the launching fleet's chat holds a launch line for it. Its report turn adds a `station:` line. A crossed scout joins no scout group: its end queues a plain report turn that says its findings are on that station.
-
-- Ships already moored or anchored when the server first runs this feature post nothing, and a moored one's `ready_to_merge` waits out its first answered poll: if that poll shows the stack ready, no card. Admiral records them as seen in `$ADMIRAL_HOME/ship-cards.json`, which also keeps each voyage's posted results across restarts.
 
 ### Following cards
 
