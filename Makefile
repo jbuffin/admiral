@@ -13,12 +13,18 @@ build:
 test: test-go
 	npm --prefix web test
 
+# internal/ships tests mostly wait on tmux and ticks, so go test's default of one at a time per core starves a
+# 3-core runner: run one per core, and never fewer than 6.
+ifeq ($(origin SHIPS_PARALLEL),undefined)
+SHIPS_PARALLEL := $(shell n=$$(sysctl -n hw.ncpu 2>/dev/null || nproc 2>/dev/null); if [ "$$n" -ge 6 ] 2>/dev/null; then echo $$n; else echo 6; fi)
+endif
+
 # The Go half of make test, which CI's macos-test job runs without Vitest.
 # -race fails a goroutine that touches a test's state after it ended (docs/agents/testing.md).
 # internal/ships runs alone: sharing a small runner, it reaches go test's 10-minute limit for one package.
 test-go:
 	status=0; \
-	go test -race -count=1 ./internal/ships || status=$$?; \
+	go test -race -count=1 -parallel $(SHIPS_PARALLEL) ./internal/ships || status=$$?; \
 	go test -race -count=1 $$(go list ./... | grep -v -e /e2e -e '/internal/ships$$') || status=$$?; \
 	exit $$status
 

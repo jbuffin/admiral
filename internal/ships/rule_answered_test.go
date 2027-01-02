@@ -52,6 +52,7 @@ func TestAPermissionStopThatLandsAfterTheRuleAnsweredIsCleared(t *testing.T) {
 }
 
 func TestEachLateStopWithinTheWindowOfARuleAnswerIsCleared(t *testing.T) {
+	t.Parallel()
 	p := newAnswerPane(t, "copilot", nil)
 	p.s.PermissionOpen = func(string) bool { return false }
 	tmuxtest.Go(t, p.s.Run)
@@ -66,6 +67,7 @@ func TestEachLateStopWithinTheWindowOfARuleAnswerIsCleared(t *testing.T) {
 }
 
 func TestAPermissionStopAfterARuleAnswersWindowStays(t *testing.T) {
+	t.Parallel()
 	p := newAnswerPane(t, "copilot", nil)
 	now := time.Unix(1_700_000_000, 0)
 	p.s.sentNow = func() time.Time { return now }
@@ -82,6 +84,7 @@ func TestAPermissionStopAfterARuleAnswersWindowStays(t *testing.T) {
 }
 
 func TestAStopKeptForAnOpenPromptIsNotClearedByAnOlderRuleAnswer(t *testing.T) {
+	t.Parallel()
 	p := newAnswerPane(t, "copilot", nil)
 	open := true
 	p.s.PermissionOpen = func(string) bool { return open }

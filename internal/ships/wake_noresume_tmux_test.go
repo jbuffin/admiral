@@ -162,6 +162,7 @@ func TestFixOnAShipWithNoResumeTextWakesItByHandWithAdmiralsOwnPrompt(t *testing
 }
 
 func TestTheFixPromptForAStackNamesOnlyAValidBaseBranch(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, base string
 		valid      bool

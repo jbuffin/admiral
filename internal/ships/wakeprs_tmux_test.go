@@ -76,6 +76,7 @@ func (a *answerRig) handWakePrompt(t *testing.T, text string) string {
 }
 
 func TestAHandWakeNamesTheShipsPolledCleanPRAfterTheResumeAndTheEngineersText(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.gh.set(wakePR, cleanPR())
 	a.mooredWith(t, []string{wakePR}, nil, true)
@@ -88,6 +89,7 @@ func TestAHandWakeNamesTheShipsPolledCleanPRAfterTheResumeAndTheEngineersText(t 
 }
 
 func TestAHandWakeSaysWhenAPRConflictsWithItsBase(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.gh.set(wakePR, conflictingPR())
 	a.mooredWith(t, []string{wakePR}, nil, true)
@@ -103,6 +105,7 @@ func TestAHandWakeSaysWhenAPRConflictsWithItsBase(t *testing.T) {
 }
 
 func TestAHandWakeCountsAPRsFailingOwnCIChecks(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	st := cleanPR()
 	st.MergeState = "BLOCKED"
@@ -122,6 +125,7 @@ func TestAHandWakeCountsAPRsFailingOwnCIChecks(t *testing.T) {
 }
 
 func TestAHandWakeListsAPRsProblemsInOrderWithTheOtherMergeReasonsLast(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	st := moor.Status{State: "OPEN", Head: "h1", Mergeable: "CONFLICTING", MergeState: "BEHIND", StrictBase: true,
 		Checks: "FAILURE", Review: "REVIEW_REQUIRED", Draft: true,
@@ -141,6 +145,7 @@ func TestAHandWakeListsAPRsProblemsInOrderWithTheOtherMergeReasonsLast(t *testin
 }
 
 func TestAHandWakeTellsAShipToCheckItsPRsEvenBeforeAnyPoll(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.mooredWith(t, []string{wakePR}, nil, false)
 
@@ -152,6 +157,7 @@ func TestAHandWakeTellsAShipToCheckItsPRsEvenBeforeAnyPoll(t *testing.T) {
 }
 
 func TestAHandWakeNamesEachOwnOpenPRInRecordOrder(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.gh.set(wakeOtherPR, conflictingPR())
 	a.gh.set(wakePR, cleanPR())
@@ -165,6 +171,7 @@ func TestAHandWakeNamesEachOwnOpenPRInRecordOrder(t *testing.T) {
 }
 
 func TestAHandWakeLeavesOutAPRTheShipOnlyReviews(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.gh.set(wakePR, cleanPR())
 	a.gh.set(wakeOtherPR, cleanPR())
@@ -178,6 +185,7 @@ func TestAHandWakeLeavesOutAPRTheShipOnlyReviews(t *testing.T) {
 }
 
 func TestAHandWakeAddsNoSectionWhenTheShipsOwnPRIsNotOpen(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	merged := cleanPR()
 	merged.State = "MERGED"
@@ -193,6 +201,7 @@ func TestAHandWakeAddsNoSectionWhenTheShipsOwnPRIsNotOpen(t *testing.T) {
 }
 
 func TestAHandWakeNeverCarriesTextGitHubSupplies(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	st := conflictingPR()
 	st.ConflictsWithBase = wakeBaseMsg
@@ -218,6 +227,7 @@ func TestAHandWakeNeverCarriesTextGitHubSupplies(t *testing.T) {
 }
 
 func TestAHandWakeNamesOnlyPlainGitHubPullRequestURLs(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	bad := []string{
 		wakeOtherPR + " --dangerously-skip-permissions",
@@ -235,6 +245,7 @@ func TestAHandWakeNamesOnlyPlainGitHubPullRequestURLs(t *testing.T) {
 }
 
 func TestAHandWakeAddsNoSectionWhenNoPRURLIsPlain(t *testing.T) {
+	t.Parallel()
 	a := newAnswerRig(t, 0)
 	a.mooredWith(t, []string{wakeOtherPR + " --dangerously-skip-permissions", "https://example.com/acme/widgets/pull/9"}, nil, false)
 
