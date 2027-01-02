@@ -118,7 +118,9 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
   const stable = held.current;
   const entry = useMemo<Entry>(() => ({ key: `need:${item.id}`, type: 'item', station, session, id: stable.item, item: itemOf(stable, joined, key), folded: null, since: 0, fleet: { key, name: fleetName, color: '' } }), [item.id, station, key, session, stable, joined, fleetName]);
   const title = markHidden(item.text).text;
-  const listed = shipAt(ships.value, { station, session });
+  // The card names its ship's station when that is not the opened one; answers still go to the opened fleet's.
+  const at = ('station' in card ? card.station : undefined) ?? station;
+  const listed = shipAt(ships.value, { station: at, session });
   const name = listed?.name || session;
   const eyebrow = FLEET_EYEBROW[card.item_kind] ?? name;
   const details = (card.item_kind === 'review' || card.item_kind === 'findings') && !joined;
@@ -126,11 +128,11 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
     const open = listed ? (
       <Button
         label={`Open ship ${name}`}
-        href={shipPath({ station, session }) + fleetSearch.value}
+        href={shipPath({ station: at, session }) + fleetSearch.value}
         onClick={(e) => {
           if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
           e.preventDefault();
-          go(shipPath({ station, session }), fleetSearch.value);
+          go(shipPath({ station: at, session }), fleetSearch.value);
         }}
       >
         Open ship
@@ -183,7 +185,7 @@ export function NeedCardView({ item, chat, fleet }: { item: Need; chat: Chat; fl
   const { card } = item;
   if (card.state === 'open') return <OpenNeedCard item={item} chat={chat} fleet={fleet} />;
   const words = card.state === 'answered' ? ANSWERED_WORDS[card.answered_in ?? 'chat'] : SETTLED_WORDS[card.state];
-  const name = 'ship' in card ? shipAt(ships.value, { station: fleet.station, session: card.ship })?.name || card.ship : '';
+  const name = 'ship' in card ? shipAt(ships.value, { station: card.station ?? fleet.station, session: card.ship })?.name || card.ship : '';
   return (
     <div class="convo-card chat-card quiet">
       <p class="convo-card-title">{markHidden(item.text).text}</p>
