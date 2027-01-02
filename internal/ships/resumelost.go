@@ -76,7 +76,7 @@ func (s *Service) resumeBlock(r moor.LaunchRecord, records []moor.LaunchRecord) 
 func (s *Service) resumeRequest(r moor.LaunchRecord) launcher.Request {
 	return launcher.Request{Fleet: r.Fleet, Harness: r.Harness, Dir: cmpName(r.Dir, r.Checkout), Model: r.Model, Effort: r.Effort, ExtraArgs: r.ExtraArgs,
 		Skill: launcher.Skill{Kind: r.Skill.Kind, Name: r.Skill.Name}, Text: r.LaunchText, Note: r.Note, Crew: r.Crew, Member: r.Member, MemberArgs: r.MemberArgs,
-		Source: r.Source, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet,
+		Source: r.Source, OrderID: r.OrderID, OrderStation: r.OrderStation, LaunchingStation: r.LaunchingStation, LaunchingFleet: r.LaunchingFleet, SentByStation: r.SentByStation,
 		Title: r.Title, URL: r.URL, Link: r.Link, Issues: r.Issues, Panel: r.Panel, PRs: r.PRs, LaunchPRs: r.LaunchPRs, Stack: r.Stack,
 		Resources: r.Resources, Name: r.Name, Session: r.Session, Round: r.Round, Via: r.Via, FirstLaunched: cmpFirst(r.FirstLaunched, r.Launched),
 		ChatKey: r.Chat, PromptKey: r.PromptKey, RoutineKey: r.Routine, CommitmentKey: r.Commitment,

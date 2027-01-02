@@ -955,6 +955,7 @@ func serve(args []string) error {
 		Links: guard, Recents: guard, Refused: guard.PeerRefused, HasFleet: func(key string) bool { _, ok := cfg.Current().Fleet(key); return ok }}
 	shipService.StationShips, shipService.StationComplete = stationRelay.Ships, stationRelay.ShipsComplete
 	shipService.StationListing = stationRelay.Listing
+	shipService.StationName = func() string { return guard.Self().Name }
 	wireStationLaunches(stationRelay, shipService)
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}

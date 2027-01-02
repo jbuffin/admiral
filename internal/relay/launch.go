@@ -96,11 +96,15 @@ func (r *Relay) launchOn(w http.ResponseWriter, req *http.Request, station auth.
 	if status == http.StatusCreated {
 		r.recordLaunch(station.ID)
 	}
-	if bot != nil {
+	reworded := false
+	if bot == nil {
+		answer = heldThere(station, status, answer)
+	} else if answer, reworded = r.botHeld(station, status, answer); !reworded {
 		answer = r.botAnswer(bot, status, answer)
 	}
 	switch {
-	case status >= http.StatusBadRequest:
+	// The wording for AdmiralBot already names the station.
+	case status >= http.StatusBadRequest && !reworded:
 		answer = namedRefusal(station.Name, status, answer)
 	case status == http.StatusCreated && link != nil:
 		if _, _, why := r.Links.MakeLink(link); why != "" {
@@ -350,6 +354,68 @@ func (r *Relay) fleetOn(w http.ResponseWriter, station auth.PairedStation, fleet
 		return "", nil, false
 	}
 	return chosen, link, true
+}
+
+// heldRefusal is what this station reads of a held-issue refusal another one answers.
+type heldRefusal struct {
+	Error         string `json:"error"`
+	Cause         string `json:"cause"`
+	HeldBy        string `json:"held_by"`
+	HeldStation   string `json:"held_station"`
+	HeldStationID string `json:"held_station_id"`
+}
+
+func heldShip(status int, answer []byte) (heldRefusal, bool) {
+	var got heldRefusal
+	ok := status == http.StatusConflict && json.Unmarshal(answer, &got) == nil && got.Cause == launcher.CauseIssueHeld && got.HeldBy != ""
+	return got, ok
+}
+
+// heldThere names station as the holder's when a held refusal names none, so it is the station's own ship.
+// The name and ID are the paired record's, never the answer's.
+func heldThere(station auth.PairedStation, status int, answer []byte) []byte {
+	got, ok := heldShip(status, answer)
+	if !ok || got.HeldStation != "" || got.HeldStationID != "" {
+		return answer
+	}
+	return withField(withField(answer, "held_station", station.Name), "held_station_id", station.ID)
+}
+
+// botHeld rewords a held refusal for AdmiralBot, which is told the holder's fleet and station and never its ship.
+// ok is false for any other answer.
+func (r *Relay) botHeld(station auth.PairedStation, status int, answer []byte) ([]byte, bool) {
+	got, ok := heldShip(status, answer)
+	if !ok {
+		return answer, false
+	}
+	id, name := station.ID, station.Name
+	if got.HeldStationID != "" {
+		id, name = got.HeldStationID, cmp.Or(chatText(got.HeldStation, maxChatName), "another station")
+	}
+	ship := "a ship"
+	listed, _ := r.Listing(id)
+	for _, raw := range listed {
+		var sh struct {
+			Session   string `json:"session"`
+			Fleet     string `json:"fleet"`
+			FleetName string `json:"fleet_name"`
+		}
+		if json.Unmarshal(raw, &sh) == nil && sh.Session == got.HeldBy {
+			if fleet := chatText(cmp.Or(sh.FleetName, sh.Fleet), maxChatName); fleet != "" {
+				ship = "a ship in fleet " + fleet
+			}
+		}
+	}
+	what := "issue"
+	if strings.HasPrefix(got.Error, "this PR ") {
+		what = "PR"
+	}
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(answer, &fields)
+	dropKeys(fields, "error", "held_by", "held_station", "held_station_id")
+	fields["error"], _ = json.Marshal("this " + what + " already has a ship (" + ship + " on " + name + ")")
+	out, _ := json.Marshal(fields)
+	return out, true
 }
 
 // namedRefusal puts the station's name on its error and keeps whatever else it said.

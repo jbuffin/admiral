@@ -1,4 +1,4 @@
-// Package takeover decides which of a moored ship's PRs a later ship on another station has taken over.
+// Package takeover decides which of a moored ship's PRs a later ship has taken over.
 package takeover
 
 import (
@@ -12,7 +12,7 @@ type Mine struct {
 	PRs                                         []string
 }
 
-// Peer is a ship another station lists; Station is that station's name.
+// Peer is a ship another station lists, or one a paired station sent to this one; Station is the name of the station it is on.
 type Peer struct {
 	Session, Name, Station, StationID, FirstLaunched, Launched, URL string
 	PRs                                                             []string
