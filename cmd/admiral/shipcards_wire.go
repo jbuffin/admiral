@@ -170,8 +170,13 @@ func (r *shipCardRunner) crossed() []chat.CrossedStation {
 		}
 		st.Records = map[string][]chat.ShipRecord{}
 		for k, f := range r.far {
-			if now, on := present[k.ship]; k.station == st.ID && (!on || now == f.listing) {
+			if k.station != st.ID {
+				continue
+			}
+			if now, on := present[k.ship]; !on || now == f.listing {
 				st.Records[k.ship] = slices.Clone(f.recs)
+			} else {
+				r.far[k] = farRecords{recs: f.recs} // matches no listing again until a good read
 			}
 		}
 	}

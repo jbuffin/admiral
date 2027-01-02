@@ -288,6 +288,31 @@ func TestAFailedReadAfterAStatusChangeHoldsThatShipsCardAlone(t *testing.T) {
 	}
 }
 
+func TestRecordsReadBeforeAStatusChangeAreNotServedWhenTheShipReturnsToThatStatus(t *testing.T) {
+	t.Parallel()
+	f := newFarRunner(t, t.TempDir())
+	f.round(0)
+	f.far = []ships.Ship{farShip("far-gull", ships.StatusAnchored)}
+	f.round(time.Minute)
+	f.set(func() {
+		f.far, f.answers["far-gull"] = []ships.Ship{farShip("far-gull", ships.StatusUnderway)}, farAnswer{err: errors.New("offline")}
+	})
+	f.round(time.Minute)
+	f.set(func() { f.far = []ships.Ship{farShip("far-gull", ships.StatusAnchored)} })
+	served := func() bool {
+		_, ok := f.crossed()[0].Records["far-gull"]
+		return ok
+	}
+	if served() {
+		t.Error("the records of the first time the ship anchored are served for the second")
+	}
+	f.set(func() { f.answers["far-gull"] = farAnswer{} })
+	f.round(time.Minute)
+	if !served() {
+		t.Error("no records are served after a good read")
+	}
+}
+
 func TestAReusedNameIsNotReadByItsEarlierShipsRecords(t *testing.T) {
 	t.Parallel()
 	f := newFarRunner(t, t.TempDir())
