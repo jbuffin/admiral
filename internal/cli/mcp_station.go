@@ -15,8 +15,11 @@ import (
 	"github.com/jbuffin/admiral/internal/textsafe"
 )
 
-// Longer than the relay's wait for the other station plus the closed-link check, and shorter than each harness's tool timeout.
-const relayedLaunchTimeout = 4 * time.Minute
+// Each is longer than the relay's wait for the other station plus the closed-link check, and shorter than launcher.ChatToolTimeout.
+const (
+	relayedLaunchTimeout      = 4 * time.Minute
+	relayedCloneLaunchTimeout = launcher.CloneTimeout + relayedLaunchTimeout
+)
 
 const (
 	maxStationRefusal = 500
@@ -59,7 +62,11 @@ func (c *mcpClient) stationNamed(name string) (station stationRow, self bool, er
 // launchOnStation posts the launch to the station's relay route and returns what is safe to show of its answer.
 func (c *mcpClient) launchOnStation(st stationRow, body map[string]any) (map[string]any, error) {
 	name := cleanLine(st.Name)
-	out, err := c.do("POST", "/api/stations/"+url.PathEscape(st.ID)+"/ships", body, relayedLaunchTimeout)
+	wait := relayedLaunchTimeout
+	if body["clone"] == true {
+		wait = relayedCloneLaunchTimeout
+	}
+	out, err := c.do("POST", "/api/stations/"+url.PathEscape(st.ID)+"/ships", body, wait)
 	if err != nil {
 		return nil, stationLaunchError(name, err)
 	}

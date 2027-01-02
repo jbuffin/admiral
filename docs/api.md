@@ -2104,7 +2104,7 @@ A launch is made once, on the chosen station only. A 201, for this station's own
 | 413 | The body is over the cap or could not be read |
 | 502 | The station is offline or [can't be looked up](#reaching-another-station-by-name) (`error` is then the lookup reason), answered 401 or 403 to this Admiral's token, or gave no usable answer. A connection that broke after the launch was sent and an answer over 1 MiB carry `unanswered`; a failed lookup or connection does not. A launch with `auto_merge` that a station on an older version refused with its own merge-guard 403 says `<name> refused this merge; it may need an update` |
 | 503 | The station hasn't finished joining, `<id>` is this station and it cannot launch yet, or this station cannot tell yet which ships run |
-| 504 | No answer within 3 minutes. With `unanswered`, the launch may still have run there, and the ship then appears in the ship list; without it, the launch was never sent. No link is made |
+| 504 | No answer within 3 minutes, or 13 for a launch with `clone: true`, which the station clones first. With `unanswered`, the launch may still have run there, and the ship then appears in the ship list; without it, the launch was never sent. No link is made |
 
 ### A fleet's routes on another station: `/api/v1/stations/<id>/<route>`
 
@@ -2129,7 +2129,7 @@ The merge-guarded routes need this Admiral's `X-Admiral-Merge-Token` and origin 
 | --- | --- |
 | Request body cap | 1 MiB; `GET` sends no body |
 | Answer cap | 128 MiB for `chat/<fleet>/session` and `sources/<key>/page`; 8 MiB for `fleets/<key>/crew`, `GET fleets/<key>/missions`, `GET fleets/<key>/missions/dropped`, the `campaigns` routes that answer a campaign, `sources/<key>/pr` and `sources/<key>/rows/<id>`; 1 MiB otherwise |
-| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), the mission sharing and update routes (all but `make-mine`), the mission import routes, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
+| Time to answer | 3 minutes for chat `new`, `start` and `need-cards/<card>/answer`, routine run `promote` and `undo`, every `draft` (crew included), the crew import, share, publish and update routes (all but `PUT crew/sources`), the mission sharing and update routes (all but `make-mine`), the mission import routes, `GET campaigns/<id>`, `POST campaigns`, `campaigns/create`, `campaigns/<id>/launch`, `campaigns/search`, action `run`, `worker-ships/stop` (the fleet's and all fleets'), `sources/<key>/stack`, the risk acceptance `POST` and `harness-capabilities/check`; 13 minutes for `campaigns/<id>/launch` with `clone: true`; 9 minutes for `launch-orders/commodore`, which the station may take up to 5 minutes per install to run; 20 seconds otherwise |
 
 | Status | When |
 | --- | --- |
@@ -2168,7 +2168,7 @@ Launches a ship in a fleet of station `<id>`, as that station's own [`POST /api/
 
 `POST /api/v1/stations/<id>/fleet-launch/dirs` reads the folders for it, as that station's `POST /api/v1/launch-orders/dirs` does, order included.
 
-A `fleet-launch` for a paired station with `auto_merge: true`, in any letter case, needs this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The body is still forwarded unchanged and the token is not: the owning station lets a paired station's fleet launch past its merge guard. Without `auto_merge` no token is needed. The body cap is 4 MiB; the answer cap is 1 MiB, and 8 MiB for `dirs`; the time to answer is 3 minutes, and 20 seconds for `dirs`. On a 4xx or 5xx from the launch, `error` starts with the station's name. For this station's own `<id>`, the local route answers.
+A `fleet-launch` for a paired station with `auto_merge: true`, in any letter case, needs this Admiral's `X-Admiral-Merge-Token` and origin check, as Merge does. The body is still forwarded unchanged and the token is not: the owning station lets a paired station's fleet launch past its merge guard. Without `auto_merge` no token is needed. The body cap is 4 MiB; the answer cap is 1 MiB, and 8 MiB for `dirs`; the time to answer is 3 minutes (13 for a launch with `clone: true`), and 20 seconds for `dirs`. On a 4xx or 5xx from the launch, `error` starts with the station's name. For this station's own `<id>`, the local route answers.
 
 | Status | When |
 | --- | --- |

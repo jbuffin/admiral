@@ -17,6 +17,7 @@ import (
 
 	"github.com/jbuffin/admiral/internal/auth"
 	"github.com/jbuffin/admiral/internal/inbox"
+	"github.com/jbuffin/admiral/internal/launcher"
 	"github.com/jbuffin/admiral/internal/server"
 )
 
@@ -26,6 +27,8 @@ const (
 	answerTimeout = 3 * time.Minute
 	// The peer caps a whole Commodore install at five minutes, and the browser gives up at ten.
 	installTimeout = 9 * time.Minute
+	// The station clones before it launches.
+	cloneLaunchWait = launcher.CloneTimeout + answerTimeout
 
 	maxAnswer = 64 << 10
 	maxList   = 1 << 20
@@ -45,6 +48,7 @@ type stationRoute struct {
 	slow         bool
 	wait         time.Duration // the answer timeout for this route, whatever its slow flag says
 	merges       bool          // passes this station's merge guard first
+	clones       bool          // a body with clone true gets cloneLaunchWait
 	outdated     bool          // an older station's merge-guard refusal means it lacks the route's feature
 	icon         bool          // the answer is a plugin's image, not JSON
 	unready      string        // the 503 when this station has no routes of its own to serve it
@@ -197,6 +201,12 @@ func (r *Relay) passOn(w http.ResponseWriter, req *http.Request, id string, rout
 	if route.maxBody > 0 {
 		if body, ok = readBody(w, req, route.maxBody); !ok {
 			return
+		}
+		if route.clones {
+			// A body that doesn't decode is the station's to refuse.
+			if _, clone, _ := launchFlags(body); clone {
+				route.wait = cloneLaunchWait
+			}
 		}
 		if route.rewrite != nil {
 			if body, ok = route.rewrite(r, w, body); !ok {

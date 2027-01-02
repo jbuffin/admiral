@@ -47,6 +47,9 @@ func (r *Relay) serveRelayedLaunch(w http.ResponseWriter, req *http.Request) {
 	_ = json.Unmarshal(body, &fields)
 	route := launchRoute
 	route.merges = anyTrue(fields, "auto_merge")
+	if anyTrue(fields, "clone") {
+		route.wait = cloneLaunchWait
+	}
 	// AdmiralBot turns auto-merge on for its fleet's launch with no merge token, as on this station.
 	botFleet, isBot := actor.FleetOf(req.Context())
 	var launch http.Handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
