@@ -13,9 +13,12 @@ import (
 // cleanShipText drops what a ship's text must not carry before it is measured and fenced: C0 and C1 controls other than
 // newline and tab, bidi controls, characters that don't show (a model still reads them) and line and paragraph
 // separators. Dropping them later would join backtick runs the fence was sized around.
-func cleanShipText(s string) string {
+func cleanShipText(s string) string { return strings.TrimSpace(stripShipText(s)) }
+
+// stripShipText is cleanShipText for text whose leading and trailing space matters, as a diff's does.
+func stripShipText(s string) string {
 	s = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(s)
-	return strings.TrimSpace(strings.Map(func(r rune) rune {
+	return strings.Map(func(r rune) rune {
 		switch {
 		case r == '\n' || r == '\t':
 			return r
@@ -24,7 +27,7 @@ func cleanShipText(s string) string {
 			return -1
 		}
 		return r
-	}, s))
+	}, s)
 }
 
 const (

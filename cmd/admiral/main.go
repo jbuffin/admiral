@@ -51,7 +51,6 @@ import (
 	"github.com/jbuffin/admiral/internal/lockroute"
 	"github.com/jbuffin/admiral/internal/lookout"
 	"github.com/jbuffin/admiral/internal/moor"
-	"github.com/jbuffin/admiral/internal/needcard"
 	"github.com/jbuffin/admiral/internal/outcomes"
 	"github.com/jbuffin/admiral/internal/permlog"
 	"github.com/jbuffin/admiral/internal/probes"
@@ -574,7 +573,7 @@ func serve(args []string) error {
 	stationDialer := &tailscale.Dialer{Peers: peersInTailscaleMode(func() bool { return cfg.Current().Remote.Tailscale }, tailscale.Peers)}
 	var followers *push.Followers
 	loadSource := stationLoadSource()
-	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove", "missions"}
+	capabilityList := []string{"ships", "sources", "inbox", "launch-orders", "bridge", "setup", "resources", "chat", "conversation", "campaigns", "ship-input", "usage", "chat-interrupt", "stations", "station-groups", "station-status", "fleet-links", "fleet-relay", "merge-method", "fleet-chat-bridge", "station-update", "station-remove", "missions", needCardsCapability}
 	if loadSource.Supported() {
 		capabilityList = append(capabilityList, stationload.Capability)
 	}
@@ -635,7 +634,6 @@ func serve(args []string) error {
 	}, decided...)
 	pushFeed.Watcher.Late = sessionHost.TakeLate
 	pushFeed.Watcher.WithAnnouncements(shipService)
-	pushFeed.Watcher.WithCards(needcard.Resolver{Configured: func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }})
 	attentionService := &attention.Service{Hub: hub, Ships: shipService.List, Items: inboxService.List, Ready: func() bool { return inboxService.Scanned() && sessionHost.ReadFor("") }, Complete: sessionHost.ReadAll, Home: absDir}
 	followers.SetBadge(attentionService.Badge)
 	attentionService.Moved = followers.BadgeMoved
@@ -957,7 +955,10 @@ func serve(args []string) error {
 	shipService.StationListing = stationRelay.Listing
 	shipService.StationName = func() string { return guard.Self().Name }
 	wireStationLaunches(stationRelay, shipService)
+	// Set before wireStationCards, which chains it.
+	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	wireStationCards(stationRelay, chatService, shipService.StationShipsChanged, shipCards.Changed)
+	pushFeed.Watcher.WithCards(pushCards(func(fleet string) bool { _, _, ok := cfg.Current().ChatFleet(fleet); return ok }, chatService))
 	shipService.PairedStations = func() map[string]string {
 		names := map[string]string{}
 		for _, st := range guard.PairedStations() {
@@ -971,14 +972,7 @@ func serve(args []string) error {
 		shipCards.Changed()
 		chatService.ShipsChanged()
 	})
-	crossedStations := func() []chat.CrossedStation {
-		var out []chat.CrossedStation
-		for _, st := range guard.PairedStations() { // every paired one: a station left out is taken as removed
-			held, whole := stationRelay.Held(st.ID)
-			out = append(out, chat.CrossedStation{ID: st.ID, Name: st.Name, Whole: whole, Ships: ships.Decode(held)})
-		}
-		return out
-	}
+	crossedStations := crossedStations(guard.PairedStations, stationRelay)
 	shipCards.cards.LaunchingStation(chatService)
 	shipCards.follow(crossedStations, stationRelay.Outcomes)
 	chatService.CrossedStations = crossedStations
@@ -992,7 +986,6 @@ func serve(args []string) error {
 	s.Messages = stationRelay.Messages(s.Messages)
 	inboxService.Self, inboxService.StationItems = ident.ID, stationRelay.Items
 	inboxService.StationComplete = stationRelay.ItemsComplete
-	stationRelay.ItemsChanged = inboxService.StationItemsChanged
 	stationRelay.WentOffline = func(id, name string, at time.Time) {
 		// A removed station's feed can report it down once more.
 		if !isPaired(id) {

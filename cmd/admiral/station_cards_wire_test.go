@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -168,5 +169,32 @@ func TestThisStationStandsBackOnlyForAShipAPairedStationLaunchedAndSaysItPostsCa
 				}
 			}
 		})
+	}
+}
+
+type heldRecords struct{}
+
+func (heldRecords) Held(string) ([]json.RawMessage, bool) {
+	return []json.RawMessage{json.RawMessage(`{"session":"saltpaw"}`)}, true
+}
+
+func (heldRecords) ListedItems(string) ([]json.RawMessage, bool) {
+	return []json.RawMessage{json.RawMessage(`{"id":"q-1"}`)}, true
+}
+
+func TestTheChatIsGivenEachPairedStationsShipsAndItems(t *testing.T) {
+	t.Parallel()
+	got := crossedStations(onePaired{ID: "far", Name: "Far Otter"}.PairedStations, heldRecords{})()
+	if len(got) != 1 || len(got[0].Ships) != 1 || !got[0].Whole || len(got[0].Items) != 1 || !got[0].ItemsWhole {
+		t.Errorf("stations = %+v, want far with its ship and item, both lists whole", got)
+	}
+}
+
+func TestThePushWatcherStandsBackAsTheChatDoes(t *testing.T) {
+	t.Parallel()
+	c := &chat.Service{StandsBack: func(session string) bool { return session == "from-far" }}
+	res := pushCards(func(string) bool { return true }, c)
+	if res.StandsBack == nil || !res.StandsBack("from-far") || res.StandsBack("own") {
+		t.Error("the push watcher would name a card the chat does not post")
 	}
 }

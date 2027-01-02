@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -16,6 +17,9 @@ type CrossedStation struct {
 	Name  string
 	Whole bool // a ship not among Ships is gone
 	Ships []ships.Ship
+	// Items is the station's Inbox items as it sent them; while ItemsWhole, an item not among them is gone.
+	Items      []json.RawMessage
+	ItemsWhole bool
 	// Records is each ship's outcome records by session; no key means they have not been read.
 	Records map[string][]ShipRecord
 }
@@ -91,12 +95,16 @@ func cleanFarShip(sh ships.Ship, fleet string) ships.Ship {
 	}
 	prs := sh.PRs[:0:0]
 	for _, p := range sh.PRs {
-		if len(prs) < maxFarPRs && len(p.URL) <= 300 && strings.HasPrefix(p.URL, "https://") && !strings.ContainsFunc(p.URL, func(r rune) bool { return r <= ' ' || r > '~' }) {
+		if len(prs) < maxFarPRs && safeFarLink(p.URL) {
 			prs = append(prs, p)
 		}
 	}
 	sh.PRs = prs
 	return sh
+}
+
+func safeFarLink(url string) bool {
+	return len(url) <= 300 && strings.HasPrefix(url, "https://") && !strings.ContainsFunc(url, func(r rune) bool { return r <= ' ' || r > '~' })
 }
 
 // observeCrossed posts what each paired station's ships make due. A station whose list isn't whole is left as it was.
