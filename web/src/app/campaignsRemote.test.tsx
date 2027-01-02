@@ -104,27 +104,33 @@ describe('the campaigns kept', () => {
     expect(reads()).toBe(before);
   });
 
-  test.each(['succeeds', 'fails'])('refreshes asked for while a read is in flight share one more read when it %s', async (outcome) => {
+  test.each([
+    { whose: 'this station', path: HERE, outcome: 'succeeds', then: ['here: Newer', ...BOTH.slice(2)] },
+    { whose: 'another station', path: there(STUDIO), outcome: 'succeeds', then: [...LOCAL, 'studio: Newer'] },
+    { whose: 'another station', path: there(STUDIO), outcome: 'fails', then: [...LOCAL, 'studio: Newer'] },
+  ])('refreshes asked for while a read of $whose is in flight share one more read when it $outcome', async ({ path, outcome, then }) => {
     const page = await start();
-    const answerFirst = page.server.hold(there(STUDIO));
+    const before = page.server.count(`GET ${path}`);
+    const reads = () => page.server.count(`GET ${path}`) - before;
+    const answerFirst = page.server.hold(path);
     const first = page.campaigns.refreshCampaigns();
-    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
+    await vi.waitFor(() => expect(reads()).toBe(1));
     let done = 0;
     const later = [1, 2, 3].map(() => page.campaigns.refreshCampaigns().then(() => void done++));
-    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1);
+    expect(reads()).toBe(1);
 
-    const answerSecond = page.server.hold(there(STUDIO));
+    const answerSecond = page.server.hold(path);
     // A path with no answer is a 404.
-    if (outcome === 'fails') delete page.server.answers[there(STUDIO)];
+    if (outcome === 'fails') delete page.server.answers[path];
     answerFirst();
-    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2));
+    await vi.waitFor(() => expect(reads()).toBe(2));
     expect(done).toBe(0);
-    page.server.answers[there(STUDIO)] = { campaigns: [camp('n', 'Far newer')] };
+    page.server.answers[path] = { campaigns: [camp('n', 'Newer')] };
     answerSecond();
     await Promise.all([first, ...later]);
-    expect(page.held()).toEqual([...LOCAL, 'studio: Far newer']);
+    expect(page.held()).toEqual(then);
     await act(() => new Promise<void>((r) => setTimeout(r)));
-    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2);
+    expect(reads()).toBe(2);
   });
 
   test("a slow other station holds up none of this station's reads, and is not asked again meanwhile", async () => {
