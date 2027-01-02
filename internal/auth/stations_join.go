@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/jbuffin/admiral/internal/station"
 )
@@ -106,8 +105,8 @@ func (a *Auth) refuseName(members []groupMember, sponsor station.Identity, liste
 	if held || listed {
 		return ""
 	}
-	if strings.EqualFold(sponsor.Name, self.Name) || slices.ContainsFunc(members, func(m groupMember) bool {
-		return strings.EqualFold(m.Name, self.Name)
+	if sameName(sponsor.Name, self.Name) || slices.ContainsFunc(members, func(m groupMember) bool {
+		return sameName(m.Name, self.Name)
 	}) {
 		return fmt.Sprintf(nameTaken, self.Name)
 	}

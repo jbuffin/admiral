@@ -62,17 +62,20 @@ func (a *Auth) rename(id, name string) error {
 	return err
 }
 
+// sameName is how two stations' names are compared.
+func sameName(a, b string) bool { return strings.EqualFold(a, b) }
+
 // nameClash reports whether the group holds the station, and whether another of it has the name.
 func (a *Auth) nameClash(id, name string) (held, taken bool) {
 	self := a.Self()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	held = id == self.ID
-	taken = id != self.ID && strings.EqualFold(self.Name, name)
+	taken = id != self.ID && sameName(self.Name, name)
 	for _, s := range a.stations {
 		if s.ID == id {
 			held = true
-		} else if strings.EqualFold(s.Name, name) {
+		} else if sameName(s.Name, name) {
 			taken = true
 		}
 	}

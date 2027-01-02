@@ -142,17 +142,18 @@ const undecided = (ref: string | null): ref is string => {
 /** Whether the shown fleet waits on the station list. */
 export const fleetPending = computed(() => undecided(urlRef() ?? store.get()));
 
-// The other station's fleet last shown, kept so a station that needs an update never swaps in this station's fleet.
-let shown: { ref: string; fleet: ShownFleet; name: string } | null = null;
+// The other station's fleet last shown, for one its station stops listing while it needs an update.
+let shown: { ref: string; fleet: ShownFleet } | null = null;
 
-/** The shown fleet with nothing left to run, while the link still names it and its station cannot be opened. */
+/** The wanted fleet with nothing to run, while its station needs an update to open it. */
 function stranded(): ShownFleet | null {
-  if (!shown || shown.ref !== (urlRef() ?? store.get())) return null;
-  const id = shown.fleet.station!;
+  const listed = resolveFleet(listedFleets.value, urlRef(), store.get());
+  const fleet = listed?.station ? listed : shown?.ref === (urlRef() ?? store.get()) ? shown.fleet : null;
+  const id = fleet?.station;
   // A station removed from the group gives way to this station's fleet, as a reload would.
-  if (!needsUpdate(id, 'openFleet')) return null;
-  const reason = needsUpdateReason(shown.name);
-  return { ...shown.fleet, unavailable: reason, can_launch: false, docks: [], chat: { ...shown.fleet.chat, on: false, off_reason: reason } };
+  if (!fleet || !id || !needsUpdate(id, 'openFleet')) return null;
+  const reason = needsUpdateReason(stationName(id));
+  return { ...fleet, unavailable: reason, can_launch: false, docks: [], chat: { ...fleet.chat, on: false, off_reason: reason } };
 }
 
 export const activeFleet = computed(() => {
@@ -161,7 +162,7 @@ export const activeFleet = computed(() => {
   if (lost) return lost;
   const found = resolveFleet(openableFleets.value, urlRef(), store.get());
   const station = found?.station;
-  shown = station && !isLocal({ station }) ? { ref: refOf(found), fleet: found, name: stationName(station) } : null;
+  shown = station && !isLocal({ station }) ? { ref: refOf(found), fleet: found } : null;
   return found;
 });
 

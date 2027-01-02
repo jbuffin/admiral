@@ -338,7 +338,7 @@ func (a *Auth) pairingClash(id, name, nodeID string) (held, taken, sameNode bool
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	held = id == self.ID
-	taken = id != self.ID && strings.EqualFold(self.Name, name)
+	taken = id != self.ID && sameName(self.Name, name)
 	// Records left by a removal are cleared before the pairing.
 	if a.removed != nil {
 		return held, taken, false
@@ -346,7 +346,7 @@ func (a *Auth) pairingClash(id, name, nodeID string) (held, taken, sameNode bool
 	for _, s := range a.stations {
 		if s.ID == id {
 			held = true
-		} else if strings.EqualFold(s.Name, name) {
+		} else if sameName(s.Name, name) {
 			taken = true
 			sameNode = sameNode || s.NodeID == nodeID
 		}
