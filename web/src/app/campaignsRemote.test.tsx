@@ -104,19 +104,57 @@ describe('the campaigns kept', () => {
     expect(reads()).toBe(before);
   });
 
-  test('an older read of a station that answers late never replaces a newer one', async () => {
+  test.each(['succeeds', 'fails'])('refreshes asked for while a read is in flight share one more read when it %s', async (outcome) => {
+    const page = await start();
+    const answerFirst = page.server.hold(there(STUDIO));
+    const first = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
+    let done = 0;
+    const later = [1, 2, 3].map(() => page.campaigns.refreshCampaigns().then(() => void done++));
+    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1);
+
+    const answerSecond = page.server.hold(there(STUDIO));
+    // A path with no answer is a 404.
+    if (outcome === 'fails') delete page.server.answers[there(STUDIO)];
+    answerFirst();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2));
+    expect(done).toBe(0);
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('n', 'Far newer')] };
+    answerSecond();
+    await Promise.all([first, ...later]);
+    expect(page.held()).toEqual([...LOCAL, 'studio: Far newer']);
+    await act(() => new Promise<void>((r) => setTimeout(r)));
+    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2);
+  });
+
+  test("a slow other station holds up none of this station's reads, and is not asked again meanwhile", async () => {
     const page = await start();
     const answer = page.server.hold(there(STUDIO));
-    const older = page.campaigns.refreshCampaigns();
-    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
-    // The first read is already waiting on the hold; the next one is answered at once.
-    delete page.server.holds[there(STUDIO)];
-    page.server.answers[there(STUDIO)] = { campaigns: [camp('n', 'Far newer')] };
-    await page.campaigns.refreshCampaigns();
-    page.server.answers[there(STUDIO)] = { campaigns: [camp('o', 'Far older')] };
+    const first = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(LOCAL));
+
+    page.server.answers[HERE] = { campaigns: [camp('c', 'Local cleat')] };
+    const second = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.held()).toEqual(['here: Local cleat']));
+    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1);
     answer();
-    await older;
-    await vi.waitFor(() => expect(page.held()).toEqual([...LOCAL, 'studio: Far newer']));
+    await Promise.all([first, second]);
+  });
+
+  test.each(['no longer shown', 'offline'])('a waiting read of another station is not sent once that station is %s', async (gone) => {
+    const page = await start();
+    const answer = page.server.hold(there(STUDIO));
+    const first = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1));
+    const second = page.campaigns.refreshCampaigns();
+
+    if (gone === 'offline') page.link.offline.value = { [STUDIO]: { reason: 'no answer for 2 minutes' } };
+    else page.fleets.chooseFleet('zulu');
+    await vi.waitFor(() => expect(gone === 'offline' || page.fleets.activeFleetAddress.value?.station !== STUDIO).toBe(true));
+    answer();
+    await Promise.all([first, second]);
+    await act(() => new Promise<void>((r) => setTimeout(r)));
+    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(1);
   });
 
   test('a campaign noted from another station never overwrites the one here with the same id', async () => {
@@ -220,6 +258,24 @@ describe("a reorder of another station's campaigns is held while it is saved", (
     await page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
     page.server.answers[there(STUDIO)] = { campaigns: [camp('g', 'Far gull'), ...FAR_ORDER] };
     await page.campaigns.refreshCampaigns();
+    expect(order(page)).toEqual(['g', 'f', 'a']);
+  });
+
+  test('a read waiting for an older one is applied when it begins after the save', async () => {
+    const page = await ready();
+    const answerFirst = page.server.hold(there(STUDIO));
+    const first = page.campaigns.refreshCampaigns();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2));
+    const waiting = page.campaigns.refreshCampaigns();
+    expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(2);
+    await page.campaigns.reorderCampaigns(['f', 'a'], STUDIO);
+
+    const answerSecond = page.server.hold(there(STUDIO));
+    answerFirst();
+    await vi.waitFor(() => expect(page.server.count(`GET ${there(STUDIO)}`)).toBe(3));
+    page.server.answers[there(STUDIO)] = { campaigns: [camp('g', 'Far gull'), ...FAR_ORDER] };
+    answerSecond();
+    await Promise.all([first, waiting]);
     expect(order(page)).toEqual(['g', 'f', 'a']);
   });
 
