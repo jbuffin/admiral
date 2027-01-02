@@ -3,7 +3,7 @@ import { fetchLaunchView, fetchStations, type Fleet, type LaunchView, type Stati
 import { fleetAddress, isLocalFleet } from './fleetAddress';
 import { homeStation } from './fleets';
 import { thisStation } from './shipAddress';
-import { lacks, LAUNCH_NEEDS_UPDATE, loadStations } from './stations';
+import { lacks, LAUNCH_NEEDS_UPDATE } from './stations';
 import { thisCap, thisOne } from './platform';
 
 const OTHER_LINKS = 'All fleets linked';
@@ -46,13 +46,6 @@ const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 function cantUse(who: string, why: string) {
   const said = why === 'offline' ? 'is offline' : `can't launch: ${why}`;
   return `${who} ${said}. Pick a station to launch.`;
-}
-
-// A sheet can name another computer before anything else has read the stations.
-export function useStationNames(elsewhere: string | undefined) {
-  useEffect(() => {
-    if (elsewhere) void loadStations();
-  }, [elsewhere]);
 }
 
 /** The launch view of `station`, empty for this one; nothing is read while it is undefined. */

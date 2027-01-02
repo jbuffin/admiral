@@ -10,6 +10,7 @@ import { thisStation } from './shipAddress';
 import { offline, resources, ships, shipsFresh, shipsLoaded, watchShips } from './shipsLink';
 import { FakeSocket, SELF, STUDIO } from './testStations';
 import { jsonOf, putMergeToken, refused, riskEntry, ALL_IDS } from './riskFixtures';
+import { loadStations } from './stations';
 import { ToastRegion } from './ToastRegion';
 
 const home = (id: string) => setFleetsView({ fleets: [], default_fleet: '', default_fleet_fallback: true, home_station: id });
@@ -2213,6 +2214,8 @@ async function sheetOn(place: Place, docks: ReturnType<typeof farDock>[], crew: 
   const key = place === 'a picked station' ? 'work' : 'zulu';
   const noSkills: SkillsAnswer = { ...farSkills, skills: [] };
   const posts = serve({ stations: () => json(stationsView([paired(STUDIO, 'Studio')], [linked])), remote: { [STUDIO]: studio({ station: view([farFleet(key, { docks })]), skills: () => json(noSkills), crew, ships }) } });
+  // Shell has read the station list before any sheet opens.
+  if (place === "another station's fleet") await loadStations();
   open(undefined, place === 'a picked station' ? fleet : studioFleet);
   await ready();
   if (place === 'a picked station') await pick(/^Studio/);

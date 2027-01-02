@@ -32,7 +32,7 @@ import { relayReason, stationName } from './stations';
 import { thisOne } from './platform';
 import { useCommodoreRun } from './useCommodoreRun';
 import { LaunchStationPicker } from './LaunchStationPicker';
-import { useLaunchStation, useStationNames, useStationView, namedBy } from './useLaunchStation';
+import { useLaunchStation, useStationView, namedBy } from './useLaunchStation';
 import { showResult } from './ToastRegion';
 import { stationApi } from './shipAddress';
 import { useCrewCheck } from './useCrewCheck';
@@ -144,7 +144,6 @@ export function LaunchForm({ fleet, order: given, campaign, issues, onClose, onL
   // Dock readiness and resources where this launches; an away station's view is read with its pick.
   const own = useStationView(away || station.blocked ? undefined : (elsewhere ?? ''));
   const theirResources = elsewhere ? (own?.resources ?? []) : undefined;
-  useStationNames(elsewhere);
   const lists = (list: 'dirs' | 'skills' | 'crew') => (away ? stationApi(away.id, `/launch-orders/${list}`) : launchListsPath(address, list));
   // Empty until another station's fleet and a dock of it are known, and nothing is read from it before then.
   const fleetKey = station.blocked ? '' : away ? (away.docks.length ? away.fleet : '') : fleet.key;
