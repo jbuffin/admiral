@@ -198,6 +198,8 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
       <OfflineFleet name="Campaigns" title={title}>
         <CampaignPage key={id} id={id} title={title} />
       </OfflineFleet>
+    ) : activeFleet.value?.unavailable ? (
+      <OfflineFleet name="Campaigns" title={title}>{null}</OfflineFleet>
     ) : (
       <CampaignsList phone={!!phone} title={title} />
     );
@@ -215,6 +217,7 @@ function Panel({ surface, title, phone }: { surface: Surface; title: boolean; ph
   }
   if (surface.id === 'crew') {
     const fleet = activeFleet.value;
+    if (fleet?.unavailable) return <OfflineFleet name="Crew" title={title}>{null}</OfflineFleet>;
     if (fleet) return <CrewPage key={activeFleetRef.value} fleet={fleet} name={crewOf(loc.value.path)} title={title} phone={!!phone} />;
   }
   if (surface.id === 'missions') {

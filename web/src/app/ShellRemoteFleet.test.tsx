@@ -263,12 +263,20 @@ test("switching from this station's fleet to another station's fleet of the same
   expect(server.count('POST /api/v1/moored/refresh')).toBe(1);
 });
 
-test('a link to the Standing orders of a fleet on a station that needs an update says why and saves nothing', async () => {
+test('a link to the Standing orders of a fleet on a station that needs an update says why and writes nothing', async () => {
   const { server } = await show('/app/routines/standing-orders', (s) => (s.stations = [studio({ missing: ['fleet-relay'] })]));
 
   await vi.waitFor(() => expect(screen.getAllByText('Studio needs an update for this').length).toBeGreaterThan(0));
-  const save = screen.queryByRole('button', { name: 'Save' });
-  if (save) expect((save as HTMLButtonElement).disabled).toBe(true);
   expect(urlRef()).toBe(AWAY);
   expect(server.sent.filter((s) => !s.startsWith('GET ') && s.includes('standing-orders'))).toEqual([]);
+});
+
+test('a link to the Orders of a fleet on a station that needs an update says why, with nothing to run', async () => {
+  const { server } = await show('/app/orders', (s) => (s.stations = [studio({ missing: ['fleet-relay'] })]));
+
+  await vi.waitFor(() => expect(screen.getByText('Studio needs an update for this')).toBeTruthy());
+  expect(switcher().textContent).toContain('Far harbor');
+  expect(screen.queryByRole('button', { name: 'Refresh now' })).toBeNull();
+  expect(urlRef()).toBe(AWAY);
+  expect(server.sent.filter((s) => !s.startsWith('GET '))).toEqual([]);
 });

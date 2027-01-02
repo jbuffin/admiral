@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { fleetGone } from './fleets';
+import { activeFleet, fleetGone } from './fleets';
 import { thisStation } from './shipAddress';
 import { offlineStation } from './shipsLink';
 import { hasPairedStation, offlineDetail, offlineReason, stationName } from './stations';
@@ -31,13 +31,14 @@ export function OfflineLine() {
   return gone ? <p class="offline-banner" role="status">{`${offlineReason(gone.station)} · ${offlineDetail(gone.gone)}`}</p> : null;
 }
 
-/** A fleet surface that reads that its station is offline, under its own heading, instead of loading its children. */
+/** A fleet surface that reads why its station is offline or needs an update, under its own heading, instead of loading its children. */
 export function OfflineFleet({ name, title, children }: { name: string; title: boolean; children: ComponentChildren }) {
-  if (!fleetGone.value) return <>{children}</>;
+  const lost = activeFleet.value?.unavailable;
+  if (!fleetGone.value && !lost) return <>{children}</>;
   return (
     <main class="panel">
       {title ? <h1>{name}</h1> : null}
-      <OfflineLine />
+      {lost ? <p class="line">{lost}</p> : <OfflineLine />}
     </main>
   );
 }
