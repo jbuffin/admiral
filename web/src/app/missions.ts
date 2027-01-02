@@ -1,6 +1,6 @@
 // What the Missions page reads and writes; the shapes are in docs/api.md.
 import { fleetApi, type FleetAddress } from './fleetAddress';
-import { ROLES, type CrewMember } from './crew';
+import { ROLES, updateStateWords, type CrewMember, type UpdateStates } from './crew';
 
 export const ENGINEER = 'engineer';
 
@@ -25,7 +25,18 @@ export type Mission = MissionFields & {
   shared?: CrewMember['shared'];
   shared_url?: string | null;
   sidecar_unreadable?: boolean;
+  update?: string | null;
 };
+
+/** A mission that follows its upstream: shared, and not edited here. */
+export const follows = (m: Mission) => !!m.shared && !m.shared.detached;
+
+/** The words for a mission's update state, or null when it has none to show. The page-open check wins over the list's stored answer. */
+export function missionWords(m: Mission, states: UpdateStates | null): string | null {
+  if (!m.shared) return null;
+  if (m.shared.detached) return 'Edited here';
+  return updateStateWords(states?.[m.name] ?? m.update, `${m.shared.owner}/${m.shared.repo}`);
+}
 
 export interface BrokenMission {
   file: string;

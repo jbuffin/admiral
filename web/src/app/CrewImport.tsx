@@ -100,13 +100,15 @@ interface ImportProps {
   reload: () => Promise<void>;
   /** Takes the imported file over from the panel, which would otherwise say what it imported. */
   onImported?: (name: string) => void;
+  /** Hears of a written file before the reload, even with the panel closed. */
+  onWritten?: (name: string) => void;
   /** The station has no import route; without it the panel shows the refusal. */
   onMissing?: () => void;
   onClose: () => void;
 }
 
 /** Previews a shared file by ref or URL, imports it, and manages the repos the fleet imports from. */
-export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImported, onMissing, onClose }: ImportProps) {
+export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImported, onWritten, onMissing, onClose }: ImportProps) {
   const id = useId();
   const station = stationOf(fleet);
   const [view, setView] = useState<Sharing | null>(null);
@@ -219,6 +221,7 @@ export function CrewImport({ kind = CREW_FILES, fleet, harness, reload, onImport
       setError(r.error);
       return;
     }
+    onWritten?.(r.data.name);
     setPreview(null);
     setRef('');
     if (onImported) {

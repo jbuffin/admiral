@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks';
 import { call, relayBudget } from './api';
 import { Actions, Button } from './Button';
-import { crewApi } from './crew';
 import { ScanNote } from './CrewImport';
+import type { ShareKind } from './CrewShare';
 import type { FleetAddress } from './fleetAddress';
 import { usePollUntil } from './hooks/poll';
 import { LineDiff } from './LineDiff';
@@ -15,25 +15,26 @@ interface UpdatePreview {
   sha256: string;
   commit: string;
   tag: string | null;
-  missing_skills: string[];
+  missing_skills?: string[];
+  warnings?: string[];
   scan: Parameters<typeof ScanNote>[0]['scan'];
   up_to_date: boolean;
 }
 
-/** Previews what the member's upstream changed and applies it only from that preview. */
-export function CrewUpdate({ name, fleet, harness, reload, onApplied, onClose }: { name: string; fleet: FleetAddress; harness: string; reload: () => Promise<void>; onApplied: () => Promise<void>; onClose: () => void }) {
+/** Previews what the file's upstream changed and applies it only from that preview. */
+export function CrewUpdate({ kind, name, fleet, harness, reload, onApplied, onClose }: { kind: ShareKind; name: string; fleet: FleetAddress; harness: string; reload: () => Promise<void>; onApplied: () => Promise<void>; onClose: () => void }) {
   const [preview, setPreview] = useState<UpdatePreview | null>(null);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   // Bumped to read the preview again after the files changed under it.
   const [round, setRound] = useState(0);
-  const path = `/members/${encodeURIComponent(name)}/update`;
+  const path = `${kind.item(name)}/update`;
 
   usePollUntil(
     async (isLive) => {
       setBusy(true);
       if (round > 0) setPreview(null);
-      const r = await call<UpdatePreview>('POST', crewApi(fleet, harness, `/members/${encodeURIComponent(name)}/update/preview`), undefined, undefined, relayBudget(fleet));
+      const r = await call<UpdatePreview>('POST', kind.api(fleet, harness, `${path}/preview`), undefined, undefined, relayBudget(fleet));
       if (!isLive()) return true;
       setBusy(false);
       if (!r.ok) {
@@ -44,14 +45,14 @@ export function CrewUpdate({ name, fleet, harness, reload, onApplied, onClose }:
       setPreview(r.data);
       return true;
     },
-    [name, fleet, harness, round],
+    [kind, path, fleet, harness, round],
     { everyMs: 1000 },
   );
 
   const apply = async (p: UpdatePreview) => {
     setBusy(true);
     setError('');
-    const r = await call('POST', crewApi(fleet, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 }, undefined, relayBudget(fleet));
+    const r = await call('POST', kind.api(fleet, harness, path), { commit: p.commit, sha256: p.sha256, current_sha256: p.current_sha256 }, undefined, relayBudget(fleet));
     setBusy(false);
     if (r.ok) {
       onClose();
@@ -83,7 +84,12 @@ export function CrewUpdate({ name, fleet, harness, reload, onApplied, onClose }:
           ) : (
             <>
               <LineDiff before={preview.current_bytes} after={preview.bytes} />
-              {preview.missing_skills.map((s) => (
+              {preview.warnings?.map((w) => (
+                <p class="note" key={w}>
+                  {w}
+                </p>
+              ))}
+              {preview.missing_skills?.map((s) => (
                 <p class="note" key={s}>
                   Not installed: {s}
                 </p>

@@ -5,6 +5,7 @@ import { CrewImport } from './CrewImport';
 import { CrewNotesChange } from './CrewNotesChange';
 import { ConnectGitHubNote, CREW_FILES, DetachedNote, DetachQuestion, MakeMineQuestion, PublishedError, SharePanel, SharingMarks, UnpublishConfirm, type SharingView } from './CrewShare';
 import { CrewUpdate } from './CrewUpdate';
+import { useUpdateCheck } from './hooks/updates';
 import { DescribeBox, DRAFTED } from './DescribeBox';
 import { Flag } from './Flag';
 import { useDescribeDraft } from './hooks/describeDraft';
@@ -616,7 +617,7 @@ function Detail({ member, members, fleet, harness, docks, pageHarness, sharing, 
       {detaching && member.shared ? (
         <DetachQuestion kind={CREW_FILES} shared={member.shared} onContinue={() => { setDetaching(false); setEditing(true); }} onCancel={() => setDetaching(false)} />
       ) : null}
-      {updating && follows ? <CrewUpdate name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
+      {updating && follows ? <CrewUpdate kind={CREW_FILES} name={member.name} fleet={fleet} harness={harness} reload={reload} onApplied={afterUpdate} onClose={() => setUpdating(false)} /> : null}
       {makingMine ? (
         <MakeMineQuestion
           kind={CREW_FILES}
@@ -767,28 +768,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
     void load();
   }, [at, harness, sharingOn]);
 
-  // The page-open check; until it answers the list shows what the last check stored.
-  const [states, setStates] = useState<UpdateStates | null>(null);
-  const [checking, setChecking] = useState(true);
-  // Bumped to check again after an update was applied.
-  const [checkRound, setCheckRound] = useState(0);
-  const checked = useRef('');
-  usePollUntil(
-    async (isLive) => {
-      const where = `${at.key}/${harness}`;
-      // A new round of the same fleet keeps what is shown; another fleet or harness starts blank.
-      if (!checked.current.startsWith(`${where}#`)) setStates(null);
-      checked.current = `${where}#${checkRound}`;
-      setChecking(true);
-      const r = await call<{ updates: UpdateStates | null }>('GET', crewApi(at, harness, '/updates'), undefined, undefined, relayBudget(at));
-      if (!isLive()) return true;
-      setChecking(false);
-      if (r.ok) setStates(r.data.updates ?? {});
-      return true;
-    },
-    [at, harness, checkRound],
-    { everyMs: 1000 },
-  );
+  const { states, checking, recheck } = useUpdateCheck(CREW_FILES, at, harness);
 
   // Tagged with its fleet, so it doesn't follow a switch to another.
   const [consolidated, setConsolidated] = useState<{ fleet: string; said?: string; error?: string; checking?: boolean; item?: string } | null>(null);
@@ -939,7 +919,7 @@ function OwnCrew({ fleet, at, name, title, phone }: CrewProps & { at: FleetAddre
                 reload={load}
                 afterUpdate={async () => {
                   await load();
-                  setCheckRound((n) => n + 1);
+                  recheck();
                 }}
                 afterRename={async (to) => {
                   await load();
