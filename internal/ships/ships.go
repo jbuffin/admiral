@@ -934,7 +934,7 @@ func (s *Service) signature() string {
 	// A server read with no ship to show still changes what stations are told.
 	b.WriteString(strconv.FormatBool(s.Host.ReadAll()))
 	for _, sh := range s.List() {
-		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + ":" + sh.Recover + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + ";")
+		b.WriteString(sh.Session + "=" + sh.Status + ":" + sh.Reason + ":" + sh.Recover + crewSignature(sh) + "|" + sh.Tail + "|" + strconv.FormatBool(sh.Titling) + sh.Title + "|" + sh.Link + "|" + sh.HandRefusal + "|" + sh.CommodoreReason + ";")
 		if sh.Sandbox != nil {
 			b.WriteString(sh.Sandbox.Platform + ":" + sh.Sandbox.Cause + ";")
 		}
