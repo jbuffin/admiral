@@ -163,5 +163,5 @@ func TestAMembersDeletedFleetDoesNotBlockAddingAnother(t *testing.T) {
 	if why != "" || got != id {
 		t.Fatalf("MakeLink = %q, %d, %q, want the held link's id %q", got, status, why, id)
 	}
-	g.wantLinks("after the addition", []string{"b"}, []fleetRef{ref("b", "home"), ref("a", "work"), ref("c", "work")})
+	g.wantLinks("after the addition", []string{"b"}, []fleetRef{ref("a", "work"), ref("b", "home"), ref("c", "work")})
 }
