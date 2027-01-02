@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { Actions, Button } from './Button';
+import type { ComponentChildren } from 'preact';
+import { Actions, Button, ReasonContext } from './Button';
 import { AllowRulesBody } from './PeekAllowRules';
 import { blankReview, CampaignDraftBody, Failure, FindingsBody, ReviewBody, RoutineProposalBody, useFindings, type Acting } from './PeekItem';
 import { PeekQuestions } from './PeekQuestions';
@@ -14,7 +15,7 @@ import { ANSWERED_WORDS, SETTLED_WORDS, type NeedCard, type ThreadItem } from '.
 import type { useChat } from './useChat';
 import { otherStation, shipAt } from './shipAddress';
 import { StationPill } from './StationPill';
-import { stationName } from './stations';
+import { relayReason, stationName } from './stations';
 import { fleetRef, type FleetAddress, refOf } from './fleetAddress';
 
 type Chat = ReturnType<typeof useChat>;
@@ -145,6 +146,8 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
       Open ship
     </Button>
   ) : null;
+  // Off with the reason while the ship's station can't take the answer; the reply goes to this fleet's own AdmiralBot.
+  const relayed = (controls: ComponentChildren) => <ReasonContext.Provider value={relayReason(at)}>{controls}</ReasonContext.Provider>;
   // The server refuses a third station's answer; with this station's id unknown, the controls stay and it decides.
   const runs = 'station' in card ? card.station : undefined;
   if (thisStation.value && otherStation(fleet) && runs && otherStation({ station: runs })) {
@@ -164,7 +167,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
         {line}
         <p class="line">{`${title}${card.tool && !title.includes(card.tool) ? ` (${card.tool})` : ''}`}</p>
         {open}
-        <StopCardBody id={item.id} card={card} chat={chat} />
+        {relayed(<StopCardBody id={item.id} card={card} chat={chat} />)}
         {reply}
       </div>
     );
@@ -175,7 +178,7 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
       <div class="convo-card chat-card">
         {line}
         {card.questions.length === 1 && item.text.trim() === card.questions[0].text.trim() ? null : <p class="line">{title}</p>}
-        <PeekQuestions questions={card.questions} draft={draft} edit={(fn) => chat.editDraft(item.id, fn)} onSend={(b) => void chat.answerNeed(item.id, b)} />
+        {relayed(<PeekQuestions questions={card.questions} draft={draft} edit={(fn) => chat.editDraft(item.id, fn)} onSend={(b) => void chat.answerNeed(item.id, b)} />)}
         {reply}
       </div>
     );
@@ -186,9 +189,9 @@ function OpenNeedCard({ item, chat, fleet }: { item: Need; chat: Chat; fleet: Fl
       <p class="line">{title}</p>
       {details ? <p class="inbox-hint">Details are in the Inbox</p> : null}
       {card.item_kind === 'review' ? (
-        <ReviewCardBody entry={entry} acting={acting} />
+        relayed(<ReviewCardBody entry={entry} acting={acting} />)
       ) : card.item_kind === 'findings' ? (
-        <FindingsCardBody key={joined ? 'joined' : 'bare'} entry={entry} acting={acting} />
+        relayed(<FindingsCardBody key={joined ? 'joined' : 'bare'} entry={entry} acting={acting} />)
       ) : card.item_kind === 'routine_proposal' ? (
         <RoutineProposalBody entry={entry} acting={acting} />
       ) : card.item_kind === 'allow_rules' ? (

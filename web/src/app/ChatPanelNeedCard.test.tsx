@@ -811,3 +811,44 @@ test('the launching station answers a card for a ship elsewhere', async () => {
   await shown();
   expect(controls()).toEqual(['Allow once', 'Deny']);
 });
+
+// The composer has a Send of its own, so a button is looked for in the card.
+const inCard = (name: string) => within(document.querySelector<HTMLElement>('.chat-card')!).getByRole('button', { name });
+const off = (name: string) => inCard(name).getAttribute('aria-disabled') === 'true';
+const replyOn = () => {
+  fireEvent.input(screen.getByRole('textbox', { name: 'Reply to AdmiralBot' }), { target: { value: 'wait' } });
+  return !off('Send reply') && !inCard('Send reply').hasAttribute('disabled');
+};
+const finding = { id: 'c1', source: 'alice', quote: 'Rename this.', verdict: 'agree', reason: 'Clearer.', evidence: [] };
+
+test.each([
+  ['permission', farStop as Partial<NeedCard>, ['Allow once', 'Deny']],
+  ['review', { item_kind: 'review', pr_url: 'https://github.com/o/r/pull/1' } as Partial<NeedCard>, ['Submit', 'Discard']],
+  ['findings', { item_kind: 'findings', cards: [finding] } as Partial<NeedCard>, ['Send']],
+])("a %s card's answers are off while its ship's station is offline", async (_, c, names) => {
+  await pair(both);
+  offline.value = { [STUDIO]: {} };
+  ships.value = [live({ station: STUDIO })];
+  serve(() => [entry('need-1', 'Calm Otter needs an answer', { ...c, station: STUDIO })]);
+  await shown();
+  if (names.includes('Send')) fireEvent.click(inCard('Approve'));
+  expect(names.map(off)).toEqual(names.map(() => true));
+  fireEvent.click(inCard(names[0]));
+  expect(screen.getByRole('tooltip').textContent).toBe('Studio is offline');
+  expect(replyOn()).toBe(true);
+});
+
+test("a question card keeps its typed answer and can send once the ship's station is back", async () => {
+  await pair(both);
+  ships.value = [live({ station: STUDIO })];
+  serve(() => [entry('need-1', 'Which port?', { station: STUDIO })]);
+  await shown();
+  fireEvent.click(screen.getByRole('radio', { name: /Other/ }));
+  fireEvent.input(screen.getByRole('textbox', { name: 'Your answer to question 1' }), { target: { value: '9090' } });
+  await act(async () => void (offline.value = { [STUDIO]: {} }));
+  expect(off('Send answers')).toBe(true);
+  await act(async () => void (offline.value = {}));
+  expect(off('Send answers')).toBe(false);
+  expect(inCard('Send answers').hasAttribute('disabled')).toBe(false);
+  expect((screen.getByRole('textbox', { name: 'Your answer to question 1' }) as HTMLInputElement).value).toBe('9090');
+});
