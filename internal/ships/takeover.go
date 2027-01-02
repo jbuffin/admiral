@@ -161,12 +161,29 @@ func (s *Service) rewriteWithout(session string, gone []string) (rest moor.Recor
 	return moor.Record{}, false, false
 }
 
-// noteTakeover leaves one Inbox line per PR, naming the ship that took it.
+// noteTakeover leaves one Inbox notice for each ship that took any of the PRs, in the order each one's first PR appears.
 func (s *Service) noteTakeover(r moor.Record, taken []takeover.Taken) {
+	type ship struct{ station, session string }
+	var order []ship
+	by, prs := map[ship]takeover.Peer{}, map[ship][]string{}
 	for _, t := range taken {
-		body := fmt.Sprintf("%s let go of %s because %s on %s carries it now.", mdEscape(cmp.Or(r.Name, r.Session)), t.PR,
-			mdEscape(cmp.Or(t.By.Name, t.By.Session)), mdEscape(t.By.Station))
-		if _, err := inbox.WriteNotice(s.Launcher.Home, "A ship took over a pull request", body); err != nil {
+		k := ship{t.By.StationID, t.By.Session}
+		if _, seen := by[k]; !seen {
+			order, by[k] = append(order, k), t.By
+		}
+		prs[k] = append(prs[k], t.PR)
+	}
+	for _, k := range order {
+		old := mdEscape(cmp.Or(r.Name, r.Session))
+		name, station := mdEscape(cmp.Or(by[k].Name, by[k].Session)), mdEscape(by[k].Station)
+		title := "A ship took over a pull request"
+		body := fmt.Sprintf("%s let go of %s because %s on %s carries it now.", old, prs[k][0], name, station)
+		if len(prs[k]) > 1 {
+			title = "A ship took over several pull requests"
+			body = fmt.Sprintf("%s let go of these pull requests because %s on %s carries them now:\n\n- %s",
+				old, name, station, strings.Join(prs[k], "\n- "))
+		}
+		if _, err := inbox.WriteNotice(s.Launcher.Home, title, body); err != nil {
 			fmt.Fprintf(s.log(), "admiral: ship %s: its takeover notice cannot be written: %v\n", r.Name, err)
 		}
 	}
