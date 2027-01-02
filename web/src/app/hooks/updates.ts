@@ -27,7 +27,7 @@ export function useUpdateCheck(kind: ShareKind, fleet: FleetAddress, harness: st
       if (r.ok) setStates(r.data.updates ?? {});
       return true;
     },
-    [fleet, harness, round],
+    [kind, fleet, harness, round],
     { everyMs: 1000 },
   );
   return {
