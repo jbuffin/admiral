@@ -4,6 +4,7 @@ import { expect, test } from './fixtures';
 import { seedCrew } from './crew';
 import { ghWrites } from './orders';
 import { addGitHubSource, watchPage } from './shell';
+import { answerer, turnOnSharing } from './sharing';
 import type { Locator } from '@playwright/test';
 
 const REPO = 'octocat/admiral-crew';
@@ -244,22 +245,6 @@ const holdsAbsent = async (loc: Locator, what: string) => {
 };
 const NO_ACCESS = (repo: string) => `You need access to ${repo}. Ask its owner to add you.`;
 const PRIVATE_REPO = { full_name: 'hubot/crew', visibility: 'private', private: true, archived: false, permissions: { push: false }, default_branch: 'main' };
-
-function answerer(rest: string) {
-  mkdirSync(rest, { recursive: true });
-  return (key: string, endpoint: string, body: unknown, status = 200, method = 'GET') => {
-    writeFileSync(join(rest, `${key}.endpoint`), endpoint);
-    writeFileSync(join(rest, `${key}.method`), method);
-    writeFileSync(join(rest, `${key}.status`), String(status));
-    writeFileSync(join(rest, `${key}.json`), JSON.stringify(body));
-  };
-}
-
-async function turnOnSharing(page: import('@playwright/test').Page, url: string) {
-  await page.goto(url + 'app/preferences/zulu/fleet');
-  await page.getByRole('switch', { name: 'Crew sharing' }).click();
-  await expect(page.getByRole('switch', { name: 'Crew sharing' })).toHaveAttribute('aria-checked', 'true');
-}
 
 // The private share journey: choosing Private creates the repo private, and the preview says so before anything is published.
 test('a private share repo is created private, the preview says it is private, and the member publishes to it', async ({ page, admiral }) => {

@@ -492,10 +492,10 @@ export function prAnswer(a: Admiral, number: number, p: { state: string; review?
 }
 
 /** The fleet gets a built-in GitHub source, so a clean exit with an open PR moors; call before `start`, after seedFleets. */
-export function addGitHubSource(a: Admiral) {
+export function addGitHubSource(a: Admiral, fleet = 'zulu') {
   const path = join(a.home, 'config.json');
   const config = JSON.parse(readFileSync(path, 'utf8'));
-  config.sources = { ...config.sources, gh: { plugin: 'github', fleet: 'zulu', name: 'GitHub', settings: { views: [] } } };
+  config.sources = { ...config.sources, [fleet === 'zulu' ? 'gh' : `gh-${fleet}`]: { plugin: 'github', fleet, name: 'GitHub', settings: { views: [] } } };
   a.writeConfig(config);
   a.fakeGh().token('', 'fake-token-work-1');
 }
