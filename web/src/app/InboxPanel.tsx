@@ -23,6 +23,7 @@ import { go, loc, surfacePath } from './router';
 import { inboxItems, inboxLoaded, offlineStation, ships, shipsLoaded } from './shipsLink';
 import { orderLabel } from './moored';
 import { emptyLine, type Surface } from './surfaces';
+import { relayReason } from './stations';
 import { tidyOnly } from './crewItems';
 import { shipPath, peekPath, peekOf, itemApi, shipKey, type PeekTarget, shipAt, isLocal } from './shipAddress';
 import { StationPill } from './StationPill';
@@ -129,7 +130,7 @@ export function Row({ e, now, phone, selected, fold, peekHref, open: openPeek }:
             <>
               <MarkdownView src={e.item?.notice?.body ?? ''} class="inbox-body" />
               <div class="inbox-send-row inbox-body">
-                <Button label="Dismiss" pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
+                <Button label="Dismiss" reason={relayReason(e.station)} pending={['item', shipKey(e), e.id!, 'remove']} onClick={dismiss} />
               </div>
               {error ? (
                 <p class="inbox-error inbox-body" role="alert">

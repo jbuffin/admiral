@@ -5,6 +5,7 @@ import { Failure } from './PeekItem';
 import { prNumber } from './prTab';
 import { Sheet, useCancelFocus } from './Sheet';
 import { shipKey, type ShipAddress } from './shipAddress';
+import { relayReason } from './stations';
 
 const STALE_MARK = 'Admiral restarted, reload to mark ready for review';
 
@@ -97,9 +98,9 @@ export function MarkReadySheet({ ship, lines, all, onBusy, onDone, onClose }: Sh
       </ul>
       <Failure message={error} />
       <Actions class="launch-foot">
-        <Button label={results ? 'Close' : 'Cancel'} onClick={onClose} />
-        {stale ? <Button label="Reload" onClick={() => location.reload()} /> : null}
-        {results ? null : <Button label={label} variant="primary" pending={pending} onClick={run} />}
+        <Button local label={results ? 'Close' : 'Cancel'} onClick={onClose} />
+        {stale ? <Button local label="Reload" onClick={() => location.reload()} /> : null}
+        {results ? null : <Button label={label} variant="primary" pending={pending} reason={relayReason(ship.station)} onClick={run} />}
       </Actions>
     </Sheet>
   );

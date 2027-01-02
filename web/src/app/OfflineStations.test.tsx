@@ -13,7 +13,7 @@ import { Shell } from './Shell';
 import { loadStation, shipPath, thisStation } from './shipAddress';
 import { ShipStatusGroup } from './ShipStatusGroup';
 import { offline, ships, shipsLoaded, sources, watchShips } from './shipsLink';
-import { loadStations } from './stations';
+import { loadStations, offlineDetail } from './stations';
 import { FakeSocket, SELF, ship, STUDIO, stubStations } from './testStations';
 
 const NOW = new Date('2026-12-05T12:00:00Z');
@@ -92,9 +92,9 @@ test('an offline station’s moored row is dimmed with an offline pill, no moore
 
   expect(row('Faraway').classList.contains('offline')).toBe(true);
   expect(pillIn(row('Faraway')).textContent).toContain('offline');
-  expect(pillIn(row('Faraway')).getAttribute('title')).toBe('Studio · offline, seen 14m ago');
+  expect(pillIn(row('Faraway')).getAttribute('title')).toBe('Studio · offline, seen 14 min ago');
   expect(within(row('Faraway')).queryAllByRole('button', { name: actions })).toEqual([]);
-  expect(row('Faraway').textContent).not.toContain('14m ago');
+  expect(row('Faraway').textContent).not.toContain('14 min ago');
   expect(screen.getByRole('link', { name: 'Faraway' }).getAttribute('href')).toBe(`/app/stations/${STUDIO}/ships/r-1?fleet=zulu`);
 
   expect(row('Nearby').classList.contains('offline')).toBe(false);
@@ -127,7 +127,7 @@ test('the pill of a station on another API version gives the reason in place of 
 
 test('boarding an offline ship shows when its station was seen and what was last known', async () => {
   await board([ship(STUDIO, 'r-1', 'Faraway', stop)]);
-  await banner('seen 14m ago');
+  await banner('seen 14 min ago');
   expect(pillIn(header('Faraway')).textContent).toContain('offline');
   expect(main().textContent).toContain('Needs you');
   expect(main().textContent).toContain('Fix the parser');
@@ -138,7 +138,7 @@ test('boarding an offline ship shows when its station was seen and what was last
 
 test('an offline ship that was not waiting shows no Needs you, and lists the open PR it reported', async () => {
   await board([ship(STUDIO, 'r-1', 'Faraway', { reason: 'permission:Bash', stop_since: STOPPED, open_prs: [pr.url] })]);
-  await banner('seen 14m ago');
+  await banner('seen 14 min ago');
   expect(main().textContent).toContain('Underway');
   expect(main().querySelector(`a[href="${pr.url}"]`)).not.toBeNull();
   expect(main().textContent).not.toMatch(/wants to run Bash|Needs you|30m ago/i);
@@ -146,7 +146,7 @@ test('an offline ship that was not waiting shows no Needs you, and lists the ope
 
 test('an offline ship view opens no conversation, terminal or composer and sends nothing to the station', async () => {
   const { server, socket } = await board([ship(STUDIO, 'r-1', 'Faraway', stop)]);
-  await banner('seen 14m ago');
+  await banner('seen 14 min ago');
   expect(within(main()).queryAllByRole('tab', { name: /Conversation|Terminal|PR|Agents/ })).toEqual([]);
   expect(within(main()).queryByRole('textbox')).toBeNull();
   // The online ship's request shows that one for the offline ship would have by now.
@@ -158,7 +158,7 @@ test('an offline ship view opens no conversation, terminal or composer and sends
 
 test('an offline moored ship is not told to be woken on its station', async () => {
   await board([ship(STUDIO, 'r-1', 'Faraway', { status: 'moored', prs: [pr] })]);
-  await banner('seen 14m ago');
+  await banner('seen 14 min ago');
   expect(main().textContent).toContain('Moored');
   expect(main().textContent).not.toContain('Wake');
 });
@@ -166,8 +166,24 @@ test('an offline moored ship is not told to be woken on its station', async () =
 test('boarding a ship of a station on another API version shows the reason as written', async () => {
   await board([ship(STUDIO, 'r-1', 'Faraway')], { [STUDIO]: { seen: SEEN, reason: MISMATCH } });
   await banner(MISMATCH);
-  expect(main().textContent).not.toContain('14m ago');
+  expect(main().textContent).not.toContain('14 min ago');
   expect(main().querySelector('a[href="https://evil.example"]')).toBeNull();
+});
+
+test.each([
+  ['2026-12-05T12:00:00Z', 'seen just now'],
+  ['2026-12-05T11:59:01Z', 'seen just now'],
+  ['2026-12-05T11:59:00Z', 'seen 1 min ago'],
+  ['2026-12-05T11:00:01Z', 'seen 59 min ago'],
+  ['2026-12-05T11:00:00Z', 'seen 1 h ago'],
+  ['2026-12-04T12:00:01Z', 'seen 23 h ago'],
+  ['2026-12-04T12:00:00Z', 'seen 1 d ago'],
+  ['2026-12-03T11:00:00Z', 'seen 2 d ago'],
+  ['2026-12-05T12:05:00Z', 'seen just now'],
+  ['not a time', 'never seen'],
+  ['0001-01-01T00:00:00Z', 'never seen'],
+])('a station last seen at %s reads "%s"', (seen, said) => {
+  expect(offlineDetail({ seen })).toBe(said);
 });
 
 test('boarding a ship of a station never seen says so', async () => {
@@ -178,7 +194,7 @@ test('boarding a ship of a station never seen says so', async () => {
 test('the normal ship view comes back when the station returns while its offline view is open', async () => {
   const list = [ship(STUDIO, 'r-1', 'Faraway')];
   const { receive } = await board(list);
-  await banner('seen 14m ago');
+  await banner('seen 14 min ago');
   await receive(list);
   const tabs = await screen.findByRole('tablist', { name: 'Faraway views' });
   expect(within(tabs).getByRole('tab', { name: 'Terminal' })).toBeTruthy();

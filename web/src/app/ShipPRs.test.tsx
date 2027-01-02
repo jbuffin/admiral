@@ -1,9 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { AnswerReviewSheet } from './AnswerReview';
 import type { MooredPR, PRDetail, Ship } from './api';
+import { FixSheet } from './Fix';
+import { ReReviewSheet } from './ReReview';
+import { loadStation, thisStation } from './shipAddress';
 import { AnswerAll, PRTab } from './ShipPRs';
 import { jsonOf, refused, riskEntry } from './riskFixtures';
-import { STUDIO } from './testStations';
+import { offline } from './shipsLink';
+import { loadStations } from './stations';
+import { SELF, STUDIO, stubStations } from './testStations';
 
 const TOKEN = 'fake-token-work-2';
 beforeEach(() => {
@@ -12,7 +18,12 @@ beforeEach(() => {
   meta.content = TOKEN;
   document.head.append(meta);
 });
-afterEach(() => {
+afterEach(async () => {
+  // The station list outlives a test and test order is shuffled, so one that needs an update would gate a later test.
+  stubStations({});
+  await loadStations();
+  offline.value = {};
+  thisStation.value = '';
   document.querySelector('meta[name="admiral-merge-token"]')?.remove();
   vi.unstubAllGlobals();
 });
@@ -345,5 +356,150 @@ test("Fix PR is disabled with the reason where Commodore can't run, and opens no
   fireEvent.click(button);
   expect(screen.getByRole('tooltip').textContent).toBe(NO_WINDOWS);
   expect(screen.queryByRole('dialog')).toBeNull();
+  expect(posts(sent)).toEqual([]);
+});
+
+const SAID = { offline: 'Studio is offline', 'needs an update': 'Studio needs an update for this' } as const;
+type Gone = keyof typeof SAID;
+
+// The stations load before serve() replaces fetch; offline is flipped once the tab has read its PRs.
+async function stationIs(state: Gone | 'reachable') {
+  stubStations({ [STUDIO]: { name: 'Studio', missing: state === 'needs an update' ? ['fleet-relay'] : [] } });
+  await loadStation();
+  await loadStations();
+}
+const goOffline = () => act(() => void (offline.value = { [STUDIO]: {} }));
+
+interface Far {
+  ship: Partial<Ship>;
+  detail?: (url: string) => Partial<PRDetail>;
+  shape?: string;
+}
+const prURL = (s: string, n: number) => `https://github.com/acme/${s}/pull/${n}`;
+const stackURL = (s: string) => `https://github.com/acme/${s}/stack/4`;
+const carried = (s: string, n: number, over: Partial<MooredPR> = {}): MooredPR => ({ ...behindPR, url: prURL(s, n), behind: false, merge_reasons: [], ...over });
+const two = (s: string, over: Partial<MooredPR> = {}) => [carried(s, 1, over), carried(s, 2, over)];
+const feedback = { feedback: 2, answer: '/commodore answer' };
+const responded = { reviewing: true, responded: true, author: 'ann' };
+const stackOf = (s: string) =>
+  ({ number: 4, size: 2, base: 'main', url: stackURL(s), entries: [1, 2].map((n) => ({ position: n, number: n, url: prURL(s, n), state: 'OPEN', head: `h${n}` })) }) as unknown as PRDetail['stack'];
+
+// Each PR tab action that sends something, and the ship that offers it.
+const FAR: Record<string, (s: string) => Far> = {
+  'Answer review': (s) => ({ ship: { prs: [carried(s, 1, feedback)] } }),
+  'Answer all reviews': (s) => ({ ship: { prs: two(s, feedback) }, detail: () => ({ stack: stackOf(s), answer_all: '/commodore all' }) as Partial<PRDetail>, shape: 'stacked' }),
+  Moor: (s) => ({ ship: { status: 'underway', prs: [carried(s, 1)] } }),
+  'Re-review': (s) => ({ ship: { url: prURL(s, 1), prs: [carried(s, 1, responded)] } }),
+  'Re-review stack': (s) => ({ ship: { url: stackURL(s), prs: two(s, responded) }, shape: 'stacked' }),
+  'Fix PR': (s) => ({ ship: { prs: [carried(s, 1, { conflicts: true })], fix: { pr: prURL(s, 1), command: '/commodore fix', problems: [{ pr: prURL(s, 1), conflicts: true }] } } }),
+  'Stack on GitHub': (s) => ({ ship: { prs: two(s) }, shape: 'chained' }),
+  'Mark ready for review': (s) => ({ ship: { prs: [carried(s, 1)] }, detail: () => ({ draft: true }) }),
+  'Mark all ready for review': (s) => ({ ship: { prs: two(s) }, detail: () => ({ draft: true }), shape: 'independent' }),
+  'Refresh now': (s) => ({ ship: { prs: [carried(s, 1)] } }),
+  'Re-request review from ann': (s) => ({
+    ship: { prs: [carried(s, 1)] },
+    detail: () => ({ author: { login: 'me', bot: false }, reviews: [{ author: { login: 'ann', bot: false }, state: 'COMMENTED' }] }) as unknown as Partial<PRDetail>,
+  }),
+  Merge: (s) => ({ ship: { stack_ready: true, prs: [carried(s, 1)] } }),
+  'Update branch': (s) => ({ ship: { prs: [carried(s, 1, { behind: true, merge_reasons: ['behind'] })] } }),
+  "Don't follow reviews": (s) => ({ ship: { status: 'moored', prs: [carried(s, 1)] } }),
+};
+const SHEETS = ['Answer review', 'Answer all reviews', 'Moor', 'Re-review', 'Re-review stack', 'Fix PR', 'Stack on GitHub', 'Mark ready for review', 'Mark all ready for review'];
+
+function farTab(action: string, session: string, station: string) {
+  const far = FAR[action]!(session);
+  const sent = serve(detail());
+  const usual = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementation(async (path, init) => {
+    const res = await usual(path, init);
+    if (String(path).endsWith('/stack') && (init?.method ?? 'GET') === 'GET') return new Response(JSON.stringify({ shape: far.shape ?? 'independent', stack_number: 4, prs: (far.ship.prs ?? []).map((p) => p.url) }));
+    if (!String(path).includes('/pr?url=')) return res;
+    const url = decodeURIComponent(String(path).split('/pr?url=')[1]!);
+    return new Response(JSON.stringify(detail({ url, number: Number(url.split('/').pop()), merge_state: 'CLEAN', author: { login: 'me', bot: false }, ...far.detail?.(url) } as Partial<PRDetail>)));
+  });
+  render(<PRTab ship={{ ...ship(session, carried(session, 1)), station, ...far.ship } as Ship} />);
+  return sent;
+}
+const slug = (text: string) => text.toLowerCase().replace(/[^a-z]+/g, '-');
+
+test.each(Object.keys(FAR).flatMap((action) => (['offline', 'needs an update'] as const).map((state) => ({ action, state }))))(
+  "the PR tab's $action is off and says why while the ship's station is $state",
+  async ({ action, state }) => {
+    await stationIs(state === 'offline' ? 'reachable' : state);
+    const sent = farTab(action, `off-${slug(action)}-${slug(state)}`, STUDIO);
+    await screen.findByRole('button', { name: action });
+    if (state === 'offline') await goOffline();
+
+    // Going offline can re-create the button, so it is looked up after.
+    const button = screen.getByRole('button', { name: action });
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(button);
+    expect(screen.getByRole('tooltip').textContent).toBe(SAID[state]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(posts(sent)).toEqual([]);
+  },
+);
+
+test.each(Object.keys(FAR).flatMap((action) => (['this station', 'a reachable, current station'] as const).map((state) => ({ action, state }))))(
+  "the PR tab's $action stays on for a ship of $state",
+  async ({ action, state }) => {
+    await stationIs('reachable');
+    if (state === 'this station') offline.value = { [STUDIO]: {} };
+    farTab(action, `on-${slug(action)}-${slug(state)}`, state === 'this station' ? SELF : STUDIO);
+    const button = (await screen.findByRole('button', { name: action })) as HTMLButtonElement;
+    expect(button.getAttribute('aria-disabled')).not.toBe('true');
+    expect(button.disabled).toBe(false);
+  },
+);
+
+test.each(SHEETS)("the PR tab's %s sheet left open cannot be confirmed until the station returns, and Cancel works", async (action) => {
+  await stationIs('reachable');
+  const sent = farTab(action, `sheet-${slug(action)}`, STUDIO);
+  fireEvent.click(await screen.findByRole('button', { name: action }));
+  screen.getByRole('dialog', { name: action });
+  await goOffline();
+
+  const dialog = within(screen.getByRole('dialog', { name: action }));
+  const confirm = dialog.getByRole('button', { name: action });
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(confirm);
+  expect(dialog.getByRole('tooltip').textContent).toBe(SAID.offline);
+  expect(posts(sent)).toEqual([]);
+
+  await act(() => void (offline.value = {}));
+  expect(dialog.getByRole('button', { name: action }).getAttribute('aria-disabled')).not.toBe('true');
+  await goOffline();
+  const cancel = dialog.getByRole('button', { name: 'Cancel' });
+  expect(cancel.getAttribute('aria-disabled')).not.toBe('true');
+  fireEvent.click(cancel);
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test.each(['offline', 'needs an update'] as const)("the PR tab's Auto-merge switch is off while the ship's station is %s", async (state) => {
+  await stationIs(state === 'offline' ? 'reachable' : state);
+  const sent = serveAuto();
+  render(<PRTab ship={{ ...shipWith(`auto-${slug(state)}`), station: STUDIO }} />);
+  if (state === 'offline') await goOffline();
+
+  fireEvent.click(autoSwitch());
+  expect(autoSwitch().disabled || autoSwitch().getAttribute('aria-disabled') === 'true').toBe(true);
+  expect(puts(sent)).toEqual([]);
+});
+
+// Orders opens these sheets with no PR tab around them, so each has to gate itself.
+test.each([
+  ['Fix PR', (s: Ship) => <FixSheet ship={s} onClose={() => undefined} onBusy={() => undefined} />],
+  ['Re-review', (s: Ship) => <ReReviewSheet ship={s} sendUrl={URL7} onClose={() => undefined} />],
+  ['Answer review', (s: Ship) => <AnswerReviewSheet ship={s} pr={s.prs![0]} onClose={() => undefined} onBusy={() => undefined} />],
+] as const)('the %s sheet opened from Orders cannot be confirmed while the station is offline', async (label, sheet) => {
+  await stationIs('reachable');
+  const sent = serve(detail());
+  offline.value = { [STUDIO]: {} };
+  render(sheet({ ...ship(`orders-${slug(label)}`, behindPR), station: STUDIO, ...FAR[label]!(`orders-${slug(label)}`).ship } as Ship));
+
+  const confirm = screen.getByRole('button', { name: label });
+  expect(confirm.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(confirm);
+  expect(screen.getByRole('tooltip').textContent).toBe(SAID.offline);
   expect(posts(sent)).toEqual([]);
 });

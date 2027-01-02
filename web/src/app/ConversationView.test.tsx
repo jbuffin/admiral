@@ -1,7 +1,10 @@
-import { render, screen } from '@testing-library/preact';
-import { expect, test } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/preact';
+import { afterEach, expect, test, vi } from 'vitest';
 import type { Item } from './api';
 import { ConversationView } from './ConversationView';
+import { offline } from './shipsLink';
+import { loadStations } from './stations';
+import { STUDIO, stubStations } from './testStations';
 
 const items: Item[] = [
   { id: 'u1', kind: 'user', text: 'Do the thing' },
@@ -67,4 +70,33 @@ test('a tool call between two assistant messages leaves them one group', () => {
     { id: 'a2', kind: 'assistant', text: 'two', at: local(10, 2) },
   ]);
   expect(timesOf(container)).toEqual([local(10, 2)]);
+});
+
+afterEach(() => {
+  offline.value = {};
+  vi.unstubAllGlobals();
+});
+
+/** Studio, paired and loaded, then gone offline or behind on the capability that relays an action. */
+async function studio(state: 'offline' | 'needs an update') {
+  stubStations(state === 'offline' ? undefined : { [STUDIO]: { name: 'Studio', missing: ['fleet-relay'] } });
+  await loadStations();
+  if (state === 'offline') offline.value = { [STUDIO]: {} };
+}
+const SAID = { offline: 'Studio is offline', 'needs an update': 'Studio needs an update for this' } as const;
+
+test.each(['offline', 'needs an update'] as const)('Allow once and Deny for a ship whose station is %s are off, say why on a tap and post nothing', async (state) => {
+  await studio(state);
+  const posted = vi.fn();
+  vi.stubGlobal('fetch', vi.fn(posted));
+  render(<ConversationView conv={{ state: 'ok', items: [], more: false }} harness="claude" working={false} card={{ kind: 'permission', tool: 'Bash', reason: 'notification:permission_prompt' }} ship={{ session: `away-${state}`, station: STUDIO }} loadOlder={() => {}} />);
+
+  for (const name of ['Allow once', 'Deny']) {
+    const button = screen.getByRole('button', { name });
+    expect(button.getAttribute('aria-disabled'), name).toBe('true');
+    fireEvent.click(button);
+  }
+
+  expect(screen.getAllByRole('tooltip').map((t) => t.textContent)).toEqual([SAID[state], SAID[state]]);
+  expect(posted).not.toHaveBeenCalled();
 });

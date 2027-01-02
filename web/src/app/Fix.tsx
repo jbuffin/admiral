@@ -4,6 +4,7 @@ import { Actions, Button } from './Button';
 import { Sheet, useCancelFocus } from './Sheet';
 import { fixItems, fixLabel } from './prTab';
 import { shipApi, shipKey } from './shipAddress';
+import { relayReason } from './stations';
 import { riskStation, useRiskGate } from './RiskSheet';
 
 /** The confirm behind Fix PR and Fix stack, from the PR tab and the order row: it lists each PR's problems, shows the server's command word for word and starts the round on confirm. `onBusy` follows the call; after a success it stays true until the ships push removes the action. */
@@ -41,8 +42,8 @@ export function FixSheet({ ship, onClose, onBusy }: { ship: Ship; onClose: () =>
         </p>
       ) : null}
       <Actions class="launch-foot">
-        <Button label="Cancel" disabled={busy} onClick={onClose} />
-        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} reason={ship.commodore_reason} onClick={run} />
+        <Button local label="Cancel" disabled={busy} onClick={onClose} />
+        <Button label={label} variant="primary" pending={['ship', shipKey(ship), 'fix']} disabled={busy} reason={relayReason(ship.station) ?? ship.commodore_reason} onClick={run} />
       </Actions>
     </Sheet>
     {gate.sheet}

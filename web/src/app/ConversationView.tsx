@@ -11,6 +11,7 @@ import type { Conversation } from './conversation';
 import { MarkdownView } from './MarkdownView';
 import { QuestionCall } from './QuestionCall';
 import { shipKey, type ShipAddress } from './shipAddress';
+import { relayReason } from './stations';
 import { resetLabel, timedBubbles } from './chat';
 import { MessageTime } from './MessageTime';
 import { blocksOf, capOutput, roundLabel, roundNote, toolRowLabel, workingLabel } from './turns';
@@ -22,7 +23,7 @@ function Output({ text, error }: { text: string; error?: boolean }) {
     <div class={`tool-output${error ? ' error' : ''}`}>
       <pre>{shown.text}</pre>
       {shown.total !== undefined ? (
-        <Button label={`Show all ${shown.total} lines`} onClick={() => setAll(true)} />
+        <Button local label={`Show all ${shown.total} lines`} onClick={() => setAll(true)} />
       ) : null}
     </div>
   );
@@ -198,7 +199,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
         <p class="line">
           It is waiting before its first step in <code>{card.dir}</code>, often at a prompt asking whether to trust the folder. Answer it in the terminal.
         </p>
-        {openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+        {openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null}
       </Card>
     );
   if (card.kind === 'waiting') return <TerminalWaiting wait={card.wait} openTerminal={openTerminal} />;
@@ -206,7 +207,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
     return (
       <Card title="Answer this in the terminal">
         {card.why ? <p class="muted q-note" role="alert">{card.why}</p> : null}
-        {openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+        {openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null}
       </Card>
     );
   if (card.kind === 'permission') {
@@ -235,7 +236,7 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
       else settle({ at: 'held', error: res.error, approving: !!shown.call?.tool?.approving });
     };
     const button = (choice: 'allow' | 'deny', label: string) => (
-      <Button label={label} disabled={!!held} busy={sent && answer!.choice === choice} pending={['ship', shipKey(ship), choice, crew ?? '', shown.call?.id ?? '']} onClick={() => send(choice)} />
+      <Button label={label} reason={relayReason(ship.station)} disabled={!!held} busy={sent && answer!.choice === choice} pending={['ship', shipKey(ship), choice, crew ?? '', shown.call?.id ?? '']} onClick={() => send(choice)} />
     );
     const error = state?.at === 'held' || state?.at === 'failed' ? state.error : '';
     return (
@@ -248,13 +249,13 @@ export function AnswerCardView({ card, ship, crew, openTerminal }: { card: Answe
             <p class="muted q-note approve-note" role={state.note === OUTCOMES.unconfirmed ? 'alert' : 'status'}>
               {state.note}
             </p>
-            {state.note === OUTCOMES.unconfirmed && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+            {state.note === OUTCOMES.unconfirmed && openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null}
           </div>
         ) : (
           <>
             {error ? <p class="alert" role="alert">{error}</p> : null}
             {held ? <p class="muted approve-note">The answer may have landed, so check the terminal before trying again.</p> : null}
-            {error && openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null}
+            {error && openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null}
             {server ? (
               <label class="approve-feedback">
                 <span class="muted">Reason for denying (optional)</span>
@@ -286,7 +287,7 @@ function ConversationBody({ conv, harness, why, anchored = false, working, noneT
   }, [count, working, conv.state]);
 
   if (conv.state === 'loading') return <p class="line">Loading…</p>;
-  const terminal = openTerminal ? <Button label="Open terminal" onClick={openTerminal} /> : null;
+  const terminal = openTerminal ? <Button local label="Open terminal" onClick={openTerminal} /> : null;
   if (conv.state === 'none')
     return noneTitle ? (
       <Card title={noneTitle} why={why}>{terminal}</Card>
