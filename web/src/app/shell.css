@@ -1080,7 +1080,7 @@ textarea.crew-edit { resize: none; overflow-y: auto; }
 .chat-card { margin: 10px 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: var(--shape-radius-lg); }
 .chat-card.quiet { opacity: 0.7; }
 .launch-text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.chat-card-eyebrow { margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
+.chat-card-eyebrow { max-width: 100%; margin: 0 0 6px; font-size: 12px; color: var(--color-muted); }
 .chat-card .station-pill { max-width: 100%; vertical-align: middle; }
 .chat-card.launch-line { padding: 6px 4px 6px 12px; gap: 0; }
 .chat-card.ship-message { min-width: 0; overflow-wrap: anywhere; }
